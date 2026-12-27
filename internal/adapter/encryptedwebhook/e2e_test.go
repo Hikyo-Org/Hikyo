@@ -562,6 +562,11 @@ func TestEgressRefusesPrivateLinkLocalAndMetadataDestinations(t *testing.T) {
 			if !errors.Is(err, ErrNoAck) || !errors.As(err, &transportError) || !strings.Contains(transportError.Err.Error(), "non-public") {
 				t.Fatalf("error = %v, want non-public refusal", err)
 			}
+			// The caller is told why, from the fixed list, and no address.
+			const want = "receiver unreachable or untrusted: this server's network policy does not allow its address"
+			if !errors.Is(err, adapter.ErrReceiverUnreachable) || err.Error() != want {
+				t.Fatalf("refusal = %q, want %q", err, want)
+			}
 		})
 	}
 	// DNS rebinding: one public and one private answer is refused as a whole.
@@ -754,4 +759,33 @@ func TestReceiverPersistFailureRollsBackAndWithholdsAcknowledgement(t *testing.T
 	if h.receiver.Snapshot(namespace)["secret/DB_PASSWORD"].Value != marker {
 		t.Fatal("retry did not apply the value")
 	}
+}
+
+// A connection test names an untrusted certificate, and a body cut short keeps
+// its cause for classification without showing it (#1820).
+func TestConnectionTestNamesAnUnusableReceiver(t *testing.T) {
+	probe := func(t *testing.T, h *harness) error {
+		t.Helper()
+		m := h.newModule(h.endpoint, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
+		_, err := m.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: h.target().Destination, Gate: func(context.Context) error { return nil }})
+		return err
+	}
+	t.Run("untrusted certificate", func(t *testing.T) {
+		h := newHarness(t)
+		h.roots = x509.NewCertPool()
+		if err := probe(t, h); err == nil || err.Error() != "receiver unreachable or untrusted: its certificate is not trusted" {
+			t.Fatalf("refusal = %v", err)
+		}
+	})
+	t.Run("truncated body", func(t *testing.T) {
+		h := newHarness(t)
+		h.override = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("short"))
+		})
+		err := probe(t, h)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || err.Error() != "receiver unreachable or untrusted: it gave no valid answer" {
+			t.Fatalf("refusal = %v", err)
+		}
+	})
 }

@@ -174,6 +174,11 @@ func safeDetailOf(err error) string {
 // writeError renders a refusal. It never writes anything derived from the
 // cause beyond the code itself; the cause is the process log's business.
 func writeError(w http.ResponseWriter, policy WireError, detail string) {
+	writeErrorBody(w, policy, policy.bodyWithDetail(detail))
+}
+
+// writeErrorBody renders a refusal body under its policy's status and headers.
+func writeErrorBody(w http.ResponseWriter, policy WireError, body apigen.Error) {
 	if policy.code == apigen.ErrorCodeServiceUnavailable {
 		w.Header().Set("Retry-After", "2")
 	}
@@ -182,7 +187,7 @@ func writeError(w http.ResponseWriter, policy WireError, detail string) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(policy.status)
-	_ = jsonwire.Encode(w, policy.bodyWithDetail(detail))
+	_ = jsonwire.Encode(w, body)
 }
 
 // wireErrorRules is the single mapping from recognized Hikyo error classes to
@@ -265,6 +270,10 @@ var wireErrorRules = []struct {
 
 	{adapter.ErrProviderBusy, apigen.ErrorCodeConflict},
 	{adapter.ErrSuperseded, apigen.ErrorCodeConflict},
+
+	// An unreachable or untrusted receiver is the caller's to fix, and its
+	// detail is one of a fixed set of reasons (#1820).
+	{adapter.ErrReceiverUnreachable, apigen.ErrorCodeConflict},
 
 	// A session confined to factor enrolment is told so (#1853): the gate fires
 	// before authorization and for every path alike, so it reveals only the

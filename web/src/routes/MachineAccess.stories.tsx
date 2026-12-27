@@ -88,10 +88,13 @@ const grant = (
   origins: [{ kind: 'direct', subject: 'dana@example.com' }],
   created_at: '2026-08-02T00:00:00Z',
 });
+// One grant was made by a person the same listing names.
+const GRANTER = 'prn_123e4567-e89b-12d3-a456-426614174019';
 const grants = {
-  count: 4,
+  count: 5,
   items: [
-    grant(0, GATEWAY.replace('msa_', 'prn_'), 'read', PROD),
+    { ...grant(0, GATEWAY.replace('msa_', 'prn_'), 'read', PROD), origins: [{ kind: 'manual', subject: GRANTER }] },
+    { ...grant(4, GRANTER, 'read', PROD), principal_name: 'Dana' },
     grant(1, GATEWAY.replace('msa_', 'prn_'), 'reveal', PROD),
     grant(2, GATEWAY.replace('msa_', 'prn_'), 'read', STAGING),
     grant(3, REPORT.replace('msa_', 'prn_'), 'read', PROD),
@@ -295,6 +298,7 @@ export const Populated: Story = {
       await expect(origin.title).toBe(origin.textContent);
       await expect(origin.title.length).toBeGreaterThan(0);
     }
+    await expect(origins.map((origin) => origin.textContent)).toContain(`manual: Dana (${GRANTER})`);
   },
 };
 

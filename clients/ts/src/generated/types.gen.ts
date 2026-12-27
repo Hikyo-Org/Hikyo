@@ -1601,6 +1601,14 @@ export type Error = {
          *
          */
         findings?: Array<ScanFinding>;
+        /**
+         * Present only on a `copyValues` refusal or fault that came after
+         * at least one destination had committed: those values are live,
+         * with the Surface-1 findings they produced. Never on
+         * `unauthenticated`. Names keys and environments, never values.
+         *
+         */
+        partial_copy?: CopyValuesResult;
     };
 };
 
@@ -38432,6 +38440,15 @@ export type TestAdapterTargetErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */

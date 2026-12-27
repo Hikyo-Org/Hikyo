@@ -129,12 +129,17 @@ var SpecYAML []byte
 // own pending drafts. Revision 26 also adds the cancel of a preparing instance
 // configuration apply (#1786).
 // Revision 26 also adds the advisory verdict on a staged draft (#1799).
+// Revision 26 also declares the conflict an adapter connection test answers,
+// for an unreachable receiver and the refusals that already could (#1820).
 // Revision 26 also adds a remote's `connection_kind`.
+// Revision 26 also adds `partial_copy` on a copy that fails part-way (#1846).
 // Revision 26 also adds `abandon_cleanup` to the adapter and dynamic provider
 // credential revocations, which now refuse while cleanup still needs the
 // credential (#1039).
 // Revision 26 also flags deprecated keys on delivered, exported and listed
 // values (#1805).
+// Revision 26 also adds `delivery-target-report/2`, which admits the
+// `TrustDegraded` condition (#1676).
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

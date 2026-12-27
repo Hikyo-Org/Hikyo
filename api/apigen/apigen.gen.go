@@ -8108,6 +8108,12 @@ type Error struct {
 		// refusals of the same class are byte-identical.
 		Message string `json:"message"`
 
+		// PartialCopy Present only on a `copyValues` refusal or fault that came after
+		// at least one destination had committed: those values are live,
+		// with the Surface-1 findings they produced. Never on
+		// `unauthenticated`. Names keys and environments, never values.
+		PartialCopy *CopyValuesResult `json:"partial_copy,omitzero"`
+
 		// Widening A key folder move (member-access-rules ADR D9), or an environment
 		// rename, creation or deletion (revision 22), alone or in a definitions
 		// plan, that gives principals access through their member access
@@ -64115,6 +64121,20 @@ func (response TestAdapterTarget404JSONResponse) VisitTestAdapterTargetResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TestAdapterTarget409JSONResponse struct{ ConflictJSONResponse }
+
+func (response TestAdapterTarget409JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

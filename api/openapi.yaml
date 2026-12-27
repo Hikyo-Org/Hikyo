@@ -5231,11 +5231,15 @@ paths:
         A protected destination refuses the copy unless `confirm_protected`
         says so, by name.
 
-        Every destination is checked before any is written. Each destination
-        then commits on its own, so a request that fails part-way can leave
-        earlier destinations written. Repeating the request copies the
-        current source values to every named destination again, including
-        ones already written.
+        Every destination is checked before any is written. Each
+        destination then commits on its own, so a request that fails
+        part-way can leave earlier destinations written; the error then
+        lists them, with their secret-scanning findings, in
+        `error.partial_copy`. The list is absent on `unauthenticated` and
+        leaves out a destination whose commit outcome is unknown, so its
+        absence proves nothing. Repeating the request copies the current
+        source values to every named destination again, including ones
+        already written.
       x-hikyo-class: tenant
       x-hikyo-operation: value.copy-destination
       x-hikyo-formula: [reveal@environment, publish@environment]
@@ -15090,6 +15094,7 @@ paths:
         "200": {description: Connection result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterConnection"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapter-targets/{target}/adoptions:
@@ -20480,6 +20485,13 @@ components:
                 resubmission presents to override. Never the matched text.
               items:
                 $ref: "#/components/schemas/ScanFinding"
+            partial_copy:
+              $ref: "#/components/schemas/CopyValuesResult"
+              description: |
+                Present only on a `copyValues` refusal or fault that came after
+                at least one destination had committed: those values are live,
+                with the Surface-1 findings they produced. Never on
+                `unauthenticated`. Names keys and environments, never values.
 
     ScanFinding:
       type: object
@@ -20685,6 +20697,7 @@ components:
         - saml
         - webauthn
         - delivery-target-report/1
+        - delivery-target-report/2
         - desktop-app/1
 
     EstablishCredentialRequest:
@@ -24804,7 +24817,7 @@ components:
         lifecycle: {$ref: "#/components/schemas/DeliveryTargetLifecycle"}
         conditions:
           type: array
-          maxItems: 10
+          maxItems: 11
           items: {$ref: "#/components/schemas/DeliveryTargetCondition"}
         reporter: {$ref: "#/components/schemas/DeliveryTargetReporter"}
     DeliveryTargetTombstoneRequest:

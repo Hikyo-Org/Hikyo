@@ -151,9 +151,18 @@ contention on a ledger name or provider lease is a conflict (HTTP `409`), not a
 server error.
 
 `hikyo adapter show` includes every target's sync status, converged revision,
-failed names, and pending conflict artifacts. Its table view prints the pending
-`surface:name` pairs; JSON retains the full artifact id, generation,
-destination, entries, and creation time required for an exact adoption.
+failed names, and pending conflict artifacts. Its table view prints each pending
+artifact as `id(surface:name ...)`; JSON retains the generation, destination,
+entries and creation time as well. `adapter adopt` takes every name of one
+artifact, and `--artifact <id>` when several match; its refusal lists the
+pending artifacts.
+
+A connection test that gets no usable answer from an encrypted-webhook receiver
+is refused as `receiver unreachable or untrusted`, with one reason: the host name
+did not resolve, this server's network policy does not allow the address, the
+certificate is not trusted, the connection was refused, it did not answer in
+time, or it gave no valid answer. The receiver's certificate must chain to the
+server's system roots.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,
