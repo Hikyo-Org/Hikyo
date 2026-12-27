@@ -451,12 +451,7 @@ func decide(meta SecretMetadata, found bool, state adapter.LedgerState, adoption
 	// when its ownership tag landed but the response was lost. Owned authority
 	// alone cannot override evidence of an earlier Hikyo value version.
 	if current != "" && !ours && (written || meta.Tags[VersionTag] != "" || (tagged && state != adapter.Owned)) {
-		// The id is the provider's text, so only an id shaped like one is quoted.
-		id := current
-		if !versionIDShape.MatchString(id) {
-			id = "<unrecognised id>"
-		}
-		return writePlan{conflict: "AWSCURRENT version " + id + " was written outside Hikyo; tag the secret " + VersionTag + "=" + id + " to let Hikyo overwrite it"}
+		return writePlan{conflict: foreignVersionConflict(current)}
 	}
 	if adoptionPending && state == adapter.Owned && current != "" && !ours {
 		// Persist the approved predecessor even if an earlier interrupted
@@ -470,6 +465,16 @@ func decide(meta SecretMetadata, found bool, state adapter.LedgerState, adoption
 		plan.versionTag = meta.Tags[VersionTag] != token
 	}
 	return plan
+}
+
+// foreignVersionConflict tells the operator how to consent to overwriting a
+// version. The id is the provider's text, so only an id shaped like one is
+// quoted; otherwise the operator reads it from AWS.
+func foreignVersionConflict(id string) string {
+	if !versionIDShape.MatchString(id) {
+		return "AWSCURRENT was written outside Hikyo; read its version id with `aws secretsmanager list-secret-version-ids` and tag the secret " + VersionTag + " with it to let Hikyo overwrite it"
+	}
+	return "AWSCURRENT version " + id + " was written outside Hikyo; tag the secret " + VersionTag + "=" + id + " to let Hikyo overwrite it"
 }
 
 // versionIDShape bounds a secret version id to what AWS and its emulators issue.

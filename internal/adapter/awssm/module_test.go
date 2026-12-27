@@ -1038,6 +1038,9 @@ func TestErrorsNeverQuoteTheProviderAccountOrVersion(t *testing.T) {
 	if !versionIDShape.MatchString("console-edit") || versionIDShape.MatchString("CANARY body text") || versionIDShape.MatchString(strings.Repeat("a", 65)) {
 		t.Fatal("version id shape")
 	}
+	if got := foreignVersionConflict("CANARY body text"); strings.Contains(got, "CANARY") || !strings.Contains(got, "list-secret-version-ids") {
+		t.Fatalf("conflict = %q", got)
+	}
 	api := newFakeAPI()
 	api.account = "CANARY body text"
 	_, err := (&Module{API: api}).TestConnection(t.Context(), adapter.ConnectionRequest{

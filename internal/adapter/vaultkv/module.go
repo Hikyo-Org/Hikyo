@@ -159,6 +159,10 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 // target with no bound identity yet: there is nothing to differ from. A missing
 // mount keeps the provider's answer.
 func unboundMountError(err error) error {
+	// A login that answers 404 is a refused credential, not a missing mount.
+	if errors.Is(err, adapter.ErrProviderAuth) {
+		return fmt.Errorf("%w: %w: %s", adapter.ErrOperatorReview, adapter.ErrProviderAuth, err.Error())
+	}
 	var response *ResponseError
 	if errors.As(err, &response) {
 		return fmt.Errorf("%w: %s: %w", adapter.ErrOperatorReview, err.Error(), response)

@@ -954,3 +954,12 @@ func TestUnboundMountErrorKeepsTheProviderAnswer(t *testing.T) {
 		t.Fatalf("refusal = %v", got)
 	}
 }
+
+func TestUnboundMountErrorKeepsARefusedLogin(t *testing.T) {
+	login := errors.Join(adapter.ErrProviderAuth, &ResponseError{Status: 404})
+	missing := fmt.Errorf("%w: KV mount %q is not present: %w", adapter.ErrDestinationID, "secret", login)
+	got := adapter.ConnectionRefusal(adapter.VaultKVProvider, unboundMountError(missing))
+	if got.Error() != "connection test refused: the provider refused the credential" || !errors.Is(got, adapter.ErrOperatorReview) {
+		t.Fatalf("refusal = %v", got)
+	}
+}

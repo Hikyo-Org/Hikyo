@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -76,6 +78,15 @@ func TestSTSTransportFailureIsTheNetworkClass(t *testing.T) {
 	cancel()
 	_, err = client.ResolveIdentity(cancelled)
 	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); got.Error() != "receiver unreachable or untrusted" {
+		t.Fatalf("refusal = %v (from %v)", got, err)
+	}
+}
+
+// A credential failure that never reached the network is not an unreachable
+// receiver.
+func TestLocalCredentialFailureIsNotTheNetworkClass(t *testing.T) {
+	err := credentialError(&fs.PathError{Op: "open", Path: "/var/run/token", Err: syscall.ENOENT})
+	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); !errors.Is(got, adapter.ErrConnectionRefused) {
 		t.Fatalf("refusal = %v (from %v)", got, err)
 	}
 }

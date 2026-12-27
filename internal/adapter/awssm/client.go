@@ -25,6 +25,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -369,6 +370,20 @@ func retryAfter(header string, now time.Time) time.Time {
 	return now.Add(defaultThrottleWait)
 }
 
+// opaqueFailure hides an SDK failure's text. Only a failure on the network is
+// marked as a transport one: a missing token file is this node's own.
+func opaqueFailure(message string, cause error) error {
+	var (
+		send      *smithyhttp.RequestSendError
+		operation *net.OpError
+	)
+	if errors.As(cause, &send) || errors.As(cause, &operation) || errors.Is(cause, io.ErrUnexpectedEOF) ||
+		errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", message, adapter.SafeTransportError(cause))
+	}
+	return errors.New(message)
+}
+
 // credentialError keeps credential-source refusals (an STS or IMDS answer)
 // fatal while leaving transport failures retryable.
 func credentialError(err error) error {
@@ -388,7 +403,7 @@ func credentialError(err error) error {
 	if errors.Is(err, ErrWorkloadIdentityDisabled) {
 		return errors.Join(adapter.ErrProviderAuth, ErrWorkloadIdentityDisabled)
 	}
-	return fmt.Errorf("aws-secrets-manager: credentials could not be obtained: %w", adapter.SafeTransportError(err))
+	return opaqueFailure("aws-secrets-manager: credentials could not be obtained", err)
 }
 
 func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
@@ -401,7 +416,7 @@ func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
 		if errors.As(err, &api) {
 			return Identity{}, credentialError(err)
 		}
-		return Identity{}, fmt.Errorf("aws-secrets-manager: STS caller identity could not be resolved: %w", adapter.SafeTransportError(err))
+		return Identity{}, opaqueFailure("aws-secrets-manager: STS caller identity could not be resolved", err)
 	}
 	return Identity{Account: aws.ToString(out.Account), ARN: aws.ToString(out.Arn)}, nil
 }
