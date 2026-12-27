@@ -15,7 +15,7 @@ import (
 // check is textual order inside one function: one of these calls has to appear
 // above the first acquire. budget.go owns the primitives and is excluded.
 func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
-	authorizers := []string{"authorize", "authorizeKey", "authorizeAuditActor", "preflightAuthorize", "prepareTargetMutation", "Authorize"}
+	authorizers := []string{"authorize", "authorizeKey", "AuthorizeKey", "authorizeAuditActor", "preflightAuthorize", "prepareTargetMutation", "Authorize"}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
