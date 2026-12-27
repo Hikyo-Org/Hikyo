@@ -254,11 +254,9 @@ describe('Matrix declaration availability by definitions source', () => {
     expect(mocks.stage).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(view.container.textContent).toContain('draft');
-    const keep = [...view.container.querySelectorAll('button')].find((button) => button.textContent === 'Keep as config');
-    if (keep === undefined) throw new Error('Opening-value warning missing');
-    await act(async () => keep.click());
-    await settle();
-    expect(mocks.initialize).toHaveBeenLastCalledWith({ environment: 'env_a', key: 'NEW_KEY', value: 'first value', acknowledgements: ['keep-token'] });
+    // An opening value's warning never writes it again: it may be out of date.
+    expect(view.container.textContent).toContain('The value stays a draft');
+    expect([...view.container.querySelectorAll('button')].some((button) => button.textContent === 'Keep as config')).toBe(false);
     expect(mocks.stage).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
     await view.unmount();

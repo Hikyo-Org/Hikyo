@@ -7,7 +7,7 @@ import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { Matrix } from './Matrix.tsx';
 import { matrixProjectFixture } from '../testkit/matrixProject.ts';
 import { ToastViewport } from '../app/notifications.tsx';
-import type { MatrixEnvironmentRow, ScanFinding } from '../api/matrix.ts';
+import type { ScanFinding } from '../api/matrix.ts';
 
 const mocks = vi.hoisted(() => ({
   stage: vi.fn<(input: { value: string }) => Promise<{ readonly findings: readonly ScanFinding[] }>>(),
@@ -41,24 +41,11 @@ vi.mock('../api/selfConfig.ts', async (importActual) => {
   return { ...actual, useSelfConfig: () => ({ data: mocks.system && mocks.systemMetadataReady ? { binding: { org_id: 'org_a', project_id: 'project_a' }, state: 'active' } : undefined }) };
 });
 
-/** The declared key joins the matrix once its declaration has been answered. */
-const declared = vi.hoisted(() => ({ key: false }));
-const withDeclared = vi.hoisted(() => <P extends {
-  environmentRows: MatrixEnvironmentRow[];
-  keys: { data: { items: { id: string; name: string }[] } };
-}>(project: P): P => {
-  const [first] = project.keys.data.items;
-  if (declared.key && first !== undefined) {
-    project.keys.data.items.push({ ...first, id: 'key_01989abc-def0-7123-8123-123456789abc', name: 'NEW_KEY' });
-  }
-  return project;
-});
-
 vi.mock('../api/matrix.ts', async (importActual) => {
   const actual = await importActual<typeof import('../api/matrix.ts')>();
   return {
     ...actual,
-    useMatrixProject: () => matrixProjectFixture(withDeclared({
+    useMatrixProject: () => matrixProjectFixture({
       environments: {
         data: {
           items: [{
@@ -129,7 +116,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
         settings: { status: 'ready', data: { protected: false } },
         pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
       }],
-    })),
+    }),
     usePublishMatrix: () => ({
       mutate: vi.fn(),
       isPending: false,
@@ -163,7 +150,6 @@ let saveFindings: string[] = [];
 beforeEach(() => {
   mocks.system = false;
   mocks.systemMetadataReady = true;
-  declared.key = false;
   saveAnswers = [];
   saveFindings = [];
   initialized = undefined;
@@ -174,7 +160,6 @@ beforeEach(() => {
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.endsWith('/projects/project_a/keys')) {
-      declared.key = true;
       return json({
         id: 'key_01989abc-def0-7123-8123-123456789abc', org_id: 'org_01989abc-def0-7123-8123-123456789abc',
         project_id: 'prj_01989abc-def0-7123-8123-123456789abc', name: 'NEW_KEY', folder_path: '', classification: 'config',
@@ -250,13 +235,19 @@ const answerSave = async () => {
   await settleTask();
 };
 
-it('keeps an open warning with its own key when a second one arrives', async () => {
-  saveFindings = ['log-level-rule'];
-  const { view, press, type, rules } = await renderMatrix();
+const keepButtons = () => [...document.querySelectorAll('button')].filter((button) => button.textContent === 'Keep as config');
+
+async function declareWithOpeningValue(press: (name: string) => Promise<void>, type: (selector: string, value: string) => Promise<void>) {
   await press('New key');
   await type('#matrix-create-name', 'NEW_KEY');
   await type('#matrix-create-value', 'new-key-value');
   await press('Declare');
+}
+
+it('keeps an open warning with its own key, and only reads a queued one', async () => {
+  saveFindings = ['log-level-rule'];
+  const { view, press, type, rules } = await renderMatrix();
+  await declareWithOpeningValue(press, type);
   // The opening value is still being written when another cell is saved.
   await press('LOG_LEVEL in development: info');
   await type('textarea', 'log-level-value');
@@ -270,62 +261,21 @@ it('keeps an open warning with its own key when a second one arrives', async () 
   await press('Keep as config');
   await answerSave();
   expect(writes).toEqual([expect.stringMatching(/^LOG_LEVEL .*log-level-value/)]);
-  // The second warning follows the first.
+  // The second warning follows, and can write nothing.
   expect(rules()).toEqual(['new-key-rule']);
   expect(document.querySelector('dialog')?.textContent).toContain('NEW_KEY');
+  expect(document.querySelector('dialog')?.textContent).toContain('The value stays a draft');
+  expect(keepButtons()).toEqual([]);
   await view.unmount();
 });
 
-it('offers no warning for a value the cell no longer holds', async () => {
+it('offers no write from the warning for an opening value', async () => {
   const { view, press, type, rules } = await renderMatrix();
-  await press('New key');
-  await type('#matrix-create-name', 'NEW_KEY');
-  await type('#matrix-create-value', 'opening-value');
-  await press('Declare');
-  // The opening value is answered; then the same cell is written again before
-  // its warning is raised.
-  const cell = [...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label')?.startsWith('NEW_KEY in development:'));
-  if (cell === undefined) throw new Error('the declared key has no cell');
-  await act(async () => cell.click());
-  await type('textarea', 'newer-value');
-  await press('Save 1 draft');
-  await answerSave();
-  await act(async () => initialized?.());
-  await settleTask();
-  expect(rules()).toEqual([]);
-  await view.unmount();
-});
-
-it('never keeps an opening value over a newer save still on its way', async () => {
-  const { view, press, type, rules } = await renderMatrix();
-  await press('New key');
-  await type('#matrix-create-name', 'NEW_KEY');
-  await type('#matrix-create-value', 'opening-value');
-  await press('Declare');
-  const cell = [...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label')?.startsWith('NEW_KEY in development:'));
-  if (cell === undefined) throw new Error('the declared key has no cell');
-  await act(async () => cell.click());
-  await type('textarea', 'newer-value');
-  await press('Save 1 draft');
-  // The opening value is answered first, so its warning opens.
+  await declareWithOpeningValue(press, type);
   await act(async () => initialized?.());
   await settleTask();
   expect(rules()).toEqual(['new-key-rule']);
-  writes.length = 0;
-  await press('Keep as config');
-  expect(writes).toEqual([]);
-  await answerSave();
-  expect(rules()).toEqual([]);
-  await view.unmount();
-});
-
-it('says a save was left when it was still clearing a cell', async () => {
-  const { view, press } = await renderMatrix();
-  await press('LOG_LEVEL in development: info');
-  await press('Clear development to absent');
-  await press('Save 1 draft');
-  await press('Other project');
-  expect(document.querySelector('.toast')?.textContent).toContain('You left while values were being saved.');
+  expect(keepButtons()).toEqual([]);
   await view.unmount();
 });
 

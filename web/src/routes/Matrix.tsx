@@ -123,10 +123,8 @@ type ScanWarning = {
   readonly kind: 'initial' | 'edit';
   readonly keyId: string;
   readonly keyName: string;
-  readonly items: readonly WrittenItem[];
+  readonly items: readonly ScanWarnItem[];
 };
-
-type WrittenItem = ScanWarnItem & { readonly write: number };
 
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
@@ -184,19 +182,12 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const createKey = useCreateKey(ref);
   // Leaving the matrix abandons a running write, so its findings never arrive
   // (§6.2). Say so, with a way back and nothing that writes.
-  const saving = useRef(0);
-  const whileSaving = async <T,>(work: () => Promise<T>): Promise<T> => {
-    saving.current += 1;
-    try {
-      return await work();
-    } finally {
-      saving.current -= 1;
-    }
-  };
+  const saving = useRef(false);
+  saving.current = stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
   const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
   useEffect(
     () => () => {
-      if (saving.current > 0) {
+      if (saving.current) {
         notifyUpdate(
           'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.',
           matrixPath,
@@ -300,39 +291,21 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // replaced: its rows hold one key's values.
   const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
   const nextWarning = useRef(0);
-  // A warning holds the value one write sent; keeping it writes that value
-  // again. Once a newer write to the cell has landed the warning goes, and once
-  // one has been sent it can no longer be kept. Writes are ordered by when they
-  // were sent, not answered.
-  const nextWrite = useRef(0);
-  const sent = useRef(new Map<string, number>());
-  const landed = useRef(new Map<string, number>());
-  const cellOf = (environmentId: string, keyName: string) => `${environmentId}\u0000${keyName}`;
-  const sendingWrite = (environmentId: string, keyName: string): number => {
-    nextWrite.current += 1;
-    sent.current.set(cellOf(environmentId, keyName), nextWrite.current);
-    return nextWrite.current;
-  };
-  const wrote = (environmentId: string, keyName: string, write: number) => {
-    const cell = cellOf(environmentId, keyName);
-    landed.current.set(cell, Math.max(write, landed.current.get(cell) ?? 0));
-    setWarnings((open) =>
-      open.flatMap((warning) => {
-        if (warning.keyName !== keyName) return [warning];
-        const items = warning.items.filter((item) => item.environmentId !== environmentId || item.write >= write);
-        return items.length === 0 ? [] : [items.length === warning.items.length ? warning : { ...warning, items }];
-      }),
-    );
-  };
-  const raiseWarning = ({ items, ...raised }: Omit<ScanWarning, 'id' | 'items'> & { readonly items: readonly WrittenItem[] }) => {
-    const current = items.filter((item) => (landed.current.get(cellOf(item.environmentId, raised.keyName)) ?? 0) <= item.write);
-    if (current.length === 0) return;
+  // Keeping a value as config writes it again, so only a warning shown at once
+  // for a value just saved offers that. A queued one, or one for an opening
+  // value, may be out of date and is read-only.
+  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
     nextWarning.current += 1;
     const id = nextWarning.current;
-    setWarnings((open) => [...open, { ...raised, items: current, id }]);
+    setWarnings((open) => {
+      const readOnly = raised.kind === 'initial' || open.length > 0;
+      const items = readOnly
+        ? raised.items.map((item) => ({ ...item, finding: { ...item.finding, acknowledgement: undefined } }))
+        : raised.items;
+      return [...open, { ...raised, items, id }];
+    });
   };
-  // A key that is secret now has no config value to keep.
-  const warn = warnings.find((warning) => keys.find((key) => key.id === warning.keyId)?.classification !== 'secret');
+  const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
@@ -985,7 +958,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
-    const warnItems: WrittenItem[] = [];
+    const warnItems: ScanWarnItem[] = [];
     const blocked: {
       readonly environmentId: string;
       readonly environmentName: string;
@@ -998,14 +971,12 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
         try {
-          const write = sendingWrite(environmentId, payload.name);
           const result = await initialize.mutateAsync({
             environment: environmentId,
             key: payload.name,
             value: normalizedValue,
           });
           stagedCount += 1;
-          wrote(environmentId, payload.name, write);
           // Surface-1 warn (#74) is a CONFIG-only affordance: it holds the
           // value's canonical bytes for the keep-as-config re-stage. A secret
           // never enters that path, so if a secret write ever returns findings
@@ -1013,7 +984,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           // finding is left to the server's own secret handling.
           if (payload.classification === 'config') {
             for (const finding of result.findings ?? []) {
-              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding, write });
+              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding });
             }
           }
         } catch (error) {
@@ -1701,9 +1672,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           onDiscard={async (discardEnvironmentId, versionId) => {
             setMutationError(null);
             try {
-              const write = sendingWrite(discardEnvironmentId, selectedKey.name);
               await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
-              wrote(discardEnvironmentId, selectedKey.name, write);
             } catch (error) {
               setMutationError({
                 owner: selection,
@@ -1723,7 +1692,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
             setMutationError(null);
             setSelection(null);
           }}
-          onApply={(changes) => whileSaving(async () => {
+          onApply={async (changes) => {
             setMutationError(null);
             // #451: preflight, never apply a change to a column that degraded
             // after it was queued. Reject the whole batch before any mutation so
@@ -1737,20 +1706,18 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
               );
             }
             let normalizedCount = 0;
-            const warnItems: WrittenItem[] = [];
+            const warnItems: ScanWarnItem[] = [];
             for (const change of changes) {
               try {
                 if (change.operation === 'set') {
                   // schema-model.md trims every value on every write path; no key is exempt (#1492).
                   const normalizedValue = normalizeMatrixDraftValue(change.value);
                   if (normalizedValue !== change.value) normalizedCount += 1;
-                  const write = sendingWrite(change.environmentId, selectedKey.name);
                   const staged = await stage.mutateAsync({
                     environment: change.environmentId,
                     key: selectedKey.name,
                     value: normalizedValue,
                   });
-                  wrote(change.environmentId, selectedKey.name, write);
                   // Surface-1 warn (#74): the save succeeded; any findings ride
                   // the response bound to the value that produced them (the
                   // canonical, post-normalization bytes the token dismisses).
@@ -1766,16 +1733,13 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       environmentName,
                       value: normalizedValue,
                       finding,
-                      write,
                     });
                   }
                 } else {
-                  const write = sendingWrite(change.environmentId, selectedKey.name);
                   await clear.mutateAsync({
                     environment: change.environmentId,
                     key: selectedKey.name,
                   });
-                  wrote(change.environmentId, selectedKey.name, write);
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
@@ -1796,7 +1760,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
             if (warnItems.length > 0) {
               raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
             }
-          })}
+          }}
           onCopy={(destinations, confirmProtected) => {
             setMutationError(null);
             copy.mutate(
@@ -1838,7 +1802,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
             setCreateError(null);
             setCreate(null);
           }}
-          onCreate={(payload) => whileSaving(() => declareKey(payload))}
+          onCreate={declareKey}
         />
       )}
 
@@ -1892,8 +1856,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
 
       {warn === undefined ? null : (
         <ScanWarnDialog
-          // The dialog copies its rows, so it starts over when one is withdrawn.
-          key={`${warn.id}:${String(warn.items.length)}`}
+          key={warn.id}
           keyName={warn.keyName}
           items={warn.items}
           // By id: a late dismissal must not close the warning queued behind.
@@ -1907,12 +1870,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                   setTightened(`Reclassified ${warn.keyName} as secret. ${TIGHTEN_ADVISORY}`);
                 }
           }
-          onDismiss={(item) => whileSaving(async () => {
+          onDismiss={async (item) => {
             const write = warn.kind === 'initial' ? initialize : stage;
-            const written = warn.items.find((other) => other.environmentId === item.environmentId && other.value === item.value)?.write ?? 0;
-            if ((sent.current.get(cellOf(item.environmentId, warn.keyName)) ?? 0) > written) {
-              throw new Error('a newer value was saved to this cell');
-            }
             const staged = await write.mutateAsync({
               environment: item.environmentId,
               key: warn.keyName,
@@ -1928,7 +1887,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
               value: item.value,
               finding,
             }));
-          })}
+          }}
         />
       )}
 
