@@ -675,7 +675,8 @@ paths:
         one environment and changes nothing about the account.
 
         The environment is RESOLVED AND AUTHORIZED under `read(E)`, `reveal(E)`
-        or `reveal-history(E)` before its reauthentication policy is looked at. An environment the caller cannot
+        or `reveal-history(E)` (a developer credential ceremony needs `read(E)`)
+        before its reauthentication policy is looked at. An environment the caller cannot
         reach answers exactly as a nonexistent one does — the uniform `401` this
         route gives every other refusal — so the policy-shaped `409` below is
         never an oracle for which environment ids exist or which are protected.
