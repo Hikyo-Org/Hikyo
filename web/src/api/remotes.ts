@@ -355,18 +355,23 @@ export function remoteRecoveryText(remote: Remote, state: RemoteState): string |
   }
 }
 
+/** isPairing includes protocols newer than this build knows. */
+export function isPairing(kind: string): boolean {
+  return kind.startsWith('pairing-');
+}
+
 // A remote's credential cannot be replaced in place, so both fixes remove the
 // entry and add it again.
 function rejectedCredentialText(remote: Remote): string {
   const mint = `mint a new connection credential on ${remote.name}, then remove this entry and add it again`;
   const proxy = 'check that no proxy terminates TLS in front of it';
   const repair = 'remove it and pair again: a new connection credential does not restore a pairing';
+  if (isPairing(remote.connection_kind)) {
+    return `The pinned credential was rejected, or the remote could not prove the pairing. First ${proxy}. If none does, ${repair}.`;
+  }
   switch (remote.connection_kind) {
     case 'static':
       return `The pinned credential was rejected. To fix it, ${mint}.`;
-    case 'pairing-v1':
-    case 'pairing-v2':
-      return `The pinned credential was rejected, or the remote could not prove the pairing. First ${proxy}. If none does, ${repair}.`;
     default:
       return `The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first ${proxy}. If none does, ${repair}. For any other remote, ${mint}.`;
   }
@@ -381,8 +386,10 @@ export function remoteKindText(kind: string): string {
       return 'Pairing v1, not post-quantum: pair again';
     case 'pairing-v2':
       return 'Pairing v2';
-    default:
+    case 'unknown':
       return 'Not recorded yet';
+    default:
+      return kind;
   }
 }
 

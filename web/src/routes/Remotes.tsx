@@ -11,6 +11,7 @@ import { isoDay } from '../api/identities.ts';
 import { useProjects } from '../api/settings.ts';
 import {
   duplicateIdentities,
+  isPairing,
   remoteKindText,
   remoteRecoveryText,
   remoteStateText,
@@ -297,7 +298,7 @@ export function RemoteCard({
           {/* A rejected credential is fixed on the PEER's own Connection
               credentials section: link straight to it rather than describe
               where it lives (AC#1). */}
-          {state === 'credential-rejected' && !isDemo && !remote.connection_kind.startsWith('pairing-') ? (
+          {state === 'credential-rejected' && !isDemo && !isPairing(remote.connection_kind) ? (
             <>
               {' '}
               <a href={`${origin}/remotes#connection-credentials`} target="_blank" rel="noreferrer">

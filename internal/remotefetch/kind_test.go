@@ -11,6 +11,7 @@ func TestCredentialKind(t *testing.T) {
 		"hik_1_ic_pasted":       KindStatic,
 		"hikyo-paired-v1:sample": KindPairingV1,
 		v2:                       KindPairingV2,
+		"hikyo-paired-v9:sample": KindUnknown,
 	} {
 		if got := CredentialKind(credential); got != want {
 			t.Errorf("CredentialKind(%.20q) = %q, want %q", credential, got, want)

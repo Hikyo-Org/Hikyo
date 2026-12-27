@@ -93,6 +93,11 @@ func CredentialKind(credential string) string {
 	case strings.HasPrefix(credential, pairedCredentialPrefixV2):
 		return KindPairingV2
 	}
+	// The client never sends a paired value as a bearer, so one of a form
+	// this build does not read is not a static credential.
+	if strings.HasPrefix(credential, "hikyo-paired-") {
+		return KindUnknown
+	}
 	return KindStatic
 }
 
