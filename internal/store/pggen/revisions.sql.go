@@ -279,6 +279,9 @@ type DeleteSnapshotEntriesForEnvironmentParams struct {
 	ChainEnvID     string
 }
 
+// snapshot_entries has no index that starts with the chain, so the entries are
+// found through their snapshots. It is the largest table an instance holds, and
+// on SQLite the scan would keep the only writer waiting.
 func (q *Queries) DeleteSnapshotEntriesForEnvironment(ctx context.Context, arg DeleteSnapshotEntriesForEnvironmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSnapshotEntriesForEnvironment, arg.ChainOrgID, arg.ChainProjectID, arg.ChainEnvID)
 	if err != nil {
@@ -1322,31 +1325,6 @@ func (q *Queries) ListSnapshotsPage(ctx context.Context, arg ListSnapshotsPagePa
 		return nil, err
 	}
 	return items, nil
-}
-
-const lockSnapshotsForEnvironment = `-- name: LockSnapshotsForEnvironment :exec
-SELECT id FROM snapshots
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3
-ORDER BY revision
-FOR UPDATE
-`
-
-type LockSnapshotsForEnvironmentParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-}
-
-// snapshot_entries has no index that starts with the chain, so the entries are
-// found through their snapshots. It is the largest table an instance holds, and
-// on SQLite the scan would keep the only writer waiting.
-// LockSnapshotsForEnvironment precedes the environment delete's first entry.
-// The retention sweep locks a snapshot and then its entries, in revision
-// order; the opposite order deadlocks the two. SQLite has one writer.
-func (q *Queries) LockSnapshotsForEnvironment(ctx context.Context, arg LockSnapshotsForEnvironmentParams) error {
-	_, err := q.db.Exec(ctx, lockSnapshotsForEnvironment, arg.ChainOrgID, arg.ChainProjectID, arg.ChainEnvID)
-	return err
 }
 
 const projectSnapshotBytes = `-- name: ProjectSnapshotBytes :one

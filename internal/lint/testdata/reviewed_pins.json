@@ -211,13 +211,13 @@
     }
   },
   "engine_queries": {
-    "LockSnapshotsForEnvironment": {
-      "authority": "The environment delete locks its own snapshot rows, confined to the proof-bound org, project and environment, in the retention sweep's revision order before it removes their entries; no payload is returned. SQLite has one writer and no row locks.",
+    "LockStorageForSnapshot": {
+      "authority": "The retention sweep, under scheduler authority, takes the storage row of the snapshot it is about to mark, in the order an environment delete takes it; no payload is returned. SQLite has one writer and no row locks.",
       "sql_hash": {
-        "postgres": "6120c5199acc8b1df8d048d725e94b1126fc8374ead7c42e2d36619ef6802780"
+        "postgres": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c"
       },
       "api_hash": {
-        "postgres": "e1125ce673638ef4f67a262d02e9d959458b60b563d81980c0752a20e27ab305"
+        "postgres": "e864dd3fbaba472c662b8907e08f1837e20f7754360f5ed76c6fda8770b6eb13"
       }
     },
     "AdmissionSerializedLock": {

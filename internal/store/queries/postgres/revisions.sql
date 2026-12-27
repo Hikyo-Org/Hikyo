@@ -213,16 +213,6 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
 -- snapshot_entries has no index that starts with the chain, so the entries are
 -- found through their snapshots. It is the largest table an instance holds, and
 -- on SQLite the scan would keep the only writer waiting.
--- LockSnapshotsForEnvironment precedes the environment delete's first entry.
--- The retention sweep locks a snapshot and then its entries, in revision
--- order; the opposite order deadlocks the two. SQLite has one writer.
--- name: LockSnapshotsForEnvironment :exec
-SELECT id FROM snapshots
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
-  AND environment_id = sqlc.arg(chain_env_id)
-ORDER BY revision
-FOR UPDATE;
-
 -- name: DeleteSnapshotEntriesForEnvironment :execrows
 DELETE FROM snapshot_entries
 WHERE snapshot_entries.org_id = sqlc.arg(chain_org_id) AND snapshot_entries.project_id = sqlc.arg(chain_project_id)

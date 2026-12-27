@@ -1616,9 +1616,11 @@ func (r pgSnapshots) DeleteEnvironment(ctx context.Context, p authz.Proof) error
 	if err != nil {
 		return err
 	}
-	// Snapshots first, the retention sweep's order.
-	if err := r.q.LockSnapshotsForEnvironment(ctx, pggen.LockSnapshotsForEnvironmentParams{
-		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
+	// The project's storage row first, as the retention sweep takes it before a
+	// snapshot. The delete's triggers need it anyway; taken after the entries,
+	// the two deadlock. This read is how a transaction takes that row.
+	if _, err := r.q.ProjectSnapshotBytes(ctx, pggen.ProjectSnapshotBytesParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project),
 	}); err != nil {
 		return constraint(err)
 	}

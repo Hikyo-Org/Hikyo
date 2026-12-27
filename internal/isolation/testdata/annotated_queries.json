@@ -2861,6 +2861,13 @@
   },
   {
     "engine": "postgres",
+    "name": "LockStorageForSnapshot",
+    "annotation": "instance-scoped",
+    "hash": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c",
+    "reason": "The retention sweep's instance authority marks snapshots of any org; this takes only the storage row of the snapshot it marks and returns nothing."
+  },
+  {
+    "engine": "postgres",
     "name": "LockWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "01aa221ffe0db4d264c976689d7f6843e2e28fe42620bb635895122e07210c35"

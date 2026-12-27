@@ -865,8 +865,8 @@ func (r *Resolver) RuleLinesInProject(ctx context.Context, org, project string) 
 	return foldRuleLines(rows), nil
 }
 
-// PreferIndexes precedes the reads of drafts, values and approvals that
-// authorization makes before a write takes its project lock. PostgreSQL would
+// PreferIndexes precedes the reads of drafts, values and approvals that a write
+// makes before, or without, its project lock. PostgreSQL would
 // scan those tables whole while they are small, which locks them against other
 // orgs' writes (see store.PostgresTransaction.PreferIndexes).
 func (r *Resolver) PreferIndexes(ctx context.Context) error {

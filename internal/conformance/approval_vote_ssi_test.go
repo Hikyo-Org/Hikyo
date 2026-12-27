@@ -16,7 +16,8 @@ import (
 // Two orgs that vote at the same time touch no common row, so neither may make
 // the other retry. A vote allowed by a grant used to read approval_requests and
 // approval_votes whole while they were small, which under SERIALIZABLE locks
-// them against every other org (#2207).
+// them against every other org (#2207). The fix helps once the two orgs' rows
+// lie on separate index pages; tables of one index page still conflict.
 func TestOverlappingApprovalVotesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 	// PostgreSQL scans a small table whole. A table that small has one index
 	// page, which the two orgs would share, so the tables here are larger and
