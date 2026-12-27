@@ -55,6 +55,15 @@ running the command.
 Publication needs `publish` separately from `edit`, validates the complete
 resulting state and applies protection and change-approval policies.
 
+Saving never blocks on a value's rule, so work in progress stays in Hikyo. The
+answer to a save says whether publish would refuse the draft and why, without
+quoting the value: `values set` warns on stderr, the API returns it as
+`advisory` (API revision 26), and the matrix marks your invalid drafts in the
+cell and the publish sheet. Only you see the verdict on your draft. The answer to
+a save judges that key alone: it does not check key groups, and it leaves a
+value holding `${` unjudged, which the matrix and the drafts list then do. The MCP
+stage tool does not carry it; agents call `hikyo_validate_change`.
+
 ### Discard a draft
 
 A draft you no longer want, or one publish refuses, can be dropped before it is
@@ -277,7 +286,7 @@ The schema is closed: `values import` refuses undeclared keys. To onboard a
 apply it, then import the values.
 
 ```bash
-hikyo definitions scaffold --from .env > definitions-bundle.json
+hikyo definitions scaffold --from .env --output-file definitions-bundle.json
 ```
 
 `scaffold` is offline. It contacts no server, reads only the file you give it,

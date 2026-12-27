@@ -211,7 +211,8 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 const scaffoldTODO = "TODO: classify"
 
 // runDefinitionsScaffold turns a plaintext `.env` into an ADDITIVE definitions
-// bundle on stdout, offline. Every key is emitted as `config` with a
+// bundle on stdout or in --output-file, offline. Every key is emitted as
+// `config` with a
 // string-typed declaration and a `# TODO: classify` marker: scaffold never
 // contacted a server, so it cannot know classification and must not guess
 // (source-of-truth ADR § Onboarding under a closed schema). The output is
@@ -222,6 +223,8 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 	fs := flag.NewFlagSet("definitions scaffold", flag.ContinueOnError)
 	fs.SetOutput(ios.Stderr)
 	from := fs.String("from", "", "the .env file to scaffold a definitions bundle from")
+	// A shell redirect is not portable: Windows PowerShell 5.1 writes UTF-16.
+	outputFile := fs.String("output-file", "", "create this file with the bundle instead of printing it")
 	if err := fs.Parse(args); err != nil {
 		return &Error{Code: ExitUsage, Err: err}
 	}
@@ -229,7 +232,7 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		return failf(ExitUsage, "hikyo definitions scaffold takes no positional arguments, got: %s", strings.Join(fs.Args(), " "))
 	}
 	if *from == "" {
-		return failf(ExitUsage, "usage: hikyo definitions scaffold --from <.env>")
+		return failf(ExitUsage, "usage: hikyo definitions scaffold --from <.env> [--output-file PATH]")
 	}
 	raw, err := os.ReadFile(*from)
 	if err != nil {
@@ -265,8 +268,17 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 	if err != nil {
 		return failf(ExitInternal, "%v", err)
 	}
-	if _, err := ios.Stdout.Write(out); err != nil {
-		return err
+	if *outputFile == "" {
+		if _, err := ios.Stdout.Write(out); err != nil {
+			return err
+		}
+	} else {
+		// Not the disclosure sink: the bundle holds no values, and the sink's
+		// directory rules would refuse a group-writable checkout that a
+		// redirect accepted. Never overwritten, as `import` writes artifacts.
+		if err := writeFreshFile(*outputFile, out, 0o600); err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(ios.Stderr,
 		"scaffold: %d keys emitted as config — review and classify before apply (# %s)\n",
