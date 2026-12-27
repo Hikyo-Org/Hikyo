@@ -411,5 +411,5 @@ export function templateReferenceHint(
 ): string | null {
   if (classification === 'secret') return 'Secret values are never interpolated: ${…} is delivered literally.';
   if (!masked && !values.some((value) => value.includes('${'))) return null;
-  return 'Hikyo delivers ${…} literally. Only an environment with parameters substitutes its declared ${NAME} references.';
+  return 'Hikyo delivers ${…} literally, except where an environment with parameters substitutes its declared ${NAME} references.';
 }
