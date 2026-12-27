@@ -413,13 +413,13 @@ func pgIncidentItem(row pggen.IncidentItem) IncidentItem {
 	return out
 }
 
-// OpenIncidentsHolding lists the open incidents whose ledger already names the
-// object.
-func (r *Resolver) OpenIncidentsHolding(ctx context.Context, objectKind, objectID string) ([]string, error) {
+// OpenIncidentsHolding lists the open incidents of the object's org, or of the
+// instance, whose ledger already names the object.
+func (r *Resolver) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
 	if r.sq != nil {
-		return r.sq.ListOpenIncidentsHoldingObject(ctx, sqlitegen.ListOpenIncidentsHoldingObjectParams{ObjectKind: objectKind, ObjectID: objectID})
+		return r.sq.ListOpenIncidentsHoldingObject(ctx, sqlitegen.ListOpenIncidentsHoldingObjectParams{OrgID: string(org), ObjectKind: objectKind, ObjectID: objectID})
 	}
-	return r.pg.ListOpenIncidentsHoldingObject(ctx, pggen.ListOpenIncidentsHoldingObjectParams{ObjectKind: objectKind, ObjectID: objectID})
+	return r.pg.ListOpenIncidentsHoldingObject(ctx, pggen.ListOpenIncidentsHoldingObjectParams{OrgID: string(org), ObjectKind: objectKind, ObjectID: objectID})
 }
 
 // ReopenCleanupAbandonedItem returns an attested cleanup.abandoned item of an

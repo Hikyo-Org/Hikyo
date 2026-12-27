@@ -359,19 +359,20 @@ func (q *Queries) ListOpenIncidentItems(ctx context.Context, arg ListOpenInciden
 const listOpenIncidentsHoldingObject = `-- name: ListOpenIncidentsHoldingObject :many
 SELECT DISTINCT incidents.id FROM incidents
 JOIN incident_items ON incident_items.incident_id = incidents.id
-WHERE incidents.status = 'open' AND incident_items.object_kind = $1 AND incident_items.object_id = $2
+WHERE incidents.status = 'open' AND incidents.org_id IN ($1, '') AND incident_items.object_kind = $2 AND incident_items.object_id = $3
 ORDER BY incidents.id
 `
 
 type ListOpenIncidentsHoldingObjectParams struct {
+	OrgID      string
 	ObjectKind string
 	ObjectID   string
 }
 
-// hikyo:reason A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only incident ids are selected and none reach the caller.
+// hikyo:reason A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller.
 // hikyo:authn-resolution
 func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOpenIncidentsHoldingObjectParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listOpenIncidentsHoldingObject, arg.ObjectKind, arg.ObjectID)
+	rows, err := q.db.Query(ctx, listOpenIncidentsHoldingObject, arg.OrgID, arg.ObjectKind, arg.ObjectID)
 	if err != nil {
 		return nil, err
 	}

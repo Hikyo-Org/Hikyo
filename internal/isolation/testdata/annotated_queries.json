@@ -2490,8 +2490,8 @@
     "engine": "postgres",
     "name": "ListOpenIncidentsHoldingObject",
     "annotation": "authn-resolution",
-    "hash": "fbc9d8bf5667d120caea5702f527847102a259d4a00edd6829f937fa852054d9",
-    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only incident ids are selected and none reach the caller."
+    "hash": "f301b30b21b3ec01437b87fefd6640a39043ab85b277045479a6ff49b80ecebb",
+    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller."
   },
   {
     "engine": "postgres",
@@ -6773,8 +6773,8 @@
     "engine": "sqlite",
     "name": "ListOpenIncidentsHoldingObject",
     "annotation": "authn-resolution",
-    "hash": "fbc9d8bf5667d120caea5702f527847102a259d4a00edd6829f937fa852054d9",
-    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only incident ids are selected and none reach the caller."
+    "hash": "f301b30b21b3ec01437b87fefd6640a39043ab85b277045479a6ff49b80ecebb",
+    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller."
   },
   {
     "engine": "sqlite",

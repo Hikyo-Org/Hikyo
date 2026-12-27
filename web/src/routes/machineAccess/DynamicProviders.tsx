@@ -302,10 +302,8 @@ export function SetCredentialDialog({
 /**
  * RevokeCredentialDialog clears a provider's admin credential.
  *
- * It states the fail-closed consequence the ticket requires: existing leases are
- * NOT torn down, their roles stay minted at the provider, but the worker can
- * no longer renew, revoke or expire them until a replacement credential is set.
- * A lease revocation that needs the credential will strand until then.
+ * The server refuses while a lease or a rotation run still needs the credential
+ * to drop its database role; abandoning that cleanup is left to the CLI.
  */
 export function RevokeCredentialDialog({
   project,

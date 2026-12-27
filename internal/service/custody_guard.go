@@ -28,7 +28,7 @@ func (e cleanupPending) Unwrap() error      { return ErrCleanupPending }
 // revocation's audit event is the record.
 // An object abandoned again reopens its attested item.
 func recordCleanupAbandoned(ctx context.Context, az *authz.TxAuthorizer, by domain.PrincipalID, kind, objectID string, scope domain.Scope, now time.Time) error {
-	incidents, err := az.OpenIncidentsHolding(ctx, kind, objectID)
+	incidents, err := az.OpenIncidentsHolding(ctx, scope.Org, kind, objectID)
 	if err != nil {
 		return err
 	}
