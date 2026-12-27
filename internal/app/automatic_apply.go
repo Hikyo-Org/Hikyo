@@ -101,7 +101,9 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 			}
 			if _, err := host.Migrate(ctx, candidate, journal.Runtime); err != nil {
 				// Before the schema write began, running the upgrade again works.
-				state, readErr := database.Control(context.WithoutCancel(ctx))
+				inspect, stopInspect := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
+				defer stopInspect()
+				state, readErr := database.Control(inspect)
 				// An unreadable database may have been written, but a rerun may also succeed.
 				if readErr != nil && !errors.Is(readErr, upgrade.ErrAbsent) {
 					return fmt.Errorf("migration failed and the database could not be read, so it may be partly upgraded. Do not start the previous release. "+
