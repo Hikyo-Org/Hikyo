@@ -117,6 +117,14 @@ type DisplayRow =
    */
   | { readonly kind: 'key'; readonly key: MatrixKey; readonly alt: boolean };
 
+type ScanWarning = {
+  readonly id: number;
+  readonly kind: 'initial' | 'edit';
+  readonly keyId: string;
+  readonly keyName: string;
+  readonly items: readonly ScanWarnItem[];
+};
+
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
  *
@@ -126,10 +134,16 @@ type DisplayRow =
  * cross-environment comparison survive here. Lineage is one gesture away in
  * the cell modal as the API's actor, timestamp, and revision facts.
  */
-export function Matrix({
-  historyOpen = false,
-  keyDetailOpen = false,
-}: { historyOpen?: boolean; keyDetailOpen?: boolean } = {}) {
+export function Matrix(props: MatrixProps) {
+  const params = useParams();
+  // One mount per project: no dialog, editor or pending write of one project
+  // can act on another (its queries and mutations keep the project they had).
+  return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
+}
+
+type MatrixProps = { historyOpen?: boolean; keyDetailOpen?: boolean };
+
+function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixProps) {
   const params = useParams();
   // Inside a workspace, every link to another of the workspace's own surfaces
   // must carry the `?remote=` marker or it silently drops back to this
@@ -254,12 +268,16 @@ export function Matrix({
     readonly findings: readonly RefusalFinding[];
     readonly onOverride: ((tokens: readonly string[]) => Promise<void>) | null;
   } | null>(null);
-  const [warn, setWarn] = useState<{
-    readonly kind: 'initial' | 'edit';
-    readonly keyId: string;
-    readonly keyName: string;
-    readonly items: readonly ScanWarnItem[];
-  } | null>(null);
+  // Surface-1 warnings, first raised first shown. An open one is never
+  // replaced: its rows hold one key's values.
+  const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
+  const nextWarning = useRef(0);
+  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
+    nextWarning.current += 1;
+    const id = nextWarning.current;
+    setWarnings((open) => [...open, { ...raised, id }]);
+  };
+  const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
@@ -1002,7 +1020,7 @@ export function Matrix({
           : null,
       });
     } else if (warnItems.length > 0) {
-      setWarn({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
+      raiseWarning({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
     }
   };
 
@@ -1712,7 +1730,7 @@ export function Matrix({
             );
             setSelection(null);
             if (warnItems.length > 0) {
-              setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+              raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
             }
           }}
           onCopy={(destinations, confirmProtected) => {
@@ -1807,11 +1825,13 @@ export function Matrix({
         />
       )}
 
-      {warn === null ? null : (
+      {warn === undefined ? null : (
         <ScanWarnDialog
+          key={warn.id}
           keyName={warn.keyName}
           items={warn.items}
-          onClose={() => setWarn(null)}
+          // By id: a late dismissal must not close the warning queued behind.
+          onClose={() => setWarnings((open) => open.filter((other) => other.id !== warn.id))}
           onReclassify={
             declarationsLocked
               ? undefined
