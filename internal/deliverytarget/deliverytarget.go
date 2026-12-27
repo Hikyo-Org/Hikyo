@@ -95,6 +95,11 @@ var vocabularyV1 = map[string][]string{
 	"Unreconciled":     {"NamespaceNotBound"},
 }
 
+// MaxConditions bounds one report. The contract froze it at vocabulary 1's
+// size in v1.1.0. Vocabulary 2 fits: the operator reports only with an acquired
+// credential, and acquiring one clears Designation.
+const MaxConditions = 10
+
 // vocabularyV2 adds TrustDegraded to vocabulary 1.
 var vocabularyV2 = func() map[string][]string {
 	v := maps.Clone(vocabularyV1)
@@ -293,8 +298,8 @@ func CheckShape(r Report) error {
 		return fmt.Errorf("%w: reporter.integration is not a known integration", ErrShape)
 	case !IsSemVer(r.ReporterVersion):
 		return fmt.Errorf("%w: reporter.version is not a SemVer 2.0 version", ErrShape)
-	case len(r.Conditions) > len(vocabularies[Vocabulary]):
-		return fmt.Errorf("%w: conditions carries more entries than any vocabulary defines", ErrShape)
+	case len(r.Conditions) > MaxConditions:
+		return fmt.Errorf("%w: conditions carries more than %d entries", ErrShape, MaxConditions)
 	}
 	for i, c := range r.Conditions {
 		if c.ObservedGeneration < 0 || c.ObservedGeneration > r.Generation {
