@@ -84,3 +84,19 @@ export const Refused: Story = {
     await expect(await canvas.findByText('The report needs manage-members and audit-read on this project.')).toBeVisible();
   },
 };
+
+// Two members carry the typed display name: the server refuses and names both.
+const AMBIGUOUS = 'more than one member has that display name; name one by id: prn_123e4567-e89b-12d3-a456-426614174101, prn_123e4567-e89b-12d3-a456-426614174102';
+export const SharedName: Story = {
+  parameters: {
+    app: {
+      path: `${PATH}?member=alex`,
+      routePath: ROUTE,
+      responses: [{ url: REPORT_URL, status: 409, body: { error: { code: 'conflict', message: 'refused', detail: AMBIGUOUS } } }],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(`That name does not identify one member. (${AMBIGUOUS})`);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  },
+};
