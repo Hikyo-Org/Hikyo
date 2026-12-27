@@ -51,6 +51,17 @@ func TestNoNewTrustEntryAnswersToTheManualPlaceholder(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is a placeholder") {
 		t.Fatalf("an entry named like the placeholder would make an unfinished hint runnable: %v", err)
 	}
+	// One an older build wrote stays loadable and removable, but not selectable.
+	legacy := TrustEntry{Name: manualValue, Origin: "https://h.example", TLSMode: TLSModeSystemCA}
+	if err := store.write(map[string]TrustEntry{manualValue: legacy}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Lookup(manualValue); err == nil || !strings.Contains(err.Error(), "is a placeholder") {
+		t.Fatalf("legacy entry selected by the placeholder: %v", err)
+	}
+	if err := store.Delete(manualValue); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The refusal for a prompt without a terminal must not send the reader to the

@@ -282,6 +282,11 @@ func validateCredentialTransport(entry TrustEntry) error {
 // silent trust-on-first-use. A reference that is an instance URL selects the
 // one existing entry whose origin equals it; it never creates or re-pins one.
 func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
+	// An entry an older build stored under the placeholder is never selected by
+	// it, so a pasted unfinished hint stops here. Delete still removes it.
+	if name == manualValue {
+		return TrustEntry{}, failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
+	}
 	entries, err := s.Load()
 	if err != nil {
 		return TrustEntry{}, err
