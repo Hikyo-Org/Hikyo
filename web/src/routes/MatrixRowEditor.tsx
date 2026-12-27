@@ -466,7 +466,7 @@ export function MatrixRowEditor({
                           {...control}
                           className={valueClassFor(editAll ? anySecret : isSecret(row.cell, keyRecord))}
                           rows={2}
-                          readOnly={!canEdit(rowEnvironmentId)}
+                          readOnly={!canEdit(rowEnvironmentId) || busy}
                           autoComplete="off"
                           value={
                             edit?.op === 'set'

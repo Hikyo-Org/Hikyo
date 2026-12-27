@@ -253,6 +253,9 @@ export function MatrixPublishSheet({
                   {`Publish blocked: ${blockedKeys
                     .map((keyName) => `${keyName} in ${environment.name}`)
                     .join('; ')}. This environment has violations or missing required keys.`}
+                  {[...new Set(entries.flatMap((entry) => entry.blockedByLinkedKey ?? []))].map((keyName) => (
+                    <p key={keyName}>{`${keyName} is linked and someone else is editing it.`}</p>
+                  ))}
                   {demo ? (
                     <p className="hint-wrap">
                       {`The demo leaves ${blockedKeys.join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}

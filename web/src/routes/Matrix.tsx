@@ -68,6 +68,7 @@ import {
   computeIndexedMatrixProblems,
   groupProblemCounts,
   indexMatrixProblems,
+  linkedKeyHeldByOthers,
   isSecret,
   keysForMatrixFilter,
   normalizeMatrixDraftValue,
@@ -572,8 +573,7 @@ export function Matrix({
           const groupId = keys.find((key) => key.id === signal.key_id)?.group_id ?? '';
           const group = groupId === '' ? undefined : keyGroups.find((candidate) => candidate.id === groupId);
           // The server refuses to split a linked group between two owners.
-          const theirs = group === undefined ? undefined : row.signals.data?.cells.find((cell) =>
-            cell.pending_by_others && keys.find((key) => key.id === cell.key_id)?.group_id === group.id);
+          const theirs = group === undefined ? undefined : linkedKeyHeldByOthers(row.signals.data?.cells ?? [], keys, group.id);
           rows.push({
             ...(theirs === undefined ? {} : { blockedByLinkedKey: theirs.name }),
             versionId: signal.pending.versionId,
@@ -1049,7 +1049,8 @@ export function Matrix({
             // is an accessibility error, not a promise.
             aria-controls={publishOpen ? 'matrix-publish' : undefined}
             onClick={() => {
-              discard.reset();
+              // Resetting a running discard would drop its success handler.
+              if (!discard.isPending) discard.reset();
               setPublishOpen((open) => !open);
             }}
           >
@@ -1129,7 +1130,6 @@ export function Matrix({
               onSuccess: () => {
                 clearValidation(entry.keyId, environmentId);
                 setNotice(`Draft discarded for ${entry.name}.`);
-                if (pendingCount === 1) setPublishOpen(false);
               },
             });
           }}

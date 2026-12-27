@@ -189,6 +189,42 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
     return { container, onApply, onCopy, unmount };
   }
 
+  it('keeps what was typed over a draft when the server refuses to discard it', async () => {
+    const onDiscard = vi.fn(async () => {
+      throw new Error('refused');
+    });
+    const [source] = degradedRows;
+    if (source === undefined) throw new Error('no source row');
+    const view = await renderForm(
+      <MemoryRouter>
+        <MatrixRowEditor
+          refData={{ org: 'org-a', project: 'project-a' }}
+          keyRecord={keyRecord}
+          environmentId={environmentId}
+          rows={[{ ...source, signal: { key_id: keyRecord.id, name: keyRecord.name, classification: 'config', pending_by_others: false, pending: { versionId: 'pcv_a', operation: 'unset' } } }]}
+          busy={false}
+          mutationError={null}
+          onClose={vi.fn()}
+          onApply={vi.fn()}
+          onCopy={vi.fn()}
+          onDiscard={onDiscard}
+        />
+      </MemoryRouter>,
+      { client: new QueryClient({ defaultOptions: { queries: { enabled: false } } }) },
+    );
+    const textarea = view.container.querySelector('textarea');
+    if (textarea === null) throw new Error('no value field');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, 'typed');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const button = [...view.container.querySelectorAll('button')].find((candidate) => candidate.textContent?.startsWith('Discard'));
+    await act(async () => button?.click());
+    expect(onDiscard).toHaveBeenCalledWith(environmentId, 'pcv_a');
+    expect(textarea.value).toBe('typed');
+    await view.unmount();
+  });
+
   it('excludes a degraded column from bulk edit and copy destinations', async () => {
     const view = await renderWith(degradedRows);
 

@@ -92,6 +92,7 @@ it('lists every blocker, invalid drafts included, and offers to discard each dra
   try {
     expect(view.container.querySelector('[role="alert"]')?.textContent)
       .toContain('Publish blocked: DB_URL in preview; PORT in preview; WORKERS in preview; THREADS in preview.');
+    expect(view.container.textContent).toContain('THREADS is linked and someone else is editing it.');
     view.container.querySelector<HTMLButtonElement>('[aria-label="Discard your draft of WORKERS in preview"]')?.click();
     expect(onDiscard).toHaveBeenCalledWith('env_a', expect.objectContaining({ versionId: 'pcv_b' }));
   } finally {
