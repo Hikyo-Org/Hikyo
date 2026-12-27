@@ -464,7 +464,7 @@ func TestNoEmbeddedUIStillServesTheAPI(t *testing.T) {
 		!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("browser at /: status = %d, body:\n%s", resp.StatusCode, body)
 	}
-	for _, c := range []struct{ path, accept string }{{"/", "application/json"}, {"/", "*/*"}, {"/login", htmlAccept}} {
+	for _, c := range []struct{ path, accept string }{{"/", "application/json"}, {"/", "*/*"}, {"/", "text/html;q=0, text/*;q=1"}, {"/login", htmlAccept}} {
 		if resp, body := get(t, srv, http.MethodGet, c.path, c.accept); resp.StatusCode != http.StatusNotFound || strings.Contains(body, "<html") {
 			t.Fatalf("%s (%s): status = %d, body:\n%s", c.path, c.accept, resp.StatusCode, body)
 		}
