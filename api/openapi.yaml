@@ -20697,6 +20697,7 @@ components:
         - saml
         - webauthn
         - delivery-target-report/1
+        - delivery-target-report/2
         - desktop-app/1
 
     EstablishCredentialRequest:
@@ -24816,7 +24817,7 @@ components:
         lifecycle: {$ref: "#/components/schemas/DeliveryTargetLifecycle"}
         conditions:
           type: array
-          maxItems: 10
+          maxItems: 11
           items: {$ref: "#/components/schemas/DeliveryTargetCondition"}
         reporter: {$ref: "#/components/schemas/DeliveryTargetReporter"}
     DeliveryTargetTombstoneRequest:

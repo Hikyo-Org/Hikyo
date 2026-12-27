@@ -1555,7 +1555,7 @@ func runWhoami(ctx context.Context, ios IO, args []string) error {
 	return Render(ios.Stdout, f, Table{
 		Columns: []string{"PRINCIPAL", "KIND", "ARTIFACT", "METHOD", "FACTORS", "IDLE EXPIRY"},
 		Rows: [][]string{{
-			who.Principal.Id, string(who.Principal.Kind), who.Session.Artifact,
+			idWithName(who.Principal.Id, who.Principal.DisplayName), string(who.Principal.Kind), who.Session.Artifact,
 			who.Session.Assurance.Method, strings.Join(who.Session.Assurance.Factors, ","),
 			who.Session.IdleExpiresAt.Format("2006-01-02 15:04 MST"),
 		}},

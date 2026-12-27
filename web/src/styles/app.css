@@ -5953,6 +5953,13 @@ label.chk:has(input:disabled) {
   color: var(--tx);
 }
 
+/* A grant origin carries a name and a whole id: it wraps inside a phone dialog. */
+.capability .badge.mono {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 /* A row of capability tags (CapabilityTag), wherever capabilities are listed
    together: a policy's capabilities column, a request's capabilities, a
    grant's capability. */

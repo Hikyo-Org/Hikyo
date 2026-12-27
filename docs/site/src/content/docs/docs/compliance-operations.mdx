@@ -124,7 +124,10 @@ They are instance events with the same access requirements as the rest of that
 trail; tenant audit views do not include them.
 
 - A summary covers a 60-second datastore-time window and appears shortly after
-  the window closes, not instantly.
+  the window closes, not instantly. If the database clock steps back behind a
+  pending window, the window keeps its counts and moves to the current minute, so
+  its summary can hold refusals from before the step, under times earlier than
+  the clock showed when they happened.
 - Each window yields at most five summaries, one per stage: `artifact`,
   `credential-conflict`, `proof`, `csrf` and `admission`. Each carries the
   `count` of updates committed to the window, plus an `unsampled_count` for
