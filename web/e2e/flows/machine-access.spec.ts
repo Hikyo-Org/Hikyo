@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 
 import { expect, type Page } from '@playwright/test';
 import {
@@ -15,12 +16,12 @@ import {
   nextTotpCode,
   readSeed,
 } from '../fixtures/instance.ts';
+import { browserApi } from '../fixtures/api.ts';
 import { test } from '../fixtures/passkey.ts';
+import { rotationPostgresUnavailable, startRotationPostgres } from '../fixtures/rotation-postgres.ts';
 import { surfacesForFlow } from '../registry.ts';
 import { registerAwsAdapterFlows } from './aws-adapters.flows.ts';
-import { dynamicProvider } from '../../src/testkit/machineAccess.ts';
 import {
-  HALTED_ROTATION,
   HELD_ROTATION,
   deletedOwedRotation,
   haltedRotation,
@@ -29,7 +30,6 @@ import {
   owedRuns,
   rotationKeys,
   rotationList,
-  rotationRequestBody,
   ROTATION,
 } from '../../src/testkit/rotations.ts';
 
@@ -335,110 +335,132 @@ test.describe('machine access', () => {
   // above (no provider can mint here), but the publish ceremony is the real one:
   // the real reveal-window read, the real passkey assertion against the virtual
   // authenticator, so the act is only sent once the server has opened the window.
-  test('the Rotations tab takes each act, the publish ones only behind the ceremony over both keys', async () => {
-    const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    const keysPattern = '**/projects/*/keys*';
-    const rotationsPattern = '**/environments/*/rotations**';
-    const [active, held] = rotationList().items;
-    const halted = haltedRotation();
-    const sent: { method: string; path: string; body: unknown }[] = [];
-    await page.route(keysPattern, (route) => route.fulfill(json(rotationKeys)));
-    await page.route(rotationsPattern, (route) => {
-      const request = route.request();
-      const url = new URL(request.url());
-      if (request.method() === 'GET') {
-        if (url.pathname.endsWith('/runs')) return route.fulfill(json({ items: [] }));
-        return route.fulfill(json({ items: [active, held, halted] }));
-      }
-      const text = request.postData();
-      sent.push({ method: request.method(), path: `${url.pathname.replace(/^.*\/rotations/, '')}${url.search}`, body: rotationRequestBody(request.method(), url.pathname, text) });
-      if (url.pathname.endsWith('/resume')) return route.fulfill(json({ ...halted, state: 'active', generation: 2 }));
-      if (url.pathname.endsWith('/release-hold')) return route.fulfill(json({ ...held, restore_hold: false, generation: 1 }));
-      if (url.pathname.endsWith('/pause')) return route.fulfill(json({ ...active, state: 'paused', generation: 2 }));
-      if (request.method() === 'DELETE') {
-        return route.fulfill(json({ error: { code: 'conflict', message: 'Conflict', detail: 'the rotation has a run in flight; let it finish first' } }, 409));
-      }
-      if (request.method() === 'POST' && url.pathname.endsWith('/rotations')) return route.fulfill(json({ ...active, generation: 1 }, 201));
-      return route.fulfill(json({ error: { code: 'not_found', message: 'Not found' } }, 404));
-    });
-    // Create offers only a provider that can mint; a fresh project has none, so one is
-    // answered here too, and the page is reloaded so the tab reads it.
-    const providersPattern = '**/projects/*/dynamic-providers';
-    await page.route(providersPattern, (route) => route.fulfill(json({ items: [dynamicProvider] })));
+  // Real server, real PostgreSQL (#1556): no rotation route is stubbed. The
+  // database is this test's own and is removed however it ends.
+  test('the Rotations tab takes each act against the real server and a real database', async () => {
+    const unavailable = rotationPostgresUnavailable();
+    // Hosted CI must run it: there an unmet condition fails instead of skipping.
+    test.skip(unavailable !== undefined && process.env['CI'] === undefined, unavailable);
+    test.setTimeout(240_000);
+    const postgres = await startRotationPostgres();
     try {
+      const id = z.object({ id: z.string() });
+      const projects = `/api/v1/orgs/${seed.org}/projects`;
+      const { id: project } = await browserApi(page, 'POST', projects, id, { name: `rotation-${test.info().project.name}` });
+      const base = `${projects}/${project}`;
+      const environment = async (name: string, settings: { protected: boolean; reauth_window_seconds?: number }) => {
+        const made = await browserApi(page, 'POST', `${base}/environments`, id, { name });
+        await browserApi(page, 'PUT', `${base}/environments/${made.id}/settings`, z.unknown(), settings);
+        return made.id;
+      };
+      const open = await environment('rotating', { protected: false, reauth_window_seconds: 300 });
+      await environment('guarded', { protected: true });
+      for (const name of ['ROTATED_PASSWORD', 'ROTATED_USER']) {
+        await browserApi(page, 'POST', `${base}/keys`, id, { name, classification: 'secret', folder_path: '', declaration: { rule: { type: 'string' } } });
+      }
+      // The first attempts race the database's start.
+      await expect(async () => {
+        await browserApi(page, 'POST', `${base}/dynamic-providers`, z.unknown(), {
+          kind: 'postgres', origin: postgres.origin, grant_role: 'app_reader', credential: postgres.adminPassword,
+        });
+      }).toPass({ timeout: 90_000 });
+
+      await page.goto(`/orgs/${seed.org}/projects/${project}/machine-access`);
+      await page.getByRole('tab', { name: 'Rotations' }).click();
+      const done = page.locator('.rotations__done');
+      const ceremony = page.getByRole('dialog', { name: /^hand scheduled publishing to a rotation in · / });
+      const confirm = async () => {
+        await expect(ceremony.getByRole('list', { name: 'Keys this decision covers' })).toContainText('ROTATED_PASSWORD');
+        await expect(ceremony.getByRole('list', { name: 'Keys this decision covers' })).toContainText('ROTATED_USER');
+        await ceremony.getByRole('button', { name: 'Use a passkey' }).click();
+        await expect(ceremony).toBeHidden();
+      };
+      const create = page.getByRole('dialog', { name: /^Create rotation · / });
+      const submitCreate = async () => {
+        await page.getByRole('button', { name: 'Create rotation' }).click();
+        await create.getByLabel('Password key').selectOption({ label: 'ROTATED_PASSWORD' });
+        await create.getByLabel('Role name key').selectOption({ label: 'ROTATED_USER' });
+        await create.getByRole('button', { name: 'Create rotation' }).click();
+        await confirm();
+      };
+
+      // A protected environment is refused by the server, in its words.
+      await page.getByLabel('Environment').selectOption({ label: 'guarded' });
+      await submitCreate();
+      await expect(create.getByRole('alert')).toContainText('cannot target a protected environment');
+      await create.getByRole('button', { name: 'Cancel' }).click();
+
+      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      await submitCreate();
+      await expect(done).toContainText('you are its recorded authority principal');
+      const rotations = `${base}/environments/${open}/rotations`;
+      const listed = z.object({ items: z.array(z.object({ id: z.string(), generation: z.number() })) });
+      const current = async () => {
+        const [rotation] = (await browserApi(page, 'GET', rotations, listed)).items;
+        if (rotation === undefined) throw new Error('the rotation is not listed');
+        return rotation;
+      };
+      const { id: rotation } = await current();
+      const act = async (button: string, dialogName: string) => {
+        await page.getByRole('button', { name: `${button} ROTATED_PASSWORD` }).click();
+        const dialog = page.getByRole('dialog', { name: `${dialogName} · ROTATED_PASSWORD` });
+        await expect(dialog).toBeVisible();
+        return dialog;
+      };
+
+      await (await act('Pause', 'Pause rotation')).getByRole('button', { name: 'Pause' }).click();
+      await expect(done).toContainText(`Rotation ${rotation} paused.`);
+
+      // The window the create opened is still live, and the server accepts it for
+      // each later act: no second ceremony from here on.
+      await (await act('Resume', 'Resume rotation')).getByRole('button', { name: 'Resume' }).click();
+      await expect(done).toContainText(`Rotation ${rotation} resumed`);
+
+      // A restore hold has no product path short of a restore, so it is written to the store.
+      const db = new DatabaseSync(seed.dbPath);
+      try {
+        db.exec('PRAGMA busy_timeout = 5000');
+        expect(db.prepare('UPDATE rotations SET restore_hold = 1 WHERE id = ?').run(rotation).changes).toBe(1);
+      } finally {
+        db.close();
+      }
       await page.reload();
       await page.getByRole('tab', { name: 'Rotations' }).click();
-      const table = page.getByRole('table', { name: /credential rotations/ });
-      await expect(table.getByRole('row')).toHaveCount(4);
-
-      // Resume: the dialog names the halt, then the purpose-bound ceremony lists both keys.
-      await page.getByRole('button', { name: 'Resume ANALYTICS_PASSWORD' }).click();
-      const resume = page.getByRole('dialog', { name: 'Resume rotation · ANALYTICS_PASSWORD' });
-      await expect(resume).toContainText('halted (retries_exhausted)');
-      await resume.getByRole('button', { name: 'Resume' }).click();
-      const ceremony = page.getByRole('dialog', { name: /^hand scheduled publishing to a rotation in · / });
-      await expect(ceremony).toBeVisible();
-      await expect(ceremony).toContainText('standing publish authority over these keys for a scheduled rotation');
-      await expect(ceremony.getByRole('list', { name: 'Keys this decision covers' })).toContainText('ANALYTICS_PASSWORD');
-      await expect(ceremony.getByRole('list', { name: 'Keys this decision covers' })).toContainText('ANALYTICS_USER');
-      expect(sent).toEqual([]);
-      await ceremony.getByRole('button', { name: 'Use a passkey' }).click();
-      await expect(ceremony).toBeHidden();
-      await expect(page.locator('.rotations__done')).toContainText(`Rotation ${HALTED_ROTATION} resumed`);
-      expect(sent).toEqual([{ method: 'POST', path: `/${HALTED_ROTATION}/resume`, body: { expected_generation: 1n } }]);
-
-      // Release hold: the reconcile instruction comes first and gates the button. The
-      // real reveal-window now reads live, so the client skips a second prompt; that
-      // the server accepts that window is the Go service tests' to prove, not this stub's.
-      await page.getByRole('button', { name: 'Release hold REPORTING_PASSWORD' }).click();
-      const release = page.getByRole('dialog', { name: 'Release hold rotation · REPORTING_PASSWORD' });
-      await expect(release).toContainText("reconcile the rotation's grants and its provider credential, and read its runs");
-      await expect(release.getByRole('button', { name: 'Release hold' })).toBeDisabled();
+      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      const release = await act('Release hold', 'Release hold rotation');
       await release.getByRole('checkbox').check();
       await release.getByRole('button', { name: 'Release hold' }).click();
-      await expect(page.locator('.rotations__done')).toContainText('its schedule publishes again');
-      expect(sent.at(-1)).toEqual({ method: 'POST', path: `/${HELD_ROTATION}/release-hold`, body: { expected_generation: 1n } });
+      await expect(done).toContainText(`Rotation ${rotation} released`);
 
-      // Pause needs no ceremony and says the delivered credential stays valid.
-      await page.getByRole('button', { name: 'Pause DATABASE_PASSWORD' }).click();
-      const pause = page.getByRole('dialog', { name: 'Pause rotation · DATABASE_PASSWORD' });
-      await expect(pause).toContainText('stays valid until 2099-01-31T00:00:00Z; this revokes nothing');
-      await pause.getByRole('button', { name: 'Pause' }).click();
-      await expect(page.locator('.rotations__done')).toContainText(`Rotation ${ROTATION} paused.`);
-      expect(sent.at(-1)).toEqual({ method: 'POST', path: `/${ROTATION}/pause`, body: { expected_generation: 1n } });
+      await (await act('Run now', 'Run now rotation')).getByRole('button', { name: 'Run now' }).click();
+      await expect(done).toContainText(`A run of rotation ${rotation} was requested`);
+      await expect(ceremony).toBeHidden();
+      // The run stays in flight through its overlap, which is at least five minutes.
+      const runs = z.object({ items: z.array(z.object({ phase: z.string() })) });
+      await expect.poll(async () => (await browserApi(page, 'GET', `${rotations}/${rotation}/runs`, runs)).items[0]?.phase, { timeout: 90_000 })
+        .toMatch(/^(published|overlap)$/);
 
-      // Delete: a run in flight is refused by name, with the server's named reason, and the dialog stays.
-      await page.getByRole('button', { name: 'Delete DATABASE_PASSWORD' }).click();
-      const remove = page.getByRole('dialog', { name: 'Delete rotation · DATABASE_PASSWORD' });
+      // Stale generation: the rotation changes behind an open dialog.
+      await page.reload();
+      await page.getByRole('tab', { name: 'Rotations' }).click();
+      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      const stale = await act('Pause', 'Pause rotation');
+      await browserApi(page, 'POST', `${rotations}/${rotation}/pause`, z.unknown(), { expected_generation: (await current()).generation });
+      await stale.getByRole('button', { name: 'Pause' }).click();
+      await expect(stale.getByRole('alert')).toContainText('the rotation changed since it was read');
+      await stale.getByRole('button', { name: 'Cancel' }).click();
+
+      await page.reload();
+      await page.getByRole('tab', { name: 'Rotations' }).click();
+      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      const remove = await act('Delete', 'Delete rotation');
       await remove.getByRole('button', { name: 'Delete' }).click();
-      await expect(remove.getByRole('alert')).toContainText('the rotation has a run in flight; let it finish first');
-      expect(sent.at(-1)).toEqual({ method: 'DELETE', path: `/${ROTATION}?expected_generation=1&abandon=false`, body: undefined });
-      await remove.getByRole('button', { name: 'Cancel' }).click();
-      await expect(remove).toBeHidden();
-
-      // Create: both keys, the schedule in seconds; no credential is sent or shown.
-      await page.getByRole('button', { name: 'Create rotation' }).click();
-      const create = page.getByRole('dialog', { name: /^Create rotation · / });
-      // BILLING_* belong to no live rotation in this list; the server allows one live rotation per key.
-      await create.getByLabel('Password key').selectOption({ label: 'BILLING_PASSWORD' });
-      await create.getByLabel('Role name key').selectOption({ label: 'BILLING_USER' });
-      await create.getByRole('button', { name: 'Create rotation' }).click();
-      await expect(page.locator('.rotations__done')).toContainText('you are its recorded authority principal');
-      expect(sent.at(-1)).toEqual({
-        method: 'POST',
-        path: '',
-        body: {
-          provider_id: dynamicProvider.id,
-          key_id: rotationKeys.items[6]!.id,
-          username_key_id: rotationKeys.items[7]!.id,
-          interval_seconds: 86_400n,
-          revocation_delay_seconds: 3_600n,
-        },
-      });
+      await expect(remove.getByRole('alert')).toContainText('the rotation has a run in flight');
+      await remove.getByRole('checkbox').check();
+      await remove.getByRole('button', { name: 'Delete' }).click();
+      await expect(done).toContainText(`Rotation ${rotation} deleted.`);
     } finally {
-      await page.unroute(providersPattern);
-      await page.unroute(rotationsPattern);
-      await page.unroute(keysPattern);
+      await postgres.remove();
     }
   });
 

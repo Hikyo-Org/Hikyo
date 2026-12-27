@@ -1,0 +1,161 @@
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { z } from 'zod';
+
+/**
+ * The disposable PostgreSQL the real-server rotation flow mints roles in (#1556).
+ *
+ * The provider always dials with TLS verify-full, so global setup makes a CA and
+ * a server certificate and hands the flows server that CA and an egress
+ * exception; the flow starts the container and removes it. The container is
+ * driven through the Engine API socket, because CI runs the browser in a job
+ * container that mounts the socket and has no docker CLI. Linux only: Go reads
+ * SSL_CERT_FILE there and not on macOS.
+ */
+
+const SOCKET = '/var/run/docker.sock';
+const IMAGE = 'postgres:18-alpine';
+const DIR = fileURLToPath(new URL('../.auth/rotation-pg', import.meta.url));
+const NAME = 'hikyo-e2e-rotation-pg';
+/** Published only when the runner is not itself a container. */
+const HOST_PORT = 28_797;
+const SYSTEM_ROOTS = '/etc/ssl/certs/ca-certificates.crt';
+
+const zTarget = z.object({
+  origin: z.string(),
+  adminPassword: z.string(),
+  /** The job container's Docker network, or empty on a plain host. */
+  network: z.string(),
+});
+
+/** Why the real-server rotation flow cannot run here, or undefined. */
+export function rotationPostgresUnavailable(): string | undefined {
+  if (process.platform !== 'linux') return 'the server reads a test CA (SSL_CERT_FILE) only on Linux';
+  if (!existsSync(SOCKET)) return `no Docker socket at ${SOCKET}`;
+  return undefined;
+}
+
+type Reply = { status: number; body: string };
+
+function engine(method: string, path: string, body?: unknown): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const sent = request(
+      {
+        socketPath: SOCKET, method, path,
+        headers: payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
+      },
+      (answer) => {
+        const chunks: Buffer[] = [];
+        answer.on('data', (chunk: Buffer) => chunks.push(chunk));
+        answer.on('error', reject);
+        answer.on('end', () => resolve({ status: answer.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+      },
+    );
+    sent.on('error', reject);
+    sent.end(payload);
+  });
+}
+
+async function must(method: string, path: string, body?: unknown): Promise<string> {
+  const reply = await engine(method, path, body);
+  if (reply.status >= 300) throw new Error(`docker ${method} ${path} answered ${String(reply.status)}: ${reply.body.slice(0, 500)}`);
+  return reply.body;
+}
+
+/** The network of the container this process runs in, or empty on a plain host. */
+async function ownNetwork(): Promise<string> {
+  const reply = await engine('GET', `/containers/${encodeURIComponent(hostname())}/json`);
+  if (reply.status === 404) return '';
+  if (reply.status !== 200) throw new Error(`docker could not inspect this runner: ${String(reply.status)} ${reply.body.slice(0, 500)}`);
+  const networks = Object.keys(z.object({ NetworkSettings: z.object({ Networks: z.record(z.string(), z.unknown()) }) }).parse(JSON.parse(reply.body)).NetworkSettings.Networks);
+  const [network] = networks;
+  if (network === undefined) throw new Error('the runner container is on no Docker network');
+  return network;
+}
+
+function openssl(args: readonly string[]): void {
+  const done = spawnSync('openssl', args, { cwd: DIR, encoding: 'utf8' });
+  if (done.status !== 0) throw new Error(`openssl ${args[0] ?? ''} failed: ${done.stderr}`);
+}
+
+/**
+ * Makes the certificates and the egress exception, and returns the environment
+ * the flows server needs to reach the database. Empty where the flow cannot run.
+ */
+export async function prepareRotationPostgres(): Promise<NodeJS.ProcessEnv> {
+  if (rotationPostgresUnavailable() !== undefined) return {};
+  rmSync(DIR, { recursive: true, force: true });
+  mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const network = await ownNetwork();
+  const host = network === '' ? 'localhost' : NAME;
+  const port = network === '' ? HOST_PORT : 5432;
+  openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '1',
+    '-subj', '/CN=hikyo-e2e-rotation-ca', '-addext', 'basicConstraints=critical,CA:TRUE']);
+  openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'server.key', '-out', 'server.csr', '-subj', `/CN=${host}`]);
+  writeFileSync(join(DIR, 'server.ext'), `subjectAltName=DNS:${host}\n`);
+  openssl(['x509', '-req', '-in', 'server.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'server.crt', '-days', '1', '-extfile', 'server.ext']);
+  // SSL_CERT_FILE replaces the system bundle, so the bundle keeps the system roots.
+  const roots = existsSync(SYSTEM_ROOTS) ? readFileSync(SYSTEM_ROOTS, 'utf8') : '';
+  writeFileSync(join(DIR, 'roots.pem'), `${roots}\n${readFileSync(join(DIR, 'ca.crt'), 'utf8')}`);
+  const target = { origin: `postgres://hikyo_admin@${host}:${String(port)}/app`, adminPassword: randomBytes(18).toString('hex'), network };
+  const cidrs = network === '' ? ['127.0.0.0/8', '::1/128'] : ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'];
+  writeFileSync(join(DIR, 'egress.json'), JSON.stringify({ [target.origin]: cidrs }));
+  writeFileSync(join(DIR, 'target.json'), JSON.stringify(target), { mode: 0o600 });
+  return { SSL_CERT_FILE: join(DIR, 'roots.pem'), HIKYO_DYNAMIC_EGRESS_POLICY_FILE: join(DIR, 'egress.json') };
+}
+
+export type RotationPostgres = { origin: string; adminPassword: string; remove: () => Promise<void> };
+
+async function removeContainer(): Promise<void> {
+  const reply = await engine('DELETE', `/containers/${NAME}?force=true&v=true`);
+  if (reply.status !== 204 && reply.status !== 404) throw new Error(`removing ${NAME} answered ${String(reply.status)}: ${reply.body.slice(0, 500)}`);
+}
+
+/** Starts the database. The caller removes it, and retries its first connection. */
+export async function startRotationPostgres(): Promise<RotationPostgres> {
+  const target = zTarget.parse(JSON.parse(readFileSync(join(DIR, 'target.json'), 'utf8')));
+  const [image, tag] = IMAGE.split(':');
+  await must('POST', `/images/create?fromImage=${image ?? ''}&tag=${tag ?? ''}`);
+  await removeContainer();
+  const sql = [
+    'CREATE ROLE app_reader NOLOGIN;',
+    `CREATE ROLE hikyo_admin LOGIN CREATEROLE PASSWORD '${target.adminPassword}';`,
+    'GRANT app_reader TO hikyo_admin WITH ADMIN OPTION;',
+    'GRANT CONNECT ON DATABASE app TO hikyo_admin;',
+  ].join('\n');
+  const start = [
+    'set -e; mkdir -p /tls',
+    'printf %s "$TLS_CRT" > /tls/server.crt',
+    'printf %s "$TLS_KEY" > /tls/server.key',
+    'chown postgres /tls/server.crt /tls/server.key; chmod 600 /tls/server.key',
+    'printf %s "$INIT_SQL" > /docker-entrypoint-initdb.d/rotation.sql',
+    'exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key',
+  ].join('\n');
+  await must('POST', `/containers/create?name=${NAME}`, {
+    Image: IMAGE,
+    Entrypoint: ['sh', '-c'],
+    Cmd: [start],
+    Env: [
+      `POSTGRES_PASSWORD=${randomBytes(18).toString('hex')}`, 'POSTGRES_DB=app', `INIT_SQL=${sql}`,
+      `TLS_CRT=${readFileSync(join(DIR, 'server.crt'), 'utf8')}`, `TLS_KEY=${readFileSync(join(DIR, 'server.key'), 'utf8')}`,
+    ],
+    ExposedPorts: { '5432/tcp': {} },
+    HostConfig: target.network === ''
+      ? { PortBindings: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: String(HOST_PORT) }] } }
+      : { NetworkMode: target.network },
+  });
+  try {
+    await must('POST', `/containers/${NAME}/start`);
+  } catch (error) {
+    await removeContainer();
+    throw error;
+  }
+  return { origin: target.origin, adminPassword: target.adminPassword, remove: removeContainer };
+}
