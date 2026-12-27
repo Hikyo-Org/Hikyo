@@ -36,8 +36,7 @@ func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 			if got.Error() != "connection test refused: "+want || !errors.Is(got, ErrConnectionRefused) || !errors.Is(got, cause) {
 				t.Errorf("%s: refusal = %v, want %q", provider, got, want)
 			}
-			quoted := errors.Is(cause, ErrVersionFloor) || errors.Is(cause, ErrDestinationID)
-			if diagnosis, ok := ConnectionDiagnosis(got); !ok || (quoted && diagnosis != want) || (!quoted && diagnosis != cause.Error()) {
+			if diagnosis, ok := ConnectionDiagnosis(got); !ok || diagnosis != cause.Error() {
 				t.Errorf("%s: diagnosis = %q", provider, diagnosis)
 			}
 		}

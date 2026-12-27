@@ -86,7 +86,7 @@ func (m *Module) verifyAccount(ctx context.Context, destination adapter.Destinat
 	}
 	id, err := strconv.ParseInt(identity.Account, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("%w: account id %q is not numeric", adapter.ErrDestinationID, identity.Account)
+		return 0, fmt.Errorf("%w: account id is not numeric", adapter.ErrDestinationID)
 	}
 	if destination.NumericID != 0 && destination.NumericID != id {
 		return 0, fmt.Errorf("%w: configured %d, resolved %d", adapter.ErrDestinationID, destination.NumericID, id)
@@ -130,10 +130,10 @@ func verifyARN(arn, account, region string) error {
 		return fmt.Errorf("%w: provider returned an unrecognized secret ARN", adapter.ErrDestinationID)
 	}
 	if parts[4] != account {
-		return fmt.Errorf("%w: secret lives in account %s, configured %s", adapter.ErrDestinationID, parts[4], account)
+		return fmt.Errorf("%w: secret lives in another account than the configured %s", adapter.ErrDestinationID, account)
 	}
 	if region != "" && parts[3] != region {
-		return fmt.Errorf("%w: secret lives in region %s, configured %s", adapter.ErrDestinationID, parts[3], region)
+		return fmt.Errorf("%w: secret lives in another region than the configured %s", adapter.ErrDestinationID, region)
 	}
 	return nil
 }

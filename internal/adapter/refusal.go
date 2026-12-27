@@ -84,10 +84,6 @@ func ConnectionRefusal(provider Provider, cause error) error {
 func ConnectionDiagnosis(err error) (string, bool) {
 	var refused refusedError
 	if errors.As(err, &refused) {
-		// These two quote provider text; the fixed reason says the same.
-		if errors.Is(refused.cause, ErrVersionFloor) || errors.Is(refused.cause, ErrDestinationID) {
-			return refused.reason, true
-		}
 		return refused.cause.Error(), true
 	}
 	var unreachable unreachableError
