@@ -211,6 +211,9 @@ func (s *Approvals) CreatePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		if err := validatePolicyEnvironment(ctx, az, scope, input.EnvironmentID); err != nil {
 			return err
 		}

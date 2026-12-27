@@ -164,16 +164,20 @@ func TestRetentionSweepDoesNotDeadlockWithEnvironmentDelete(t *testing.T) {
 		// deleteFirst pauses the delete after its values are gone until the
 		// sweep waits for it.
 		deleteFirst bool
+		// collected is what the sweep collects, with one mark each.
+		collected int
 	}{
-		{name: "no current value", deleted: envA1, noValues: true},
-		{name: "sweep in a sibling environment", deleted: "env_a9", noValues: true},
+		{name: "no current value", deleted: envA1, noValues: true, collected: 2},
+		{name: "sweep in a sibling environment", deleted: "env_a9", noValues: true, collected: 4},
 		{name: "current values, delete first", deleted: envA1, deleteFirst: true},
 	} {
-		t.Run(tc.name, func(t *testing.T) { testSweepBesideEnvironmentDelete(t, tc.deleted, tc.noValues, tc.deleteFirst) })
+		t.Run(tc.name, func(t *testing.T) {
+			testSweepBesideEnvironmentDelete(t, tc.deleted, tc.noValues, tc.deleteFirst, tc.collected)
+		})
 	}
 }
 
-func testSweepBesideEnvironmentDelete(t *testing.T, gone domain.EnvID, noValues, deleteFirst bool) {
+func testSweepBesideEnvironmentDelete(t *testing.T, gone domain.EnvID, noValues, deleteFirst bool, want int) {
 	db := seededDB(t, openPostgres) // SQLite runs one writer at a time
 	identityFixtures(t, db)
 	seedDeliveryCatalogue(t, db)
@@ -267,8 +271,11 @@ func testSweepBesideEnvironmentDelete(t *testing.T, gone domain.EnvID, noValues,
 	before := queryInt(t, db, "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()")
 	collected, err := retention.Sweep(t.Context())
 	// A delete that goes first leaves the retried sweep nothing to collect.
-	if err != nil || !deleteFirst && marks == 0 {
-		t.Fatalf("sweep collected %d with %d marks, %v", collected, marks, err)
+	if err != nil || int(collected) != want || marks != want {
+		t.Errorf("sweep collected %d with %d marks, %v; want %d and %d", collected, marks, err, want, want)
+	}
+	if !deleteFirst && marks == 0 {
+		t.Fatal("the sweep marked nothing, so no delete ran beside it")
 	}
 	if err := <-deleted; err != nil {
 		t.Errorf("environment delete beside the sweep: %v", err)
