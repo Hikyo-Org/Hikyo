@@ -301,7 +301,9 @@ func (s *SelfConfig) Cancel(ctx context.Context, actor Actor, jobID string) (Sel
 		if err != nil {
 			return err
 		}
-		if job.Status == "aborted" {
+		// A restore or a host recovery also aborts committed jobs, so those
+		// answer the conflict below rather than passing as cancelled.
+		if job.Status == "aborted" && job.ErrorCode != "restored" && job.ErrorCode != "recovered" {
 			return nil
 		}
 		if job.Status != "preparing" {

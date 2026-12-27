@@ -153,6 +153,9 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 				if err := applyResult(ios, job, idempotency); err != nil {
 					return err
 				}
+				if job.Generation != prepared.Generation {
+					_, _ = fmt.Fprintln(ios.Stderr, "A later apply has changed the configuration since; the status below is current.")
+				}
 				return renderSelfConfig(ios, output, prepared)
 			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
@@ -231,11 +234,18 @@ func applyResult(ios IO, job *apigen.InstanceConfigJob, idempotency string) erro
 	case apigen.InstanceConfigJobStatePreparing:
 		return failf(ExitRefused, "the apply did not commit: it is still preparing; retry with --idempotency-key %s", idempotency)
 	case apigen.InstanceConfigJobStatePartial:
+		if job.DeploymentRestored != nil && *job.DeploymentRestored {
+			return failf(ExitRefused, "the apply committed, but its deployment was restored; publish and apply a repair")
+		}
 		_, _ = fmt.Fprintln(ios.Stderr, "The apply committed but is only partially applied; see -o json or the configuration page.")
 	case apigen.InstanceConfigJobStateFailed:
 		// The server says failed for these too, although the job may have
 		// committed before a later job, a restore or a recovery ended it.
-		if reason == "superseded" || reason == "restored" || reason == "recovered" {
+		// Only a committed, partly applied job is ever superseded.
+		if reason == "superseded" {
+			return failf(ExitRefused, "the apply committed but was only partly applied when a later apply replaced it: superseded; check instance-config status")
+		}
+		if reason == "restored" || reason == "recovered" {
 			return failf(ExitRefused, "the apply ended: %s; check instance-config status to see what is applied", reason)
 		}
 		if reason != "" {
