@@ -1,6 +1,7 @@
 import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
+import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
@@ -8,6 +9,8 @@ import { generatePath, Link, useParams } from 'react-router';
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
+import { projectsKey } from '../api/settings.ts';
+import { notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
 import {
@@ -272,7 +275,28 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // replaced: its rows hold one key's values.
   const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
   const nextWarning = useRef(0);
+  const queries = useQueryClient();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
+    // A save that outlives the matrix still tells the writer (§6.2): names and
+    // a link only, nothing that writes.
+    if (!mounted.current) {
+      const projects = queries.getQueryData<{ readonly items: readonly { id: string; name: string }[] }>(projectsKey(ref.org));
+      const project = projects?.items.find((item) => item.id === ref.project)?.name ?? ref.project;
+      notifyUpdate(
+        `${raised.keyName} in ${project}: the value you saved looks like a secret.`,
+        withRemote(generatePath(surfaceById('matrix').path, ref), remote),
+        () => undefined,
+        'Open matrix',
+      );
+      return;
+    }
     nextWarning.current += 1;
     const id = nextWarning.current;
     setWarnings((open) => [...open, { ...raised, id }]);

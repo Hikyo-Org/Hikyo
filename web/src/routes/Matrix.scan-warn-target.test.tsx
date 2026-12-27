@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { Matrix } from './Matrix.tsx';
 import { matrixProjectFixture } from '../testkit/matrixProject.ts';
+import { ToastViewport } from '../app/notifications.tsx';
 import type { ScanFinding } from '../api/matrix.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -190,6 +191,7 @@ async function renderMatrix() {
   const view = await renderForm(
     <MemoryRouter initialEntries={['/orgs/org_a/projects/project_a/matrix']}>
       <Away />
+      <ToastViewport />
       <Routes>
         <Route path="/orgs/:org/projects/:project/matrix" element={<Matrix />} />
       </Routes>
@@ -250,5 +252,10 @@ it('raises no warning in the project switched to while the save ran', async () =
   await act(async () => saved?.());
   await settleTask();
   expect(rules()).toEqual([]);
+  // The writer still hears of it, with a way back and nothing that writes.
+  const toast = document.querySelector('.toast');
+  expect(toast?.textContent).toContain('LOG_LEVEL in project_a: the value you saved looks like a secret.');
+  expect(toast?.textContent).not.toContain('log-level-value');
+  expect(toast?.querySelector('a')?.getAttribute('href')).toBe('/orgs/org_a/projects/project_a/matrix');
   await view.unmount();
 });
