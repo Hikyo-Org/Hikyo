@@ -116,6 +116,15 @@ WHERE org_id = ? AND project_id = ? AND environment_id = ?
 ORDER BY created_at DESC, id
 LIMIT 200;
 
+-- ListActiveAccessRequestsInOrg finds what one member still has requested or
+-- granted anywhere in the org, for their removal (#1832).
+-- name: ListActiveAccessRequestsInOrg :many
+SELECT id, project_id, environment_id, capabilities, state, expires_at
+FROM access_requests
+WHERE org_id = sqlc.arg(chain_org_id) AND requester_principal_id = sqlc.arg(requester)
+  AND state IN ('open', 'granted')
+ORDER BY id;
+
 -- GrantAccessRequest moves an OPEN request to granted with its absolute
 -- expiry. The state guard (always 'open', bound as a parameter so the
 -- predicate analyzer sees a column-OP-param shape) makes a racing decision

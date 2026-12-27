@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -115,6 +116,24 @@ func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("next steps lack %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestAdminHintOriginNeverGuessesInProduction(t *testing.T) {
+	cfg := &config.Config{ExternalOrigin: "http://localhost:8080"}
+	for _, tc := range []struct {
+		attested string
+		dev      bool
+		want     string
+	}{
+		{"https://hikyo.example", false, "https://hikyo.example"},
+		{"", false, "<instance-url>"},
+		{"", true, "http://localhost:8080"},
+	} {
+		cfg.Dev = tc.dev
+		if got := adminHintOrigin(tc.attested, cfg); got != tc.want {
+			t.Errorf("adminHintOrigin(%q, dev=%v) = %q, want %q", tc.attested, tc.dev, got, tc.want)
 		}
 	}
 }

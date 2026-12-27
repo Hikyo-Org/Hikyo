@@ -53,7 +53,7 @@ func TestRotationListNamesTheHaltReason(t *testing.T) {
 	}
 	out := stderr.String()
 	for _, want := range []string{
-		"HALTED: rotation rot_a is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume rot_a",
+		"HALTED: rotation rot_a is halted (retries_exhausted): the retry window ran out before a run could publish or extend the credential; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume rot_a" + cli.Flags{Instance: "local", Org: "org_70", Project: "prj_70", Env: "env_70"}.Targeting(),
 		"HALTED: rotation rot_b is halted (authority_lost): the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone;",
 		"HALTED: rotation rot_c is halted (gate_failed): a pre-publish gate refused: the environment became protected, a key changed or a draft appeared;",
 		"HALTED: rotation rot_d is halted (unknown): the server halted the rotation without a reason it can name;",

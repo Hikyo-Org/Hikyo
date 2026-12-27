@@ -371,7 +371,8 @@ values:                                            --env selects the environment
   hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
-  hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
+  hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
+      [--overwrite KEY,KEY]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
@@ -794,7 +795,7 @@ access:
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
-  hikyo access member remove --principal <id>
+  hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
   hikyo access invitation revoke <id> [--org O]
@@ -1360,7 +1361,7 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err := st.DeleteSession(session.Instance); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all to end delegations.\n", session.Origin)
+	_, _ = fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all%s to end delegations.\n", session.Origin, client.instanceFlag())
 	return nil
 }
 
@@ -1649,7 +1650,7 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if _, err := sink.WriteOnce("otpauth provisioning URI", start.OtpauthUri); err != nil {
 		return failf(ExitRefused, "disclosing the otpauth URI: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -1679,7 +1680,7 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	if err := persistRotatedSession(st, session, result); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up%s\n", client.instanceFlag())
 	return nil
 }
 
