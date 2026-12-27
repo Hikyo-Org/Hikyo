@@ -890,6 +890,16 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
    * findings' acknowledgement tokens, so the override cannot drift from the
    * first attempt.
    */
+  // A newly declared key has no draft until this writes one, so a draft already
+  // there was saved by hand meanwhile and is newer: leave it (#2361). Returns
+  // nothing when it was left. The read and the write are two requests.
+  const writeOpeningValue = async (input: Parameters<typeof initialize.mutateAsync>[0]) =>
+    (await currentDraftVersion(input.environment, input.key)) === undefined
+      ? initialize.mutateAsync(input)
+      : undefined;
+  const keptNote = (names: readonly string[]) =>
+    names.length === 0 ? '' : ` ${names.join(', ')} already held a newer draft, so the opening value was not written there.`;
+
   const declareKey = async (
     payload: MatrixKeyCreatePayload,
     acknowledgements: readonly string[] = [],
@@ -953,6 +963,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
+    const keptEnvironments: string[] = [];
     const warnItems: WarningItem[] = [];
     const blocked: {
       readonly environmentId: string;
@@ -966,11 +977,15 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
         try {
-          const result = await initialize.mutateAsync({
+          const result = await writeOpeningValue({
             environment: environmentId,
             key: payload.name,
             value: normalizedValue,
           });
+          if (result === undefined) {
+            keptEnvironments.push(environmentName);
+            continue;
+          }
           stagedCount += 1;
           // Surface-1 warn (#74) is a CONFIG-only affordance: it holds the
           // value's canonical bytes for the keep-as-config re-stage. A secret
@@ -1006,7 +1021,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       blocked.length === 0
         ? ''
         : ` Its opening value was blocked by secret scanning in ${blocked.map((entry) => entry.environmentName).join(', ')}: review below.`;
-    setNotice(`Declared ${payload.name}${staged}.${failedNote}${blockedNote}`);
+    setNotice(`Declared ${payload.name}${staged}.${keptNote(keptEnvironments)}${failedNote}${blockedNote}`);
     // A Surface-2 block takes the dialog; a Surface-1 warn (which needs a
     // succeeded save) only shows when nothing was blocked, so the two modals
     // never stack. The warned value is still reachable from its cell.
@@ -1020,9 +1035,10 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         onOverride: overridable
           ? async () => {
               const stillFailed: string[] = [];
+              const kept: string[] = [];
               for (const entry of blocked) {
                 try {
-                  await initialize.mutateAsync({
+                  const written = await writeOpeningValue({
                     environment: entry.environmentId,
                     key: payload.name,
                     value: normalizedValue,
@@ -1030,14 +1046,15 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       .map((finding) => finding.acknowledgement)
                       .filter((token): token is string => token !== undefined),
                   });
+                  if (written === undefined) kept.push(entry.environmentName);
                 } catch {
                   stillFailed.push(entry.environmentName);
                 }
               }
               setNotice(
                 stillFailed.length === 0
-                  ? `Staged the opening value for ${payload.name} after review.`
-                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.`,
+                  ? `Staged the opening value for ${payload.name} after review.${keptNote(kept)}`
+                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.${keptNote(kept)}`,
               );
             }
           : null,
