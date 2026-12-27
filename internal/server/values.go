@@ -219,6 +219,10 @@ func (a *API) CopyValues(ctx context.Context, req apigen.CopyValuesRequestObject
 	if err != nil {
 		return nil, err
 	}
+	return apigen.CopyValues200JSONResponse(wireCopyResult(result)), nil
+}
+
+func wireCopyResult(result service.CopyResult) apigen.CopyValuesResult {
 	var out apigen.CopyValuesResult
 	for _, c := range result.Copied {
 		out.Copied = append(out.Copied, struct {
@@ -229,7 +233,7 @@ func (a *API) CopyValues(ctx context.Context, req apigen.CopyValuesRequestObject
 	if fs := wireScanFindings(result.Findings); len(fs) > 0 {
 		out.Findings = &fs
 	}
-	return apigen.CopyValues200JSONResponse(out), nil
+	return out
 }
 
 func (a *API) DiffValues(ctx context.Context, req apigen.DiffValuesRequestObject) (apigen.DiffValuesResponseObject, error) {

@@ -4060,7 +4060,8 @@ export const zError = z.object({
         message: z.string(),
         detail: z.string().nullish(),
         widening: zWideningRefusal.optional(),
-        findings: z.array(zScanFinding).optional()
+        findings: z.array(zScanFinding).optional(),
+        partial_copy: zCopyValuesResult.optional()
     })
 });
 

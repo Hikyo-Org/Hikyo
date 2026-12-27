@@ -196,6 +196,16 @@ func (a *API) writeHandlerError(w http.ResponseWriter, r *http.Request, err erro
 		_ = jsonwire.Encode(w, body)
 		return
 	}
+	// A copy that failed part-way says what it had already committed. Never on
+	// an unauthenticated refusal, which stays uniform.
+	var partial *service.CopyPartialError
+	if errors.As(err, &partial) && policy.code != apigen.ErrorCodeUnauthenticated {
+		body := policy.body(err)
+		committed := wireCopyResult(partial.Result)
+		body.Error.PartialCopy = &committed
+		writeErrorBody(w, policy, body)
+		return
+	}
 	writeError(w, policy, safeDetailOf(err))
 }
 

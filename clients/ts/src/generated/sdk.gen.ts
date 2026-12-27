@@ -2263,11 +2263,15 @@ export const initializeValue = <ThrowOnError extends boolean = false>(options: O
  * A protected destination refuses the copy unless `confirm_protected`
  * says so, by name.
  *
- * Every destination is checked before any is written. Each destination
- * then commits on its own, so a request that fails part-way can leave
- * earlier destinations written. Repeating the request copies the
- * current source values to every named destination again, including
- * ones already written.
+ * Every destination is checked before any is written. Each
+ * destination then commits on its own, so a request that fails
+ * part-way can leave earlier destinations written; the error then
+ * lists them, with their secret-scanning findings, in
+ * `error.partial_copy`. The list is absent on `unauthenticated` and
+ * leaves out a destination whose commit outcome is unknown, so its
+ * absence proves nothing. Repeating the request copies the current
+ * source values to every named destination again, including ones
+ * already written.
  *
  */
 export const copyValues = <ThrowOnError extends boolean = false>(options: Options<CopyValuesData, ThrowOnError>): RequestResult<CopyValuesResponses, CopyValuesErrors, ThrowOnError> => (options.client ?? client).post<CopyValuesResponses, CopyValuesErrors, ThrowOnError>({

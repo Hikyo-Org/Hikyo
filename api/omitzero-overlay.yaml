@@ -316,7 +316,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['Error']['properties']['error']['properties']['detail','widening','findings']
+  - target: $['components']['schemas']['Error']['properties']['error']['properties']['detail','widening','findings','partial_copy']
     update:
       x-omitempty: false
       x-omitzero: true
