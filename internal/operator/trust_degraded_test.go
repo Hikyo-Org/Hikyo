@@ -146,3 +146,23 @@ func TestTrustFollowsInstanceOnRefusals(t *testing.T) {
 		t.Fatalf("stale condition on a refusal: %+v", c)
 	}
 }
+
+// A server rolled back inside the capability cache window refuses vocabulary 2;
+// the operator negotiates again instead of waiting the window out.
+func TestRefusedVocabularyIsNegotiatedAgain(t *testing.T) {
+	h, _ := trustHarness(t)
+	h.stub.reportStatus = func(r apigen.DeliveryTargetReportRequest) int {
+		if r.Vocabulary == 2 {
+			return 422
+		}
+		return 204
+	}
+	h.mustReconcile("pq-app")
+	h.stub.meta = vocabulary1Meta
+	h.clock = h.clock.Add(time.Minute)
+	h.mustReconcile("pq-app")
+	got := reportsFor(t, h, "pq-app")
+	if len(got) != 2 || got[1].Vocabulary != 1 {
+		t.Fatalf("reports = %+v, want vocabulary 2 refused, then 1", got)
+	}
+}

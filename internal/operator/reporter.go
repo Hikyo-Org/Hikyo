@@ -200,6 +200,13 @@ func (s *statusReporter) vocabulary(ctx context.Context, dc deliveryClient, inst
 	return probe.vocabulary, probe.err
 }
 
+// forgetCapability drops an instance's cached `/meta` answer.
+func (s *statusReporter) forgetCapability(instance types.UID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.capabilities, instance)
+}
+
 // reportInterval is the CR's heartbeat, max(spec.resyncInterval, 5 min)
 // capped at 24 h (D9).
 func (r *HikyoSecretReconciler) reportInterval(cr *hikyov1.HikyoSecret) time.Duration {
@@ -346,6 +353,11 @@ func (r *HikyoSecretReconciler) reportStatus(ctx context.Context, cr *hikyov1.Hi
 	case status >= 200 && status < 300:
 		st.accepted = true
 	case status == 401 || status == 404 || status == 413 || status == 422:
+		if status == 422 {
+			// The server answering may not be the one that advertised (rolled
+			// back inside the cache window): negotiate the vocabulary again.
+			rep.forgetCapability(in.inst.UID)
+		}
 		st.suppress = &reportSuppressed{
 			until: now.Add(reportSuppression), generation: cr.Generation, credRef: credRef,
 			content: content, unauthorized: status == 401, credential: credID,

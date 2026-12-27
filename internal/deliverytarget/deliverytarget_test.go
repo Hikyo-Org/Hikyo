@@ -95,7 +95,7 @@ func TestCheckShape(t *testing.T) {
 		"lifecycle outside enum":  func(r *Report) { r.Lifecycle = "Healthy" },
 		"reporter outside enum":   func(r *Report) { r.Reporter = "compose" },
 		"condition observed":      func(r *Report) { r.Conditions[0].ObservedGeneration = 9 },
-		"too many conditions":     func(r *Report) { r.Conditions = make([]Condition, 11) },
+		"too many conditions":     func(r *Report) { r.Conditions = slices.Repeat(r.Conditions[:1], 12) },
 		"name leading hyphen":     func(r *Report) { r.Target.Name = "-api" },
 		"namespace with dot":      func(r *Report) { r.Target.Namespace = "a.b" },
 		"observed generation neg": func(r *Report) { r.ObservedGeneration = -1 },

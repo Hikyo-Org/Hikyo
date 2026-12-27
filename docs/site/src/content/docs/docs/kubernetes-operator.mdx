@@ -451,10 +451,13 @@ kubectl get hikyosecrets -A \
   -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason,LASTFETCH:.status.lastFetch'
 ```
 
-`<none>` under `TRUST` means post-quantum only for a resource that is `Ready`
-and whose `LASTFETCH` is later than the operator upgrade. It is also what an
-unresolved instance, a rejected `caBundle` or a resource not yet reconciled by
-this release shows.
+`TRUST` lists resources known to use classical trust. `<none>` is not proof of
+post-quantum trust: it also shows for an unresolved instance, a rejected
+`caBundle`, a resource this release has not reconciled, and after a rollback
+removed the condition. Read it as post-quantum only while the operator runs this
+release or later, the resource is `Ready`, and `LASTFETCH` is later than both
+the last operator upgrade and the creation of its `HikyoInstance`
+(`kubectl get hikyoinstance <name> -o jsonpath='{.metadata.creationTimestamp}'`).
 
 The operator refuses a bundle that holds a damaged PEM block, a PEM block other
 than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
@@ -858,11 +861,13 @@ updating in Hikyo until the server is upgraded**: the target reads `stale`.
 Delivery, conditions in the cluster and secrets on post-quantum instances are
 not affected. The operator emits a `StatusReportSkipped` Event, at most once an
 hour, and resumes reporting without a restart, at the first reconcile after its
-ten-minute capability cache expires (at the latest after `resyncInterval` more). A newer server keeps accepting reports from older operators.
+ten-minute capability cache expires (at the latest after `resyncInterval` more). A server rolled back while the operator still holds its
+answer refuses one report with 422; the operator then asks it again. A newer server keeps accepting reports from older operators.
 
 After rolling the operator back to a release without `TrustDegraded`, the
 condition stays on the CR, the older reporter does not know it, and that CR stops
-reporting. Remove the condition from the CR status.
+reporting. Remove the condition from the CR status. That restores reporting, not
+evidence: the older release never evaluates trust.
 
 ## Loader-control keys
 
