@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -34,7 +35,7 @@ describe('design export fonts', () => {
     const out = join(dir, `${name}.png`);
     await writeFile(pen, edit(await readFile(PEN, 'utf8')));
     await run(process.execPath, [
-      '--import', join(web, 'scripts/design/fonts.ts'),
+      '--import', pathToFileURL(join(web, 'scripts/design/fonts.ts')).href,
       join(web, 'node_modules/@open-pencil/cli/bin/openpencil.js'),
       'export', pen, '--node', 'btnPr', '-o', out, '--font-policy', 'strict',
     ]);
@@ -69,6 +70,7 @@ describe('design export fonts', () => {
     for (const value of ['500', 'Medium', '$w']) {
       expect(findStringFontWeights(`{"fontWeight": "${value}"}`)).toEqual([value]);
     }
+    expect(findStringFontWeights('{"children": [{"font\\u0057eight": "500"}]}')).toEqual(['500']);
     expect(findStringFontWeights(await readFile(PEN, 'utf8'))).toEqual([]);
   });
 });

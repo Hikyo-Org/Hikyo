@@ -267,5 +267,11 @@ export function cssToPenVariables(css: TokenSides): Record<string, PenVariable> 
  * variable) for 400 without a word, so a design must write them as numbers.
  */
 export function findStringFontWeights(pen: string): string[] {
-  return [...pen.matchAll(/"fontWeight"\s*:\s*"([^"]*)"/g)].map((match) => match[1] ?? '');
+  const found: string[] = [];
+  // A reviver sees decoded keys, however the file spells them.
+  JSON.parse(pen, (key, value: unknown) => {
+    if (key === 'fontWeight' && typeof value === 'string') found.push(value);
+    return value;
+  });
+  return found;
 }

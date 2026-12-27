@@ -4,6 +4,7 @@
 import { execFile } from 'node:child_process';
 import { glob, mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { collectDesignNodes, findDuplicateNodeIds, findStringFontWeights, parseQueryOutput, slugFor } from './lib.ts';
@@ -15,7 +16,8 @@ const OUT = here('design/exports');
 const CLI = here('node_modules/.bin/openpencil');
 // `export` runs the CLI's own entry point under node, to preload its fonts.
 const CLI_JS = here('node_modules/@open-pencil/cli/bin/openpencil.js');
-const FONTS = here('scripts/design/fonts.ts');
+// `--import` takes a specifier, not a path: `%` or `#` in a checkout path breaks a raw one.
+const FONTS = pathToFileURL(here('scripts/design/fonts.ts')).href;
 
 // Same set of story files Storybook loads: keep in step with `stories` in .storybook/main.ts.
 const files: string[] = [];
