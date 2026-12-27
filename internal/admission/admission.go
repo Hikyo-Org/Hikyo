@@ -399,7 +399,7 @@ func (l *Limiter) Snapshot() Snapshot {
 // Order matters: the per-IP check happens before the semaphore, so a single
 // noisy source cannot occupy queue slots that a legitimate caller needs.
 func (l *Limiter) Enter(ctx context.Context, sourceIP string) (release func(), err error) {
-	return l.enter(ctx, func() time.Duration { return l.allowIP(sourceIP) })
+	return l.enter(ctx, func() time.Duration { return l.allowIP(sourceIP) }, nil)
 }
 
 // EnterPoll is Enter for the device-token poll: the same queue and semaphore,
@@ -407,18 +407,22 @@ func (l *Limiter) Enter(ctx context.Context, sourceIP string) (release func(), e
 // its own sign-in and approval need. That window is larger, so no more than
 // MaxConcurrentPolls polls are in the queue and slots at once.
 func (l *Limiter) EnterPoll(ctx context.Context, sourceIP string) (release func(), err error) {
-	if !l.startPoll() {
-		audit.NoteRefusal(ctx, audit.RefusalAdmission)
-		return nil, ErrOverloaded
-	}
+	// The position is taken only once the window admits the poll, so requests
+	// being refused (a datastore write in HA) never hold one.
+	held := false
 	admitted, err := l.enter(ctx, func() time.Duration {
 		if l.shared != nil {
 			return l.allowShared(sharedBucketPoll, sourceIP, l.pollPerIP)
 		}
 		return l.allowIPIn(l.pollHits, sourceIP, l.pollPerIP)
+	}, func() bool {
+		held = l.startPoll()
+		return held
 	})
 	if err != nil {
-		l.endPoll()
+		if held {
+			l.endPoll()
+		}
 		return nil, err
 	}
 	var once sync.Once
@@ -441,7 +445,7 @@ func (l *Limiter) endPoll() {
 	l.mu.Unlock()
 }
 
-func (l *Limiter) enter(ctx context.Context, admit func() time.Duration) (release func(), err error) {
+func (l *Limiter) enter(ctx context.Context, admit func() time.Duration, position func() bool) (release func(), err error) {
 	defer func() {
 		if err != nil {
 			audit.NoteRefusal(ctx, audit.RefusalAdmission)
@@ -451,6 +455,9 @@ func (l *Limiter) enter(ctx context.Context, admit func() time.Duration) (releas
 	defer l.lifecycle.RUnlock()
 	if wait := admit(); wait > 0 {
 		return nil, &RateLimitedError{Cause: ErrOverloaded, Wait: wait}
+	}
+	if position != nil && !position() {
+		return nil, ErrOverloaded
 	}
 	if !l.enqueue() {
 		return nil, ErrOverloaded

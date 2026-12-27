@@ -280,8 +280,10 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 	for l.Snapshot().Waiting < MaxConcurrentPolls-len(held) {
 		runtime.Gosched()
 	}
-	if _, err := l.EnterPoll(t.Context(), "another"); !errors.Is(err, ErrOverloaded) {
-		t.Fatalf("poll past the concurrent bound: %v", err)
+	bounded, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if _, err := l.EnterPoll(bounded, "another"); !errors.Is(err, ErrOverloaded) || bounded.Err() != nil {
+		t.Fatalf("poll past the concurrent bound waited or passed: %v", err)
 	}
 	signedIn := make(chan error, 1)
 	go func() {
@@ -291,6 +293,10 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 		}
 		signedIn <- err
 	}()
+	// The sign-in is queued behind the burst before the burst ends.
+	for l.Snapshot().Waiting < MaxConcurrentPolls-len(held)+1 {
+		runtime.Gosched()
+	}
 	cancel()
 	waiters.Wait()
 	for _, release := range held {
@@ -304,4 +310,46 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 		t.Fatalf("poll positions were not returned: %v", err)
 	}
 	release()
+}
+
+// blockedSubject holds one subject's window bump, as a slow datastore does.
+type blockedSubject struct {
+	SharedStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s blockedSubject) BumpWindow(ctx context.Context, bucket, subject string, window time.Time) (int64, error) {
+	if subject == "noisy" {
+		s.entered <- struct{}{}
+		<-s.release
+		return int64(PollPerIPPerMinute + 1), nil
+	}
+	return s.SharedStore.BumpWindow(ctx, bucket, subject, window)
+}
+
+// Polls still being checked against their window hold no poll position, so a
+// source over its allowance cannot shut other sources out.
+func TestRefusedPollsHoldNoPosition(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	store := blockedSubject{SharedStore: newFakeShared(), entered: make(chan struct{}), release: make(chan struct{})}
+	l := sharedLimiter(t, store, &now)
+	var noisy sync.WaitGroup
+	for range MaxConcurrentPolls {
+		noisy.Add(1)
+		go func() {
+			defer noisy.Done()
+			if release, err := l.EnterPoll(context.Background(), "noisy"); err == nil {
+				release()
+			}
+		}()
+		<-store.entered
+	}
+	release, err := l.EnterPoll(t.Context(), "honest")
+	if err != nil {
+		t.Fatalf("poll from another source: %v", err)
+	}
+	release()
+	close(store.release)
+	noisy.Wait()
 }
