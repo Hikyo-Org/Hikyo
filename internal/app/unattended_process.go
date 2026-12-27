@@ -69,7 +69,7 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 	var output tailBuffer
 	command.Stdout, command.Stderr = io.Discard, &output
 	if err := command.Run(); err != nil {
-		path := filepath.Join(h.directory, "migration-error.log")
+		path := filepath.Join(h.directory, migrationErrorFile)
 		if writeErr := writeAutomaticFile(path, output, 0600); writeErr != nil {
 			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %w)", err, writeErr)
 		}
@@ -77,6 +77,9 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 	}
 	return nil, nil
 }
+
+// migrationErrorFile sits beside the journal.
+const migrationErrorFile = "migration-error.log"
 
 // tailBuffer keeps the end of a stream, where a failing command says why.
 type tailBuffer []byte

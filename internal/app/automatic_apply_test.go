@@ -204,6 +204,21 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 	}
 }
 
+func TestAutomaticRefusedRerunNamesTheSavedOutput(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 1)
+	journal.Phase = "write-intent"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaWriteStarted)
+	saved := filepath.Join(filepath.Dir(host.path), migrationErrorFile)
+	if err := os.WriteFile(saved, []byte("cause"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "error output is in "+saved) {
+		t.Fatalf("rerun lost the cause: %v", err)
+	}
+}
+
 // An outage must not read as a dead end: the rerun may still succeed.
 func TestAutomaticFailedMigrationWithUnreadableDatabaseAsksForARerun(t *testing.T) {
 	route, journal, host, staged := automaticApplyFixture(t, 1)

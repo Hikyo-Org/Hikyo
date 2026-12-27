@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
@@ -84,6 +86,11 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 		if !finalAlreadyHealthy {
 			shouldMigrate, err = automaticMigrationDisposition(ctx, database, journal, route.Plan, index)
 			if err != nil {
+				// A recreated container has lost the log that named the failed run's output.
+				saved := filepath.Join(filepath.Dir(journalPath), migrationErrorFile)
+				if _, statErr := os.Lstat(saved); statErr == nil {
+					return fmt.Errorf("%w. The failed migration's error output is in %s", err, saved)
+				}
 				return err
 			}
 		}
