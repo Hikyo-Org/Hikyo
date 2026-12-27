@@ -314,8 +314,15 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 				t.Fatalf("partial note = %v: %s", got, stderr.String())
 			}
 			if test.retried != "" {
-				if !strings.Contains(stdout.String(), "JOB STATE") {
-					t.Fatalf("retry table hides the job state: %s", stdout.String())
+				var job apigen.InstanceConfigJob
+				// Some fixtures append a top-level member after the job object.
+				object := test.retried[:strings.Index(test.retried, "}")+1]
+				if err := json.Unmarshal([]byte(object), &job); err != nil {
+					t.Fatal(err)
+				}
+				// JOB STATE is the last column of the one row.
+				if out := stdout.String(); !strings.Contains(out, "JOB STATE") || !strings.HasSuffix(strings.TrimSpace(out), string(job.State)) {
+					t.Fatalf("retry table hides the job state %q: %s", job.State, out)
 				}
 			} else if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
 				t.Fatalf("answer mixed with the earlier read: %s", out)
