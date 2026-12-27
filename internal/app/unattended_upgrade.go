@@ -419,6 +419,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			if err := prepareUnattendedEvidence(ctx, cfg, options, directory, route, vault, journal, scratch); err != nil {
 				return abort(err)
 			}
+			// Output saved for an earlier operation must not be named for this one.
+			if err := os.Remove(filepath.Join(directory, migrationErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return abort(err)
+			}
 			journal.Phase, journal.Aborted = "write-intent", ""
 			if err := writeAutomaticJournal(journalPath, journal); err != nil {
 				return err

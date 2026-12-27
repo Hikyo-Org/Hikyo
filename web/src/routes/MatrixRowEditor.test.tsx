@@ -182,6 +182,7 @@ async function renderEditor(record: MatrixRowEditorProps['keyRecord'] = keyRecor
         onClose={vi.fn()}
         onApply={onApply}
         onCopy={vi.fn()}
+        onDiscard={vi.fn(async () => {})}
       />
     </MemoryRouter>,
     { client: queries },
@@ -228,12 +229,91 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
           onClose={vi.fn()}
           onApply={onApply}
           onCopy={onCopy}
+          onDiscard={vi.fn(async () => {})}
         />
       </MemoryRouter>,
       { client: queries },
     );
     return { container, onApply, onCopy, unmount };
   }
+
+  it('keeps what was typed over a draft when the server refuses to discard it', async () => {
+    const onDiscard = vi.fn(async () => {
+      throw new Error('refused');
+    });
+    const [source] = degradedRows;
+    if (source === undefined) throw new Error('no source row');
+    const view = await renderForm(
+      <MemoryRouter>
+        <MatrixRowEditor
+          refData={{ org: 'org-a', project: 'project-a' }}
+          keyRecord={keyRecord}
+          environmentId={environmentId}
+          rows={[{ ...source, signal: { key_id: keyRecord.id, name: keyRecord.name, classification: 'config', pending_by_others: false, pending: { versionId: 'pcv_a', operation: 'unset' } } }]}
+          busy={false}
+          mutationError={null}
+          onClose={vi.fn()}
+          onApply={vi.fn()}
+          onCopy={vi.fn()}
+          onDiscard={onDiscard}
+        />
+      </MemoryRouter>,
+      { client: new QueryClient({ defaultOptions: { queries: { enabled: false } } }) },
+    );
+    const textarea = view.container.querySelector('textarea');
+    if (textarea === null) throw new Error('no value field');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, 'typed');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const button = [...view.container.querySelectorAll('button')].find((candidate) => candidate.textContent?.startsWith('Discard'));
+    await act(async () => button?.click());
+    expect(onDiscard).toHaveBeenCalledWith(environmentId, 'pcv_a');
+    expect(textarea.value).toBe('typed');
+    expect(document.activeElement).toBe(textarea);
+    await view.unmount();
+  });
+
+  it('keeps keyboard focus on the field once a discard removes its button', async () => {
+    const [source] = degradedRows;
+    if (source === undefined) throw new Error('no source row');
+    // Never settles during the test: the refetch removes the button while the request is in flight.
+    let finish = () => {};
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const editor = (rows: MatrixRowEditorProps['rows']) => (
+      <MemoryRouter>
+        <MatrixRowEditor
+          refData={{ org: 'org-a', project: 'project-a' }}
+          keyRecord={keyRecord}
+          environmentId={environmentId}
+          rows={rows}
+          busy={false}
+          mutationError={null}
+          onClose={vi.fn()}
+          onApply={vi.fn()}
+          onCopy={vi.fn()}
+          onDiscard={() => pending}
+        />
+      </MemoryRouter>
+    );
+    const view = await renderForm(
+      editor([{ ...source, signal: { key_id: keyRecord.id, name: keyRecord.name, classification: 'config', pending_by_others: false, pending: { versionId: 'pcv_a', operation: 'unset' } } }]),
+      { client: new QueryClient({ defaultOptions: { queries: { enabled: false } } }) },
+    );
+    const button = [...view.container.querySelectorAll('button')].find((candidate) => candidate.textContent?.startsWith('Discard'));
+    button?.focus();
+    expect(document.activeElement).toBe(button);
+    // Enter and Space on a focused button arrive as this click; happy-dom does not synthesize it from a key event.
+    await act(async () => button?.click());
+    // The refetch drops the draft, and the button with it.
+    await view.rerender(editor([{ ...source, signal: undefined }]));
+    expect(button?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(view.container.querySelector('textarea'));
+    await act(async () => finish());
+    await view.unmount();
+  });
 
   it('excludes a degraded column from bulk edit and copy destinations', async () => {
     const view = await renderWith(degradedRows);
@@ -332,6 +412,7 @@ describe('MatrixRowEditor surface (a11y audit)', () => {
           onClose={onClose}
           onApply={vi.fn()}
           onCopy={vi.fn()}
+          onDiscard={vi.fn(async () => {})}
         />
       </MemoryRouter>,
       { client: queries },

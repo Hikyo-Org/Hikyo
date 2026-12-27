@@ -269,13 +269,14 @@ viewing instance. See [Backup and restore](/docs/backup-and-restore/) and
 
 ## Human CLI
 
-The existing human CLI supports status, adoption, Apply and test-email:
+The existing human CLI supports status, adoption, Apply, cancel and test-email:
 
 ```sh
 hikyo instance-config status -o json
 hikyo instance-config adopt
 hikyo instance-config adopt --yes
 hikyo instance-config apply --revision 3 --expected-generation 2
+hikyo instance-config cancel
 hikyo instance-config test-email --revision 3 --expected-generation 2 --to admin@example.com
 ```
 
@@ -284,8 +285,18 @@ Use the UI for the expanded prepare/review and deployment Restore workflow; comp
 Mutations open the existing browser authorization handoff. It shows the exact
 owner, action, revision and generation, then returns a single-use decision to
 the initiating CLI session. Machine credentials cannot adopt, apply or test.
+Only one apply can be prepared at a time, and an abandoned one expires after
+five minutes. `instance-config cancel`, or **Cancel pending apply** on the
+configuration page, ends it sooner. It needs the authority Apply needs. An apply
+that has committed its target cannot be cancelled. `cancel` prints the job it
+cancels; add `--job ID` when retrying, so a later apply is left alone.
 Use `--idempotency-key` to retain the same apply identity when retrying an
-uncertain result. The `--instance` flag selects the owning instance.
+uncertain result: a retry of a committed apply prints its status without asking
+for authorization again, and a retry of one that was cancelled or expired fails with
+the reason. A retry also fails, and names the reason, for an apply that a later
+apply, a restore or a host recovery ended, for one whose deployment was
+restored, and while the instance is waiting for post-restore confirmation; `instance-config status` shows what
+is applied. The `--instance` flag selects the owning instance.
 
 After a restore, Apply requires confirmation that the restored credentials have been reviewed and access grants reconciled. This confirmation is part of the exact reauthentication decision. The CLI equivalent is `--confirm-restored-credentials` on `instance-config apply`; use it only while the owner reports `recovery_required`.
 

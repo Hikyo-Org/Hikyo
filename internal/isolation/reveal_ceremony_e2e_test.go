@@ -1010,7 +1010,7 @@ func TestThePasskeyRouteIsNotAnEnvironmentOracle(t *testing.T) {
 // for any id a caller supplied would let an authenticated principal tell an
 // environment they cannot reach from one that does not exist, and a protected
 // one from an open one, by reading the refusals. Resolving the chain and
-// requiring `read(E)` first collapses them into the uniform outcome.
+// requiring `read(E)`, `reveal(E)` or `reveal-history(E)` first collapses them into the uniform outcome.
 func runThePasskeyRouteIsNotAnEnvironmentOracle(t *testing.T, db *store.DB) {
 	ctx := t.Context()
 	ceremony := ceremonyFixture(t, db, "ceremony-pk-oracle")

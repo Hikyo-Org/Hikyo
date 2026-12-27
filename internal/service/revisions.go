@@ -13,7 +13,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/parameters"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -808,30 +807,27 @@ func pendingDraftView(change store.PendingChange, key store.CatalogueKey, presen
 		Classification: key.Classification, Operation: string(change.Operation),
 		StagedFromRevision: change.StagedFromRevision, CreatedAt: change.CreatedAt,
 	}
-	rules := presenceOfKey(key, presence)
-	draft.Valid = (change.Operation != store.PendingUnset || !rules.Required.Covers(change.EnvironmentID)) && (change.Operation != store.PendingSet || !rules.Forbidden.Covers(change.EnvironmentID))
-	// Only the owner-selected rows are evaluated. The validity bit is a
-	// predicate on secret material and must never reach another reader.
+	value := ""
 	if change.Operation == store.PendingSet {
 		plain, err := sealer.OpenField(pendingAAD(change.OrgID, change.ProjectID, change.EnvironmentID, change.KeyID, change.ID), change.Ciphertext)
 		if err != nil {
 			return PendingDraft{}, fmt.Errorf("service: pending change %s: %w", change.ID, err)
 		}
 		// Publish normalizes the draft when it opens it; validate and show that.
-		value := schema.Normalize(string(plain))
+		value = schema.Normalize(string(plain))
 		crypto.Zero(plain)
-		// Template drafts report structural validity; final config schemas run
-		// after caller parameters are supplied, matching publication semantics.
-		draft.Valid = validateValueWithParameters(key, value, declarations) == nil && draft.Valid
-		if draft.Valid && key.Classification == string(schema.Config) && len(declarations) > 0 {
-			refs, err := parameters.References(value)
-			draft.ValidationDeferred = err == nil && len(refs) > 0
-		}
-		// Sticky historical secrecy also applies when a key is now config.
-		if key.Classification == string(schema.Config) && !change.MaterialSecret {
-			draft.Revealed = true
-			draft.Value = value
-		}
+	}
+	// Only the owner-selected rows are evaluated. The validity bit is a
+	// predicate on secret material and must never reach another reader.
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), change.EnvironmentID, change.Operation, value, declarations)
+	if err != nil {
+		return PendingDraft{}, err
+	}
+	draft.Valid, draft.ValidationDeferred = verdict.Valid, verdict.ValidationDeferred
+	// Sticky historical secrecy also applies when a key is now config.
+	if change.Operation == store.PendingSet && key.Classification == string(schema.Config) && !change.MaterialSecret {
+		draft.Revealed = true
+		draft.Value = value
 	}
 
 	return draft, nil

@@ -84,6 +84,7 @@ export function MatrixRowEditor({
   onClose,
   onApply,
   onCopy,
+  onDiscard,
 }: {
   refData: MatrixRef;
   keyRecord: MatrixKey;
@@ -96,6 +97,8 @@ export function MatrixRowEditor({
   onClose: () => void;
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
+  /** Drops the caller's own staged draft in one environment. */
+  onDiscard: (environmentId: string, versionId: string) => Promise<void>;
 }) {
   const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
@@ -483,7 +486,7 @@ export function MatrixRowEditor({
                           {...control}
                           className={valueClassFor(editAll ? anySecret : isSecret(row.cell, keyRecord))}
                           rows={2}
-                          readOnly={!canEdit(rowEnvironmentId)}
+                          readOnly={!canEdit(rowEnvironmentId) || busy}
                           autoComplete="off"
                           value={
                             edit?.op === 'set'
@@ -534,7 +537,31 @@ export function MatrixRowEditor({
                     {demo && rowEnvironmentId === environmentId && disclosure.revealed !== null ? (
                       <p className="hint-wrap">The real product asks you to reauthenticate before it reveals a secret.</p>
                     ) : null}
-                    {editAll || !canEdit(rowEnvironmentId) ? null : (
+                    {row.signal?.pending === undefined || !canEdit(rowEnvironmentId) ? null : (
+                      <Button
+                        type="button"
+                        disabled={busy || applying}
+                        onClick={() => {
+                          const versionId = row.signal?.pending?.versionId;
+                          if (versionId === undefined) return;
+                          // This button goes with the draft: keep keyboard focus on the row's field.
+                          document.getElementById(`matrix-edit-${rowEnvironmentId}`)?.focus();
+                          // What was typed over the draft goes with it, only once the server dropped it.
+                          void onDiscard(rowEnvironmentId, versionId).then(
+                            () => setEdits((current) => {
+                              const kept = new Map(current);
+                              kept.delete(rowEnvironmentId);
+                              return kept;
+                            }),
+                            // Refused: the parent shows why and the typed value stays.
+                            () => undefined,
+                          );
+                        }}
+                      >
+                        {`Discard ${row.environment.name} draft`}
+                      </Button>
+                    )}
+                                        {editAll || !canEdit(rowEnvironmentId) ? null : (
                     <Button
                       type="button"
                       disabled={busy || applying || (!clearing && !canClearMatrixCell(publishedSet, row.signal?.pending?.operation))}

@@ -432,7 +432,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['PendingChange']['properties']['findings']
+  - target: $['components']['schemas']['PendingChange']['properties']['advisory','findings']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DraftVerdict']['properties']['validation_deferred','problem']
     update:
       x-omitempty: false
       x-omitzero: true

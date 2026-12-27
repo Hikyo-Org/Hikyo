@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { MockRoute } from '../../.storybook/withApp.tsx';
 import { ChangeApprovals } from './ChangeApprovals.tsx';
 
+import { authenticatedIdentity } from '../testkit/identity.ts';
 import { expectLeftAlignedPage } from '../../.storybook/layout.ts';
 import { openTab } from '../../.storybook/openTab.ts';
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
@@ -300,6 +301,30 @@ export const RequestNamedByRequester: Story = {
     await expect(within(list).getByText('LOG_LEVEL').closest('li')).toHaveAttribute('title', logKey);
     await expect(within(list).getByText(uncataloguedKey)).toBeVisible();
     await expect(canvas.queryByText(/^Older finished requests are not shown\./)).toBeNull();
+  },
+};
+
+// The signed-in principal is the requester and the policy forbids self-approval:
+// Approve is gone and the reason stands in its place.
+export const OwnRequest: Story = {
+  parameters: queue([
+    { ...queueRequest, policy_id: policies.items[0]?.id ?? '', requester: authenticatedIdentity.principal.id },
+  ]),
+  play: async ({ canvas }) => {
+    await openQueue(canvas);
+    await expect(await canvas.findByText('You cannot approve your own request under this policy.')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Approve' })).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Reject' })).toBeVisible();
+  },
+};
+
+// The server reports a request past its lifetime as expired: no actions remain.
+export const RequestExpired: Story = {
+  parameters: queue([{ ...queueRequest, state: 'expired', expires_at: '2026-09-02T00:00:00Z' }]),
+  play: async ({ canvas }) => {
+    await openQueue(canvas);
+    await expect(await canvas.findByText(/^expired/)).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Approve' })).toBeNull();
   },
 };
 

@@ -1953,6 +1953,18 @@ export const zProjectList = z.object({
     count: z.int().gte(0)
 });
 
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
+});
+
 export const zRevisionPinRequest = z.object({
     workload_principal_id: zId,
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -2004,6 +2016,14 @@ export const zRevisionPinReleaseResult = z.object({
 export const zRevisionPinList = z.object({
     items: z.array(zRevisionPin),
     count: z.int().gte(0)
+});
+
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
 });
 
 /**
@@ -3076,6 +3096,10 @@ export const zInstanceConfigApplyRequest = z.object({
     confirm_restored_credentials: z.boolean()
 });
 
+export const zInstanceConfigCancelRequest = z.object({
+    job_id: z.string().min(1).max(128)
+});
+
 export const zInstanceConfigMailTestRequest = z.object({
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     expected_generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -3595,6 +3619,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 
@@ -8211,6 +8236,13 @@ export const zApplyInstanceConfigBody = zInstanceConfigApplyRequest;
  */
 export const zApplyInstanceConfigResponse = zInstanceConfigStatus;
 
+export const zCancelInstanceConfigApplyBody = zInstanceConfigCancelRequest;
+
+/**
+ * Owner-local result. No configuration values are disclosed.
+ */
+export const zCancelInstanceConfigApplyResponse = zInstanceConfigStatus;
+
 export const zTestInstanceConfigMailBody = zInstanceConfigMailTestRequest;
 
 /**
@@ -9210,6 +9242,19 @@ export const zListPendingDraftsPath = z.object({
  * The caller's pending drafts in the environment.
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
+
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
 
 export const zRollbackRevisionBody = zRollbackRequest;
 

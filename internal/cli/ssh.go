@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -106,18 +107,16 @@ func sshOnePositional(flags commonFlags, verb, what string) (string, error) {
 	return flags.positionals[0], nil
 }
 
-// writeFreshFile creates path exclusively; it never overwrites.
+// writeFreshFile creates path exclusively; it never overwrites. A failed write
+// removes nothing: by then the name may belong to another writer's file.
 func writeFreshFile(path string, content []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return failf(ExitRefused, "writing %s: %v", path, err)
 	}
-	if _, err := f.Write(content); err != nil {
-		f.Close()
-		return failf(ExitRefused, "writing %s: %v", path, err)
-	}
-	if err := f.Close(); err != nil {
-		return failf(ExitRefused, "writing %s: %v", path, err)
+	_, err = f.Write(content)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return failf(ExitRefused, "writing %s: %v; delete the incomplete file before retrying", path, err)
 	}
 	return nil
 }
