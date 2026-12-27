@@ -226,7 +226,7 @@ function Ledger({ id }: { id: string }) {
             actions.resume.mutate({ proof: sent, items: resuming }, {
               onSuccess: (r) => {
                 setResuming(null);
-                feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.`);
+                feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.${r.stale > 0 ? ` ${r.stale} changed while it ran; list the items again.` : ''}`);
               },
               onError: (error) => {
                 feedback.report(error);

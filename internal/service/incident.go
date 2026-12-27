@@ -89,8 +89,9 @@ type ResumeResult struct {
 	Unconfirmed int
 	Failed      int
 	Blocked     int
-	// Stale counts items whose owner result could not be recorded because the
-	// ledger row moved; the item keeps its recorded state.
+	// Stale counts items that changed while the pass ran: the owner's result
+	// could not be recorded, or the item was replaced under a new id before its
+	// owner ran. The operator lists the items again.
 	Stale int
 	// Skipped counts open items whose owner function is not registered.
 	Skipped int
