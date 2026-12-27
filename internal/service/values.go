@@ -137,6 +137,13 @@ type ValueCell struct {
 	// UpdatedByName is the writer's display name, resolved only for a cell the
 	// caller already reads. Empty when unresolved.
 	UpdatedByName string
+	// CanEdit and CanEditDeclaration say what the caller may do to this key
+	// here: a display affordance, meaningful only when Affordances is set, which
+	// is the human listing. Plain values, so equal listings compare equal.
+	Affordances        bool
+	CanEdit            bool
+	CanEditDeclaration bool
+	folderPath         string
 }
 
 // DiffRow is one key's two-sided comparison. Same disclosure rules as
@@ -897,7 +904,7 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 		})
 	} else {
 		err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
-			_, p, err := authorize(ctx, az, actor, op, scope, time.Now().UTC())
+			caller, p, err := authorize(ctx, az, actor, op, scope, time.Now().UTC())
 			if err != nil {
 				return err
 			}
@@ -906,7 +913,10 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 				return err
 			}
 			out, err = readCells(ctx, r.Catalogue(), r.Values(), az, newPrincipalNames(), p, sealer, keyName, false, nil)
-			return err
+			if err != nil || keyName != "" || caller.Class != domain.ClassHuman && caller.Class != "" {
+				return err
+			}
+			return fillAffordances(ctx, az, caller, scope, out)
 		})
 	}
 	if err != nil {
@@ -928,6 +938,28 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 // neither the prototype's "one decision over exactly the keys below" nor a
 // trail anyone can read.
 type discloseGate func(keyIDs []string) error
+
+// fillAffordances marks what the caller may do to each listed cell, so a client
+// offers only that. The writes themselves authorize on their own.
+func fillAffordances(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, cells []ValueCell) error {
+	keys := make([]domain.RuleKey, len(cells))
+	for i, cell := range cells {
+		keys[i] = domain.RuleKey{ID: cell.KeyID, Folder: cell.folderPath}
+	}
+	edit, err := az.CallerHoldsKeys(ctx, caller, authz.OpValueStage, scope, keys)
+	if err != nil {
+		return err
+	}
+	declare, err := az.CallerHoldsKeys(ctx, caller, authz.OpKeyUpdateMetadata,
+		domain.Scope{Org: scope.Org, Project: scope.Project}, keys)
+	if err != nil {
+		return err
+	}
+	for i := range cells {
+		cells[i].Affordances, cells[i].CanEdit, cells[i].CanEditDeclaration = true, edit[i], declare[i]
+	}
+	return nil
+}
 
 func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueReader, az *authz.TxAuthorizer, names *principalNames,
 	p authz.Proof, sealer *crypto.ProjectSealer, keyName string, reveal bool, gate discloseGate) ([]ValueCell, error) {
@@ -994,7 +1026,7 @@ func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueR
 	out := make([]ValueCell, 0, len(keys))
 	for _, key := range keys {
 		cell := ValueCell{
-			KeyID: key.ID, Name: key.Name, Classification: key.Classification,
+			KeyID: key.ID, Name: key.Name, Classification: key.Classification, folderPath: key.FolderPath,
 		}
 		entry, ok := entries[key.ID]
 		if ok {

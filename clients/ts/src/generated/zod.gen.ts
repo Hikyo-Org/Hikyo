@@ -3349,7 +3349,8 @@ export const zGrant = z.object({
 
 export const zGrantList = z.object({
     items: z.array(zGrant),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    can_reset_credential: z.boolean().optional()
 });
 
 export const zGrantResult = z.object({
@@ -3751,6 +3752,8 @@ export const zValueCell = z.object({
     set: z.boolean(),
     revealed: z.boolean(),
     value: z.string().optional(),
+    can_edit: z.boolean().optional(),
+    can_edit_declaration: z.boolean().optional(),
     updated_at: zTimestamp.optional(),
     updated_by: z.string().optional(),
     updated_by_name: z.string().min(1).optional()
