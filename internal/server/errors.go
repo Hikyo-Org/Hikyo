@@ -116,7 +116,7 @@ func wirePolicyForCode(code apigen.ErrorCode) WireError {
 // conflict. Conflicts opt in only post-authorization, where naming the
 // refusal discloses nothing: the protected-destination refusal (the caller's OWN
 // destination id), the delivery-target ordering refusal (the rule the caller's
-// own report broke), approval-required and stale-preview refusals, federation
+// own report broke), approval-required, expired-approval and stale-preview refusals, federation
 // binding pins, and the root-rotation preconditions.
 func errorBody(code apigen.ErrorCode, detail string) apigen.Error {
 	return wirePolicyForCode(code).bodyWithDetail(detail)

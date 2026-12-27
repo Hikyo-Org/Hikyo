@@ -50,7 +50,7 @@ var valueColumns = []string{"KEY", "CLASS", "PRESENCE", "VALUE"}
 // runValues is the `values` family.
 func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	sub, rest, err := subverb("values", args,
-		"list", "get", "set", "declare", "diff", "copy", "import", "publish", "export", "pending")
+		"list", "get", "set", "declare", "diff", "copy", "import", "publish", "discard", "export", "pending")
 	if err != nil {
 		return err
 	}
@@ -90,6 +90,10 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if sub == "pending" {
 			fs.BoolVar(&allSignals, "all", false,
 				"list every key's signals (changed-in-revision included), not only drafts; `-o json` always carries them all")
+		}
+		if sub == "discard" {
+			fs.StringVar(&versions, "versions", "",
+				"your own pending-change version ids to discard, comma-separated")
 		}
 		if sub == "publish" {
 			fs.StringVar(&versions, "versions", "",
@@ -185,6 +189,8 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	case sub == "publish" && badProtectedIDs(confirmedProtectedEnvironments) != "":
 		return failf(ExitUsage, "--confirm-protected takes environment IDs (env_...), not the name %q: it confirms exactly the set that was reviewed, so names are never resolved here",
 			badProtectedIDs(confirmedProtectedEnvironments))
+	case sub == "discard" && versions == "":
+		return failf(ExitUsage, "usage: hikyo values discard --versions <id,id> [--env <env>]")
 	case sub == "publish" && versions == "":
 		return failf(ExitUsage, "usage: hikyo values publish --versions <id,id> [--env <env>]")
 	}
@@ -293,6 +299,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		warnListedDeprecations(ios.Stderr, list.Items)
 		if reveal {
 			return emitRendered(f, valueTable(list), "revealed values", sink)
 		}
@@ -319,6 +326,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		cell.Deprecated = nil // only `list`, `export` and `run` speak of deprecation
 		draft := findDraft(ctx, ios, client, strings.TrimSuffix(base, "/values"), cell.KeyId)
 		if clipboard {
 			if err := copyCellToClipboard(ctx, ios, cell, clipboardWrite); err != nil {
@@ -352,6 +360,14 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		_, _ = fmt.Fprintf(ios.Stderr, "staged %s (%s); publish it with: hikyo values publish --versions %s%s\n",
 			staged.Name, staged.Operation, staged.VersionId, flags.Targeting())
+		if v := staged.Advisory; v != nil && !v.Valid {
+			problem := ""
+			if v.Problem != nil {
+				problem = *v.Problem
+			}
+			_, _ = fmt.Fprintf(ios.Stderr, "warning: this draft is invalid and publish will refuse it: %s\nchange it, or drop it with: hikyo values discard --versions %s%s\n",
+				problem, staged.VersionId, flags.Targeting())
+		}
 		warnFindings(ios, staged.Findings)
 		return Render(ios.Stdout, f, pendingTable(staged))
 
@@ -387,6 +403,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// Declare writes live, unlike `values set`: say so, and name where.
 		_, _ = fmt.Fprintf(ios.Stderr, "published %s to %s; live now (declare does not stage)\n",
 			flags.positional(), labelAll(declareIDs, label))
+		for i := range list.Items {
+			list.Items[i].Deprecated = nil // only `list`, `export` and `run` speak of deprecation
+		}
 		return Render(ios.Stdout, f, declareTable(list, declareIDs, label, schema.Normalize(value)))
 
 	case "diff":
@@ -402,6 +421,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		if err != nil {
 			return err
+		}
+		for i := range out.Items {
+			out.Items[i].Left.Deprecated, out.Items[i].Right.Deprecated = nil, nil
 		}
 		if reveal {
 			return emitRendered(f, diffTable(out), "revealed value diff", sink)
@@ -481,6 +503,22 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		return Render(ios.Stdout, f, publishTable(result, environmentLabeler(ctx, client, project, f)))
 
+	case "discard":
+		base, err := environmentBase(ctx, project, resolved, flags, "values discard")
+		if err != nil {
+			return err
+		}
+		var result apigen.DiscardDraftsResult
+		if err := client.Do(ctx, http.MethodPost, base+"/pending/discard",
+			apigen.DiscardDraftsRequest{VersionIds: splitList(versions)}, &result); err != nil {
+			return err
+		}
+		rows := make([][]string, 0, len(result.VersionIds))
+		for _, id := range result.VersionIds {
+			rows = append(rows, []string{id, "discarded"})
+		}
+		return Render(ios.Stdout, f, Table{Columns: []string{"VERSION", "STATE"}, Rows: rows, JSON: result})
+
 	case "pending":
 		// The caller's own working state for one environment, plus the
 		// write-presence marker for everybody else's. It is what supplies the
@@ -541,6 +579,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return err
 			}
 		}
+		warnExportedDeprecations(ios.Stderr, out.Items)
 		if dotenvExport {
 			return exportDotenv(ios, out, reveal, sink)
 		}

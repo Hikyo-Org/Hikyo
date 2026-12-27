@@ -432,7 +432,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['PendingChange']['properties']['findings']
+  - target: $['components']['schemas']['PendingChange']['properties']['advisory','findings']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DraftVerdict']['properties']['validation_deferred','problem']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -528,7 +532,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ExportedValue']['properties']['value']
+  - target: $['components']['schemas']['ExportedValue']['properties']['deprecated','value']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -544,7 +548,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ValueCell']['properties']['value','can_edit','can_edit_declaration','updated_at','updated_by','updated_by_name']
+  - target: $['components']['schemas']['ValueCell']['properties']['deprecated','value','can_edit','can_edit_declaration','updated_at','updated_by','updated_by_name']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -684,7 +688,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['DeliveredKey']['properties']['snapshot_receipt','value','personal','personal_reason']
+  - target: $['components']['schemas']['DeliveredKey']['properties']['deprecated','snapshot_receipt','value','personal','personal_reason']
     update:
       x-omitempty: false
       x-omitzero: true

@@ -1953,6 +1953,18 @@ export const zProjectList = z.object({
     count: z.int().gte(0)
 });
 
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
+});
+
 export const zRevisionPinRequest = z.object({
     workload_principal_id: zId,
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -2004,6 +2016,14 @@ export const zRevisionPinReleaseResult = z.object({
 export const zRevisionPinList = z.object({
     items: z.array(zRevisionPin),
     count: z.int().gte(0)
+});
+
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
 });
 
 /**
@@ -3599,6 +3619,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 
@@ -3723,6 +3744,7 @@ export const zEnvironmentSignals = z.object({
 });
 
 export const zExportedValue = z.object({
+    deprecated: z.boolean().optional(),
     name: zKeyName,
     classification: zKeyClassification,
     revealed: z.boolean(),
@@ -3746,6 +3768,7 @@ export const zExportedValues = z.object({
  *
  */
 export const zValueCell = z.object({
+    deprecated: z.boolean().optional(),
     key_id: zId,
     name: zKeyName,
     classification: zKeyClassification,
@@ -3825,6 +3848,7 @@ export const zValueDiff = z.object({
  *
  */
 export const zDeliveredKey = z.object({
+    deprecated: z.boolean().optional(),
     snapshot_receipt: z.string().min(1).max(4096).optional(),
     key_id: zId,
     name: z.string().max(256),
@@ -4979,6 +5003,7 @@ export const zRemote = z.object({
     spki_pin: z.string().max(64),
     created_at: zTimestamp,
     created_by: z.string().max(64),
+    connection_kind: z.string().max(32),
     state: z.enum([
         'ok',
         'unreachable',
@@ -9218,6 +9243,19 @@ export const zListPendingDraftsPath = z.object({
  * The caller's pending drafts in the environment.
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
+
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
 
 export const zRollbackRevisionBody = zRollbackRequest;
 

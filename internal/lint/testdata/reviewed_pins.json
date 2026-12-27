@@ -211,6 +211,15 @@
     }
   },
   "engine_queries": {
+    "LockStorageForSnapshot": {
+      "authority": "The retention sweep, under scheduler authority, takes the storage row of the snapshot it is about to mark, in the order an environment delete takes it; no payload is returned. SQLite has one writer and no row locks.",
+      "sql_hash": {
+        "postgres": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c"
+      },
+      "api_hash": {
+        "postgres": "e864dd3fbaba472c662b8907e08f1837e20f7754360f5ed76c6fda8770b6eb13"
+      }
+    },
     "AdmissionSerializedLock": {
       "authority": "Runtime admission takes the caller-selected installation session lock on one held connection before its serializable transaction; no tenant data is read.",
       "sql_hash": {
@@ -1108,6 +1117,10 @@
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
+    },
+    "internal/store/admission.go:PostgresTransaction.planForValues": {
+      "hash": "f32bb185a6cc56f3925acb3ea834c019f787b28412fe9bca4e91744515a6147f",
+      "reason": "A paged audit read keeps PostgreSQL from running a generic plan for the rest of its transaction, because a generic plan reads the time index of every org for an open time range. SET LOCAL reads no data and ends with the transaction; SQLite has no such setting."
     },
     "internal/store/admission.go:PostgresTransaction.PreferIndexes": {
       "hash": "d8191d7fd96630d77075a9f83e2504769f2811f8daae64f8b0c716863e998d8f",

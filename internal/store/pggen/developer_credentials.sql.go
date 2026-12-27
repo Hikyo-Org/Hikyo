@@ -324,6 +324,59 @@ func (q *Queries) ListDeveloperCredentialsByAuthority(ctx context.Context, autho
 	return items, nil
 }
 
+const listDeveloperCredentialsByProject = `-- name: ListDeveloperCredentialsByProject :many
+SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,prefix_hint,parent_session_id,provider_id,oauth2_provider_id,saml_provider_id,auth_method,authority_generation,credential_epoch,created_at,expires_at,revoked_at,personal_consent FROM developer_credentials WHERE org_id = $1 AND project_id = $2 ORDER BY created_at,id
+`
+
+type ListDeveloperCredentialsByProjectParams struct {
+	OrgID     string
+	ProjectID string
+}
+
+// One project's delegations, revoked and expired included, so that another
+// project's row is never decoded. No index covers (org_id, project_id).
+// hikyo:reason Project administration and revocation read one project's delegation metadata after the operation authorized that project; no bearer can be recovered.
+// hikyo:authn-resolution
+func (q *Queries) ListDeveloperCredentialsByProject(ctx context.Context, arg ListDeveloperCredentialsByProjectParams) ([]DeveloperCredential, error) {
+	rows, err := q.db.Query(ctx, listDeveloperCredentialsByProject, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeveloperCredential
+	for rows.Next() {
+		var i DeveloperCredential
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrincipalID,
+			&i.AuthorityPrincipalID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.Verifier,
+			&i.PrefixHint,
+			&i.ParentSessionID,
+			&i.ProviderID,
+			&i.Oauth2ProviderID,
+			&i.SamlProviderID,
+			&i.AuthMethod,
+			&i.AuthorityGeneration,
+			&i.CredentialEpoch,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.RevokedAt,
+			&i.PersonalConsent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveDeveloperCredentialsInOrg = `-- name: ListLiveDeveloperCredentialsInOrg :many
 SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,prefix_hint,parent_session_id,provider_id,oauth2_provider_id,saml_provider_id,auth_method,authority_generation,credential_epoch,created_at,expires_at,revoked_at,personal_consent FROM developer_credentials
 WHERE org_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND credential_epoch = $3 AND id > $4

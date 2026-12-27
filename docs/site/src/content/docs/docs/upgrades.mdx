@@ -228,6 +228,12 @@ proofs bound to that fetch's TLS connection. See
   `pairing-protocol` as degraded while any remain. Remove the remote on the
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
+- To find those connections on the viewing instance, look at the `KIND` column
+  of `hikyo remote list` or **Connection** on the Remotes page: `pairing-v1` marks
+  one to pair again. A remote added before this was recorded shows `unknown`
+  until a list or show next reads its credential, which running the list or
+  opening the page does, also when the fetch budget skips the fetch. A stored
+  pairing of a form this release cannot read stays `unknown`. The kind is information only and grants or refuses nothing.
 
 ## Configuration rollout upgrade notes
 

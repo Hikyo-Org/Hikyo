@@ -38,6 +38,22 @@ change in the latest revision: a key that is left out has no signal, and
 `revision` is always present. A server older than API revision 23 ignores the
 parameter and returns every cell, so accept both forms.
 
+## Deprecated keys
+
+`run`, `values export` and `values list` print a warning on stderr that names the
+deprecated keys they deliver or list. Standard output is unchanged. Over the API,
+delivered, exported and listed values carry `deprecated: true` (API revision 26).
+A `run` served from an offline snapshot gives no warning.
+
+## Renaming a key
+
+A rename is live at once. Before `key rename` changes anything it lists, on
+stderr, the adapter targets that hold the key and the targets the Kubernetes
+operator reports, as far as your access shows them. An adapter target blocks the
+rename until the key is removed from it. Consumers that use `run`, CI jobs or
+exports are not tracked and are not listed. The command does not ask for
+confirmation.
+
 ## Stage and publish
 
 `values set` stages a pending change and reports its version ID; delivery
@@ -54,6 +70,39 @@ running the command.
 
 Publication needs `publish` separately from `edit`, validates the complete
 resulting state and applies protection and change-approval policies.
+
+Saving never blocks on a value's rule, so work in progress stays in Hikyo. The
+answer to a save says whether publish would refuse the draft and why, without
+quoting the value: `values set` warns on stderr, the API returns it as
+`advisory` (API revision 26), and the matrix marks your invalid drafts in the
+cell and the publish sheet. Only you see the verdict on your draft. The answer to
+a save judges that key alone: it does not check key groups, and it leaves a
+value holding `${` unjudged, which the matrix and the drafts list then do. The MCP
+stage tool does not carry it; agents call `hikyo_validate_change`.
+
+### Discard a draft
+
+A draft you no longer want, or one publish refuses, can be dropped before it is
+published. In the matrix, use **Discard** in the cell editor or in the publish
+sheet. From the CLI, pass the version IDs that `values set` and `values pending`
+report:
+
+```bash
+hikyo values discard --context production --versions <version-id,version-id>
+```
+
+Discarding needs `edit` and removes only your own drafts, all named versions or
+none. Another person's draft and a version that does not exist give the same
+"not found" answer. The discard is recorded in the audit trail without the
+value. If a change request waits for approval on a discarded draft, the request
+is invalidated (`draft_edited`) at its next vote or merge, the same as when the
+draft is edited. The API operation is
+`POST .../environments/{environment}/pending/discard` (API revision 26).
+
+The publish sheet lists the keys that block an environment: missing or invalid
+values, your drafts that do not pass their rule, and a linked key that someone
+else is editing. A draft made stale by a later publish is only reported when you
+publish.
 
 `values import`, `values copy` and `values declare` are immediate bulk
 publications with their own authorization and validation gates; they do not use
@@ -117,6 +166,14 @@ approved request that falls below quorum this way is invalidated at merge.
 Requests expire after the policy's `--ttl`. The requester, if also a named bypasser on the policy, can merge their
 own request without quorum with `bypass`. It needs `--reason` (at most 512
 characters), is audited, and cannot change the policy.
+
+A covered environment is published on its own. In the matrix publish sheet, when
+several environments have drafts, a reader with `project-settings` sees it marked
+"needs approval", and publishing it
+together with other environments publishes those first and then sends one request
+per covered environment. Anyone else is refused with the covered environment
+named, as is a CLI or API publish that selects it alongside another. A request
+past its `--ttl` is listed as expired.
 
 Approve, reject and bypass each consume a reauthentication window bound to that
 action and the request's keys. Merge consumes one only in a protected
@@ -245,7 +302,7 @@ The schema is closed: `values import` refuses undeclared keys. To onboard a
 apply it, then import the values.
 
 ```bash
-hikyo definitions scaffold --from .env > definitions-bundle.json
+hikyo definitions scaffold --from .env --output-file definitions-bundle.json
 ```
 
 `scaffold` is offline. It contacts no server, reads only the file you give it,

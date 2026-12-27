@@ -227,6 +227,7 @@ const (
 
 	// Drafts, publishing and revisions (#51, revision-model ADR).
 	OpValueStage       Operation = "value.stage"
+	OpValueDiscard     Operation = "value.discard"
 	OpValuePendingList Operation = "value.pending-list"
 	// `value.validate` evaluates a proposed change without staging it
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
@@ -1490,6 +1491,7 @@ const (
 	StoreRemotesRename    StoreOp = "remotes.Rename"
 	StoreRemotesDelete    StoreOp = "remotes.Delete"
 	StoreRemotesSealed    StoreOp = "remotes.SealedCredential"
+	StoreRemotesKind      StoreOp = "remotes.RecordConnectionKind"
 
 	StoreRemoteSnapshotsList  StoreOp = "remotes.Snapshots"
 	StoreRemoteSnapshotsGet   StoreOp = "remotes.Snapshot"
@@ -3309,7 +3311,9 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3478,7 +3482,9 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3491,6 +3497,20 @@ var operationTable = map[Operation]opSpec{
 		},
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+	},
+	// `value.discard` removes the caller's own pending drafts. It is `edit`,
+	// like the stage it undoes, and it moves no published state.
+	OpValueDiscard: {
+		class:   ClassTenant,
+		level:   domain.LevelEnv,
+		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{
+			StoreProjectsLock: true, StoreCatalogueList: true,
+			StorePendingListForOwnerInEnvironment: true, StorePendingDiscard: true,
+			StoreAuditTenantInsert: true,
+		},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
@@ -5399,6 +5419,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreRemotesList:          true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsList:  true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,
@@ -5413,6 +5434,7 @@ var operationTable = map[Operation]opSpec{
 			StoreRemotesGet:           true,
 			StoreRemotesGetByName:     true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsGet:   true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,
