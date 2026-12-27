@@ -52,7 +52,7 @@ import {
 } from './MatrixPublishSheet.tsx';
 import { useApprovalPolicies } from '../api/approvals.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
-import { describeCopyOutcome, useCopyOutcomes } from '../api/copyOutcomes.ts';
+import { describeCopyOutcome, useCopyOutcomes, type CopyOutcome } from '../api/copyOutcomes.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -1161,21 +1161,20 @@ export function Matrix({
       </div>
 
       {copyOutcomes.dropped === 0 ? null : (
-        <Alert tone="warn">{`Older copy reports were dropped: ${String(copyOutcomes.dropped)}. The audit log has every copy.`}</Alert>
+        <Alert tone="warn" quiet>{`Older copy reports were dropped: ${String(copyOutcomes.dropped)}. The audit log has every copy.`}</Alert>
       )}
-      {copyOutcomes.items.map((outcome) => (
-        <Alert
-          key={outcome.id}
-          tone={outcome.failed ? 'danger' : 'warn'}
-          action={
-            <Button type="button" variant="quiet" onClick={() => copyOutcomes.dismiss(outcome.id)}>
-              Dismiss<span className="visually-hidden"> copy report for {outcome.key}</span>
-            </Button>
-          }
-        >
-          {describeCopyOutcome(outcome, (id) => environments.find((environment) => environment.id === id)?.name ?? id)}
-        </Alert>
-      ))}
+      {/* A new report waits for any dialog to close: nothing behind a modal is announced. */}
+      {copyOutcomes.items
+        .filter((outcome) => outcome.announced || (selection === null && warn === null))
+        .map((outcome) => (
+          <CopyReport
+            key={outcome.id}
+            outcome={outcome}
+            text={describeCopyOutcome(outcome, (id) => environments.find((environment) => environment.id === id)?.name ?? id)}
+            onShown={() => copyOutcomes.markAnnounced(outcome.id)}
+            onDismiss={() => copyOutcomes.dismiss(outcome.id)}
+          />
+        ))}
       <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
           <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
@@ -1771,14 +1770,12 @@ export function Matrix({
                 },
                 onError: (error) => {
                   const partial = error instanceof ApiError ? error.partialCopy : undefined;
-                  const landed = partial === undefined ? [] : warnCopied(partial);
-                  const refusal = matrixMutationError(error, 'copy');
-                  // The general refusal advises a retry, which a part-way failure must not.
-                  const detail = error instanceof ApiError && error.detail !== undefined ? ` (${error.detail})` : '';
-                  const message = landed.length === 0
-                    ? refusal
-                    : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`;
-                  setMutationError({ owner: selection, message });
+                  if (partial !== undefined && warnCopied(partial).length > 0) {
+                    // Reported on the matrix, so this editor gets out of its way.
+                    setSelection((current) => (current === selection ? null : current));
+                    return;
+                  }
+                  setMutationError({ owner: selection, message: matrixMutationError(error, 'copy') });
                 },
               },
             );
@@ -2616,4 +2613,31 @@ function requiredLabel(key: MatrixKey, environments: readonly Environment[]): st
   if (required.length === 0) return '';
   if (required.length === environments.length) return 'req';
   return `req · ${required.map((environment) => environment.name).join(', ')}`;
+}
+
+function CopyReport({ outcome, text, onShown, onDismiss }: {
+  readonly outcome: CopyOutcome;
+  readonly text: string;
+  readonly onShown: () => void;
+  readonly onDismiss: () => void;
+}) {
+  // Read at mount: marking it announced must not strip the role just added.
+  const [quiet] = useState(outcome.announced);
+  const shown = useRef(onShown);
+  useEffect(() => {
+    if (!quiet) shown.current();
+  }, [quiet]);
+  return (
+    <Alert
+      tone={outcome.failed ? 'danger' : 'warn'}
+      quiet={quiet}
+      action={
+        <Button type="button" variant="quiet" onClick={onDismiss}>
+          Dismiss<span className="visually-hidden"> copy report for {outcome.key}</span>
+        </Button>
+      }
+    >
+      {text}
+    </Alert>
+  );
 }

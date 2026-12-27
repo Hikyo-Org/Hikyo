@@ -201,10 +201,10 @@ it('keeps every copy report until it is dismissed', async () => {
     await act(async () => button.click());
     await settle();
   };
-  const reports = () => [...view.container.querySelectorAll('[role="alert"]')].filter(
-    (alert) => alert.textContent?.startsWith('The copy of LOG_LEVEL failed part-way.') === true
-      && alert.querySelector('button') !== null,
+  const reports = () => [...view.container.querySelectorAll('.alert')].filter(
+    (alert) => alert.textContent?.startsWith('The copy of LOG_LEVEL failed part-way.') === true,
   );
+  const announced = () => reports().map((report) => report.getAttribute('role'));
   const startCopy = async () => {
     await press('LOG_LEVEL in development: info');
     await press('Copy published development value to…');
@@ -230,6 +230,11 @@ it('keeps every copy report until it is dismissed', async () => {
   await settleTask();
   await press('Return');
   expect(reports()).toHaveLength(2);
+  // Only the one not yet seen is announced; another visit announces neither.
+  expect(announced()).toEqual([null, 'alert']);
+  await press('Leave');
+  await press('Return');
+  expect(announced()).toEqual([null, null]);
   expect(view.container.textContent).toContain('already copied to staging');
   // The server's detail may quote a value, so no report keeps it.
   expect(view.container.textContent).not.toContain('hunter2');

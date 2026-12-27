@@ -846,7 +846,7 @@ export const CopyFailsPartway: Story = {
     await expect(await context.canvas.findByText('Possible secret in a config value')).toBeVisible();
     const warning = context.canvas.getByRole('dialog', { name: 'Possible secret in a config value' });
     await userEvent.click(within(warning).getByRole('button', { name: 'Close' }));
-    await expect(await context.canvas.findByText(/PAYMENT_PROVIDER was already copied to staging and is live there\./)).toBeVisible();
+    await expect(await context.canvas.findByText(/^The copy of PAYMENT_PROVIDER failed part-way\. It was already copied to staging and is live there\./)).toBeVisible();
   },
 };
 

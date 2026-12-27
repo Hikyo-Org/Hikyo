@@ -14,6 +14,8 @@ export type CopyOutcome = {
   readonly failed: boolean;
   readonly environmentIds: readonly string[];
   readonly ruleIds: readonly string[];
+  /** Set once a live region has announced it, so a later visit stays quiet. */
+  readonly announced: boolean;
 };
 type CopyOutcomes = { readonly items: readonly CopyOutcome[]; readonly dropped: number; readonly next: number };
 
@@ -38,7 +40,7 @@ export function recordCopyOutcome(
   if (environmentIds.length === 0 || (!failed && ruleIds.length === 0)) return;
   queries.setQueryDefaults(copyOutcomesKey(ref), { gcTime: Number.POSITIVE_INFINITY });
   queries.setQueryData<CopyOutcomes>(copyOutcomesKey(ref), (held = none) => {
-    const items = [...held.items, { id: held.next, key, failed, environmentIds, ruleIds }];
+    const items = [...held.items, { id: held.next, key, failed, environmentIds, ruleIds, announced: false }];
     const over = Math.max(0, items.length - MAX_COPY_OUTCOMES);
     return { items: items.slice(over), dropped: held.dropped + over, next: held.next + 1 };
   });
@@ -56,7 +58,12 @@ export function useCopyOutcomes(ref: Project) {
       const items = held.items.filter((item) => item.id !== id);
       return { ...held, items, dropped: items.length === 0 ? 0 : held.dropped };
     });
-  return { items: data.items, dropped: data.dropped, dismiss };
+  const markAnnounced = (id: number) =>
+    queries.setQueryData<CopyOutcomes>(copyOutcomesKey(ref), (held = none) => ({
+      ...held,
+      items: held.items.map((item) => (item.id === id ? { ...item, announced: true } : item)),
+    }));
+  return { items: data.items, dropped: data.dropped, dismiss, markAnnounced };
 }
 
 export function describeCopyOutcome(outcome: CopyOutcome, environmentName: (id: string) => string): string {
