@@ -80,6 +80,7 @@ import {
   bindPkiProfile,
   cancelAccessRequest,
   cancelAdapterMove,
+  cancelInstanceConfigApply,
   changeEnvironmentParameter,
   changeTransitKeyState,
   checkDefinitions,
@@ -528,6 +529,7 @@ import type {
   BindPkiProfileData,
   CancelAccessRequestData,
   CancelAdapterMoveData,
+  CancelInstanceConfigApplyData,
   ChangeEnvironmentParameterData,
   ChangeTransitKeyStateData,
   CheckDefinitionsData,
@@ -975,6 +977,7 @@ import {
   zBindPkiProfileResponse,
   zCancelAccessRequestResponse,
   zCancelAdapterMoveResponse,
+  zCancelInstanceConfigApplyResponse,
   zChangeTransitKeyStateResponse,
   zCheckDefinitionsResponse,
   zClearOrgIdentityImageResponse,
@@ -1368,6 +1371,7 @@ export const beginRecoveryOp: BodyOperation<BeginRecoveryData, typeof zBeginReco
 export const bindPkiProfileOp: BodyOperation<BindPkiProfileData, typeof zBindPkiProfileResponse> = /* @__PURE__ */ new GeneratedBodyOperation(bindPkiProfile, [200], zBindPkiProfileResponse);
 export const cancelAccessRequestOp: BodyOperation<CancelAccessRequestData, typeof zCancelAccessRequestResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAccessRequest, [200], zCancelAccessRequestResponse);
 export const cancelAdapterMoveOp: BodyOperation<CancelAdapterMoveData, typeof zCancelAdapterMoveResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAdapterMove, [202], zCancelAdapterMoveResponse);
+export const cancelInstanceConfigApplyOp: BodyOperation<CancelInstanceConfigApplyData, typeof zCancelInstanceConfigApplyResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelInstanceConfigApply, [200], zCancelInstanceConfigApplyResponse);
 export const changeTransitKeyStateOp: BodyOperation<ChangeTransitKeyStateData, typeof zChangeTransitKeyStateResponse> = /* @__PURE__ */ new GeneratedBodyOperation(changeTransitKeyState, [200], zChangeTransitKeyStateResponse);
 export const checkDefinitionsOp: BodyOperation<CheckDefinitionsData, typeof zCheckDefinitionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(checkDefinitions, [200], zCheckDefinitionsResponse);
 export const clearOrgIdentityImageOp: BodyOperation<ClearOrgIdentityImageData, typeof zClearOrgIdentityImageResponse> = /* @__PURE__ */ new GeneratedBodyOperation(clearOrgIdentityImage, [200], zClearOrgIdentityImageResponse);

@@ -361,6 +361,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:POST /api/v1/incidents/{incident}/resume":                                                                          {Class: ClassDynamic, Ops: []Operation{OpIncidentOrg, OpIncidentInstance}},
 	"http:POST /api/v1/instance/config/adoption":                                                                             {Class: ClassInstance, Ops: []Operation{OpSelfConfigAdopt, OpSelfConfigProvisionProject}},
 	"http:POST /api/v1/instance/config/apply":                                                                                {Class: ClassTenant, Ops: []Operation{OpSelfConfigApply}},
+	"http:POST /api/v1/instance/config/apply/cancel":                                                                         {Class: ClassTenant, Ops: []Operation{OpSelfConfigApply}},
 	"http:POST /api/v1/instance/config/mail/test":                                                                            {Class: ClassTenant, Ops: []Operation{OpSelfConfigTest}},
 	"http:POST /api/v1/instance/connections":                                                                                 {Class: ClassInstance, Ops: []Operation{OpRemoteCredentialCreate}},
 	"http:POST /api/v1/instance/federation-issuers":                                                                          {Class: ClassInstance, Ops: []Operation{OpFederationIssuerCreate}},
