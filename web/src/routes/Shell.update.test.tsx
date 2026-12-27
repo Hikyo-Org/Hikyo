@@ -58,6 +58,7 @@ describe('update notification', () => {
     );
     expect(container.querySelector('[role="status"]')?.textContent).toContain('sudo hikyo upgrade');
     expect(container.querySelector('[role="status"]')?.textContent).toContain('Upgrade guide');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('View release');
     const dismiss = container.querySelector('button[aria-label="Dismiss notification"]');
     if (!(dismiss instanceof HTMLButtonElement)) {
       throw new Error('update toast has no dismiss button');
