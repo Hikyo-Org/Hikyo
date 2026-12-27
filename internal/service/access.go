@@ -483,16 +483,16 @@ func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, i
 		return AccessRequestView{}, err
 	}
 	defer done()
-	err = tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope.Env), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessFilingWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		// Read after the queue, so nothing that expired while waiting passes.
-		now := s.now()
-		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
-		if err != nil {
-			return err
-		}
 		// Scans would lock the whole table under SERIALIZABLE and abort filings
 		// in other environments.
 		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		now := s.now()
+		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
+		if err != nil {
 			return err
 		}
 		if !interactiveHuman(caller) {
@@ -547,7 +547,11 @@ func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, i
 		if err != nil {
 			return err
 		}
-		view, err = accessRequestViewWithVotes(ctx, r, az, p, scope, stored)
+		// Reuse the policy read above: reading it again by id would raise its
+		// shared row lock to an exclusive one that emergency access waits on.
+		views := newAccessRequestViews()
+		views.policies[policy.ID] = &accessPolicyVotes{policy: policy, eligible: make(map[domain.PrincipalID]bool)}
+		view, err = views.view(ctx, r, az, p, scope, stored)
 		return err
 	})
 	return view, err
@@ -866,15 +870,15 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		return view, err
 	}
 	defer done()
-	err = tx.WriteUrgent(ctx, s.DB, accessFilingLock(scope.Env), accessEmergencyWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		now := s.now()
-		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
-		if err != nil {
-			return err
-		}
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessEmergencyWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		// Scans would lock the whole table under SERIALIZABLE and abort filings
 		// in other environments.
 		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		now := s.now()
+		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
+		if err != nil {
 			return err
 		}
 		if !interactiveHuman(caller) {
@@ -1075,11 +1079,11 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 // would refuse for who they are. The filing checks again in its transaction.
 func (s *Access) preflightFiling(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, bypass bool) error {
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())
-		if err != nil {
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
-		if err := az.PreferIndexes(ctx); err != nil {
+		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())
+		if err != nil {
 			return err
 		}
 		if !interactiveHuman(caller) {

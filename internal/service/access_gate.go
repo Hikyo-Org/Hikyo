@@ -33,9 +33,8 @@ type accessFilingGate struct {
 	users      int
 }
 
-// accessFilingGates holds one gate per environment with a filing in flight. The
-// environment id is caller-supplied and not yet authorized here, so a gate is
-// dropped as soon as nobody uses it. The zero value is ready.
+// accessFilingGates holds one gate per environment with a filing in flight. A
+// gate is dropped as soon as nobody uses it. The zero value is ready.
 type accessFilingGates struct {
 	mu    sync.Mutex
 	gates map[domain.EnvID]*accessFilingGate

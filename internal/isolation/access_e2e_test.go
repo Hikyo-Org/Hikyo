@@ -1008,7 +1008,15 @@ func TestAccessEmergencyPassesAStuckFiling(t *testing.T) {
 		actor := h.session(reader, true)
 		held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
-			finished <- tx.WriteSerialized(ctx, db, "hikyo:access-filing:"+h.env, func(context.Context, store.Repos, *authz.TxAuthorizer) error {
+			finished <- tx.WriteSerialized(ctx, db, "hikyo:access-filing:"+h.env, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				// A real filing also holds the covering policy's row lock.
+				p, err := az.Authorize(ctx, authz.Identity{Principal: reader}, authz.OpAccessRequestCreate, h.scope)
+				if err != nil {
+					return err
+				}
+				if _, ok, err := r.Access().CoveringPolicy(ctx, p, h.env); err != nil || !ok {
+					return fmt.Errorf("covering policy: found %t: %w", ok, err)
+				}
 				close(held)
 				<-release
 				return nil

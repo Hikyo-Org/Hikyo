@@ -59,8 +59,8 @@ const serializationLockNamespace int32 = 1212760911
 
 var errRetriesExhausted = errors.New("retries exhausted")
 
-// urgentRounds bounds how many times WriteUrgent starts its retries again.
-const urgentRounds = 5
+// contendedRounds bounds how many times WriteContended starts its retries again.
+const contendedRounds = 5
 
 // Write runs fn inside a write transaction with bounded retries. Retry
 // exhaustion surfaces as a loud failure wrapping the last error — never an
@@ -91,23 +91,32 @@ func WriteSerialized(ctx context.Context, db *store.DB, name string, fn WriteFn)
 	})
 }
 
-// WriteUrgent is WriteSerialized for a mutation that must not be held up or
-// given up on, such as break-glass. It waits at most lockWait for the named
+// WriteContended is WriteSerialized for a mutation that must not be held up by
+// the named lock or given up on early. It waits at most lockWait, once, for the
 // lock, so a stuck owner on another node cannot stall it, and then writes
-// without it. Retry exhaustion starts another round, up to urgentRounds.
-func WriteUrgent(ctx context.Context, db *store.DB, name string, lockWait time.Duration, fn WriteFn) error {
+// without it: the lock only avoids aborts, SERIALIZABLE still decides what may
+// commit. Retry exhaustion, which conflicts with unrelated writers on shared
+// index pages can still cause, starts another round, up to contendedRounds, all
+// within one transaction deadline.
+func WriteContended(ctx context.Context, db *store.DB, name string, lockWait time.Duration, fn WriteFn) error {
 	if db.Engine() != store.EnginePostgres {
 		return Write(ctx, db, fn)
 	}
+	ctx, cancel := context.WithTimeout(ctx, deadline)
+	defer cancel()
 	var err error
-	for range urgentRounds {
+	stuck := false
+	for range contendedRounds {
 		err = retryLoop(ctx, db.Engine(), func(ctx context.Context) error {
+			if stuck {
+				return writeOnce(ctx, db, fn)
+			}
 			lockCtx, cancel := context.WithTimeout(ctx, lockWait)
 			pgtx, err := db.BeginPostgresSerialized(lockCtx, serializationLockNamespace, serializationKey(name))
-			waited := lockCtx.Err() != nil
+			stuck = lockCtx.Err() != nil
 			cancel()
 			if err != nil {
-				if waited && ctx.Err() == nil {
+				if stuck && ctx.Err() == nil {
 					return writeOnce(ctx, db, fn)
 				}
 				return err
