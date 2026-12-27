@@ -59,10 +59,11 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			return failf(ExitRefused, "no apply is being prepared")
 		}
 		_, _ = fmt.Fprintf(ios.Stderr, "Cancelling the apply of revision %d started %s.\n", status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339))
-		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: status.Job.Id}, &status); err != nil {
+		var cancelled apigen.InstanceConfigStatus
+		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: status.Job.Id}, &cancelled); err != nil {
 			return err
 		}
-		return renderSelfConfig(ios, output, status)
+		return renderSelfConfig(ios, output, cancelled)
 	}
 	target := apigen.SelfConfigReauthIntent{OwnerInstanceId: status.OwnerInstanceId, Action: apigen.SelfConfigReauthIntentAction(sub), Revision: revision, ExpectedGeneration: expected, To: to, ConfirmRestoredCredentials: confirmRestored}
 	var binding apigen.InstanceConfigBinding
@@ -160,7 +161,10 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		if applyRequest == nil {
 			return failf(ExitInternal, "instance-config apply plan was not prepared")
 		}
-		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", *applyRequest, &status)
+		// A fresh value: decoding over the earlier read would keep the old job's error.
+		var applied apigen.InstanceConfigStatus
+		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", *applyRequest, &applied)
+		status = applied
 	case "test-email":
 		var result apigen.InstanceConfigMailTestResult
 		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/mail/test", apigen.InstanceConfigMailTestRequest{Revision: revision, ExpectedGeneration: expected, SchemaVersion: target.SchemaVersion, To: openapi_types.Email(to)}, &result)
@@ -172,19 +176,32 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if err != nil {
 		return err
 	}
-	// The job this request named can end while the browser authorizes, for
-	// example when someone cancels it.
-	if sub == "apply" && status.Job != nil && status.Job.State == apigen.InstanceConfigJobStateFailed {
-		reason := ""
-		if status.Job.Error != nil {
-			reason = ": " + *status.Job.Error
+	if sub == "apply" {
+		if err := uncommittedApply(status.Job, idempotency); err != nil {
+			return err
 		}
-		return failf(ExitRefused, "the apply did not commit%s", reason)
 	}
 	if sub == "adopt" {
 		fmt.Fprintln(ios.Stderr, "Adoption created scoped grants. Sign in again to use the new authority.")
 	}
 	return renderSelfConfig(ios, output, status)
+}
+
+// uncommittedApply is the failure of an apply that answered without committing:
+// its job ended while the browser authorized (someone cancelled it, or it
+// expired), or the nodes were not ready in time.
+func uncommittedApply(job *apigen.InstanceConfigJob, idempotency string) error {
+	switch {
+	case job != nil && job.State == apigen.InstanceConfigJobStatePreparing:
+		return failf(ExitRefused, "the apply did not commit: it is still preparing; retry with --idempotency-key %s", idempotency)
+	case job != nil && job.State == apigen.InstanceConfigJobStateFailed:
+		reason := ""
+		if job.Error != nil {
+			reason = ": " + *job.Error
+		}
+		return failf(ExitRefused, "the apply did not commit%s", reason)
+	}
+	return nil
 }
 
 func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus) error {

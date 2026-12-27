@@ -159,3 +159,24 @@ func TestSelfConfigCancelSendsThePendingJob(t *testing.T) {
 		t.Fatalf("cancel body = %q", cancelled)
 	}
 }
+
+func TestUncommittedApply(t *testing.T) {
+	cancelled := "cancelled"
+	for _, test := range []struct {
+		state apigen.InstanceConfigJobState
+		want  string
+	}{
+		{apigen.InstanceConfigJobStatePreparing, "retry with --idempotency-key key-1"},
+		{apigen.InstanceConfigJobStateFailed, "did not commit: cancelled"},
+		{apigen.InstanceConfigJobStatePending, ""},
+		{apigen.InstanceConfigJobStateCompleted, ""},
+	} {
+		err := uncommittedApply(&apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
+		if (test.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("%s: %v", test.state, err)
+		}
+	}
+	if err := uncommittedApply(nil, "key-1"); err != nil {
+		t.Fatal(err)
+	}
+}

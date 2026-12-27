@@ -870,13 +870,23 @@ func TestSelfConfigCancelPreparingApply(t *testing.T) {
 			// A signed-in account without apply authority cancels nothing.
 			now := time.Now()
 			if err := tx.Write(t.Context(), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-				return az.CreateHumanPrincipal(ctx, "usr_other", now)
+				if err := az.CreateHumanPrincipal(ctx, "usr_other", now); err != nil {
+					return err
+				}
+				// Enough to read the status, not to apply: no publish.
+				if err := az.CreateGrant(ctx, "grant_other", "usr_other", domain.Grant{Capability: domain.CapInstanceConfig}, now); err != nil {
+					return err
+				}
+				return az.CreateGrant(ctx, "grant_other_read", "usr_other", domain.Grant{Capability: domain.CapRead, Scope: domain.Scope{Org: scope.Org}}, now)
 			}); err != nil {
 				t.Fatal(err)
 			}
 			other, _ := selfConfigSession(t, s, Actor{principal: "usr_other"})
-			if _, err := s.Cancel(t.Context(), other, "scj_next"); err == nil {
-				t.Fatal("cancel without apply authority succeeded")
+			if _, err := s.Status(t.Context(), other); err != nil {
+				t.Fatalf("status with instance-config = %v", err)
+			}
+			if _, err := s.Cancel(t.Context(), other, "scj_next"); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("cancel without apply authority = %v", err)
 			}
 			if _, err := s.Cancel(t.Context(), actor, "scj_next"); err != nil {
 				t.Fatal(err)
