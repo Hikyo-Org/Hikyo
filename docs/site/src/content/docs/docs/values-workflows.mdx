@@ -253,7 +253,8 @@ initial checks writes nothing. Each destination then commits on its own, and a
 later refusal or failure (for example a destination that became protected in
 the meantime) can leave earlier destinations written. The error then lists
 the values already committed, with their secret-scanning warnings: the CLI
-prints both, and the API carries them in `error.partial_copy`.
+prints both, the web matrix names the destinations and shows the warnings, and
+the API carries them in `error.partial_copy`.
 
 A destination missing from that list, or no list at all, does not prove nothing
 was written there. There is no list when the session expired or was revoked

@@ -148,10 +148,12 @@ export function ScanWarnDialog({
       </ul>
 
       {onReclassify === undefined ? null : <p className="scan-warn__note">{TIGHTEN_ADVISORY}</p>}
-      <p className="scan-warn__note">
-        Keep as config affirms the value belongs here and stays outside secret handling; the
-        identical value will not warn again. A different credential-shaped value still will.
-      </p>
+      {rows.every((item) => item.finding.acknowledgement === undefined) ? null : (
+        <p className="scan-warn__note">
+          Keep as config affirms the value belongs here and stays outside secret handling; the
+          identical value will not warn again. A different credential-shaped value still will.
+        </p>
+      )}
 
       {error === null ? null : (
         <Alert>{error}</Alert>

@@ -1432,17 +1432,15 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
           },
           ...transport,
         }),
-    onSuccess: (result, input) =>
-      invalidateAfterCopy(queries, ref, [
-        ...new Set([
-          ...input.destinationEnvironments,
-          ...result.copied.map((copied) => copied.destination_environment_id),
-        ]),
-      ]),
+    // A copy that fails part-way leaves destinations written, and a lost
+    // response says nothing, so every requested destination is read again.
     onSettled: (_result, _error, input) =>
-      queries.invalidateQueries({
-        queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
-      }),
+      Promise.all([
+        invalidateAfterCopy(queries, ref, input.destinationEnvironments),
+        queries.invalidateQueries({
+          queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
+        }),
+      ]),
   });
 }
 

@@ -793,6 +793,63 @@ export const SecretCellScanWarning: Story = {
   },
 };
 
+// A copy reports its Surface-1 findings (#2338): after success, and after a
+// part-way failure, with the destinations already live.
+const COPY_URL = `${PROJECT_URL}/values/copy`;
+const COPIED = {
+  copied: [STG, PRD].map((id) => ({ key: 'PAYMENT_PROVIDER', destination_environment_id: id })),
+  findings: [STG, PRD].map(() => ({ rule_id: 'aws-access-token', surface: 'value_write' as const, locator: 'PAYMENT_PROVIDER' })),
+};
+const copyApp = (route: Omit<MockRoute, 'url' | 'method'>) =>
+  app([
+    ...catalogue({}),
+    ...readyRows(DEV, { values: tipDevValues, signals: devSignals, pending: devDrafts, protected: false }),
+    ...readyRows(PRD, { values: prdValues, signals: prdSignals, pending: noDrafts, protected: false }),
+    ...allReady,
+    { url: `${PROJECT_URL}/environments/${DEV}/reveal-window`, body: { effective_window_seconds: 600, protected: false, totp_offered: false, live: false, single_decision: false, can_reveal: false } },
+    { url: COPY_URL, method: 'POST', ...route },
+  ]);
+const copyToBoth: Story['play'] = async ({ canvas, canvasElement }) => {
+  await userEvent.click(await canvas.findByRole('button', { name: /^PAYMENT_PROVIDER in development:/ }));
+  await userEvent.click(await canvas.findByRole('button', { name: 'Copy published development value to…' }));
+  const section = canvasElement.querySelector<HTMLElement>('#matrix-editor-copy');
+  if (section === null) throw new Error('copy destinations did not open');
+  await userEvent.click(within(section).getByRole('checkbox', { name: 'staging' }));
+  await userEvent.click(within(section).getByRole('checkbox', { name: 'production' }));
+  await userEvent.click(canvas.getByRole('button', { name: 'Copy to 2 environments' }));
+};
+
+export const CopyScanWarning: Story = {
+  parameters: copyApp({ body: COPIED }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await expect(await context.canvas.findByText('Possible secret in a config value')).toBeVisible();
+    await expect(context.canvas.getAllByText('aws-access-token')).toHaveLength(1);
+    await expect(context.canvas.getByText('staging, production')).toBeVisible();
+    await expect(context.canvas.queryByRole('button', { name: 'Keep as config' })).toBeNull();
+  },
+};
+
+export const CopyFailsPartway: Story = {
+  parameters: copyApp({
+    status: 409,
+    body: {
+      error: {
+        code: 'conflict',
+        message: 'refused',
+        partial_copy: { copied: COPIED.copied.slice(0, 1), findings: COPIED.findings.slice(0, 1) },
+      },
+    },
+  }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await expect(await context.canvas.findByText('Possible secret in a config value')).toBeVisible();
+    const warning = context.canvas.getByRole('dialog', { name: 'Possible secret in a config value' });
+    await userEvent.click(within(warning).getByRole('button', { name: 'Close' }));
+    await expect(await context.canvas.findByText(/PAYMENT_PROVIDER was already copied to staging and is live there\./)).toBeVisible();
+  },
+};
+
 export const EmptyFolderSuggestion: Story = {
   parameters: app([
     ...catalogue({}), ...allReady,

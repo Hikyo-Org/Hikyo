@@ -1717,6 +1717,24 @@ export function Matrix({
           }}
           onCopy={(destinations, confirmProtected) => {
             setMutationError(null);
+            const environmentName = (id: string) =>
+              environments.find((environment) => environment.id === id)?.name ?? id;
+            // Copy findings carry no keep-as-config token and no environment:
+            // the same value landed in every listed destination.
+            const warnCopied = (result: NonNullable<ApiError['partialCopy']>) => {
+              const landed = [...new Set(result.copied.map((copied) => copied.destination_environment_id))];
+              const items = [...new Map((result.findings ?? []).map((finding) => [finding.rule_id, finding])).values()]
+                .map((finding) => ({
+                  environmentId: '',
+                  environmentName: landed.map(environmentName).join(', '),
+                  value: '',
+                  finding,
+                }));
+              if (items.length > 0) {
+                setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
+              }
+              return landed;
+            };
             copy.mutate(
               {
                 sourceEnvironment: selectedEnvironment.id,
@@ -1725,17 +1743,25 @@ export function Matrix({
                 confirmProtected,
               },
               {
-                onSuccess: () => {
+                onSuccess: (result) => {
                   setMutationError(null);
                   setNotice(
                     `${selectedKey.name} copied to ${String(destinations.length)} environment${destinations.length === 1 ? '' : 's'}.`,
                   );
                   setSelection(null);
+                  warnCopied(result);
                 },
-                onError: (error) => setMutationError({
-                  owner: selection,
-                  message: matrixMutationError(error, 'copy'),
-                }),
+                onError: (error) => {
+                  const partial = error instanceof ApiError ? error.partialCopy : undefined;
+                  const landed = partial === undefined ? [] : warnCopied(partial);
+                  const refusal = matrixMutationError(error, 'copy');
+                  setMutationError({
+                    owner: selection,
+                    message: landed.length === 0
+                      ? refusal
+                      : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there. ${refusal}`,
+                  });
+                },
               },
             );
           }}
