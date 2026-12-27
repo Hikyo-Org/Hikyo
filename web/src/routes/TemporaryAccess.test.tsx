@@ -361,3 +361,38 @@ it.each([false, undefined])('hides both voting actions when eligibility is %s', 
     expect(actions).not.toContain('Reject');
   } finally { await unmount(); }
 });
+
+it.each([
+  ['limit_exceeded', 'At most 20 open or granted requests per person'],
+  ['conflict', 'Access can no longer be requested here.'],
+])('explains a %s refusal when filing a request', async (code, text) => {
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith('/environments')) return Response.json({ items: [env], count: 1 });
+    if (path.endsWith('/access-policies')) return Response.json({ error: { code: 'not_found', message: 'not found' } }, { status: 404 });
+    if (path.endsWith('/access-requests') && req.method === 'GET') return Response.json({ offer, items: [] });
+    if (path.endsWith('/access-requests')) return Response.json({ error: { code, message: 'refused' } }, { status: 409 });
+    throw new Error(`unexpected ${req.method} ${path}`);
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    const select = container.querySelector('#ta-env');
+    if (!(select instanceof HTMLSelectElement)) throw new Error('environment select missing');
+    await act(async () => selectValue(select, env.id));
+    await settleTask();
+    const label = [...container.querySelectorAll('fieldset label')].find((l) => l.textContent === 'reveal');
+    await act(async () => container.querySelector<HTMLInputElement>(`#${CSS.escape(label?.getAttribute('for') ?? '')}`)?.click());
+    const reason = container.querySelector('#ta-reason');
+    if (!(reason instanceof HTMLTextAreaElement)) throw new Error('reason missing');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(reason, 'incident');
+      reason.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => button(container, 'Request access').click());
+    await settleTask();
+    expect(container.textContent).toContain(text);
+  } finally {
+    await unmount();
+  }
+});

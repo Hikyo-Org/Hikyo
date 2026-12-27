@@ -908,37 +908,45 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 		}
 		actor, emergency := h.session(reader, false), h.session(custodian, true)
 		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
-		for range 19 {
+		// race runs n filings at once, with one emergency access among them.
+		race := func(n int) (admitted int) {
+			errs := make([]error, n)
+			var start, done sync.WaitGroup
+			start.Add(1)
+			done.Go(func() {
+				start.Wait()
+				if _, err := h.access.EmergencyAccess(ctx, emergency, h.scope, input); err != nil {
+					t.Errorf("emergency access beside %d concurrent filings: %v", n, err)
+				}
+			})
+			for i := range errs {
+				done.Go(func() {
+					start.Wait()
+					_, errs[i] = h.access.Request(ctx, actor, h.scope, input)
+				})
+			}
+			start.Done()
+			done.Wait()
+			for _, err := range errs {
+				switch {
+				case err == nil:
+					admitted++
+				case !errors.Is(err, domain.ErrLimitExceeded):
+					t.Errorf("concurrent request: %v", err)
+				}
+			}
+			return admitted
+		}
+		// Filings that all commit must not exhaust emergency access's retries.
+		if admitted := race(16); admitted != 16 {
+			t.Errorf("admitted %d of 16 concurrent requests under the limit", admitted)
+		}
+		for range 3 {
 			if _, err := h.access.Request(ctx, actor, h.scope, input); err != nil {
 				t.Fatal(err)
 			}
 		}
-		errs := make([]error, 8)
-		var start, done sync.WaitGroup
-		start.Add(1)
-		done.Go(func() {
-			start.Wait()
-			if _, err := h.access.EmergencyAccess(ctx, emergency, h.scope, input); err != nil {
-				t.Errorf("emergency access beside concurrent filing: %v", err)
-			}
-		})
-		for i := range errs {
-			done.Go(func() {
-				start.Wait()
-				_, errs[i] = h.access.Request(ctx, actor, h.scope, input)
-			})
-		}
-		start.Done()
-		done.Wait()
-		admitted := 0
-		for _, err := range errs {
-			switch {
-			case err == nil:
-				admitted++
-			case !errors.Is(err, domain.ErrLimitExceeded):
-				t.Errorf("concurrent request: %v", err)
-			}
-		}
+		admitted := race(8)
 		if held := queryInt(t, db, "SELECT COUNT(*) FROM access_requests WHERE state = 'open'"); admitted != 1 || held != 20 {
 			t.Errorf("admitted %d concurrent requests, %d held, want 1 and 20", admitted, held)
 		}

@@ -60,10 +60,15 @@ function refusal(error: unknown): string {
   }, 'The action could not be completed.');
 }
 
-/** Filing a request has no resolved row to conflict with: a bare 409 is a limit on live requests. */
+/** A 409 on filing is a limit on live requests or a policy that changed under the page. */
 function filingRefusal(error: unknown): string {
   return statusText(error, {
-    409: (e) => e.detail ?? 'Too many open or granted requests here. Cancel or revoke one of yours, or wait until one is decided or expires.',
+    409: (e) => {
+      if (e.code === 'limit_exceeded') {
+        return 'At most 20 open or granted requests per person in an environment, or one once it holds 1000. Cancel or revoke one of yours, or wait until one is decided or expires.';
+      }
+      return e.detail ?? 'Access can no longer be requested here. Reload to see what the policy offers now.';
+    },
   }, refusal(error));
 }
 

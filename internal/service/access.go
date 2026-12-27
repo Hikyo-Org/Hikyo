@@ -473,7 +473,7 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
 	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
 		if err != nil {
 			return err
@@ -842,7 +842,7 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
 	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
 		if err != nil {
 			return err
@@ -1051,6 +1051,13 @@ const (
 	MaxLiveAccessRequestsPerRequester   = 20
 	MaxLiveAccessRequestsPerEnvironment = 1000
 )
+
+// accessFilingLock queues one environment's filings. Each reads the live rows
+// and then adds to them, so unqueued ones abort each other under SERIALIZABLE
+// until their retries run out, emergency access included.
+func accessFilingLock(scope domain.Scope) string {
+	return "hikyo:access-request:" + string(scope.Env)
+}
 
 // admitLiveAccessRequest refuses a new request when the requester already holds
 // the cap of live ones, or, with a positive environmentCap, when the environment
