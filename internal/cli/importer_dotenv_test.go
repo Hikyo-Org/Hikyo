@@ -165,7 +165,7 @@ func TestValuesImportFromDotenvNamesConflictsAndNeverComparesSecrets(t *testing.
 	}
 	for _, want := range []string{
 		"1 conflict: DB_HOST differs and kept the current value (use --overwrite DB_HOST)",
-		"unchanged (same value): SAME",
+		"unchanged (same value when compared): SAME",
 		"already set and not compared (secret or unreadable): TOKEN",
 	} {
 		if !strings.Contains(stderr.String(), want) {

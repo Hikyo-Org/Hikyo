@@ -344,9 +344,9 @@ export function ImportWizard({
       // A key that ANY read, in any environment, calls secret is masked and
       // never compared: a reclassification can land between these reads.
       const secret = new Set(
-        results.flatMap(([, list, values]) =>
-          [...list.items, ...values].filter((item) => item.classification === 'secret').map((item) => item.name),
-        ),
+        [...results.flatMap(([, list, values]) => [...list.items, ...values]), ...catalogue.items]
+          .filter((item) => item.classification === 'secret')
+          .map((item) => item.name),
       );
       setSecretKeys(secret);
       setDeclaredFolders(new Map(catalogue.items.map((key) => [key.name, key.folder_path])));
@@ -974,7 +974,7 @@ export function ImportWizard({
             Every key is already declared, so no classification is needed.
           </p>
         ) : (
-          <fieldset disabled={!canDeclareKeys}>
+          <fieldset disabled={!canDeclareKeys || busy}>
             <legend>Classify new keys</legend>
             {newKeys.map((name) => {
               const values = entries

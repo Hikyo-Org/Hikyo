@@ -960,7 +960,7 @@ func reportDotenvSkipped(ctx context.Context, ios IO, client *Client, valuesPath
 			len(differs), noun, strings.Join(differs, ", "), verb, strings.Join(differs, ","))
 	}
 	if len(same) > 0 {
-		_, _ = fmt.Fprintf(ios.Stderr, "unchanged (same value): %s\n", strings.Join(same, ", "))
+		_, _ = fmt.Fprintf(ios.Stderr, "unchanged (same value when compared): %s\n", strings.Join(same, ", "))
 	}
 	if len(unknown) > 0 {
 		_, _ = fmt.Fprintf(ios.Stderr, "already set and not compared (secret or unreadable): %s (use --overwrite %s to replace)\n",

@@ -13,6 +13,7 @@ const createKey = vi.fn();
 const importValues = vi.fn();
 const publishPreflight = vi.hoisted(() => vi.fn());
 const readValues = vi.hoisted(() => vi.fn());
+const catalogueSecrets = new Set<string>();
 vi.mock('./Ceremony.tsx', () => ({
   Ceremony: ({ request, onAuthorised, onCancel }: {
     request: import('./Ceremony.tsx').CeremonyRequest; onAuthorised: () => void; onCancel: () => void;
@@ -69,12 +70,14 @@ beforeEach(() => {
   importValues.mockReset().mockResolvedValue({ imported: ['EXISTING', 'NEW'], skipped: [] });
   publishPreflight.mockReset().mockResolvedValue({ protected: false, live: false });
   readValues.mockReset().mockResolvedValue({ items: [], count: 0 });
+  catalogueSecrets.clear();
+  catalogueSecrets.add('TOKEN');
   vi.stubGlobal('fetch', vi.fn(() => {
     const names = [...new Set(listOccurrences.mock.calls.flatMap(([input]) => input.candidates.map((candidate: { name: string }) => candidate.name)))];
     return Promise.resolve(Response.json({ count: names.length, schema_revision: 3, items: names.map((name, index) => ({
       id: `key_123e4567-e89b-12d3-a456-4266141740${String(10 + index)}`,
       org_id: 'org_123e4567-e89b-12d3-a456-426614174001', project_id: 'prj_123e4567-e89b-12d3-a456-426614174002',
-      name, folder_path: name === 'HOST' ? 'mail' : '', classification: 'secret', description: '', deprecated: false, deprecation_note: '',
+      name, folder_path: name === 'HOST' ? 'mail' : '', classification: catalogueSecrets.has(name) ? 'secret' : 'config', description: '', deprecated: false, deprecation_note: '',
       declaration: { rule: { type: 'string', allow_empty: true } },
       presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } },
       group_id: '', created_at: '2026-01-01T00:00:00Z',
@@ -435,12 +438,20 @@ describe('ImportWizard secret in any read', () => {
   }
 
   it('masks when only the values read says secret', async () => {
+    catalogueSecrets.clear();
     reads(() => 'config');
     readValues.mockResolvedValue(cell('secret', 'oldvalue'));
     await review();
   });
 
+  it('masks when only the catalogue says secret', async () => {
+    reads(() => 'config');
+    readValues.mockResolvedValue(cell('config', 'oldvalue'));
+    await review();
+  });
+
   it('masks every environment when one of them says secret', async () => {
+    catalogueSecrets.clear();
     reads((environment) => (environment === 'env-prod' ? 'secret' : 'config'));
     readValues.mockResolvedValue(cell('config', 'oldvalue'));
     await review();
