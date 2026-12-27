@@ -7,7 +7,7 @@ import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { Matrix } from './Matrix.tsx';
 import { matrixProjectFixture } from '../testkit/matrixProject.ts';
 import { ToastViewport } from '../app/notifications.tsx';
-import type { ScanFinding } from '../api/matrix.ts';
+import type { MatrixEnvironmentRow, ScanFinding } from '../api/matrix.ts';
 
 const mocks = vi.hoisted(() => ({
   stage: vi.fn<(input: { value: string }) => Promise<{ readonly findings: readonly ScanFinding[] }>>(),
@@ -45,7 +45,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
   const actual = await importActual<typeof import('../api/matrix.ts')>();
   return {
     ...actual,
-    useMatrixProject: () => matrixProjectFixture({
+    useMatrixProject: () => matrixProjectFixture(withStaging({
       environments: {
         data: {
           items: [{
@@ -116,7 +116,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
         settings: { status: 'ready', data: { protected: false } },
         pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
       }],
-    }),
+    })),
     usePublishMatrix: () => ({
       mutate: vi.fn(),
       isPending: false,
@@ -149,6 +149,22 @@ let saveFindings: string[] = [];
 /** The version of the draft each key holds in development, as the server has it. */
 const drafts = new Map<string, string>();
 let version = 0;
+/** A save whose URL holds this is refused. */
+let refused = '';
+/** A second environment in the fixture, for a save that fails part-way. */
+const twoEnvironments = vi.hoisted(() => ({ on: false }));
+const withStaging = vi.hoisted(() => <P extends {
+  environments: { data: { items: MatrixEnvironmentRow['environment'][] } };
+  environmentRows: MatrixEnvironmentRow[];
+}>(project: P): P => {
+  const [row] = project.environmentRows;
+  if (!twoEnvironments.on || row === undefined) return project;
+  const id = 'env_01989abc-def0-7123-8123-123456789abc';
+  const staging = { ...row, environmentId: id, environment: { ...row.environment, id, name: 'staging' } };
+  project.environmentRows.push(staging);
+  project.environments.data.items.push(staging.environment);
+  return project;
+});
 const nextVersion = () => `pcv_01989abc-def0-7123-8123-${String((version += 1)).padStart(12, '0')}`;
 
 beforeEach(() => {
@@ -157,6 +173,8 @@ beforeEach(() => {
   saveAnswers = [];
   saveFindings = [];
   drafts.clear();
+  refused = '';
+  twoEnvironments.on = false;
   initialized = undefined;
   writes.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -191,6 +209,7 @@ beforeEach(() => {
       return new Promise<Response>((resolve) => { initialized = () => resolve(answer()); });
     }
     if (request.method === 'PUT' && url.includes('/values/')) {
+      if (refused !== '' && url.includes(refused)) return json({ error: { code: 'conflict', message: 'refused' } }, 409);
       writes.push(`${url.split('/values/')[1] ?? ''} ${await request.text()}`);
       const rule = saveFindings.shift();
       const held = nextVersion();
@@ -297,6 +316,33 @@ it.each([
   await press('Keep as config');
   expect(writes).toEqual([]);
   expect(document.querySelector('dialog')?.textContent).toContain(changed);
+  await view.unmount();
+});
+
+it('warns for the value that saved when a later environment fails', async () => {
+  twoEnvironments.on = true;
+  saveFindings = ['log-level-rule'];
+  const { view, press, type, rules } = await renderMatrix();
+  await press('LOG_LEVEL in development: info');
+  await press('Edit all environments');
+  for (const [index, field] of [...view.container.querySelectorAll('textarea')].entries()) {
+    field.id = `row-${String(index)}`;
+    await type(`#row-${String(index)}`, 'log-level-value');
+  }
+  refused = 'environments/env_01989abc-def0-7123-8123-123456789abc/';
+  await press('Save 2 drafts');
+  await answerSave();
+  expect(rules()).toEqual(['log-level-rule']);
+  await view.unmount();
+});
+
+it('says a save was left when it was still clearing a cell', async () => {
+  const { view, press } = await renderMatrix();
+  await press('LOG_LEVEL in development: info');
+  await press('Clear development to absent');
+  await press('Save 1 draft');
+  await press('Other project');
+  expect(document.querySelector('.toast')?.textContent).toContain('You left while values were being saved.');
   await view.unmount();
 });
 

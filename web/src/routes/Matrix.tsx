@@ -8,7 +8,7 @@ import { generatePath, Link, useParams } from 'react-router';
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
-import { notifyUpdate } from '../app/notifications.tsx';
+import { notifyFailure, notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
 import {
@@ -193,15 +193,14 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   useEffect(
     () => () => {
       if (saving.current) {
-        notifyUpdate(
-          'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.',
-          matrixPath,
-          () => undefined,
-          'Check the drafts',
-        );
+        const message = 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.';
+        // The notification's link opens a new window, where a remote
+        // workspace's session does not exist: no link there.
+        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check the drafts');
+        else notifyFailure(`${message} Check its drafts.`);
       }
     },
-    [matrixPath],
+    [matrixPath, remote],
   );
   // Git-managed projects declare keys only through `definitions apply`; the SPA
   // keeps every value action but explains why declaration is unavailable (#492
@@ -1740,6 +1739,10 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
+                // The values already saved keep their warnings (#2362).
+                if (warnItems.length > 0) {
+                  raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+                }
                 setMutationError({
                   owner: selection,
                   message: matrixMutationError(
