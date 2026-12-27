@@ -205,3 +205,25 @@ export const TestMailCeremony: Story = {
     await expect(canvas.getByRole('button', { name: 'Authorize with code' })).toBeDisabled();
   },
 };
+
+// A refused apply shows the owner's own reason.
+export const RefusedApply: Story = {
+  parameters: {
+    app: {
+      ...app({ body: active }),
+      responses: [
+        {
+          url: `${CONFIG_URL}/apply`,
+          method: 'POST',
+          status: 409,
+          body: { error: { code: 'conflict', message: 'the current state of this resource refuses the request', detail: 'an apply is being prepared (started 2026-09-06T12:30:00Z, expires 2026-09-06T12:35:00Z); retry after it expires' } },
+        },
+        ...app({ body: active }).responses,
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Apply selected revision' }));
+    await expect(await canvas.findByText(/an apply is being prepared/i)).toBeVisible();
+  },
+};

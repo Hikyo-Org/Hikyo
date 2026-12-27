@@ -3,7 +3,7 @@ import { adoptInstanceConfigOp, applyInstanceConfigOp, getInstanceConfigOp, prev
 import type { zInstanceConfigStatus, zSelfConfigReauthIntent } from '@hikyo/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { isThrottled, parsed } from './client.ts';
+import { ApiError, isThrottled, parsed } from './client.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
 import { notifySuccess } from '../app/notifications.tsx';
 import { forgetWorkspace } from './workspace.ts';
@@ -99,6 +99,8 @@ export function useSelfConfigActions() {
 export function selfConfigFailure(error: Error): string {
   const shell = shellFailureText(error);
   if (shell !== undefined) return shell;
+  // The owner's caller-safe reason names what to change; only 400 and 409 carry one.
+  if (error instanceof ApiError && (error.status === 400 || error.status === 409) && error.detail !== undefined) return `The owner refused: ${error.detail}.`;
   return statusText(
     error,
     {

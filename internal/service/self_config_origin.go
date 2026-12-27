@@ -57,6 +57,15 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 		// target. Retrying that target still retires this graph's RP hostname.
 		previous = active.bundle
 		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
+		// A replica behind a partial first rollout serves no origin while the
+		// committed target may hold one. Leaving it out is still a removal.
+		if oldOrigin == "" && candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"] == "" {
+			desired, err := s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
+			if err != nil {
+				return err
+			}
+			oldOrigin = desired.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
+		}
 	} else if repair := s.repairOrigin.Load(); repair != nil && repair.owner == binding.OwnerInstanceID && repair.incarnation == binding.Incarnation {
 		oldOrigin = repair.origin
 	} else {
@@ -145,15 +154,17 @@ func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuth
 		return nil, domain.ErrConflict
 	}
 	// An unchanged absent value means this revision leaves node-derived origin
-	// selection untouched. A change from or to an unknown origin must not be
-	// guessed from a request Host header or current process environment.
+	// selection untouched. Neither side of a change is guessed from a request
+	// Host header or current process environment. With no managed current origin
+	// the passkeys' hostname is unknown, so setting one needs the same
+	// independent credential proof as replacing a hostname.
 	if review.oldOrigin == review.candidateOrigin {
 		return review, nil
 	}
 	oldHost, oldOK := selfConfigRPHost(review.oldOrigin)
 	newHost, newOK := selfConfigRPHost(review.candidateOrigin)
-	if !oldOK || !newOK {
-		return nil, invalidDetail("Origin changes require explicit current and target origins before applying")
+	if !newOK || (!oldOK && review.oldOrigin != "") {
+		return nil, invalidDetail("The selected revision must set a valid external origin: a managed origin cannot be removed")
 	}
 	if oldHost == newHost {
 		return review, nil
@@ -163,7 +174,7 @@ func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuth
 		return nil, err
 	}
 	if window.FactorClass != "totp" {
-		return nil, invalidDetail("Changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
 	}
 	if err := validateExactIntentFactor(window, now); err != nil {
 		return nil, err
@@ -181,14 +192,14 @@ func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuth
 		return nil, err
 	}
 	if err != nil || password.CredentialEpoch != epoch || len(password.Verifier) == 0 {
-		return nil, invalidDetail("Changing the passkey hostname requires a current local password credential on the applying account")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires a current local password credential on the applying account")
 	}
 	factor, err := az.ConfirmedTOTP(ctx, account.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return nil, err
 	}
 	if err != nil || !factor.Confirmed || factor.CredentialEpoch != epoch || len(factor.Seed) == 0 {
-		return nil, invalidDetail("Changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
 	}
 	// The normal consumer immediately following this guard still checks the
 	// exact owner/revision/schema/generation binding, epoch and single-use CAS.
