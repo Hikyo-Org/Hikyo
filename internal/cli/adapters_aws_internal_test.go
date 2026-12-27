@@ -323,6 +323,7 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 		{"ambiguous", "", "prod/config", false},
 		{"wrong exact name", "acf_one", "prod/CONFIG", false},
 		{"wrong artifact", "acf_absent", "prod/config", false},
+		{"no conflicts", "", "prod/config", false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			name := "prod/config"
@@ -333,6 +334,12 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 			artifacts := []apigen.AdapterConflictArtifact{
 				{Id: "acf_one", TargetGeneration: 7, DestinationId: 123456789012, Entries: entries},
 				{Id: "acf_two", TargetGeneration: 8, DestinationId: 999999999999, Entries: entries},
+			}
+			want := []string{"exactly the names given", "acf_one("}
+			if scenario.name == "no conflicts" {
+				artifacts = nil
+				// The suggested command keeps the caller's targeting.
+				want = []string{"`hikyo adapter plan --target tgt_one --instance local --org org_one --project prj_one`"}
 			}
 			reads, mutations := 0, 0
 			args := []string{"adapter", "adopt", "--target", "tgt_one"}
@@ -370,9 +377,18 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 				if code != ExitOK || mutations != 1 || !strings.Contains(stdout, "job_adopt") {
 					t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 				}
-			} else if code != ExitRefused || mutations != 0 || stdout != "" || !strings.Contains(stderr, "exactly the names given") || !strings.Contains(stderr, "acf_one(") {
+			} else if code != ExitRefused || mutations != 0 || stdout != "" || !containsAll(stderr, want...) {
 				t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 			}
 		})
 	}
+}
+
+func containsAll(text string, parts ...string) bool {
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			return false
+		}
+	}
+	return true
 }
