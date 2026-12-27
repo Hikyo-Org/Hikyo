@@ -71,7 +71,7 @@ func TestConnectionTestRefusesOnlyProviderFailures(t *testing.T) {
 	// What the server already names keeps its own answer.
 	for _, named := range []error{domain.ErrInvalid, domain.ErrConflict, domain.ErrNotFound, adapter.ErrSuperseded, adapter.ErrProviderBusy} {
 		_, err := testConnection(t.Context(), adapter.ForgejoProvider, connectionModule{test: dialAnd(named)}, adapter.ConnectionRequest{Gate: pass})
-		if err != named {
+		if !errors.Is(err, named) || errors.Is(err, adapter.ErrConnectionRefused) {
 			t.Errorf("%v: error = %v, want unchanged", named, err)
 		}
 	}
