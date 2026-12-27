@@ -6943,6 +6943,16 @@ export type Remote = {
     created_at: Timestamp;
     created_by: string;
     /**
+     * What the stored credential is: a pasted static credential, or a
+     * pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+     * should be paired again. `unknown` marks an entry stored before the
+     * kind was recorded, until a list or show reads it; a stored pairing of a form
+     * this build cannot read stays `unknown`. Information only: no
+     * access or trust decision depends on it.
+     *
+     */
+    connection_kind: string;
+    /**
      * The most recent fetch's outcome. A closed enum because the
      * operator's fix differs per outcome, and collapsing them into one
      * "error" is what makes a directory card useless.

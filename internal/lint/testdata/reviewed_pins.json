@@ -1109,6 +1109,10 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
+    "internal/store/admission.go:PostgresTransaction.planForValues": {
+      "hash": "f32bb185a6cc56f3925acb3ea834c019f787b28412fe9bca4e91744515a6147f",
+      "reason": "A paged audit read keeps PostgreSQL from running a generic plan for the rest of its transaction, because a generic plan reads the time index of every org for an open time range. SET LOCAL reads no data and ends with the transaction; SQLite has no such setting."
+    },
     "internal/store/admission.go:PostgresTransaction.PreferIndexes": {
       "hash": "d8191d7fd96630d77075a9f83e2504769f2811f8daae64f8b0c716863e998d8f",
       "reason": "A serializable runtime write turns sequential scans off for its own duration before authorization reads drafts, values or approvals, so that a scan of a small table does not lock it against other orgs' writes. SET LOCAL reads no data and ends with the transaction; SQLite has one writer and no such setting."

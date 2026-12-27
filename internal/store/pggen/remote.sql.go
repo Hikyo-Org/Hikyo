@@ -124,9 +124,9 @@ func (q *Queries) CreateInstanceConnection(ctx context.Context, arg CreateInstan
 
 const createRemote = `-- name: CreateRemote :exec
 
-INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by)
+INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by, connection_kind)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
+        $5, $6, $7, $8)
 `
 
 type CreateRemoteParams struct {
@@ -137,6 +137,7 @@ type CreateRemoteParams struct {
 	CredentialSealed []byte
 	CreatedAt        pgtype.Timestamptz
 	CreatedBy        string
+	ConnectionKind   string
 }
 
 // ---------------------------------------------------------------------------
@@ -163,6 +164,7 @@ func (q *Queries) CreateRemote(ctx context.Context, arg CreateRemoteParams) erro
 		arg.CredentialSealed,
 		arg.CreatedAt,
 		arg.CreatedBy,
+		arg.ConnectionKind,
 	)
 	return err
 }
@@ -260,16 +262,17 @@ func (q *Queries) GetInstanceConnection(ctx context.Context, id string) (GetInst
 }
 
 const getRemote = `-- name: GetRemote :one
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes WHERE id = $1
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes WHERE id = $1
 `
 
 type GetRemoteRow struct {
-	ID        string
-	Name      string
-	Url       string
-	SpkiPin   string
-	CreatedAt pgtype.Timestamptz
-	CreatedBy string
+	ID             string
+	Name           string
+	Url            string
+	SpkiPin        string
+	CreatedAt      pgtype.Timestamptz
+	CreatedBy      string
+	ConnectionKind string
 }
 
 // hikyo:instance-scoped
@@ -283,21 +286,23 @@ func (q *Queries) GetRemote(ctx context.Context, id string) (GetRemoteRow, error
 		&i.SpkiPin,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.ConnectionKind,
 	)
 	return i, err
 }
 
 const getRemoteByName = `-- name: GetRemoteByName :one
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes WHERE name = $1
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes WHERE name = $1
 `
 
 type GetRemoteByNameRow struct {
-	ID        string
-	Name      string
-	Url       string
-	SpkiPin   string
-	CreatedAt pgtype.Timestamptz
-	CreatedBy string
+	ID             string
+	Name           string
+	Url            string
+	SpkiPin        string
+	CreatedAt      pgtype.Timestamptz
+	CreatedBy      string
+	ConnectionKind string
 }
 
 // hikyo:instance-scoped
@@ -311,6 +316,7 @@ func (q *Queries) GetRemoteByName(ctx context.Context, name string) (GetRemoteBy
 		&i.SpkiPin,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.ConnectionKind,
 	)
 	return i, err
 }
@@ -621,16 +627,17 @@ func (q *Queries) ListRemoteSnapshots(ctx context.Context) ([]RemoteSnapshot, er
 }
 
 const listRemotes = `-- name: ListRemotes :many
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes ORDER BY name
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes ORDER BY name
 `
 
 type ListRemotesRow struct {
-	ID        string
-	Name      string
-	Url       string
-	SpkiPin   string
-	CreatedAt pgtype.Timestamptz
-	CreatedBy string
+	ID             string
+	Name           string
+	Url            string
+	SpkiPin        string
+	CreatedAt      pgtype.Timestamptz
+	CreatedBy      string
+	ConnectionKind string
 }
 
 // credential_sealed is deliberately NOT selected: it is write-only after
@@ -654,6 +661,7 @@ func (q *Queries) ListRemotes(ctx context.Context) ([]ListRemotesRow, error) {
 			&i.SpkiPin,
 			&i.CreatedAt,
 			&i.CreatedBy,
+			&i.ConnectionKind,
 		); err != nil {
 			return nil, err
 		}
@@ -773,6 +781,24 @@ func (q *Queries) LockWorkspaceOrigin(ctx context.Context, origin string) (strin
 	var origin_2 string
 	err := row.Scan(&origin_2)
 	return origin_2, err
+}
+
+const recordRemoteConnectionKind = `-- name: RecordRemoteConnectionKind :exec
+UPDATE remotes SET connection_kind = $1 WHERE id = $2 AND connection_kind = 'unknown'
+`
+
+type RecordRemoteConnectionKindParams struct {
+	ConnectionKind string
+	ID             string
+}
+
+// Fills in the kind of an entry created before it was stored. It never
+// changes a known kind: the credential of an entry cannot be replaced.
+// hikyo:reason The directory fetch records, on the one instance-scoped entry it already unsealed under its remote list or show proof, what kind of credential that is; it only replaces 'unknown' and no authorization reads the value.
+// hikyo:instance-scoped
+func (q *Queries) RecordRemoteConnectionKind(ctx context.Context, arg RecordRemoteConnectionKindParams) error {
+	_, err := q.db.Exec(ctx, recordRemoteConnectionKind, arg.ConnectionKind, arg.ID)
+	return err
 }
 
 const recordRemoteFetchFailure = `-- name: RecordRemoteFetchFailure :exec
