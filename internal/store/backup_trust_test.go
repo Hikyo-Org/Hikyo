@@ -27,6 +27,7 @@ func TestArchivedReleaseTrust(t *testing.T) {
 		"unreadable row":     {[]string{"upgrade_control"}, "1\t1\n", false, true},
 		"not a release root": {[]string{"upgrade_control"}, strings.Replace(row, root, "x", 1), false, true},
 		"escaped tab":        {[]string{"upgrade_control"}, strings.Replace(row, "ins_1\tproduction", "ins\\\tproduction\tlocal-development", 1), false, true},
+		"second row":         {[]string{"upgrade_control"}, row + row, false, true},
 		// Listed twice, the table's member is written twice.
 		"repeated member": {[]string{"upgrade_control", "upgrade_control"}, "", false, true},
 	} {

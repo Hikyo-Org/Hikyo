@@ -650,7 +650,7 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		// upgrade_control's order, unchanged since 1.0.0: singleton, format,
 		// floor_json, release_root_digest [3], instance_id, trust_domain [5], ...
 		// Neither value needs escaping.
-		raw, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+		raw, err := io.ReadAll(io.LimitReader(tr, (1<<20)+1))
 		if err != nil {
 			return "", "", false, err
 		}
@@ -668,10 +668,13 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		if len(raw) == 0 {
 			return "", "", false, nil
 		}
-		// COPY reads backslash plus tab as part of a value, which would move the
-		// columns under a plain split. No genuine ledger row holds one.
-		fields := strings.Split(string(raw), "\t")
-		if len(fields) < 6 || strings.Contains(string(raw), "\\\t") {
+		// The ledger is one bounded row, checked before the schema is written: a
+		// second row would fail the load only afterwards. COPY reads backslash
+		// plus tab as part of a value, which would move the columns under a plain
+		// split. A genuine row holds neither.
+		row := strings.TrimSuffix(string(raw), "\n")
+		fields := strings.Split(row, "\t")
+		if len(raw) > 1<<20 || len(fields) < 6 || strings.ContainsAny(row, "\r\n") || strings.Contains(row, "\\\t") {
 			return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
 		}
 		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
