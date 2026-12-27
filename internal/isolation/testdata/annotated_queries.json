@@ -1564,7 +1564,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "e309719bf940b4b871dfa54070eb7a114a9b3cb8ff784cfbab581b23ac7464c2"
+    "hash": "85e40f0dbee140378d3219ca8244000b58b56e971c571ab4386c5af22f14832e"
   },
   {
     "engine": "postgres",
@@ -5868,7 +5868,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "fb63eb5ab47a66f16a1e5fb3bad37c66a895ea25719354040c2751e2856af3e0"
+    "hash": "4829668dff88b356032aebff4ac67804143bb78d286e858a114fddb602c10f55"
   },
   {
     "engine": "sqlite",
