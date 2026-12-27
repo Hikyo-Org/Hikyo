@@ -101,6 +101,7 @@ func TestReadyBlockedByUnreconciledAndClearedOnRecovery(t *testing.T) {
 	got := h.getCR("app")
 	requireCond(t, got, hikyov1.ConditionSynced, metav1.ConditionTrue, hikyov1.ReasonDelivered)
 	requireCond(t, got, hikyov1.ConditionReady, metav1.ConditionTrue, hikyov1.ReasonReconciled)
+	requireCond(t, got, hikyov1.ConditionTrustDegraded, metav1.ConditionTrue, hikyov1.ReasonClassicalTrust)
 
 	// Reconcile 2: RBAC authority is lost on the managed-Secret read. Unreconciled
 	// goes True, and Ready must NOT stay stale-True from the prior sync.
@@ -111,6 +112,9 @@ func TestReadyBlockedByUnreconciledAndClearedOnRecovery(t *testing.T) {
 	got = h.getCR("app")
 	requireCond(t, got, hikyov1.ConditionUnreconciled, metav1.ConditionTrue, hikyov1.ReasonNamespaceNotBound)
 	requireCond(t, got, hikyov1.ConditionReady, metav1.ConditionFalse, hikyov1.ReasonBlocked)
+	if _, _, ok := condStatus(got, hikyov1.ConditionTrustDegraded); ok {
+		t.Fatalf("TrustDegraded beside Unreconciled can exceed the report bound: %v", got.Status.Conditions)
+	}
 	if got.Status.Lifecycle != hikyov1.LifecycleUnreconciled {
 		t.Fatalf("lifecycle = %q, want Unreconciled", got.Status.Lifecycle)
 	}
@@ -129,6 +133,7 @@ func TestReadyBlockedByUnreconciledAndClearedOnRecovery(t *testing.T) {
 	}
 	requireCond(t, got, hikyov1.ConditionSynced, metav1.ConditionTrue, hikyov1.ReasonDelivered)
 	requireCond(t, got, hikyov1.ConditionReady, metav1.ConditionTrue, hikyov1.ReasonReconciled)
+	requireCond(t, got, hikyov1.ConditionTrustDegraded, metav1.ConditionTrue, hikyov1.ReasonClassicalTrust)
 }
 
 func TestFixedDesignationWithTokenFailureRetains(t *testing.T) {

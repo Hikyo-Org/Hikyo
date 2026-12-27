@@ -95,7 +95,7 @@ func TestCheckShape(t *testing.T) {
 		"lifecycle outside enum":  func(r *Report) { r.Lifecycle = "Healthy" },
 		"reporter outside enum":   func(r *Report) { r.Reporter = "compose" },
 		"condition observed":      func(r *Report) { r.Conditions[0].ObservedGeneration = 9 },
-		"too many conditions":     func(r *Report) { r.Conditions = slices.Repeat(r.Conditions[:1], 12) },
+		"too many conditions":     func(r *Report) { r.Conditions = slices.Repeat(r.Conditions[:1], MaxConditions+1) },
 		"name leading hyphen":     func(r *Report) { r.Target.Name = "-api" },
 		"namespace with dot":      func(r *Report) { r.Target.Namespace = "a.b" },
 		"observed generation neg": func(r *Report) { r.ObservedGeneration = -1 },
@@ -232,7 +232,16 @@ func TestVocabulary2AddsTrustDegradedOnly(t *testing.T) {
 	if err := CheckVocabulary(r); !errors.As(err, &verr) || verr.Field != "conditions[10].type" {
 		t.Fatalf("vocabulary 1 with TrustDegraded = %v", err)
 	}
+	// The operator never reports Unreconciled with TrustDegraded, so every
+	// report of vocabulary 2 fits the frozen bound.
 	r.Vocabulary = 2
+	if err := CheckShape(r); err == nil {
+		t.Fatal("a report over the frozen bound was accepted")
+	}
+	r.Conditions = slices.DeleteFunc(r.Conditions, func(c Condition) bool { return c.Type == hikyov1.ConditionUnreconciled })
+	if len(r.Conditions) != MaxConditions {
+		t.Fatalf("vocabulary 2 without Unreconciled has %d conditions, want %d", len(r.Conditions), MaxConditions)
+	}
 	accept()
 
 	added := slices.DeleteFunc(ConditionTypes(2), func(typ string) bool { return slices.Contains(ConditionTypes(1), typ) })
