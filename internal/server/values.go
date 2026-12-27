@@ -318,9 +318,9 @@ func wireValueCell(c service.ValueCell) apigen.ValueCell {
 		Classification: apigen.KeyClassification(c.Classification),
 		Set:            c.Set,
 		Revealed:       c.Revealed,
-
-		CanEdit:            c.CanEdit,
-		CanEditDeclaration: c.CanEditDeclaration,
+	}
+	if c.Affordances {
+		out.CanEdit, out.CanEditDeclaration = &c.CanEdit, &c.CanEditDeclaration
 	}
 	if c.Revealed {
 		value := c.Value

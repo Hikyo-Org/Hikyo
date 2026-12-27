@@ -138,9 +138,11 @@ type ValueCell struct {
 	// caller already reads. Empty when unresolved.
 	UpdatedByName string
 	// CanEdit and CanEditDeclaration say what the caller may do to this key
-	// here. A display affordance for the human listing, nil elsewhere.
-	CanEdit            *bool
-	CanEditDeclaration *bool
+	// here: a display affordance, meaningful only when Affordances is set, which
+	// is the human listing. Plain values, so equal listings compare equal.
+	Affordances        bool
+	CanEdit            bool
+	CanEditDeclaration bool
 	folderPath         string
 }
 
@@ -954,7 +956,7 @@ func fillAffordances(ctx context.Context, az *authz.TxAuthorizer, caller authz.I
 		return err
 	}
 	for i := range cells {
-		cells[i].CanEdit, cells[i].CanEditDeclaration = &edit[i], &declare[i]
+		cells[i].Affordances, cells[i].CanEdit, cells[i].CanEditDeclaration = true, edit[i], declare[i]
 	}
 	return nil
 }

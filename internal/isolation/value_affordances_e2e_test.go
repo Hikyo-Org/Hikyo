@@ -35,10 +35,10 @@ func TestValueListAffordances(t *testing.T) {
 					continue
 				}
 				seen++
-				if cell.CanEdit == nil || cell.CanEditDeclaration == nil {
+				if !cell.Affordances {
 					t.Fatalf("%s: %s carries no affordances", who, cell.Name)
 				}
-				if got := [2]bool{*cell.CanEdit, *cell.CanEditDeclaration}; got != expected {
+				if got := [2]bool{cell.CanEdit, cell.CanEditDeclaration}; got != expected {
 					t.Errorf("%s on %s: edit/declaration = %v, want %v", who, cell.Name, got, expected)
 				}
 			}
