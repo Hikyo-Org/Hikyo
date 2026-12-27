@@ -224,8 +224,9 @@ proofs bound to that fetch's TLS connection. See
   instance, or a TLS-intercepting egress proxy, breaks v2 pairing and v2
   directory fetches. TCP passthrough and HTTPS `CONNECT` proxies work.
 - Existing connections keep working and log a warning. Pair them again before
-  2027-05-03: from that date the serving instance's `hikyo doctor` reports
-  `pairing-protocol` as degraded while any remain. Remove the remote on the
+  2027-05-03: from that date `hikyo doctor` reports them as degraded while any
+  remain, as `pairing-protocol` on the serving instance and
+  `remote-pairing-protocol` on the viewing instance. Remove the remote on the
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
 - To find those connections on the viewing instance, look at the `KIND` column
@@ -233,7 +234,7 @@ proofs bound to that fetch's TLS connection. See
   one to pair again. A remote added before this was recorded shows `unknown`
   until a list or show next reads its credential, which running the list or
   opening the page does, also when the fetch budget skips the fetch. A stored
-  pairing of a form this release cannot read stays `unknown`. Diagnostics on the
+  pairing of a form this release cannot read stays `unknown`; pair it again. Diagnostics on the
   viewing instance report the v1 entries as `remote-pairing-protocol`. The kind
   is information only and grants or refuses nothing.
 

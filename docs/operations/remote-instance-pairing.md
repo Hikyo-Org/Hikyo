@@ -198,6 +198,7 @@ operational diagnostics report finding `pairing-protocol`: a warning while any
 live v1 connection remains, and an error ("Degraded") from 2027-05-03. The viewing
 instance reports `remote-pairing-protocol` the same way for its v1 remote entries,
 and `unknown` while an entry added by an earlier release has not been listed yet.
+If an entry stays unknown after listing, pair it again.
 `hikyo remote list` shows which entries are `pairing-v1`.
 
 Upgrade both instances first. Pending v1 invitations are deleted by the upgrade

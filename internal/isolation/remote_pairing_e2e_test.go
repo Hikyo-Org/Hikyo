@@ -714,17 +714,21 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 		}{{pairing.V1DegradedFrom().Add(-time.Second), "warn"}, {pairing.V1DegradedFrom(), "error"}} {
 			// The viewing side grades its own v1 entry the same way, and does
 			// not claim "none" while a kind is unrecorded.
-			viewingSeverity := func() string {
+			viewingFinding := func() (string, string) {
 				health, err := (&service.Retention{DB: viewing.db, Now: func() time.Time { return tc.at }}).GetHealth(t.Context(), service.LocalPrincipal(root))
 				if err != nil {
 					t.Fatal(err)
 				}
 				for _, finding := range health.Diagnostics.Findings {
 					if finding.Code == "remote-pairing-protocol" {
-						return finding.Severity
+						return finding.Severity, finding.Message
 					}
 				}
-				return ""
+				return "", ""
+			}
+			viewingSeverity := func() string {
+				severity, _ := viewingFinding()
+				return severity
 			}
 			execRaw(t, viewing.db, "DELETE FROM remotes")
 			if got := viewingSeverity(); got != "ok" {
@@ -737,6 +741,11 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 			execRaw(t, viewing.db, "UPDATE remotes SET connection_kind='pairing-v1'")
 			if got := viewingSeverity(); got != tc.severity {
 				t.Fatalf("viewing diagnostics at %s = %q, want %q", tc.at, got, tc.severity)
+			}
+			// An unrecorded entry beside a v1 one is named, not hidden by it.
+			execRaw(t, viewing.db, "INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by) VALUES ('rmt_old','old','https://old.example','pin','x',"+ts+",'usr_root')")
+			if severity, message := viewingFinding(); severity != tc.severity || !strings.Contains(message, "1 more have no recorded connection kind") {
+				t.Fatalf("viewing diagnostics with v1 and unrecorded entries = %q %q", severity, message)
 			}
 			health, err := (&service.Retention{DB: db, Now: func() time.Time { return tc.at }}).GetHealth(t.Context(), service.LocalPrincipal(root))
 			if err != nil {
