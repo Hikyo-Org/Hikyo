@@ -26,9 +26,12 @@ func TestOverlappingApprovalVotesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	query := dsn.Query()
-	query.Set("random_page_cost", "10000")
-	dsn.RawQuery = query.Encode()
+	// Appended, not re-encoded: Encode writes a space as +, which a DSN query
+	// does not decode.
+	if dsn.RawQuery != "" {
+		dsn.RawQuery += "&"
+	}
+	dsn.RawQuery += "random_page_cost=10000"
 	db, err := admitConformanceFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn.String()})
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +105,7 @@ func TestOverlappingApprovalVotesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 				EXIT WHEN (SELECT last_value FROM vote_attempts) >= 2;
 				PERFORM pg_sleep(0.01);
 			END LOOP;
+			IF (SELECT last_value FROM vote_attempts) < 2 THEN RAISE EXCEPTION 'the two votes did not overlap'; END IF;
 			RETURN NEW; END $$;
 		CREATE TRIGGER hold_vote BEFORE INSERT ON approval_votes FOR EACH ROW EXECUTE FUNCTION hold_vote()`)
 	execConformance(t, db, "VACUUM ANALYZE")

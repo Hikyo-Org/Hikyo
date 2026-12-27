@@ -259,6 +259,7 @@
   "PersonalValueOwners": "func(ctx context.Context) ([]domain.PrincipalID, error)",
   "PinGeneration": "func(ctx context.Context, p domain.PrincipalID, env domain.EnvID) (int64, error)",
   "PollCLILogin": "func(ctx context.Context, id string, at time.Time, interval int64) error",
+  "PreferIndexes": "func(ctx context.Context) error",
   "PrincipalClass": "func(ctx context.Context, p domain.PrincipalID) (domain.PrincipalClass, error)",
   "ContainedAccountID": "func(ctx context.Context, p domain.PrincipalID) (string, error)",
   "PrincipalContainedAt": "func(ctx context.Context, p domain.PrincipalID) (time.Time, bool, error)",
