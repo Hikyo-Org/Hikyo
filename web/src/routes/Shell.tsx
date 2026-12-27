@@ -121,8 +121,8 @@ function writeLastProjects(last: Record<string, string>): void {
 }
 
 // The organisation last used in this browser, so signing in returns to it. An
-// id only, never the instance's system organisation, and it is honoured only
-// while the signed-in account still lists it.
+// id only, honoured only while the signed-in account still lists it, and
+// skipped at landing when it is known to be the instance's system one.
 const LAST_ORG_KEY = 'hikyo.lastOrg';
 
 function readLastOrg(): string {
@@ -231,7 +231,8 @@ export function Shell({ session }: { session: WhoAmI }) {
   const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
 
   // An operator's choice is stored once the system organisation has been read. A remote page
-  // never reads it, so the choice is stored unchecked there: landing skips a stored system one.
+  // never reads it, so the choice is stored unchecked there: landing skips a stored system one
+  // whenever the read succeeds.
   const rememberable = chosenOrgId !== '' && chosenOrgId !== systemScope?.org &&
     (!isInstanceOperator || systemScopeKnown || remote !== '');
   useEffect(() => {
