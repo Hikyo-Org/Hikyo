@@ -53,6 +53,7 @@ import { JsonSchemaBuilder } from './JsonSchemaBuilder.tsx';
 import { PersonalMembers } from './PersonalMembers.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
 import { NamedId } from '../ui/NamedId.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { TypedNameConfirm } from './Sections.tsx';
 import { selectOption } from './selectOption.ts';
 
@@ -381,7 +382,7 @@ function KeyDeclarationBody({
       ) : gitManaged ? (
         <section className="key-detail__section" aria-labelledby="key-detail-git">
           <h3 id="key-detail-git">Declarations are read-only</h3>
-          <Alert>{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
           {gitProvenance === undefined ? null : (
             <p className="key-detail__provenance">
               Last applied by <NamedId id={gitProvenance.applied_by} name={gitProvenance.applied_by_name} />

@@ -56,6 +56,7 @@ import { useMediaQuery } from '../ui/useMediaQuery.ts';
 import { Glyph, type GlyphName } from '../ui/Glyph.tsx';
 import { NoticeStack } from '../ui/NoticeStack.tsx';
 import { BREAKPOINTS } from '../ui/tokens.ts';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
 import { MatrixRowEditor } from './MatrixRowEditor.tsx';
@@ -1086,7 +1087,7 @@ export function Matrix({
 
       <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
-          <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
         {notice === null ? null : (
@@ -1164,7 +1165,7 @@ export function Matrix({
                 the whole configuration surface at a glance.
               </p>
               {gitManaged ? (
-                <p role="status">{GIT_DEFINITIONS_NOTICE}</p>
+                <p role="status">{monoCommands(GIT_DEFINITIONS_NOTICE)}</p>
               ) : (
                 <div className="actions">
                   {declarationsLocked ? null : (
