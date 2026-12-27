@@ -861,6 +861,15 @@ func requireHeadroomBehavior(script string) error {
 	if want := []int{1, 3, 7, 14, 8, 9, 10}; !reflect.DeepEqual(got, want) {
 		return fmt.Errorf("a listed key replaced the fixed reserve: deleted %v, want %v", got, want)
 	}
+	// Nor add to it: counted as a lane, this 3 GB entry would make the save delete everything deletable.
+	squatted[0][len(squatted[0])-1].Size = 3_000_000_000
+	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=1")
+	if err != nil {
+		return err
+	}
+	if want := []int{1, 3, 7, 14}; !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("a listed key added to the fixed reserve: deleted %v, want %v", got, want)
+	}
 	if _, _, err := runReusePrune(script, headroomPages(), "", "", "HEADROOM_PREFIXES=oversized-=0.8GB"); err == nil {
 		return fmt.Errorf("a reserved size that is not a byte count must fail the run, not reserve nothing")
 	}
@@ -1141,6 +1150,9 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"lane size ignored": func(s string) string {
 			return strings.Replace(s, "| add // 0) as $planned", "| length) as $planned", 1)
+		},
+		"reserve counted as a lane": func(s string) string {
+			return strings.Replace(s, `| select(. != "unsized-saves")]`, "]", 1)
 		},
 		"skip key ignored": func(s string) string {
 			return strings.Replace(s, "(($keys | length) > 0 and all(", "(false and all(", 1)

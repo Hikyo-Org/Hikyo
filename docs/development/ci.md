@@ -551,11 +551,11 @@ fourth (the headroom delete, below), which is what makes survival independent of
      shared group, which it cannot precede), and `ci-main` 45 minutes on the Sunday cron. The model plays
      these leads, and a test ties the lanes it names to the workflows' own.
    * **Reserve for unsized saves: `unsized-saves=270000000`.** The race, lint and `ci-main` go-lane calls
-     name a lane that no key matches, so the script always takes the byte count after its `=` as incoming
+     pass this token, which is not a lane: the script always takes the byte count after its `=` as incoming
      (270,000,000 bytes), whenever the call reserves anything at all. It covers saves no lane sizes, which
      can land between the headroom job and the seed's save. The retired `go-feedback-v1` lane held about
      that much (259,166,194 bytes in the 2026-11-25 listing) in the race and lint calls and covered those
-     saves as a side effect; without the reserve in the race or `ci-main` call the model loses a newest seed; in the lint call it only lowers the peak. The script reserves these bytes whatever the cache lists, so no entry named like the lane can replace them. The `ci-main` call never
+     saves as a side effect; without the reserve in the race or `ci-main` call the model loses a newest seed; in the lint call it only lowers the peak. The script reserves these bytes whatever the cache lists, so no entry with that name can replace them or add to them. The `ci-main` call never
      named that lane and needs the reserve too. The pnpm-only step has none. The workflow tests pin the
      reserve in all three calls and the model reads the calls from the workflows.
      A short peak that evicts one idle entry remains possible and is accepted.
