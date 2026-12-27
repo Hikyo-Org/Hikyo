@@ -105,7 +105,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	genStep := job.Steps[len(job.Steps)-1]
 	if genStep.Name != "Generated code is fresh after a generator update" || genStep.If != "${{ !cancelled() && matrix.lane == 'go' }}" || genStep.Continue || genStep.Timeout != 8 ||
 		!strings.Contains(genStep.Run, `git -C ../feedback-tools diff HEAD^1 HEAD -- go.mod`) ||
-		!strings.Contains(genStep.Run, `grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|golang\.org/x/tools )' <<<"$changed" || exit 0`) ||
+		!strings.Contains(genStep.Run, `grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|getkin/kin-openapi |jinzhu/inflection |golang\.org/x/tools )' <<<"$changed" || exit 0`) ||
 		!strings.Contains(genStep.Run, "go tool sqlc generate\n") ||
 		!strings.Contains(genStep.Run, "go tool oapi-codegen --config api/oapi-codegen.yaml api/openapi.yaml\n") ||
 		!strings.Contains(genStep.Run, "git status --porcelain --untracked-files=all -- internal/store/sqlitegen internal/store/pggen api/apigen") ||
@@ -457,8 +457,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"cache source override": func(j map[string]any) { mutateFeedbackReuseWith(j, "path", "source") },
 		"skip compile on cache hit": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["if"] = "steps.go-cache.outputs.cache-hit != 'true'"
+			mutateFeedbackNamedStep(j, "Run fast feedback", "if", "steps.go-cache.outputs.cache-hit != 'true'")
 		},
 		"missing explicit fail-fast": func(j map[string]any) { delete(j["strategy"].(map[string]any), "fail-fast") },
 		"cancel sibling lane":        func(j map[string]any) { j["strategy"].(map[string]any)["fail-fast"] = true },
