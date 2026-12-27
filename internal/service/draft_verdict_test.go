@@ -57,3 +57,15 @@ func TestDraftVerdictKeepsSafeSecretLocationsAndTheSizeRefusal(t *testing.T) {
 		t.Errorf("oversized template verdict = %+v, %v; want the size refusal", got, err)
 	}
 }
+
+// Without the environment's parameters a template is not judged, whatever names
+// it references; a forbidden environment is still refused.
+func TestDraftVerdictLeavesTemplatesUnjudgedWithoutParameters(t *testing.T) {
+	key := store.CatalogueKey{ID: "key_e", Name: "PORT", Classification: string(schema.Config), Declaration: `{"rule":{"type":"integer"}}`}
+	for _, value := range []string{"${DECLARED}", "${NOT_DECLARED}", "${"} {
+		got, err := draftVerdict(key, schema.DefaultPresenceRules(), "env_a", store.PendingSet, value, nil)
+		if err != nil || got != (DraftVerdict{Valid: true, ValidationDeferred: true}) {
+			t.Errorf("%q: verdict = %+v, %v", value, got, err)
+		}
+	}
+}

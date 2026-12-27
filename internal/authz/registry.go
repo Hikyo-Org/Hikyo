@@ -3311,8 +3311,8 @@ var operationTable = map[Operation]opSpec{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
 			// The advisory verdict the stage answers with (#1799).
-			StoreCataloguePresenceList: true, StoreEnvironmentParametersGet: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3482,8 +3482,8 @@ var operationTable = map[Operation]opSpec{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
 			// The advisory verdict the stage answers with (#1799).
-			StoreCataloguePresenceList: true, StoreEnvironmentParametersGet: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match

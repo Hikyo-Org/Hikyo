@@ -2687,15 +2687,20 @@ export type PendingChange = {
  */
 export type DraftVerdict = {
     /**
-     * False when publish would refuse this draft today.
+     * The per-key verdict: false when publish would refuse this key's
+     * presence or value today. Constraints across a key group are not
+     * judged here and can still stop a publish.
+     *
      */
     valid: boolean;
     /**
-     * True when caller parameters are needed for final config schema validation at fetch.
+     * True when a config value holds `${`: this answer does not judge
+     * templates. The drafts list reports their verdict.
+     *
      */
     validation_deferred?: boolean;
     /**
-     * Why publish would refuse the draft. Absent when valid.
+     * Why this key's own check failed. Absent when valid.
      */
     problem?: string;
 };

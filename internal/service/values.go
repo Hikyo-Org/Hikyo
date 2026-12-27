@@ -733,11 +733,10 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
-	declarations, err := environmentParameters(ctx, r.Environments(), p)
-	if err != nil {
-		return stageWriteResult{}, err
-	}
-	verdict, err := draftVerdict(key, presenceOfKey(key, presence), string(scope.Env), operation, schema.Normalize(value), declarations)
+	// No parameters here: saving needs edit on one key, and the verdict must not
+	// tell that caller which parameter names the environment declares. The
+	// drafts list, which needs read on the environment, judges templates.
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), string(scope.Env), operation, schema.Normalize(value), nil)
 	if err != nil {
 		return stageWriteResult{}, err
 	}

@@ -7790,13 +7790,16 @@ type DiscardDraftsResult struct {
 // The save succeeded either way; publish is the authority. It is returned
 // to the draft's owner only and never carries the value.
 type DraftVerdict struct {
-	// Problem Why publish would refuse the draft. Absent when valid.
+	// Problem Why this key's own check failed. Absent when valid.
 	Problem *string `json:"problem,omitzero"`
 
-	// Valid False when publish would refuse this draft today.
+	// Valid The per-key verdict: false when publish would refuse this key's
+	// presence or value today. Constraints across a key group are not
+	// judged here and can still stop a publish.
 	Valid bool `json:"valid"`
 
-	// ValidationDeferred True when caller parameters are needed for final config schema validation at fetch.
+	// ValidationDeferred True when a config value holds `${`: this answer does not judge
+	// templates. The drafts list reports their verdict.
 	ValidationDeferred *bool `json:"validation_deferred,omitzero"`
 }
 

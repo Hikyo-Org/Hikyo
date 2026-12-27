@@ -22,7 +22,9 @@ type DraftVerdict struct {
 }
 
 // draftVerdict judges a draft as publish would. value is the normalized
-// plaintext, ignored for an unset.
+// plaintext, ignored for an unset. A nil declarations map means the caller has
+// not proved it may learn this environment's parameters: a config template is
+// then left unjudged rather than answered from them.
 func draftVerdict(key store.CatalogueKey, rules schema.PresenceRules, envID string,
 	operation store.PendingOperation, value string, declarations map[string]string) (DraftVerdict, error) {
 	var err error
@@ -32,7 +34,10 @@ func draftVerdict(key store.CatalogueKey, rules schema.PresenceRules, envID stri
 			err = invalidDetail("key %q is `required_in` environment %s and resolves to absent: publish is vetoed", key.Name, envID)
 		}
 	default:
-		if err = checkNotForbidden(key, rules, envID); err == nil {
+		unjudged := declarations == nil && key.Classification == string(schema.Config) && strings.Contains(value, "${")
+		if err = checkNotForbidden(key, rules, envID); err == nil && unjudged {
+			return DraftVerdict{Valid: true, ValidationDeferred: true}, nil
+		} else if err == nil {
 			err = validateValueWithParameters(key, value, declarations)
 			var refusal *schemaRefusal
 			switch {
