@@ -230,15 +230,16 @@ jobs:
           HIKYO_VET_PACKAGES: ${{ steps.feedback.outputs.vet_deferred }}
         run: go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint
       # A generator update without regeneration leaves dev with stale code (#2326), and
-      # generation is too slow for the 220 s budget. Only a PR whose merge changes the
-      # sqlc or oapi-codegen line of go.mod pays for it.
+      # generation is too slow for the 220 s budget. Only a PR whose merge changes a
+      # go.mod line of sqlc, its parser modules, oapi-codegen or x/tools (which formats
+      # oapi-codegen's output), replace directives included, pays for it.
       - name: Generated code is fresh after a generator update
         if: ${{ !cancelled() && matrix.lane == 'go' }}
         timeout-minutes: 8
         run: |
           set -euo pipefail
           changed=$(git -C ../feedback-tools diff HEAD^1 HEAD -- go.mod)
-          grep -Eq '^[+-].*(sqlc-dev/sqlc|oapi-codegen/oapi-codegen/v2) v' <<<"$changed" || exit 0
+          grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|golang\.org/x/tools )' <<<"$changed" || exit 0
           go tool sqlc generate
           go tool oapi-codegen --config api/oapi-codegen.yaml api/openapi.yaml
           # status, not diff: a newly generated file is untracked
