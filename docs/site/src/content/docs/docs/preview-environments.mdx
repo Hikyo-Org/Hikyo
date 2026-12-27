@@ -29,18 +29,21 @@ hikyo access grant add --principal <mch_...> --capability reveal --project <proj
 
 The one command asks for a reauthentication over each environment the project
 has, one authenticator code each (wait for a new code between them), and writes
-the grant only when all are covered. An environment with no window the CLI can
-open, such as a protected one, makes it refuse; grant on the browser's Members
-page instead.
-
-A project whose [definitions are managed in Git](/docs/git-governed-definitions/)
-refuses `env create`, `rename` and `delete`, so the steps below need a project
-managed in the database.
+the grant only when all are covered. It needs reauthentication windows: a
+server's default is 0 outside development, so raise it for those environments
+first. An environment with no window the CLI can open, a protected one included,
+makes the command refuse; grant on the browser's Members page instead. Use the
+browser too for more environments than one window lasts for: at one code per
+30 seconds, a 300 second window covers about ten.
 
 This grants the CI runner standing decryption authority over the preview project,
 including future environments. Give deployment workloads separate credentials;
 never put the lifecycle credential in an application pod. Only trusted CI jobs
 may receive it. A fork pull request's code must not run with these credentials.
+
+A project whose [definitions are managed in Git](/docs/git-governed-definitions/)
+refuses `env create`, `rename` and `delete`, so the steps below need a project
+managed in the database.
 
 Provision the runner's credential and matching trust bundle through the CI secret
 store. Set `HIKYO_TOKEN` or use `--token-file`, plus `HIKYO_TRUST_BUNDLE`.

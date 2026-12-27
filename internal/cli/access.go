@@ -777,14 +777,9 @@ func grantWithCeremony(ctx context.Context, client *Client, st *State, ios IO, a
 	if instanceScope || err != nil {
 		return attempt()
 	}
-	env, err := resolved.Optional(DimEnv)
-	if err != nil {
-		return err
-	}
-	page := "make the grant in the browser's Machine access page"
-	if env == "" {
-		page = "make the grant on the browser's Members page"
-	}
+	// The Members page runs the ceremony per environment for single
+	// capabilities (its templates do not), at any scope.
+	page := "grant the capability on the browser's Members page"
 	return withWideningCeremony(ctx, client, st, ios, artifact, base,
 		disclosure{purpose: "grant", authorized: true, browser: page}, attempt)
 }

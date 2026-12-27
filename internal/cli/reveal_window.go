@@ -318,10 +318,10 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			// A machine reveal grant (`access grant`) has no CLI handoff: its
 			// ceremony runs in the browser.
 			if chosen {
-				return failf(ExitAuth, "a machine reveal grant over %s has no CLI browser handoff, and %s, "+
+				return failf(ExitAuth, "a grant that widens a machine in %s has no CLI browser handoff, and %s, "+
 					"so it cannot be taken here; %s%s", env, why, d.browser, suffix)
 			}
-			return failf(ExitAuth, "a machine reveal grant over %s needs a reauthentication window and %s: the ceremony is the browser's, "+
+			return failf(ExitAuth, "a grant that widens a machine in %s needs a reauthentication window and %s: the ceremony is the browser's, "+
 				"and the CLI has no handoff for grants; %s%s", env, why, d.browser, suffix)
 		}
 		if d.keys == nil || d.purpose == "" || ios.OpenURL == nil {

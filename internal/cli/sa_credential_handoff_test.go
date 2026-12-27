@@ -176,11 +176,11 @@ func TestAccessGrantRevealRoutesOnlyTheWideningRefusal(t *testing.T) {
 		lacks  []string
 	}{
 		{"protected", apigen.RevealWindow{CanReveal: true, Protected: true}, http.StatusConflict, widening, cli.ExitAuth,
-			[]string{"machine reveal grant over env_70", "Machine access page", "no handoff for grants"}, []string{"reauth-window-seconds"}},
+			[]string{"a grant that widens a machine in env_70", "browser's Members page", "no handoff for grants"}, []string{"reauth-window-seconds"}},
 		{"zero_window", apigen.RevealWindow{CanReveal: false}, http.StatusConflict, widening, cli.ExitAuth,
-			[]string{"machine reveal grant over env_70", "--reauth-window-seconds 300"}, nil},
+			[]string{"a grant that widens a machine in env_70", "--reauth-window-seconds 300"}, nil},
 		{"not_permitted", apigen.RevealWindow{CanReveal: true, Protected: true}, http.StatusForbidden, denied, cli.ExitRefused,
-			[]string{"not permitted"}, []string{"machine reveal grant", "reauthentication window"}},
+			[]string{"not permitted"}, []string{"a grant that widens", "reauthentication window"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			windowRead := false

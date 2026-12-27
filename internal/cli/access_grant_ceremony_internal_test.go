@@ -18,6 +18,15 @@ import (
 // environment the server names, one added between two refusals included, and
 // the server writes it only once all are covered (#1821).
 func TestProjectRevealGrantCoversEveryNamedEnvironment(t *testing.T) {
+	projectGrant(t, false)
+}
+
+// A window that ran out before the last one opened is said so, not looped over.
+func TestProjectRevealGrantSaysWhenAWindowNoLongerCounts(t *testing.T) {
+	projectGrant(t, true)
+}
+
+func projectGrant(t *testing.T, windowsExpire bool) {
 	// The server's view: a grant is written only when every environment has a window.
 	environments := []string{"env_a", "env_b"}
 	var opened []string
@@ -41,6 +50,9 @@ func TestProjectRevealGrantCoversEveryNamedEnvironment(t *testing.T) {
 			opened = append(opened, body.EnvironmentID)
 			if len(opened) == 1 {
 				environments = append(environments, "env_new")
+			}
+			if windowsExpire {
+				opened = opened[len(opened)-1:]
 			}
 			token := "hik_1_cli_rotated-grant"
 			_ = jsonwire.Encode(w, apigen.ReauthResult{EnvironmentId: apigen.ID(body.EnvironmentID), SessionId: "ses_rotated", SessionToken: &token,
@@ -72,6 +84,12 @@ func TestProjectRevealGrantCoversEveryNamedEnvironment(t *testing.T) {
 	ios.ReadPassword = func(string) (string, error) { return "123456", nil }
 	code := Run(t.Context(), ios, []string{"access", "grant", "add", "--principal", "mch_one", "--capability", "reveal",
 		"--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	if windowsExpire {
+		if code != ExitRefused || grants != 0 || !strings.Contains(stderr.String(), "no longer counted") {
+			t.Fatalf("exit=%d grants=%d; %s", code, grants, stderr)
+		}
+		return
+	}
 	if code != ExitOK || grants != 1 || !slices.Equal(opened, []string{"env_a", "env_b", "env_new"}) {
 		t.Fatalf("exit=%d grants=%d opened=%v; %s%s", code, grants, opened, stdout, stderr)
 	}
