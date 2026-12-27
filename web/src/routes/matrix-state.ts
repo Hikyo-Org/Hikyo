@@ -455,3 +455,17 @@ export function isSecret(
 ): boolean {
   return key.classification === 'secret' || cell?.classification === 'secret';
 }
+
+/**
+ * What becomes of a `${…}` written into a value. A secret key gets the same
+ * line whatever is typed, and a masked value is never inspected.
+ */
+export function templateReferenceHint(
+  classification: 'config' | 'secret',
+  masked: boolean,
+  values: readonly string[],
+): string | null {
+  if (classification === 'secret') return 'Secret values are never interpolated: ${…} is delivered literally.';
+  if (!masked && !values.some((value) => value.includes('${'))) return null;
+  return 'Hikyo delivers ${…} literally, except where an environment with parameters substitutes its declared ${NAME} references.';
+}

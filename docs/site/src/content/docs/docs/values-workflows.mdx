@@ -273,7 +273,11 @@ With the keys declared, import the values through the same strict path:
 hikyo values import --context production --from-dotenv .env
 ```
 
-The import publishes immediately: the values are live, not drafts.
+The import publishes immediately: the values are live, not drafts. A key that
+already has a value is left alone unless you name it in `--overwrite KEY,KEY`.
+The CLI and the web import say which config values differ and which are
+unchanged. They never compare secret values, so an already set secret is listed
+as not compared.
 
 Any key still not declared is refused by name. That surfaced typo is the point.
 The refusal names up to 20 keys and prints the commands that declare them.

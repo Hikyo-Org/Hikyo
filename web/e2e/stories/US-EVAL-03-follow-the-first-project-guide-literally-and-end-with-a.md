@@ -26,8 +26,7 @@ criteria:
     issue: 1801
   - id: AC6
     text: "The CLI reference documents the `login` / `context create` trust flags, including those the guide uses (`--local`, `--socket`, `--trust-file`) (#1677)."
-    mode: known-gap
-    issue: 1677
+    mode: auto
   - id: AC7
     text: "After `values set` without publish, the `values set` output names the version id and the `values publish --versions` command, and the matrix shows the value as a draft."
     mode: auto
@@ -60,7 +59,7 @@ As an evaluator, I want to copy the README / getting-started commands top to bot
 - AC3: BROKEN. (gap: #1780)
 - AC4: WORKS (syntax); CONFUSING (semantic)
 - AC5: `set` CONFUSING; `get` BROKEN; matrix WORKS. (gap: #1801)
-- AC6: MISSING (#1677 open)
+- AC6: MISSING (#1677 open). Fixed 2026-12-26: the CLI reference has a "Server trust flags" section.
 
 ## Activation notes (2026-12-13)
 

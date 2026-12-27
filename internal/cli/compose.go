@@ -261,6 +261,10 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 			return nil, TrustEntry{}, Resolved{}, "", developerNameRefusal(entry, pins, err)
 		}
 		credential, err := st.developerCredentialFor(entry.Origin, org, project, env, ios.now())
+		if errors.Is(err, errDeveloperCredentialExpired) {
+			target := Flags{Instance: entry.Name, Org: string(org), Project: string(project), Env: string(env)}.Targeting()
+			return nil, TrustEntry{}, Resolved{}, "", &Error{Code: ExitAuth, Err: fmt.Errorf("%w%s", err, target)}
+		}
 		if err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}
@@ -278,7 +282,12 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		// no human path at all (api-cli-surface ADR line 96).
 		hint := "render and sync have no human path"
 		if verb == "run" {
-			hint = "mint one with `hikyo dev session --env <env>` first, or pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
+			// The resolved target, not only the flags: dev session does not read
+			// hikyo-compose.yaml.
+			// displaySafe: these can come from a repository's config file.
+			target := Flags{Instance: entry.Name, Org: displaySafe(resolved.raw(DimOrg)),
+				Project: displaySafe(resolved.raw(DimProject)), Env: displaySafe(resolved.raw(DimEnv))}.Targeting()
+			hint = "mint one with `hikyo dev session" + target + "` first, or pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
 		}
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitAuth,
 			"hikyo %s accepts only a machine credential (--token-file or HIKYO_TOKEN); %s", verb, hint)

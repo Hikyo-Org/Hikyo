@@ -16,6 +16,7 @@ import {
   underReview,
   matrixDraftChanges,
   requiredInEnvironment,
+  templateReferenceHint,
   toggleVisibleEnvironment,
   validateMatrixDraft,
   validateMatrixDeclaration,
@@ -316,5 +317,14 @@ describe('underReview', () => {
     const pending = new Map([['prod', [{ versionId: 'v1' }]], ['dev', []]]);
     expect(underReview(pending, ['v1'])).toEqual(['prod']);
     expect(underReview(new Map([['prod', [{ versionId: 'v2' }]]]), ['v1'])).toEqual([]);
+  });
+});
+
+describe('templateReferenceHint', () => {
+  it('says the same for a secret key whatever is typed, and reads no masked value', () => {
+    expect(templateReferenceHint('secret', true, ['${A}'])).toBe(templateReferenceHint('secret', true, ['plain']));
+    expect(templateReferenceHint('config', true, [])).not.toBeNull();
+    expect(templateReferenceHint('config', false, ['a$', '{b}'])).toBeNull();
+    expect(templateReferenceHint('config', false, ['${A}'])).toContain('literally');
   });
 });

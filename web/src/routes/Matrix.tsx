@@ -58,6 +58,7 @@ import { useMediaQuery } from '../ui/useMediaQuery.ts';
 import { Glyph, type GlyphName } from '../ui/Glyph.tsx';
 import { NoticeStack } from '../ui/NoticeStack.tsx';
 import { BREAKPOINTS } from '../ui/tokens.ts';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
 import { MatrixRowEditor } from './MatrixRowEditor.tsx';
@@ -225,7 +226,7 @@ export function Matrix({
   // A failed catalogue refetch can retain old data. Only trust its paths for
   // suggestions and cleanup creation decisions while the read is successful.
   const catalogueFolderPaths = useMemo(
-    () => folderRows.isSuccess ? folderRows.data.items.map((folder) => folder.path) : [],
+    () => (folderRows.isSuccess ? folderRows.data?.items.map((folder) => folder.path) : undefined) ?? [],
     [folderRows.data, folderRows.isSuccess],
   );
   const folderOptions = useMemo(() => [...new Set([
@@ -539,9 +540,9 @@ export function Matrix({
   const keyRowChars = useMemo(
     () => groups.reduce((most, group) => group.keys.reduce((widest, key) => {
       const required = requiredLabel(key, environments);
-      return Math.max(widest, key.name.length + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
+      return Math.max(widest, key.name.length + (key.deprecated ? (phone ? LINKED_MARK_CHARS : DEPRECATED_MARK_CHARS) : 0) + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
     }, most), 0),
-    [groups, environments],
+    [groups, environments, phone],
   );
   // Each environment's longest cell text, from the data rather than the DOM:
   // the table is virtualised, so the longest value may not be rendered. Its
@@ -693,12 +694,12 @@ export function Matrix({
   const loadError =
     !catalogueForbidden &&
     ((matrix.environments.isError && matrix.environments.data == null) ||
-      (matrix.keys.isError && matrix.keys.data === undefined) ||
-      (matrix.groups.isError && matrix.groups.data === undefined));
+      (matrix.keys.isError && matrix.keys.data == null) ||
+      (matrix.groups.isError && matrix.groups.data == null));
   const backgroundRefreshError =
     (matrix.environments.isError && matrix.environments.data != null) ||
-    (matrix.keys.isError && matrix.keys.data !== undefined) ||
-    (matrix.groups.isError && matrix.groups.data !== undefined) ||
+    (matrix.keys.isError && matrix.keys.data != null) ||
+    (matrix.groups.isError && matrix.groups.data != null) ||
     environmentRows.some((row) => row.readiness === 'stale');
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualPaddingTop = virtualRows[0]?.start ?? 0;
@@ -1122,7 +1123,7 @@ export function Matrix({
 
       <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
-          <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
         {notice === null ? null : (
@@ -1203,7 +1204,7 @@ export function Matrix({
                 the whole configuration surface at a glance.
               </p>
               {gitManaged ? (
-                <p role="status">{GIT_DEFINITIONS_NOTICE}</p>
+                <p role="status">{monoCommands(GIT_DEFINITIONS_NOTICE)}</p>
               ) : (
                 <div className="actions">
                   {declarationsLocked ? null : (
@@ -1470,6 +1471,11 @@ export function Matrix({
                               keyDetailOpener.current = anchor;
                             }}
                           />
+                          {key.deprecated ? (
+                            <Badge className="matrix__deprecated" icon="history">
+                              <span className="matrix__deprecated-word">Deprecated</span>
+                            </Badge>
+                          ) : null}
                           {linkedGroupName === null ? null : (
                             <span
                               className="matrix__linked-keys"
@@ -2109,6 +2115,8 @@ function MatrixKeyLink({
 
 /** The linked-keys glyph and its gap in a key row, in mono characters (`--matrix-icon` plus a gap). */
 const LINKED_MARK_CHARS = 3;
+/** The deprecation badge (word and padding) in a key row, in mono characters. */
+const DEPRECATED_MARK_CHARS = 11;
 /** A phone key column at least this wide shows key names: twice `--touch` (44px, tokens.css), the icon-only width. */
 const KEY_NAME_WIDTH = 88;
 /** Pointer travel under this many pixels is a tap on the handle, not a drag (a finger wobbles more). */

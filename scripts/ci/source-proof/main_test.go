@@ -220,7 +220,8 @@ func (f *fixture) read(_ context.Context, endpoint string, target any) error {
 		if len(parts) == 3 {
 			return copyResponse(f.attempts[id], target)
 		}
-		if len(parts) != 4 || parts[3] != "jobs" || query.Get("per_page") != "100" {
+		size, err := strconv.Atoi(query.Get("per_page"))
+		if len(parts) != 4 || parts[3] != "jobs" || err != nil || (size != 100 && size != 50) {
 			return errors.New("invalid job query")
 		}
 		page, err := strconv.Atoi(query.Get("page"))
@@ -228,7 +229,7 @@ func (f *fixture) read(_ context.Context, endpoint string, target any) error {
 			return errors.New("invalid job pagination")
 		}
 		jobs := f.jobLists[id]
-		start, end := min((page-1)*100, len(jobs)), min(page*100, len(jobs))
+		start, end := min((page-1)*size, len(jobs)), min(page*size, len(jobs))
 		return copyResponse(map[string]any{"total_count": len(jobs), "jobs": jobs[start:end]}, target)
 	case strings.HasPrefix(path, "contents/"):
 		name := strings.TrimPrefix(path, "contents/")
@@ -2823,5 +2824,67 @@ func TestNarrowedRaceOnANarrowedPromotion(t *testing.T) {
 	f.histories["ci-dev.yml"] = nil
 	if got, err := resolveFixture(f, opt); err == nil {
 		t.Fatalf("accepted the promotion without its dev run: %+v", got)
+	}
+}
+
+// GitHub refuses some reruns' job lists in pages of 100 and serves them in pages of
+// 50 (#2158). Only a 502 changes the page size, and a list that fits reads once.
+func TestJobListFallsBackToSmallerPagesOnBadGateway(t *testing.T) {
+	source := run{ID: 7, Attempt: 2, HeadSHA: testSource}
+	all := make([]job, 61)
+	for i := range all {
+		all[i] = job{ID: int64(i + 1), RunID: 7, Attempt: 2, HeadSHA: testSource}
+	}
+	for name, tc := range map[string]struct {
+		refused error
+		reads   []int
+		fails   bool
+	}{
+		"served":        {reads: []int{100}},
+		"502":           {refused: errBadGateway, reads: []int{100, 50, 50}},
+		"other failure": {refused: errors.New("HTTP 500"), reads: []int{100}, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var reads []int
+			api := readerFunc(func(_ context.Context, endpoint string, target any) error {
+				parsed, err := url.Parse(endpoint)
+				if err != nil {
+					return err
+				}
+				size, _ := strconv.Atoi(parsed.Query().Get("per_page"))
+				page, _ := strconv.Atoi(parsed.Query().Get("page"))
+				reads = append(reads, size)
+				if size == 100 && tc.refused != nil {
+					return readError{tc.refused}
+				}
+				start, end := min((page-1)*size, len(all)), min(page*size, len(all))
+				return copyResponse(map[string]any{"total_count": len(all), "jobs": all[start:end]}, target)
+			})
+			got, err := (&resolver{api: api}).jobs(context.Background(), source)
+			if (err != nil) != tc.fails || !slices.Equal(reads, tc.reads) || (!tc.fails && len(got) != len(all)) {
+				t.Fatalf("jobs %d, reads %v, err %v", len(got), reads, err)
+			}
+		})
+	}
+}
+
+type readerFunc func(context.Context, string, any) error
+
+func (f readerFunc) read(ctx context.Context, endpoint string, target any) error {
+	return f(ctx, endpoint, target)
+}
+
+// The fallback depends on gh's status text reaching the sentinel, not the output.
+func TestGitHubCLIMarksBadGateway(t *testing.T) {
+	for status, want := range map[string]bool{"502": true, "500": false} {
+		binary := filepath.Join(t.TempDir(), "gh")
+		if err := os.WriteFile(binary, []byte("#!/bin/sh\necho 'gh: Server Error (HTTP "+status+")' >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var target any
+		err := githubCLI{binary: binary}.read(t.Context(), "repos/o/r", &target)
+		if err == nil || errors.Is(err, errBadGateway) != want {
+			t.Fatalf("HTTP %s: %v", status, err)
+		}
 	}
 }
