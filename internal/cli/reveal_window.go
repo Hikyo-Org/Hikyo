@@ -79,6 +79,9 @@ type disclosure struct {
 	// refusal also proves a live window there does not satisfy the operation,
 	// so the window's liveness does not skip the ceremony either.
 	authorized bool
+	// browser is the clause that sends a machine widening to the browser act
+	// that can make it, or "" when no browser surface can.
+	browser string
 }
 
 // withRevealCeremony runs a disclosure, and on the server's refusal opens the
@@ -293,18 +296,23 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			return runCLIReauthHandoff(ctx, client, st, *artifact, d.purpose, "identity.credential-mint", []string{env}, nil, open)
 		}
 		if d.authorized && d.purpose == "" {
-			// A rule change has no CLI browser handoff; the browser's editor runs its own passkey ceremony.
+			// No CLI browser handoff; where the browser has the act, it runs its own passkey ceremony.
+			or := func(lead string) string {
+				if d.browser == "" {
+					return ""
+				}
+				return lead + d.browser
+			}
 			if chosen {
-				return failf(ExitAuth, "a rule change that widens a machine in %s has no CLI browser handoff, and %s, "+
-					"so it cannot be made here; make the change in the browser's Machine access page%s", env, why, suffix)
+				return failf(ExitAuth, "a change that widens a machine in %s has no CLI browser handoff, and %s, "+
+					"so it cannot be made here%s%s", env, why, or("; "), suffix)
 			}
 			if remedy == "" {
-				return failf(ExitAuth, "a rule change that widens a machine into the protected environment %s cannot be made from the CLI: "+
-					"a protected environment has no reauthentication window; make the change in the browser's Machine access page, "+
-					"which asks for a passkey", env)
+				return failf(ExitAuth, "a change that widens a machine into the protected environment %s cannot be made from the CLI: "+
+					"a protected environment has no reauthentication window%s", env, or("; "))
 			}
-			return failf(ExitAuth, "a rule change that widens a machine in %s needs a reauthentication window and %s; %s, then retry, "+
-				"or make the change in the browser's Machine access page", env, why, remedy)
+			return failf(ExitAuth, "a change that widens a machine in %s needs a reauthentication window and %s; %s, then retry%s",
+				env, why, remedy, or(", or "))
 		}
 		if d.purpose == "grant" {
 			// A machine reveal grant (`access grant`) has no CLI handoff: its

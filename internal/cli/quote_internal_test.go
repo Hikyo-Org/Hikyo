@@ -21,14 +21,14 @@ func TestPrintedCommandQuoting(t *testing.T) {
 		{"windows", "@name", `"@name"`},
 		{"windows", "a&b|c>d^e'f", `"a&b|c>d^e'f"`},
 		// cmd.exe and PowerShell read these differently, so none is printed.
-		{"windows", `a"b`, "<value>"},
-		{"windows", "a%PATH%", "<value>"},
-		{"windows", "$(calc)", "<value>"},
-		{"windows", "a`b", "<value>"},
-		{"windows", "a!b", "<value>"},
-		{"windows", "a\u201cb", "<value>"},
-		{"windows", "a\nb", "<value>"},
-		{"windows", `C:\My Files\`, "<value>"},
+		{"windows", `a"b`, manualValue},
+		{"windows", "a%PATH%", manualValue},
+		{"windows", "$(calc)", manualValue},
+		{"windows", "a`b", manualValue},
+		{"windows", "a!b", manualValue},
+		{"windows", "a\u201cb", manualValue},
+		{"windows", "a\nb", manualValue},
+		{"windows", `C:\My Files\`, manualValue},
 	} {
 		if got := wordFor(c.goos, c.in); got != c.want {
 			t.Errorf("wordFor(%s, %q) = %s, want %s", c.goos, c.in, got, c.want)

@@ -436,9 +436,11 @@ func adminHintOrigin(attested string, cfg *config.Config) string {
 func adminCreateNextSteps(origin, username string) string {
 	// A CLI that has not trusted an https origin refuses to log in without a
 	// verification choice; http is loopback development and takes none.
-	mode, note := " --tls-mode system-ca", "The first CLI login records how to verify the server: system-ca checks the certificate chain; "+
-		"use --tls-mode spki --tls-profile compat to pin a classical server certificate instead, "+
-		"or the mode that machine already trusts it with.\n"
+	// How to verify the server is the operator's policy, so the command leaves it
+	// open; MODE pasted unchanged is refused.
+	mode, note := " --tls-mode MODE", "Replace MODE with how this deployment verifies the server: system-ca for a publicly trusted certificate, "+
+		"pq-ca with --ca-file for an ML-DSA-65 chain, or spki with --tls-profile compat to pin a classical certificate. "+
+		"A machine that already trusts the server keeps the mode it has.\n"
 	if strings.HasPrefix(origin, "http://") {
 		mode, note = "", ""
 	}

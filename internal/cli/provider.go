@@ -555,17 +555,20 @@ func (v *stringList) Set(raw string) error {
 // quotes, which would still expand `$()` in a POSIX shell.
 func shellQuote(value string) string { return quoteFor(runtime.GOOS, value) }
 
+// manualValue stands for a value the reader has to type. It holds no shell
+// metacharacter: `<value>` would be a redirection in cmd.exe.
+const manualValue = "TYPE-THE-VALUE"
+
 // quoteFor is shellQuote for one platform. cmd.exe and PowerShell agree only
 // inside double quotes, and only on text neither of them expands or ends the
-// string at. Anything else becomes a placeholder: cmd.exe reads it as a
-// redirection from a missing file and PowerShell rejects it.
+// string at. Anything else becomes manualValue.
 func quoteFor(goos, value string) string {
 	if goos != "windows" {
 		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 	}
 	if value == "" || strings.ContainsAny(value, "\"%!$`\u201c\u201d\u201e") || strings.HasSuffix(value, `\`) ||
 		strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return "<value>"
+		return manualValue
 	}
 	return `"` + value + `"`
 }

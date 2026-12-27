@@ -271,10 +271,10 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 		{"reauthenticates_over_a_live_window_bound_elsewhere", 1, ExitOK, 2, false, true,
 			apigen.RevealWindow{Live: true, EffectiveWindowSeconds: 300, TotpOffered: true}, ""},
 		// With no window and no inline TOTP, the CLI names the one step that can
-		// open a window for this cause, never a reveal or a browser rule editor.
+		// open a window for this cause, naming the browser where it can make the change.
 		{"asks_to_raise_a_zero_window", 1, ExitAuth, 1, false, false, apigen.RevealWindow{}, "--reauth-window-seconds 300 --instance local`, then retry"},
 		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp --instance local`"},
-		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI"},
+		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI: a protected environment has no reauthentication window; make the change in the browser's Machine access page, which asks for a passkey"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts, windows, reauths := 0, 0, 0
