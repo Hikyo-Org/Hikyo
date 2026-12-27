@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useProjectKeys } from '../../api/adapters.ts';
 import { ApiError } from '../../api/client.ts';
@@ -582,7 +582,9 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
     );
   // From submit until the act settles (window lookup, any ceremony, the request), the proposal is
   // fixed. Cancel is blocked only once sent: closing before that unmounts and aborts the lookup.
-  return { run, ceremony, error: guard.error, pending: looking || guard.request !== null || sending, sending };
+  // For a proposal that became unsendable: the second window read answers nobody.
+  const dropReread = useCallback(() => rereading.current?.abort(), []);
+  return { run, dropReread, ceremony, error: guard.error, pending: looking || guard.request !== null || sending, sending };
 }
 
 function RotationActDialog({
@@ -612,9 +614,11 @@ function RotationActDialog({
   const [reconciled, setReconciled] = useState(false);
   // The ceremony can outlast a re-read: the act checks the latest staleness, not the one at submit.
   const staleNow = useRef(stale);
+  const { dropReread } = guard;
   useLayoutEffect(() => {
     staleNow.current = stale;
-  }, [stale]);
+    if (stale) dropReread();
+  }, [stale, dropReread]);
   const sent = mutation.isPending || guard.sending;
   const busy = mutation.isPending || guard.pending;
   const name = catalogue.find((key) => key.id === rotation.key_id)?.name ?? rotation.id;

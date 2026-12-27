@@ -873,10 +873,15 @@ it('asks for nothing when the rotation changed before the window was read again'
   const reread = deferred<Response>();
   let windows = 0;
   let listed = 0;
+  let signal: AbortSignal | undefined;
   actStub({
     [`GET ${base}/keys`]: () => Response.json(rotationKeys),
     [`GET ${listPath(PROD)}`]: () => Response.json({ items: [{ ...haltedRotation(), generation: listed++ > 0 ? 2 : 1 }] }),
-    [`GET ${windowPath}`]: () => (windows++ === 0 ? windowThat(() => true)() : reread.promise),
+    [`GET ${windowPath}`]: (request) => {
+      if (windows++ === 0) return windowThat(() => true)();
+      signal = request.signal;
+      return reread.promise;
+    },
     [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
   });
   const { container, unmount } = await mount();
@@ -886,6 +891,8 @@ it('asks for nothing when the rotation changed before the window was read again'
     await click(buttonNamed(dialog(), 'Resume'));
     await settleTask();
     expect(dialog().textContent).toContain('changed since you opened this');
+    // The read nobody needs any more is dropped, so the dialog is not left busy.
+    expect(signal?.aborted).toBe(true);
     await act(async () => reread.resolve(windowThat(() => false)()));
     await settleTask();
     expect(document.querySelector('[data-ceremony]')).toBeNull();
