@@ -346,6 +346,11 @@ hikyo sa credential revoke --sa <service-account-id> --id <credential-id>
 hikyo sa delete --id <service-account-id>
 ```
 
+Both commands confirm on stderr. Revoking the same credential again says
+`already revoked`, with the time, if you can list that account's credentials and
+the list shows it revoked. Every other refusal stays `not found`, and the exit
+code of a repeat is `5` either way.
+
 Deletion is not a substitute for incident rotation. Revoke exposed credentials
 immediately, then investigate their audit history.
 
