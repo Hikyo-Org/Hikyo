@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/config"
@@ -27,6 +28,7 @@ type Bundle struct {
 	ownerValues      map[string]string
 	nodeValues       map[string]map[string]string
 	bootstrapSources config.ManagedBootstrapSources
+	deliveryValues   map[string]string // mail and update channel, for the boot's superseded-input check
 }
 
 func Prepare(values map[string]string) (*Bundle, error) {
@@ -98,7 +100,13 @@ func Prepare(values map[string]string) (*Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Bundle{updateChannel: channel, mailer: mailer, ownerValues: maps.Clone(ownerValues), nodeValues: nodeValues, bootstrapSources: bootstrapSources}, nil
+	deliveryValues := map[string]string{"HIKYO_UPDATE_CHANNEL": channel}
+	for key, value := range values {
+		if strings.HasPrefix(key, "HIKYO_MAIL_") {
+			deliveryValues[key] = value
+		}
+	}
+	return &Bundle{updateChannel: channel, mailer: mailer, ownerValues: maps.Clone(ownerValues), nodeValues: nodeValues, bootstrapSources: bootstrapSources, deliveryValues: deliveryValues}, nil
 }
 
 // PrepareForConfig additionally proves that the owner settings fit this node's
@@ -124,6 +132,10 @@ func PrepareForConfig(values map[string]string, base *config.Config) (*Bundle, e
 // OwnerValues returns independent application settings only. Mail and release
 // notifications have separate runtime owners and are omitted from this map.
 func (b *Bundle) OwnerValues() map[string]string { return maps.Clone(b.ownerValues) }
+
+// DeliveryValues returns the settings OwnerValues omits. It can hold the mail
+// password: compare against it, never log or return it.
+func (b *Bundle) DeliveryValues() map[string]string { return maps.Clone(b.deliveryValues) }
 
 func (b *Bundle) UpdateChannel() string { return b.updateChannel }
 func (b *Bundle) MailConfigured() bool  { return b.mailer.Configured() }

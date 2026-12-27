@@ -8753,7 +8753,7 @@ paths:
       x-hikyo-operation: self-config.apply
       x-hikyo-formula: [instance-config@instance, publish@environment, read@environment]
       x-hikyo-artifacts: [human-session]
-      x-hikyo-min-revision: 25
+      x-hikyo-min-revision: 26
       requestBody:
         required: true
         content:

@@ -66,6 +66,7 @@ import { useFeedback } from './useFeedback.ts';
 import { useReencryptDrain } from './useReencryptDrain.ts';
 import { duration } from '../app/duration.ts';
 import { Sep } from '../ui/Sep.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 
 const prototypeMode = import.meta.env.MODE === 'prototype';
 
@@ -73,10 +74,9 @@ const prototypeMode = import.meta.env.MODE === 'prototype';
  * Project settings (registry surface `project-settings`, #60; locked prototype
  * app-chrome iteration 15, retention panel from iteration 16).
  *
- * Definitions governance does live here. Definition authoring does not yet
- * exist in the web app, so this is the only surface that needs the persistent
- * Git-mode explanation; matrix editing remains available because it writes
- * values, never definitions.
+ * Definitions governance lives here: this is where a project switches between
+ * database and Git authority. The declaration surfaces show the same Git-mode
+ * notice; value editing stays available in both modes.
  */
 export function ProjectSettings() {
   const navigate = useNavigate();
@@ -488,7 +488,7 @@ function DefinitionsPolicy({
         <option value="db">db</option>
         <option value="git">git</option>
       </select>
-      {settings.definitions_source === 'git' ? <Alert>{GIT_DEFINITIONS_NOTICE}</Alert> : null}
+      {settings.definitions_source === 'git' ? <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert> : null}
     </div>
   );
 }

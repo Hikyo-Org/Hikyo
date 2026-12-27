@@ -12,15 +12,13 @@ criteria:
     mode: auto
   - id: AC2
     text: "The review shows every key with its classification, value (masked for secrets) and target folder before anything is written."
-    mode: known-gap
-    issue: 1796
+    mode: auto
   - id: AC3
     text: "The web wizard says before confirmation that import writes live values, not drafts."
     mode: auto
   - id: AC4
-    text: "A key that already exists with a different value is named as a conflict and needs `--overwrite KEY` (or the UI equivalent); nothing is overwritten silently."
-    mode: known-gap
-    issue: 1796
+    text: "A config key that already exists with a different value is named as a conflict and needs `--overwrite KEY` (or the UI equivalent); nothing is overwritten silently. Secret values are never compared."
+    mode: auto
   - id: AC5
     text: "On a fresh project before any web import, the CLI refusal for undeclared keys names `hikyo definitions scaffold`."
     mode: auto
@@ -61,8 +59,7 @@ criteria:
     mode: auto
   - id: AC17
     text: "The review makes trimming visible: a value stored without its surrounding whitespace says so before the import writes it."
-    mode: known-gap
-    issue: 1796
+    mode: auto
 ---
 As a developer moving off `.env` files, I want to paste or upload my `.env.development` and `.env.production` and get them into the matching environments, grouped sensibly, so that migrating takes minutes.
 
@@ -86,9 +83,9 @@ As a developer moving off `.env` files, I want to paste or upload my `.env.devel
 ## Hands-on result (2026-12-12)
 
 - AC1: BROKEN (fixed since, #1794): `export`, quotes, `=` spacing and quoted `#` work. Multi-line double-quoted values are refused by both parsers. Unquoted inline comments are kept in the value without any notice. (gap: #1794)
-- AC2: CONFUSING: Step 3 lists keys + secret checkbox + type; no values, no trimming, no folder.
+- AC2: CONFUSING (fixed since, #1796): Step 3 lists keys + secret checkbox + type; no values, no trimming, no folder.
 - AC3: CONFUSING: Web step 4: "Import publishes values immediately" (works). CLI: no confirmation, `values --help` says import "stage[s] a plaintext .env". Approval-covered env refusal is generic. Protected-env ceremony NOT-TESTED (needs a passkey).
-- AC4: BROKEN: Changed value is reported as "skipped (already set)" alongside identical ones; `--overwrite` is rejected with `--from-dotenv`. Nothing is overwritten silently (good). (gap: #1796)
+- AC4: BROKEN (fixed since, #1796): Changed value is reported as "skipped (already set)" alongside identical ones; `--overwrite` is rejected with `--from-dotenv`. Nothing is overwritten silently (good). (gap: #1796)
 - AC5: NOT-TESTED (fixed since, #1852): Keys had been declared by the web import first. Docs and matrix empty state do point to scaffold.
 - AC6: BROKEN: Web: all secret. CLI scaffold: all config, `definitions plan` shows no warning. A credential-shaped value imported into a config key only warns and goes live. (gap: #1797)
 - AC7: WORKS: Proposed `Aws/`, `Db/`, `Smtp/`, `Stripe/`; no stripping.

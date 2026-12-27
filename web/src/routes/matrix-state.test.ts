@@ -13,6 +13,7 @@ import {
   normalizeMatrixDraftValue,
   matrixDraftChanges,
   requiredInEnvironment,
+  templateReferenceHint,
   toggleVisibleEnvironment,
   validateMatrixDraft,
   validateMatrixDeclaration,
@@ -282,5 +283,14 @@ describe('isSecret', () => {
     expect(isSecret(undefined, { classification: 'secret' })).toBe(true);
     expect(isSecret({ classification: 'config' }, { classification: 'config' })).toBe(false);
     expect(isSecret(undefined, { classification: 'config' })).toBe(false);
+  });
+});
+
+describe('templateReferenceHint', () => {
+  it('says the same for a secret key whatever is typed, and reads no masked value', () => {
+    expect(templateReferenceHint('secret', true, ['${A}'])).toBe(templateReferenceHint('secret', true, ['plain']));
+    expect(templateReferenceHint('config', true, [])).not.toBeNull();
+    expect(templateReferenceHint('config', false, ['a$', '{b}'])).toBeNull();
+    expect(templateReferenceHint('config', false, ['${A}'])).toContain('literally');
   });
 });

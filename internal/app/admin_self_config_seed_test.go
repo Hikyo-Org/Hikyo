@@ -1,9 +1,10 @@
 package app
 
 import (
-	"io"
+	"bytes"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,8 +51,13 @@ func TestAdminCreateAdoptsRunningServerSeedInsteadOfCommandDefaults(t *testing.T
 	if adminCfg.Listen == listen {
 		t.Fatal("fixture command listener does not differ")
 	}
-	if err := RunAdmin(t.Context(), adminCfg, testLogger(), []string{"create", "--username", "owner", "--output-file", filepath.Join(t.TempDir(), "authority.txt")}, io.Discard, nil, nil); err != nil {
+	var output bytes.Buffer
+	if err := RunAdmin(t.Context(), adminCfg, testLogger(), []string{"create", "--username", "owner", "--output-file", filepath.Join(t.TempDir(), "authority.txt")}, &output, nil, nil); err != nil {
 		t.Fatal(err)
+	}
+	// The hint names the running server's origin, not the command's (#1812).
+	if !strings.Contains(output.String(), "hikyo login https://running-server.example --device") {
+		t.Fatalf("next steps do not name the server origin:\n%s", output.String())
 	}
 	if err := srv.selfConfig.ReconcileRuntime(t.Context()); err != nil {
 		t.Fatal(err)
