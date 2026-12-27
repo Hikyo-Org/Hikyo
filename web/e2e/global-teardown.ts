@@ -1,6 +1,7 @@
 import type { FullConfig } from '@playwright/test';
 
 import { stopInstance } from './fixtures/instance.ts';
+import { removeRotationPostgres } from './fixtures/rotation-postgres.ts';
 import { readRunLog, unexecutedClaims } from './registry.ts';
 
 /**
@@ -28,6 +29,7 @@ import { readRunLog, unexecutedClaims } from './registry.ts';
  */
 export default async function globalTeardown(config: FullConfig): Promise<void> {
   await stopInstance();
+  await removeRotationPostgres();
 
   if (config.shard !== null) {
     throw new Error(

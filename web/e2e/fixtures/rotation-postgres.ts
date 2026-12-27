@@ -25,9 +25,16 @@ const IMAGE = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2
 /** The pull is inside one test's timeout, so a slow registry is named rather than left to it. */
 const PULL_TIMEOUT_MS = 90_000;
 const DIR = fileURLToPath(new URL('../.auth/rotation-pg', import.meta.url));
-const NAME = 'hikyo-e2e-rotation-pg';
+/**
+ * Parallel local sessions share one Docker daemon and already take their own
+ * ports, so the container name and published port follow the main one.
+ */
+const MAIN_PORT = Number(process.env['HIKYO_E2E_PORT'] ?? 28_789);
+const NAME = `hikyo-e2e-rotation-pg-${String(MAIN_PORT)}`;
 /** Published only when the runner is not itself a container. */
-const HOST_PORT = 28_797;
+const HOST_PORT = MAIN_PORT + 8;
+/** Bounds every Engine API call but the pull, so a daemon that never answers is reported. */
+const ENGINE_TIMEOUT_MS = 30_000;
 const SYSTEM_ROOTS = '/etc/ssl/certs/ca-certificates.crt';
 
 const zTarget = z.object({
@@ -50,12 +57,12 @@ export function rotationPostgresUnavailable(): string | undefined {
 
 type Reply = { status: number; body: string };
 
-function engine(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Reply> {
+function engine(method: string, path: string, body?: unknown, signal: AbortSignal = AbortSignal.timeout(ENGINE_TIMEOUT_MS)): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const sent = request(
       {
-        socketPath: SOCKET, method, path, ...(signal === undefined ? {} : { signal }),
+        socketPath: SOCKET, method, path, signal,
         headers: payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
       },
       (answer) => {
@@ -133,6 +140,14 @@ async function removeContainer(): Promise<void> {
   if (reply.status !== 204 && reply.status !== 404) throw new Error(`removing ${NAME} answered ${String(reply.status)}: ${reply.body.slice(0, 500)}`);
 }
 
+/**
+ * Removes a database whose flow never got to: a killed worker, or a create whose
+ * answer was lost. Global teardown calls it on every run.
+ */
+export async function removeRotationPostgres(): Promise<void> {
+  if (rotationPostgresUnavailable() === undefined) await removeContainer();
+}
+
 /** Starts the database. The caller removes it, and retries its first connection. */
 export async function startRotationPostgres(): Promise<RotationPostgres> {
   const target = zTarget.parse(JSON.parse(readFileSync(join(DIR, 'target.json'), 'utf8')));
@@ -160,20 +175,21 @@ export async function startRotationPostgres(): Promise<RotationPostgres> {
     'printf %s "$INIT_SQL" > /docker-entrypoint-initdb.d/rotation.sql',
     'exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.crt -c ssl_key_file=/tls/server.key',
   ].join('\n');
-  await must('POST', `/containers/create?name=${NAME}`, {
-    Image: IMAGE,
-    Entrypoint: ['sh', '-c'],
-    Cmd: [start],
-    Env: [
-      `POSTGRES_PASSWORD=${randomBytes(18).toString('hex')}`, 'POSTGRES_DB=app', `INIT_SQL=${sql}`,
-      `TLS_CRT=${readFileSync(join(DIR, 'server.crt'), 'utf8')}`, `TLS_KEY=${readFileSync(join(DIR, 'server.key'), 'utf8')}`,
-    ],
-    ExposedPorts: { '5432/tcp': {} },
-    HostConfig: target.network === ''
-      ? { PortBindings: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: String(HOST_PORT) }] } }
-      : { NetworkMode: target.network },
-  });
+  // A create whose answer is lost still made the container, so it is inside too.
   try {
+    await must('POST', `/containers/create?name=${NAME}`, {
+      Image: IMAGE,
+      Entrypoint: ['sh', '-c'],
+      Cmd: [start],
+      Env: [
+        `POSTGRES_PASSWORD=${randomBytes(18).toString('hex')}`, 'POSTGRES_DB=app', `INIT_SQL=${sql}`,
+        `TLS_CRT=${readFileSync(join(DIR, 'server.crt'), 'utf8')}`, `TLS_KEY=${readFileSync(join(DIR, 'server.key'), 'utf8')}`,
+      ],
+      ExposedPorts: { '5432/tcp': {} },
+      HostConfig: target.network === ''
+        ? { PortBindings: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: String(HOST_PORT) }] } }
+        : { NetworkMode: target.network },
+    });
     await must('POST', `/containers/${NAME}/start`);
   } catch (error) {
     await removeContainer();
