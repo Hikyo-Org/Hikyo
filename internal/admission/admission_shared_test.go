@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -243,4 +244,64 @@ func TestSharedPollBudgetIsSeparateAndInstanceWide(t *testing.T) {
 	for _, release := range held {
 		release()
 	}
+}
+
+// Polls have the larger per-address window, so they are also bounded together:
+// a burst of them leaves the queue open to sign-ins.
+func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	l, err := New(Config{BudgetMiB: DefaultBudgetMiB, ArgonMemoryKiB: 64 * 1024, Now: fixedClock(&now)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []func()
+	for range MaxConcurrentPolls {
+		if len(held) == l.Concurrency() {
+			break
+		}
+		release, err := l.EnterPoll(t.Context(), "source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, release)
+	}
+	// The rest wait for a slot until every poll position is taken.
+	ctx, cancel := context.WithCancel(t.Context())
+	var waiters sync.WaitGroup
+	for range MaxConcurrentPolls - len(held) {
+		waiters.Add(1)
+		go func() {
+			defer waiters.Done()
+			if release, err := l.EnterPoll(ctx, "source"); err == nil {
+				release()
+			}
+		}()
+	}
+	for l.Snapshot().Waiting < MaxConcurrentPolls-len(held) {
+		runtime.Gosched()
+	}
+	if _, err := l.EnterPoll(t.Context(), "another"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll past the concurrent bound: %v", err)
+	}
+	signedIn := make(chan error, 1)
+	go func() {
+		release, err := l.Enter(t.Context(), "another")
+		if err == nil {
+			release()
+		}
+		signedIn <- err
+	}()
+	cancel()
+	waiters.Wait()
+	for _, release := range held {
+		release()
+	}
+	if err := <-signedIn; err != nil {
+		t.Fatalf("sign-in during a poll burst: %v", err)
+	}
+	release, err := l.EnterPoll(t.Context(), "another")
+	if err != nil {
+		t.Fatalf("poll positions were not returned: %v", err)
+	}
+	release()
 }

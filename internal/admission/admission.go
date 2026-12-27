@@ -62,6 +62,9 @@ const (
 	// 256-bit device code and verifies nothing expensive; 30 fits two devices
 	// behind one address. It bounds the audit writes of made-up codes.
 	PollPerIPPerMinute = 30
+	// MaxConcurrentPolls bounds the polls waiting or holding a slot together.
+	// A burst of polls then leaves half the queue to sign-ins.
+	MaxConcurrentPolls = QueueDepth / 2
 	// IssuerRefreshPerMinute is how many unknown-`kid` JWKS refreshes one
 	// configured issuer may trigger per minute (#62). It is small because it
 	// bounds an OUTBOUND fetch amplifier on a pre-authentication path, and
@@ -211,6 +214,7 @@ type Limiter struct {
 
 	mu       sync.Mutex
 	waiting  int
+	polling  int
 	ipHits   map[string][]time.Time
 	metaHits map[string][]time.Time
 	pollHits map[string][]time.Time
@@ -400,14 +404,41 @@ func (l *Limiter) Enter(ctx context.Context, sourceIP string) (release func(), e
 
 // EnterPoll is Enter for the device-token poll: the same queue and semaphore,
 // but the source's poll window, so a waiting CLI cannot use up the allowance
-// its own sign-in and approval need.
+// its own sign-in and approval need. That window is larger, so no more than
+// MaxConcurrentPolls polls are in the queue and slots at once.
 func (l *Limiter) EnterPoll(ctx context.Context, sourceIP string) (release func(), err error) {
-	return l.enter(ctx, func() time.Duration {
+	if !l.startPoll() {
+		audit.NoteRefusal(ctx, audit.RefusalAdmission)
+		return nil, ErrOverloaded
+	}
+	admitted, err := l.enter(ctx, func() time.Duration {
 		if l.shared != nil {
 			return l.allowShared(sharedBucketPoll, sourceIP, l.pollPerIP)
 		}
 		return l.allowIPIn(l.pollHits, sourceIP, l.pollPerIP)
 	})
+	if err != nil {
+		l.endPoll()
+		return nil, err
+	}
+	var once sync.Once
+	return func() { once.Do(func() { admitted(); l.endPoll() }) }, nil
+}
+
+func (l *Limiter) startPoll() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.polling >= MaxConcurrentPolls {
+		return false
+	}
+	l.polling++
+	return true
+}
+
+func (l *Limiter) endPoll() {
+	l.mu.Lock()
+	l.polling--
+	l.mu.Unlock()
 }
 
 func (l *Limiter) enter(ctx context.Context, admit func() time.Duration) (release func(), err error) {
