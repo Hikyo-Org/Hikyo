@@ -453,8 +453,8 @@ kubectl get hikyosecrets -A \
 
 `TRUST` lists resources known to use classical trust. `<none>` is not proof of
 post-quantum trust: it also shows for an unresolved instance, a rejected
-`caBundle`, a resource this release has not reconciled, and after a rollback
-removed the condition. Read it as post-quantum only while the operator runs this
+`caBundle`, a resource this release has not reconciled, and after the condition
+was removed by hand following an operator rollback. Read it as post-quantum only while the operator runs this
 release or later, the resource is `Ready`, and `LASTFETCH` is later than both
 the last operator upgrade and the creation of its `HikyoInstance`
 (`kubectl get hikyoinstance <name> -o jsonpath='{.metadata.creationTimestamp}'`).
