@@ -144,6 +144,14 @@ func TestPeerRefusalsAroundTheLock(t *testing.T) {
 			t.Fatalf("lock = %v", err)
 		}
 	})
+	t.Run("lock held after a repair", func(t *testing.T) {
+		err := (Peer{Directory: "/peer"}).refuse([]string{"/peer/floor"}, errPeerLock)
+		for _, want := range []string{unread, "changes nothing else", "handed /peer/floor"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v lacks %q", err, want)
+			}
+		}
+	})
 	t.Run("no lock file is made", func(t *testing.T) {
 		peer := tornPeer(t, files)
 		path := filepath.Join(peer.Directory, lockFile)

@@ -107,11 +107,12 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 }
 
 func (p Peer) refuse(repaired []string, cause error) error {
-	if len(repaired) > 0 {
-		return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here; it already handed %s to the service user (mode 0600) and changes nothing else: %w", p.Directory, strings.Join(repaired, ", "), cause)
-	}
+	lead := fmt.Sprintf("the service's own revocation check in %s would refuse after the service stops", p.Directory)
 	if errors.Is(cause, errPeerLock) {
-		return fmt.Errorf("the service's revocation folder %s cannot be read consistently, so the upgrade stops here and changes nothing: %w", p.Directory, cause)
+		lead = fmt.Sprintf("the service's revocation folder %s cannot be read consistently", p.Directory)
 	}
-	return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here and changes nothing: %w", p.Directory, cause)
+	if len(repaired) > 0 {
+		return fmt.Errorf("%s, so the upgrade stops here; it already handed %s to the service user (mode 0600) and changes nothing else: %w", lead, strings.Join(repaired, ", "), cause)
+	}
+	return fmt.Errorf("%s, so the upgrade stops here and changes nothing: %w", lead, cause)
 }
