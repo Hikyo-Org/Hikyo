@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,5 +47,14 @@ func TestUnattendedMigrationFailureNamesItsPrivateOutput(t *testing.T) {
 	raw, readErr := os.ReadFile(path)
 	if statErr != nil || readErr != nil || info.Mode().Perm() != 0o600 || len(raw) > 64<<10 || !strings.Contains(string(raw), cause) {
 		t.Fatalf("saved output: %v %v %d bytes", statErr, readErr, len(raw))
+	}
+	if err := os.WriteFile(candidate, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Migrate(t.Context(), candidate, hostupgrade.RuntimeEvidence{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an earlier run's output survived: %v", err)
 	}
 }

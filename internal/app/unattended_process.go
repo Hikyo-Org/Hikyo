@@ -68,8 +68,12 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 	// host route it goes to a private file, never to the log.
 	var output tailBuffer
 	command.Stdout, command.Stderr = io.Discard, &output
+	// An earlier run's output must never be read as this one's.
+	path := filepath.Join(h.directory, migrationErrorFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("remove the earlier migration output: %w", err)
+	}
 	if err := command.Run(); err != nil {
-		path := filepath.Join(h.directory, migrationErrorFile)
 		if writeErr := writeAutomaticFile(path, output, 0600); writeErr != nil {
 			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %w)", err, writeErr)
 		}
