@@ -516,7 +516,7 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	}
 	beforeCreate, afterCreate := s.environmentCreateAudit(actor, scope, targetID, request.Target, configureEventID)
 	destination := adapterDestination(request.Target)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{Config: request.config(), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, request.Target.EnvironmentID), AllowEnvironmentCreate: request.Target.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: request.config(), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, request.Target.EnvironmentID), AllowEnvironmentCreate: request.Target.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
 		return AdapterView{}, err
 	}
@@ -721,7 +721,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	}
 	beforeCreate, afterCreate := s.environmentCreateAudit(actor, scope, targetID, input, configureEventID)
 	destination := adapterDestination(input)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, input.EnvironmentID), AllowEnvironmentCreate: input.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, input.EnvironmentID), AllowEnvironmentCreate: input.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
 		return store.AdapterTarget{}, err
 	}
@@ -1059,7 +1059,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 	destination := adapterDestination(request.Target)
 	destination.NumericID = current.DestinationID
 	destination.RepositoryID = current.RepositoryID
-	_, err = lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+	_, err = testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{
 		Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)},
 		Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, current.EnvironmentID),
 	})
@@ -1647,7 +1647,7 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 		return adapter.Connection{}, err
 	}
 	defer lease.ReleaseContext(ctx)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{
 		Config: material.Transport.Config(material.Target.Origin), Destination: adapterTarget(material.Target).Destination,
 		Access: adapter.Access{Credential: string(credential)}, Gate: s.gate(actor, authz.OpAdapterTest, scope),
 	})
@@ -1831,6 +1831,39 @@ func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config,
 		return nil, errors.New("service: adapter module factory is not configured")
 	}
 	return s.ModuleFactory(provider, config, credential)
+}
+
+// testConnection runs a module's connection test and names its refusal. A
+// failure counts as the provider's only once the module passed its gate and so
+// may have dialled it; the caller's own authority, audit and input failures pass
+// through unchanged.
+func testConnection(ctx context.Context, provider adapter.Provider, module adapter.Module, req adapter.ConnectionRequest) (adapter.Connection, error) {
+	var dialled bool
+	var local error
+	keep := func(err error) error {
+		if err != nil {
+			local = err
+		}
+		return err
+	}
+	if gate := req.Gate; gate != nil {
+		req.Gate = func(ctx context.Context) error {
+			err := keep(gate(ctx))
+			dialled = dialled || err == nil
+			return err
+		}
+	}
+	if before := req.BeforeEnvironmentCreate; before != nil {
+		req.BeforeEnvironmentCreate = func(ctx context.Context) error { return keep(before(ctx)) }
+	}
+	if after := req.AfterEnvironmentCreate; after != nil {
+		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error { return keep(after(ctx, createErr)) }
+	}
+	connection, err := module.TestConnection(ctx, req)
+	if err == nil || !dialled || local != nil || ctx.Err() != nil {
+		return connection, err
+	}
+	return connection, adapter.ConnectionRefusal(provider, req.Config.Origin, err)
 }
 
 // providerFor authorizes OpAdapterConfigure on scope, resolves the adapter id
