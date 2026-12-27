@@ -211,6 +211,15 @@
     }
   },
   "engine_queries": {
+    "LockSnapshotsForEnvironment": {
+      "authority": "The environment delete locks its own snapshot rows, confined to the proof-bound org, project and environment, in the retention sweep's revision order before it removes their entries; no payload is returned. SQLite has one writer and no row locks.",
+      "sql_hash": {
+        "postgres": "6120c5199acc8b1df8d048d725e94b1126fc8374ead7c42e2d36619ef6802780"
+      },
+      "api_hash": {
+        "postgres": "e1125ce673638ef4f67a262d02e9d959458b60b563d81980c0752a20e27ab305"
+      }
+    },
     "AdmissionSerializedLock": {
       "authority": "Runtime admission takes the caller-selected installation session lock on one held connection before its serializable transaction; no tenant data is read.",
       "sql_hash": {

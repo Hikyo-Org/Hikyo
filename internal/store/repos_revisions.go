@@ -1616,6 +1616,12 @@ func (r pgSnapshots) DeleteEnvironment(ctx context.Context, p authz.Proof) error
 	if err != nil {
 		return err
 	}
+	// Snapshots first, the retention sweep's order.
+	if err := r.q.LockSnapshotsForEnvironment(ctx, pggen.LockSnapshotsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
+	}); err != nil {
+		return constraint(err)
+	}
 	if _, err := r.q.DeleteSecretValueOccurrencesForEnvironment(ctx, pggen.DeleteSecretValueOccurrencesForEnvironmentParams{
 		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
 	}); err != nil {
