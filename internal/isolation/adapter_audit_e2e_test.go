@@ -176,7 +176,7 @@ func runAdapterAuditLifecycle(t *testing.T, db *store.DB) {
 	if len(removed.Orphaned) != 1 || removed.Orphaned[0] != string(adapter.Variable)+":"+auditAdapterEffectiveName {
 		t.Fatalf("adapter audit keep-remote orphans = %v", removed.Orphaned)
 	}
-	if _, err := svc.RevokeCredential(ctx, service.LocalPrincipal(alice), scope, adapterID); err != nil {
+	if _, err := svc.RevokeCredential(ctx, service.LocalPrincipal(alice), scope, adapterID, false); err != nil {
 		t.Fatalf("adapter audit credential revoke: %v", err)
 	}
 	// The CLI/browser handoff is part of #65's adapter surface. An invalid

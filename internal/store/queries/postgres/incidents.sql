@@ -108,3 +108,19 @@ WHERE incident_items.incident_id = sqlc.arg(incident_id)
     OR (incident_items.outcome = 'attested' AND incident_items.owner_function = 'external_identity.remove'
         AND (incident_items.object_id = sqlc.arg(principal_id)
           OR incident_items.object_id IN (SELECT external_identities.id FROM external_identities JOIN accounts ON accounts.id = external_identities.account_id WHERE accounts.principal_id = sqlc.arg(principal_id)))));
+
+-- hikyo:reason A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsHoldingObject :many
+SELECT DISTINCT incidents.id FROM incidents
+JOIN incident_items ON incident_items.incident_id = incidents.id
+WHERE incidents.status = 'open' AND incidents.org_id IN (sqlc.arg(org_id), '') AND incident_items.object_kind = sqlc.arg(object_kind) AND incident_items.object_id = sqlc.arg(object_id)
+ORDER BY incidents.id;
+
+-- hikyo:reason A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one.
+-- hikyo:authn-resolution
+-- name: ReopenCleanupAbandonedItem :many
+UPDATE incident_items SET id = sqlc.arg(new_id), outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = sqlc.arg(at)
+WHERE incident_id = sqlc.arg(incident_id) AND owner_function = 'cleanup.abandoned' AND object_kind = sqlc.arg(object_kind) AND object_id = sqlc.arg(object_id)
+  AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
+RETURNING id;

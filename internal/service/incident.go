@@ -89,8 +89,9 @@ type ResumeResult struct {
 	Unconfirmed int
 	Failed      int
 	Blocked     int
-	// Stale counts items whose owner result could not be recorded because the
-	// ledger row moved; the item keeps its recorded state.
+	// Stale counts items that changed while the pass ran: the owner's result
+	// could not be recorded, or the item was replaced under a new id before its
+	// owner ran. The operator lists the items again.
 	Stale int
 	// Skipped counts open items whose owner function is not registered.
 	Skipped int
@@ -768,13 +769,18 @@ func openItemIDs(ctx context.Context, az *authz.TxAuthorizer, incidentID string)
 func (s *Incidents) runItem(ctx context.Context, actor Actor, incidentID, itemID string, res *ResumeResult) error {
 	var item authz.IncidentItem
 	var owner IncidentOwner
-	skip := false
+	skip, gone := false, false
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := s.incidentByID(ctx, az, actor, incidentID, s.now())
 		if err != nil {
 			return err
 		}
 		item, err = az.IncidentItemByID(ctx, inc.ID, itemID)
+		// A later abandoned cleanup gives its item a new id: the snapshotted one
+		// changed under this run, which is not a missing incident.
+		if gone = errors.Is(err, domain.ErrNotFound); gone {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -793,6 +799,10 @@ func (s *Incidents) runItem(ctx context.Context, actor Actor, incidentID, itemID
 	})
 	if err != nil {
 		return err
+	}
+	if gone {
+		res.Stale++
+		return nil
 	}
 	if skip {
 		if (owner == nil || item.ObjectKind == domain.ObjectKindEnumeration) && item.Outcome.Open() {

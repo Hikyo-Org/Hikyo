@@ -59,7 +59,7 @@ func (h *realAWSDurable) credentialFences(targetID, name string) {
 		}
 		h.afterPut = nil
 		_, opsAtRevocation = h.s.creationAndMutationCounts()
-		_, err := h.svc.RevokeCredential(ctx, actor, scope, h.adapterID)
+		_, err := h.svc.RevokeCredential(ctx, actor, scope, h.adapterID, false)
 		return err
 	}
 	t.Cleanup(func() { h.afterPut = nil })

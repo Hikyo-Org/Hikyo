@@ -60,6 +60,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential']['delete']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/adapter-targets/{target}']['get']['parameters'][0]
     update:
       x-omitempty: false
@@ -69,6 +73,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}']['delete']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential']['delete']['parameters'][0]
     update:
       x-omitempty: false
       x-omitzero: true

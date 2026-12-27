@@ -345,7 +345,7 @@ hikyo adapter update ADAPTER --move MOVE --target TARGET --env ENV --kind KIND -
 hikyo adapter update ADAPTER --move MOVE --cancel-move
 hikyo adapter credential set --adapter ADAPTER [--stdin|--value-file FILE] [--aws-auth MODE ...]
 hikyo adapter credential set --adapter ADAPTER --move MOVE [--stdin|--value-file FILE]
-hikyo adapter credential revoke --adapter ADAPTER
+hikyo adapter credential revoke --adapter ADAPTER [--abandon-cleanup]
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] [--secret NAME|PATH/] [--kms-key KEY] [--scope SCOPE] [--protected] [--hidden] [--expand-variables] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --mount MOUNT --path PREFIX --keys ID,ID

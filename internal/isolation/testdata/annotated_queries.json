@@ -2495,6 +2495,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListOpenIncidentsHoldingObject",
+    "annotation": "authn-resolution",
+    "hash": "f301b30b21b3ec01437b87fefd6640a39043ab85b277045479a6ff49b80ecebb",
+    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller."
+  },
+  {
+    "engine": "postgres",
     "name": "ListOrgIDs",
     "annotation": "instance-scoped",
     "hash": "a7e3d1b63df6431c0e23223ffe3d6bc460fd9f86d1f326eb96f77e6e82911426",
@@ -3679,6 +3686,13 @@
     "name": "RenameRemote",
     "annotation": "instance-scoped",
     "hash": "3672f302fa6caeed1d9b274af5b5498a54818f332dec6cf14e294d4c62b13d28"
+  },
+  {
+    "engine": "postgres",
+    "name": "ReopenCleanupAbandonedItem",
+    "annotation": "authn-resolution",
+    "hash": "1ad34665e6687c2fad4fcce4167e721834c99ccbc513b50f98343a25fab5e5e5",
+    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
   },
   {
     "engine": "postgres",
@@ -6785,6 +6799,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListOpenIncidentsHoldingObject",
+    "annotation": "authn-resolution",
+    "hash": "f301b30b21b3ec01437b87fefd6640a39043ab85b277045479a6ff49b80ecebb",
+    "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListOrgIDs",
     "annotation": "instance-scoped",
     "hash": "a7e3d1b63df6431c0e23223ffe3d6bc460fd9f86d1f326eb96f77e6e82911426",
@@ -7962,6 +7983,13 @@
     "name": "RenameRemote",
     "annotation": "instance-scoped",
     "hash": "fd1d947323b0a156b63eab896300773157609cf6834503ae17e244b4666b2865"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ReopenCleanupAbandonedItem",
+    "annotation": "authn-resolution",
+    "hash": "1ad34665e6687c2fad4fcce4167e721834c99ccbc513b50f98343a25fab5e5e5",
+    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
   },
   {
     "engine": "sqlite",
