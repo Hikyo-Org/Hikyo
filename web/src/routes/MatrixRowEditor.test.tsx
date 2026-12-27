@@ -277,6 +277,11 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
   it('keeps keyboard focus on the field once a discard removes its button', async () => {
     const [source] = degradedRows;
     if (source === undefined) throw new Error('no source row');
+    // Never settles during the test: the refetch removes the button while the request is in flight.
+    let finish = () => {};
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
     const editor = (rows: MatrixRowEditorProps['rows']) => (
       <MemoryRouter>
         <MatrixRowEditor
@@ -289,7 +294,7 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
           onClose={vi.fn()}
           onApply={vi.fn()}
           onCopy={vi.fn()}
-          onDiscard={vi.fn(async () => {})}
+          onDiscard={() => pending}
         />
       </MemoryRouter>
     );
@@ -300,11 +305,13 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
     const button = [...view.container.querySelectorAll('button')].find((candidate) => candidate.textContent?.startsWith('Discard'));
     button?.focus();
     expect(document.activeElement).toBe(button);
+    // Enter and Space on a focused button arrive as this click; happy-dom does not synthesize it from a key event.
     await act(async () => button?.click());
     // The refetch drops the draft, and the button with it.
     await view.rerender(editor([{ ...source, signal: undefined }]));
     expect(button?.isConnected).toBe(false);
     expect(document.activeElement).toBe(view.container.querySelector('textarea'));
+    await act(async () => finish());
     await view.unmount();
   });
 
