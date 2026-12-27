@@ -93,7 +93,7 @@ func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reade
 	}
 	defer cleanup()
 	if !sameBackupTrust(cfg, request.Pinned, recorded, root) {
-		return errors.New("backup release trust differs from installation: restore this archive with the release and upgrade state directory that wrote it, then upgrade; nothing was restored")
+		return errors.New("backup release trust differs from installation: restore this archive with the release that wrote it, keeping this installation's current upgrade state directory (never an older copy), then upgrade; nothing was restored")
 	}
 	return nil
 }
