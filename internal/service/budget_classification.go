@@ -171,7 +171,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpDefinitionsSettingsGet, authz.OpDefinitionsSettingsSet,
 		// values (non-export, non-copy, non-import, non-publish): single-cell reads/writes
 		authz.OpValueRead, authz.OpValueList, authz.OpValueSet, authz.OpValueClear,
-		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpRevealWindowRead,
+		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpValueDiscard, authz.OpRevealWindowRead,
 		// personal values: the caller's own names, one own cell, or one key's holder metadata
 		authz.OpPersonalValueList, authz.OpPersonalValueDelete, authz.OpPersonalValueMembers, authz.OpPersonalValueDeleteMember,
 		// personal counts: one environment's per-key counts; offboarding report: one person's retained audit trail in one project

@@ -43,6 +43,7 @@ const meta = {
     busy: false,
     mutationError: null,
     onPublish: fn(),
+    onDiscard: fn(),
     onClose: fn(),
   },
 } satisfies Meta<typeof MatrixPublishSheet>;

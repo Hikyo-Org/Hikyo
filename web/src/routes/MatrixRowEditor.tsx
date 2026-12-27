@@ -83,6 +83,7 @@ export function MatrixRowEditor({
   onClose,
   onApply,
   onCopy,
+  onDiscard,
 }: {
   refData: MatrixRef;
   keyRecord: MatrixKey;
@@ -95,6 +96,8 @@ export function MatrixRowEditor({
   onClose: () => void;
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
+  /** Drops the caller's own staged draft in one environment. */
+  onDiscard: (environmentId: string, versionId: string) => void;
 }) {
   const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
@@ -514,6 +517,25 @@ export function MatrixRowEditor({
                     {demo && rowEnvironmentId === environmentId && disclosure.revealed !== null ? (
                       <p className="hint-wrap">The real product asks you to reauthenticate before it reveals a secret.</p>
                     ) : null}
+                    {row.signal?.pending === undefined ? null : (
+                      <Button
+                        type="button"
+                        disabled={!canEdit(rowEnvironmentId) || busy || applying}
+                        onClick={() => {
+                          const versionId = row.signal?.pending?.versionId;
+                          if (versionId === undefined) return;
+                          // Drop what was typed over the draft too: the field returns to the published state.
+                          setEdits((current) => {
+                            const kept = new Map(current);
+                            kept.delete(rowEnvironmentId);
+                            return kept;
+                          });
+                          onDiscard(rowEnvironmentId, versionId);
+                        }}
+                      >
+                        {`Discard ${row.environment.name} draft`}
+                      </Button>
+                    )}
                     {editAll ? null : (
                     <Button
                       type="button"

@@ -134,6 +134,7 @@ async function renderEditor(record: MatrixRowEditorProps['keyRecord'] = keyRecor
         onClose={vi.fn()}
         onApply={onApply}
         onCopy={vi.fn()}
+        onDiscard={vi.fn()}
       />
     </MemoryRouter>,
     { client: queries },
@@ -180,6 +181,7 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
           onClose={vi.fn()}
           onApply={onApply}
           onCopy={onCopy}
+          onDiscard={vi.fn()}
         />
       </MemoryRouter>,
       { client: queries },
@@ -284,6 +286,7 @@ describe('MatrixRowEditor surface (a11y audit)', () => {
           onClose={onClose}
           onApply={vi.fn()}
           onCopy={vi.fn()}
+          onDiscard={vi.fn()}
         />
       </MemoryRouter>,
       { client: queries },

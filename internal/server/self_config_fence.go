@@ -88,7 +88,7 @@ func runtimeRepairHierarchyOperation(id string) bool {
 	switch id {
 	case "getOrg", "listProjects", "getProject", "listEnvironments", "getEnvironment",
 		"listKeys", "getKey", "listKeyGroups", "getKeyGroup", "listFolders", "getFolder",
-		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "publishPendingChanges",
+		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "discardPendingDrafts", "publishPendingChanges",
 		"listRevisions", "getRevision", "rollbackRevision", "diffRevisions", "revealRevisionDiff",
 		"getEnvironmentSignals", "getRevealWindow", "watchProjectEvents", "revealValue", "revealValues", "listValueOccurrences":
 		return true

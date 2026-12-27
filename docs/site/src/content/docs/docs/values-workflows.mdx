@@ -55,6 +55,28 @@ running the command.
 Publication needs `publish` separately from `edit`, validates the complete
 resulting state and applies protection and change-approval policies.
 
+### Discard a draft
+
+A draft you no longer want, or one publish refuses, can be dropped before it is
+published. In the matrix, use **Discard** in the cell editor or in the publish
+sheet. From the CLI, pass the version IDs that `values set` and `values pending`
+report:
+
+```bash
+hikyo values discard --context production --versions <version-id,version-id>
+```
+
+Discarding needs `edit` and removes only your own drafts, all named versions or
+none. Another person's draft and a version that does not exist give the same
+"not found" answer. The discard is recorded in the audit trail without the
+value. If a change request waits for approval on a discarded draft, the request
+is invalidated (`draft_edited`) at its next vote or merge, the same as when the
+draft is edited. The API operation is
+`POST .../environments/{environment}/pending/discard` (API revision 26).
+
+The publish sheet lists every key that blocks an environment, including each of
+your drafts that does not pass its rule.
+
 `values import`, `values copy` and `values declare` are immediate bulk
 publications with their own authorization and validation gates; they do not use
 this separate draft publication step. Their output names each environment and

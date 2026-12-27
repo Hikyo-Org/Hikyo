@@ -423,6 +423,7 @@ operations:
   publishPendingChanges:       {webui: matrix}
   getEnvironmentSignals:       {webui: matrix}
   listPendingDrafts:           {webui: matrix}
+  discardPendingDrafts:        {webui: matrix}
   rollbackRevision:            {webui: history}
   listRevisionPins:            {webui: history}
   createRevisionPin:           {webui: history}

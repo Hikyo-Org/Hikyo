@@ -1637,6 +1637,10 @@ func (s stubValues) Unset(context.Context, service.Actor, domain.Scope, string) 
 	return service.StagedChange{}, s.outcome()
 }
 
+func (s stubValues) Discard(context.Context, service.Actor, domain.Scope, []string) ([]string, error) {
+	return nil, s.outcome()
+}
+
 func (s stubValues) Declare(context.Context, service.Actor, domain.Scope, []string, string, string) ([]service.ValueCell, []service.Finding, error) {
 	return nil, nil, s.outcome()
 }

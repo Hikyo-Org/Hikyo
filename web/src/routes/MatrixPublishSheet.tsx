@@ -28,6 +28,8 @@ export type MatrixPendingEntry = {
   readonly operation: 'set' | 'unset';
   readonly configPreview?: string;
   readonly validationDeferred?: boolean;
+  /** The server's advisory verdict: publishing this draft would be refused. */
+  readonly invalid?: boolean;
   /** The linked-key group this key belongs to, when the matrix knows it. */
   readonly group?: { readonly id: string; readonly name: string };
 };
@@ -69,6 +71,7 @@ export function MatrixPublishSheet({
   mutationError,
   demo: demoProp = isDemo,
   onPublish,
+  onDiscard,
   onClose,
 }: {
   refData: { readonly org: string; readonly project: string };
@@ -82,6 +85,7 @@ export function MatrixPublishSheet({
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
   demo?: boolean;
   onPublish: (environmentIds: readonly string[]) => void;
+  onDiscard: (environmentId: string, versionId: string) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
@@ -89,7 +93,17 @@ export function MatrixPublishSheet({
   const pendingEnvironmentIds = environments
     .filter((environment) => (pendingByEnvironment.get(environment.id)?.length ?? 0) > 0)
     .map((environment) => environment.id);
-  const blockedEnvironmentIds = blockedPublishEnvironmentIds(problems, pendingEnvironmentIds);
+  // Every reason an environment cannot publish: the matrix's problems and each
+  // draft the server judged invalid.
+  const blockers = [
+    ...problems,
+    ...pendingEnvironmentIds.flatMap((environmentId) =>
+      (pendingByEnvironment.get(environmentId) ?? [])
+        .filter((entry) => entry.invalid === true)
+        .map((entry) => ({ environmentId, keyName: entry.name })),
+    ),
+  ];
+  const blockedEnvironmentIds = blockedPublishEnvironmentIds(blockers, pendingEnvironmentIds);
   const selectableEnvironmentIds = pendingEnvironmentIds.filter(
     (environmentId) => !blockedEnvironmentIds.has(environmentId),
   );
@@ -143,9 +157,9 @@ export function MatrixPublishSheet({
           if (entries.length === 0) {
             return null;
           }
-          const environmentProblems = problems.filter(
-            (problem) => problem.environmentId === environment.id,
-          );
+          const blockedKeys = [...new Set(blockers
+            .filter((blocker) => blocker.environmentId === environment.id)
+            .map((blocker) => blocker.keyName))];
           const blocked = blockedEnvironmentIds.has(environment.id);
           const checked = !blocked && selectedEnvironmentIds.includes(environment.id);
           const revision = revisions.get(environment.id);
@@ -206,6 +220,18 @@ export function MatrixPublishSheet({
                         {entry.name}
                       </span>
                       <span>{publishPreview(entry)}</span>
+                      {entry.invalid === true ? <Badge tone="danger">invalid</Badge> : null}
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
+                        onClick={() => {
+                          setProtectedConfirmed(false);
+                          onDiscard(environment.id, entry.versionId);
+                        }}
+                      >
+                        Discard
+                      </Button>
                       {entry.validationDeferred === true ? (
                         <span>Validated at fetch: invalid resolved config refuses delivery.</span>
                       ) : null}
@@ -218,14 +244,12 @@ export function MatrixPublishSheet({
               {blocked ? (
                 <div role="alert">
                   <Badge tone="danger">blocked</Badge>{' '}
-                  {`Publish blocked: ${environmentProblems
-                    .map((problem) => `${problem.keyName} in ${environment.name}`)
+                  {`Publish blocked: ${blockedKeys
+                    .map((keyName) => `${keyName} in ${environment.name}`)
                     .join('; ')}. This environment has violations or missing required keys.`}
                   {demo ? (
                     <p className="hint-wrap">
-                      {`The demo leaves ${environmentProblems
-                        .map((problem) => problem.keyName)
-                        .join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
+                      {`The demo leaves ${blockedKeys.join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
                     </p>
                   ) : null}
                 </div>

@@ -2688,6 +2688,14 @@
     ]
   },
   {
+    "operation": "value.discard",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "edit@environment"
+    ]
+  },
+  {
     "operation": "value.export",
     "class": "tenant",
     "level": "environment",

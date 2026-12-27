@@ -224,6 +224,7 @@ const (
 
 	// Drafts, publishing and revisions (#51, revision-model ADR).
 	OpValueStage       Operation = "value.stage"
+	OpValueDiscard     Operation = "value.discard"
 	OpValuePendingList Operation = "value.pending-list"
 	// `value.validate` evaluates a proposed change without staging it
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
@@ -3469,6 +3470,20 @@ var operationTable = map[Operation]opSpec{
 		},
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+	},
+	// `value.discard` removes the caller's own pending drafts. It is `edit`,
+	// like the stage it undoes, and it moves no published state.
+	OpValueDiscard: {
+		class:   ClassTenant,
+		level:   domain.LevelEnv,
+		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{
+			StoreProjectsLock: true, StoreCatalogueList: true,
+			StorePendingListForOwnerInEnvironment: true, StorePendingDiscard: true,
+			StoreAuditTenantInsert: true,
+		},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports

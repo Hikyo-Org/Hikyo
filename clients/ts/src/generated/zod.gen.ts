@@ -2006,6 +2006,14 @@ export const zRevisionPinList = z.object({
     count: z.int().gte(0)
 });
 
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
+});
+
 /**
  * Emergency bypass of a covered environment's approval quorum (#151). A
  * named bypasser force-merges an existing request with a mandatory reason,
@@ -9204,6 +9212,19 @@ export const zListPendingDraftsPath = z.object({
  * The caller's pending drafts in the environment.
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
+
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
 
 export const zRollbackRevisionBody = zRollbackRequest;
 

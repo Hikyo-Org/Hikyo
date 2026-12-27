@@ -75,6 +75,7 @@ const meta = {
     onClose: fn(),
     onApply: fn(async () => undefined),
     onCopy: fn(),
+    onDiscard: fn(),
   },
 } satisfies Meta<typeof MatrixRowEditor>;
 

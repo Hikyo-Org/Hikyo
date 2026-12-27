@@ -24,6 +24,7 @@ import {
   usePublishMatrix,
   useReclassifyKey,
   useStageMatrixValue,
+  useDiscardMatrixDraft,
   TIGHTEN_ADVISORY,
   useInitializeMatrixValue,
   type MatrixKeyList,
@@ -145,6 +146,7 @@ export function Matrix({
   const initialize = useInitializeMatrixValue(ref);
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
+  const discard = useDiscardMatrixDraft(ref);
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
@@ -577,6 +579,7 @@ export function Matrix({
             operation: signal.pending.operation,
             configPreview: pendingConfigPreview(signal, draftsByVersion),
             validationDeferred: draftsByVersion.get(signal.pending.versionId)?.advisory?.validation_deferred === true,
+            invalid: draftsByVersion.get(signal.pending.versionId)?.advisory?.valid === false,
             ...(group === undefined ? {} : { group: { id: group.id, name: group.name } }),
           });
         }
@@ -1111,9 +1114,15 @@ export function Matrix({
           pendingByEnvironment={pendingByEnvironment}
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
-          busy={publish.isPending}
+          busy={publish.isPending || discard.isPending}
+          onDiscard={(environmentId, versionId) => {
+            publish.reset();
+            discard.mutate({ environment: environmentId, versionId });
+          }}
           mutationError={
-            publish.isError
+            discard.isError
+              ? matrixMutationError(discard.error, 'discard')
+              : publish.isError
               ? matrixMutationError(
                   publish.error,
                   'publish',
@@ -1530,7 +1539,20 @@ export function Matrix({
                 problemsByCell.get(cellID(selectedKey.id, row.environmentId)) ?? [],
             };
           })}
-          busy={stage.isPending || clear.isPending || copy.isPending}
+          busy={stage.isPending || clear.isPending || copy.isPending || discard.isPending}
+          onDiscard={(discardEnvironmentId, versionId) => {
+            setMutationError(null);
+            discard.mutate(
+              { environment: discardEnvironmentId, versionId },
+              {
+                onSuccess: () => setNotice(`Draft discarded for ${selectedKey.name}.`),
+                onError: (error) => setMutationError({
+                  owner: selection,
+                  message: matrixMutationError(error, 'discard'),
+                }),
+              },
+            );
+          }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
           onClose={() => {
             setMutationError(null);

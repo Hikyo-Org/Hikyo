@@ -145,7 +145,7 @@ export function keysForMatrixFilter<T extends MatrixStateKey>(
 
 /** Unsafe environments are excluded individually; clean selected environments remain publishable. */
 export function blockedPublishEnvironmentIds(
-  problems: readonly MatrixProblem[],
+  problems: readonly Pick<MatrixProblem, 'environmentId'>[],
   environmentIds: readonly string[],
 ): ReadonlySet<string> {
   const addressed = new Set(environmentIds);

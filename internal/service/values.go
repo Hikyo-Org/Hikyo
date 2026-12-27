@@ -17,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/scanning"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // The flat value model (#50, flat-model ADR + encryption-model ADR + the locked
@@ -487,6 +488,101 @@ func (s *Values) Initialize(ctx context.Context, actor Actor, scope domain.Scope
 // It writes no value, so it never scans and takes no acknowledgements.
 func (s *Values) Unset(ctx context.Context, actor Actor, scope domain.Scope, keyName string) (StagedChange, error) {
 	return s.stage(ctx, actor, scope, keyName, store.PendingUnset, "", nil, authz.OpValueStage)
+}
+
+// Discard drops the caller's own pending drafts in one environment, all or
+// none. A version the caller does not own, another environment's, and one that
+// never existed are the same not-found answer. An approval request that pins a
+// discarded draft is invalidated as draft_edited at its next vote or merge.
+func (s *Values) Discard(ctx context.Context, actor Actor, scope domain.Scope, versionIDs []string) ([]string, error) {
+	if scope.Env == "" {
+		return nil, fmt.Errorf("%w: a value addresses an environment", domain.ErrInvalid)
+	}
+	if len(versionIDs) == 0 {
+		return nil, fmt.Errorf("%w: a discard names the pending changes it drops", domain.ErrInvalid)
+	}
+	if dup, ok := firstDuplicate(versionIDs); ok {
+		return nil, invalidDetail("pending change %q is named more than once", dup)
+	}
+	var owner domain.PrincipalID
+	var dropped []store.PendingChange
+	var names map[string]string
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		dropped, names = nil, map[string]string{}
+		caller, err := actor.resolve(ctx, az, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		owner = caller.Principal
+		// Every draft is authorized on its own key, so a key-narrowed rule
+		// admits exactly the drafts it covers.
+		var p authz.Proof
+		for _, id := range versionIDs {
+			if p, err = az.AuthorizeKey(ctx, caller, authz.OpValueDiscard, scope, authz.KeyPendingVersion(id)); err != nil {
+				return err
+			}
+		}
+		if err := r.Projects().Lock(ctx, p); err != nil {
+			return err
+		}
+		mine, err := r.Pending().ListForOwnerInEnvironment(ctx, p, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		keys, err := r.Catalogue().List(ctx, p)
+		if err != nil {
+			return err
+		}
+		keyByID := make(map[string]store.CatalogueKey, len(keys))
+		for _, key := range keys {
+			keyByID[key.ID] = key
+		}
+		byID := make(map[string]store.PendingChange, len(mine))
+		for _, change := range mine {
+			byID[change.ID] = change
+		}
+		events := make([]audit.Event, 0, len(versionIDs))
+		for _, id := range versionIDs {
+			change, ok := byID[id]
+			if !ok {
+				return domain.ErrNotFound
+			}
+			key, ok := keyByID[change.KeyID]
+			if !ok {
+				return fmt.Errorf("service: pending change %s references missing key %s", change.ID, change.KeyID)
+			}
+			ev, err := domainEvent(ctx, audit.EventValueDiscarded, caller.Principal,
+				audit.Object{Type: "key", ID: key.ID}, audit.Payload{
+					"key_id":         key.ID,
+					"name":           audit.SanitizeFreeText(key.Name),
+					"classification": key.Classification,
+					"operation":      string(change.Operation),
+					"version_id":     change.ID,
+				})
+			if err != nil {
+				return err
+			}
+			events = append(events, ev)
+			dropped, names[key.ID] = append(dropped, change), key.Name
+		}
+		discarded, err := r.Pending().Discard(ctx, p, versionIDs...)
+		if err != nil {
+			return err
+		}
+		if discarded != int64(len(versionIDs)) {
+			return fmt.Errorf("%w: a selected draft vanished mid-discard", domain.ErrConflict)
+		}
+		return r.Audit().InsertTenant(ctx, p, events...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Post-commit, as for stage: the other editors' "pending change here" marker
+	// is re-read from this cell hint.
+	for _, change := range dropped {
+		s.Advisory.staged(scope, change.KeyID, names[change.KeyID], owner)
+	}
+	return versionIDs, nil
 }
 
 type stageWriteResult struct {
