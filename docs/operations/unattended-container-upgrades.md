@@ -38,10 +38,19 @@ for a key in its own vault, and no command opens it for you. The
 [way back that was tested](#after-a-failed-database-change) needs your own copy.
 
 1. Stop the container.
-2. Copy the database to a private place outside the data directory. With SQLite, copy `hikyo.db`,
-   and `hikyo.db-wal` and `hikyo.db-shm` if they exist. With PostgreSQL, make a copy of the
-   database with your own tools.
-3. Note the digest of the image that ran until now. Then start the new one.
+2. Copy the database to a new, private directory outside the data and upgrade directories. With
+   SQLite, take every `hikyo.db*` file, because `-wal` and `-shm` belong to the same copy:
+
+   ```sh
+   sudo mkdir -m 0700 /srv/hikyo-before-upgrade
+   sudo sh -c 'cp -a /srv/hikyo/data/hikyo.db* /srv/hikyo-before-upgrade/'
+   ```
+
+   If `mkdir` says that the directory exists, move the old one away first. Never put two copies in
+   one directory. With PostgreSQL, copy the database with your own tools.
+3. Write down the digest of the image that ran until now.
+   [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/) has the command. Then start the new
+   image.
 
 Watchtower and other updaters replace the container without this copy. If you use one, you can
 only go back to the last copy that you made yourself, and everything after it is lost.
@@ -233,7 +242,8 @@ does not replace an external ingress error page.
 **Once a new image has verified its own release, the previous image does not start again.** It
 stops with `stable rollback or equivocation refused`, or the same message for a nightly. This is
 also true when the new image refused to upgrade and wrote nothing. The way on is the new image,
-as described in [when neither image starts](#when-neither-image-starts).
+as described in [when neither image starts](#when-neither-image-starts). The only tested way to run
+the old image again is described [after a failed database change](#after-a-failed-database-change).
 
 A target can refuse before it freezes the source, for example because the container has too
 little memory. It then writes no journal and no backup, and the database is unchanged.
@@ -268,9 +278,10 @@ copies.
 If a schema write fails or its outcome is uncertain, preserve the journal and
 backup and use explicit operator recovery. The service remains fenced and can
 show recovery-required status. Never delete the state directory, switch to an
-older image or restore the database automatically to make readiness green. The one
-older image that may start is the source of a journal still at `preparing`, put back by the
-security coordinator as described above.
+older image or restore the database automatically to make readiness green. An older image may
+start in two cases only: the security coordinator puts back the source of a journal still at
+`preparing`, as described above, or you go back by hand with your own copy of the database, as
+described [after a failed database change](#after-a-failed-database-change).
 
 ### When neither image starts
 
@@ -288,7 +299,8 @@ With another setup, use the file in your own state directory. Then:
   names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
   image again: it makes and proves a new backup, then upgrades.
 - **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
-  does not try again. If 1.0.0 had an unapplied configuration, follow the next section.
+  does not try again. If 1.0.0 had an unapplied configuration, follow
+  [its own section](#way-back-for-a-100-container-with-an-unapplied-configuration).
   Otherwise use explicit operator recovery.
 - **`write-intent` or any other phase:** leave the file where it is, and start the same new image
   once more. It goes on if the interruption came before or after the database change. If it stops
@@ -308,11 +320,20 @@ image started. Without one there is no tested way back: change nothing, and ask 
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
 that was written after the copy is lost.
 
-These steps were tested on SQLite with the published 1.0.0 and 1.1.0 images and a test build of
-1.2.0, not on Kubernetes or with PostgreSQL:
+These steps were tested in Docker, on SQLite and on PostgreSQL 18, not on Kubernetes. The tests
+used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source with test keys:
 
-1. Move the failed database aside, including its `-wal` and `-shm` files, and put the copy in its
-   place, owned by UID 65532. Leave the state directory as it is.
+1. Move the failed database aside, and put the copy in its place. Leave the state directory as it
+   is. With SQLite:
+
+   ```sh
+   sudo mkdir -m 0700 /srv/hikyo-failed
+   sudo sh -c 'mv /srv/hikyo/data/hikyo.db* /srv/hikyo-failed/'
+   sudo sh -c 'cp -a /srv/hikyo-before-upgrade/hikyo.db* /srv/hikyo/data/'
+   ```
+
+   The files must belong to UID 65532. With PostgreSQL, keep the failed database under another
+   name and restore the copy under the old name, with the same owner.
 2. Then choose one:
    - **Upgrade again.** First remove the cause, for example a full disk. The container log can say
      only `exit status 1`. If you do not know the cause, go back instead. Then start the same new
@@ -320,8 +341,8 @@ These steps were tested on SQLite with the published 1.0.0 and 1.1.0 images and 
    - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
      that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
      `stable rollback or equivocation refused`.
-3. To upgrade later from the old release: stop the container, make a new copy of the database, move
-   `unattended/operation.json` out of the state directory and keep it, set
+3. To upgrade later from the old release: remove the cause, stop the container, and make a new copy
+   of the database. Move `unattended/operation.json` out of the state directory and keep it. Set
    `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the new image.
 
 ### Way back for a 1.0.0 container with an unapplied configuration
@@ -338,7 +359,7 @@ image started. Without one there is no tested way back. Keep the state directory
 Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
 nothing is lost if you made the copy when you stopped 1.0.0.
 
-These steps were tested with the published 1.0.0 image on SQLite, not on Kubernetes or with
+These steps were tested with 1.0.0, built from source with test keys, on SQLite, not on Kubernetes or with
 PostgreSQL:
 
 1. Stop the container. Move the migrated database aside, including its `-wal` and `-shm` files,

@@ -90,8 +90,8 @@ for the exact refusals.
 
 Stop the container and make your own copy of the database, away from the data
 directory. Do this before every newer image. Nothing undoes a failed database
-change by itself, and you cannot open the encrypted backup that the container
-makes. The way back that was tested needs your own copy. An updater such as
+change by itself, and no command opens the container's own encrypted backup for
+you. The way back that was tested needs your own copy. An updater such as
 Watchtower replaces the container without making one. See
 [before you start a newer image](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#before-you-start-a-newer-image).
 
@@ -145,8 +145,8 @@ automatic database restore or old-image rollback. Keep the upgrade state, the
 volume and the log, and do not start the old image on the changed database.
 Removing the flag or deleting upgrade state cannot safely bypass recovery.
 
-With your own copy of the database from before the upgrade, you can upgrade
-again or go back: follow
-[after a failed database change](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#after-a-failed-database-change).
-This was tested on SQLite, not with PostgreSQL. Without a copy there is no
+First find out which case you have:
+[when neither image starts](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
+If the database change itself failed, you can upgrade again or go back with your
+own copy of the database from before the upgrade. Without a copy there is no
 tested way back.

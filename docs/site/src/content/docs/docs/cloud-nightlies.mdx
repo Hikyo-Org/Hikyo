@@ -183,6 +183,9 @@ same root key, data, upgrade state, TLS inputs, and Compose project name.
 Ensure sufficient free space for downloaded route artifacts, backup, and scratch
 restore. Preserve an off-host recovery copy before the maintenance window.
 
+**First stop the server and [copy its database](/docs/container-upgrades/#before-a-newer-image).**
+Nothing undoes a failed database change by itself.
+
 ```sh
 sudoedit /etc/hikyo/compose.env
 sudo docker compose --project-name hikyo --env-file /etc/hikyo/compose.env \

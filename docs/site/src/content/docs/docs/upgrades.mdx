@@ -375,19 +375,24 @@ and custody requirements are separate from the systemd procedure below.
 
 On a Linux systemd server with a local SQLite database, first stop Hikyo and make
 your own copy of the database. If the database change fails, the command does not
-undo it, and you cannot open the encrypted backup that it makes. The
+undo it, and no command opens its encrypted backup for you. The
 [way back that was tested](#if-the-database-change-fails) needs your own copy.
 Then upgrade:
 
 ```sh
+hikyo --version
 sudo systemctl stop hikyo
-sudo install -d -m 0700 /root/hikyo-before-upgrade
+sudo mkdir -m 0700 /root/hikyo-before-upgrade
 sudo sh -c 'cp -a /var/lib/hikyo/hikyo.db* /root/hikyo-before-upgrade/'
 sudo hikyo upgrade
 ```
 
-Use an empty directory for each copy. If your database has another path, use the
-one from `HIKYO_DB`.
+Write down the version. If `mkdir` says that the directory exists, move the old
+one away first: never put two copies in one directory. If your database has
+another path, use the one from `HIKYO_DB`.
+
+If the command stops before it prints `2/5`, nothing was upgraded. Start Hikyo
+again with `sudo systemctl start hikyo`, and make a new copy before the next try.
 
 The command verifies the signed nightly and its complete migration route,
 assembles release evidence, stops writers, exports an encrypted backup, restores
@@ -452,10 +457,11 @@ never automatically rolls back the database or starts an older binary.
 
 The command says `migration failed; service remains stopped` and names a log file.
 If you run it again, it says `migration outcome requires operator recovery`. The
-old program is still installed, but it cannot use the partly changed database.
+old program must not use the partly changed database, and the upgrade keeps it
+stopped.
 
-Check that `hikyo --version` still prints the old version. If it prints the new
-one, or if you have no copy of the database from before the upgrade, stop here:
+Check that `hikyo --version` still prints the version that you wrote down. If it
+prints any other version, or if you have no copy of the database from before the upgrade, stop here:
 no way back was tested for that. Change nothing, and ask for help in a
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or
 secret.
@@ -464,7 +470,7 @@ secret.
 2. Move the changed database aside and put your copy back:
 
    ```sh
-   sudo install -d -m 0700 /root/hikyo-failed
+   sudo mkdir -m 0700 /root/hikyo-failed
    sudo sh -c 'mv /var/lib/hikyo/hikyo.db* /root/hikyo-failed/'
    sudo sh -c 'cp -a /root/hikyo-before-upgrade/hikyo.db* /var/lib/hikyo/'
    ```
