@@ -76,7 +76,7 @@ func runtimeRecoveryOperation(id string) bool {
 		"startCLIReauth", "showCLIReauthTransaction", "approveCLIReauth", "redeemCLIReauth",
 		"startCLILogin", "showCLILoginTransaction", "approveCLILogin", "redeemCLILogin", "startCLIDevice", "pollCLIDevice",
 		"beginRecovery", "regenerateRecoveryCodes", "getMyProfile", "listMyOrgs", "listOrgs", "listMySessions", "revokeMySession",
-		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "testInstanceConfigMail",
+		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "cancelInstanceConfigApply", "testInstanceConfigMail",
 		"listRemotes", "showRemote", "startWorkspaceHandoff", "approveWorkspaceHandoff", "redeemWorkspaceHandoff", "showWorkspaceHandoff":
 		return true
 	default:

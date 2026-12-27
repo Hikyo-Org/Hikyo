@@ -3096,6 +3096,10 @@ export const zInstanceConfigApplyRequest = z.object({
     confirm_restored_credentials: z.boolean()
 });
 
+export const zInstanceConfigCancelRequest = z.object({
+    job_id: z.string().min(1).max(128)
+});
+
 export const zInstanceConfigMailTestRequest = z.object({
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     expected_generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -3365,7 +3369,8 @@ export const zGrant = z.object({
 
 export const zGrantList = z.object({
     items: z.array(zGrant),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    can_reset_credential: z.boolean().optional()
 });
 
 export const zGrantResult = z.object({
@@ -3768,6 +3773,8 @@ export const zValueCell = z.object({
     set: z.boolean(),
     revealed: z.boolean(),
     value: z.string().optional(),
+    can_edit: z.boolean().optional(),
+    can_edit_declaration: z.boolean().optional(),
     updated_at: zTimestamp.optional(),
     updated_by: z.string().optional(),
     updated_by_name: z.string().min(1).optional()
@@ -8225,6 +8232,13 @@ export const zApplyInstanceConfigBody = zInstanceConfigApplyRequest;
  * Owner-local result. No configuration values are disclosed.
  */
 export const zApplyInstanceConfigResponse = zInstanceConfigStatus;
+
+export const zCancelInstanceConfigApplyBody = zInstanceConfigCancelRequest;
+
+/**
+ * Owner-local result. No configuration values are disclosed.
+ */
+export const zCancelInstanceConfigApplyResponse = zInstanceConfigStatus;
 
 export const zTestInstanceConfigMailBody = zInstanceConfigMailTestRequest;
 

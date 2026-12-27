@@ -61,7 +61,7 @@ var authRuleRows = []authRuleRow{
 	{Kinds: humanOrMachine | authAllowsDeveloperCredential, Operations: authOperations("run")},
 	{Kinds: authAllowsUnauthenticated, Operations: authOperations(
 		"login",
-		"context create", "context list", "context show", "context delete", "config get", "config set",
+		"context create", "context list", "context show", "context delete", "context export-trust", "config get", "config set",
 		"account establish-credential", "account recovery begin",
 		"account passkey enrol", "account passkey list", "account passkey remove",
 		"definitions scaffold", "file-sync doctor", "scan",
@@ -106,7 +106,7 @@ var authRuleRows = []authRuleRow{
 		"sa list", "sa create", "sa delete", "sa set-networks", "sa credential list", "sa credential mint",
 		"sa credential rotate", "sa credential revoke", "sa binding create",
 		"instance-config credential-policy get", "instance-config credential-policy set",
-		"instance-config status", "instance-config adopt", "instance-config apply", "instance-config test-email",
+		"instance-config status", "instance-config adopt", "instance-config apply", "instance-config cancel", "instance-config test-email",
 		"instance-config federation-issuer list", "instance-config federation-issuer add",
 		"instance-config federation-issuer update", "instance-config federation-issuer remove",
 		"instance-config saml-sp-key list", "instance-config saml-sp-key rotate",

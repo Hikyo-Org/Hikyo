@@ -148,6 +148,14 @@ export function Matrix({
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
   const discard = useDiscardMatrixDraft(ref);
+  // A refusal naming a draft since discarded (by version id or key name) is out
+  // of date; one about any other draft stays. Derived, not reset: a reset could
+  // land on a publish that started while the discard was in flight.
+  const [discardedMarks, setDiscardedMarks] = useState<readonly string[]>([]);
+  const publishRefusal = publish.isError
+    ? matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error))
+    : null;
+  const publishRefusalIsStale = discardedMarks.some((mark) => publishRefusal?.includes(mark) === true);
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
@@ -578,6 +586,8 @@ export function Matrix({
           rows.push({
             ...(theirs === undefined ? {} : { blockedByLinkedKey: theirs.name }),
             versionId: signal.pending.versionId,
+            // Discard needs the same right as editing the cell (#1803).
+            readOnly: valuesByCell.get(cellID(signal.key_id, row.environmentId))?.can_edit === false,
             keyId: signal.key_id,
             name: signal.name,
             classification: signal.classification,
@@ -592,7 +602,7 @@ export function Matrix({
       pending.set(row.environmentId, rows);
     }
     return pending;
-  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys]);
+  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, valuesByCell]);
   const pendingCount = [...pendingByEnvironment.values()].reduce(
     (total, entries) => total + entries.length,
     0,
@@ -714,7 +724,6 @@ export function Matrix({
     ]);
 
   const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
-    discard.reset();
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -732,6 +741,8 @@ export function Matrix({
     if (selectedVersionIds.length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
+    // A new attempt's refusal is about the drafts as they are now.
+    setDiscardedMarks([]);
     publish.mutate(
       {
         addressedEnvironment,
@@ -1126,24 +1137,22 @@ export function Matrix({
           protectedEnvironmentIds={protectedEnvironmentIds}
           busy={publish.isPending || discard.isPending}
           onDiscard={(environmentId, entry) => {
-            publish.reset();
             discard.mutate({ environment: environmentId, versionId: entry.versionId }, {
+              // Also on failure: the draft may be gone with its response lost.
+              // A draft that survives is refused, and recorded, again at publish.
+              onSettled: () => clearValidation(entry.keyId, environmentId),
               onSuccess: () => {
-                clearValidation(entry.keyId, environmentId);
+                setDiscardedMarks((current) => [...current, entry.versionId, `"${entry.name}"`]);
                 setNotice(`Draft discarded for ${entry.name}.`);
               },
             });
           }}
+          // Both, never one hiding the other: neither mutation is reset to show the next.
           mutationError={
-            discard.isError
-              ? matrixMutationError(discard.error, 'discard')
-              : publish.isError
-              ? matrixMutationError(
-                  publish.error,
-                  'publish',
-                  restorePreviewWasAttached(publish.error),
-                )
-              : null
+            [
+              publishRefusalIsStale ? null : publishRefusal,
+              discard.isError ? matrixMutationError(discard.error, 'discard') : null,
+            ].filter((message) => message !== null).join(' ') || null
           }
           onPublish={publishSelected}
           onClose={() => {
@@ -1569,8 +1578,9 @@ export function Matrix({
             } finally {
               // The editor shows its own message; the sheet must not repeat it.
               discard.reset();
+              clearValidation(selectedKey.id, discardEnvironmentId);
             }
-            clearValidation(selectedKey.id, discardEnvironmentId);
+            setDiscardedMarks((current) => [...current, versionId, `"${selectedKey.name}"`]);
             setNotice(`Draft discarded for ${selectedKey.name}.`);
           }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
@@ -1801,6 +1811,13 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
+          // Only a read cell that says so refuses; while loading, offer nothing yet.
+          // A failed read or an older server leaves the server to decide.
+          canEditDeclaration={environmentRows.every(
+            (row) =>
+              row.readiness !== 'pending' &&
+              row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
@@ -2357,7 +2374,7 @@ function MatrixCell({
             <Glyph name="draft" />
           </span>
         ) : null}
-        {stateClass === 'matrix-cell--problem' ? null : <Glyph name="edit" className="matrix-cell__edit" />}
+        {stateClass === 'matrix-cell--problem' || cell?.can_edit === false ? null : <Glyph name="edit" className="matrix-cell__edit" />}
       </button>
       {full === undefined ? null : (
         <span ref={tip} popover="manual" className="matrix__key-tip matrix__key-tip--value" aria-hidden="true" onPointerLeave={tipLeave} onClick={dismiss}>

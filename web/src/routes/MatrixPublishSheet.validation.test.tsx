@@ -82,6 +82,7 @@ it('lists every blocker, invalid drafts included, and offers to discard each dra
       revisions={new Map([['env_a', 1n]])}
       pendingByEnvironment={new Map([['env_a', [
         { versionId: 'pcv_a', keyId: 'key_a', name: 'PORT', classification: 'config', operation: 'set', configPreview: 'abc', invalid: true },
+        { versionId: 'pcv_c', keyId: 'key_d', name: 'LOCKED', classification: 'config', operation: 'set', configPreview: 'y', readOnly: true },
         { versionId: 'pcv_b', keyId: 'key_b', name: 'WORKERS', classification: 'config', operation: 'set', configPreview: 'x', invalid: true, blockedByLinkedKey: 'THREADS' },
       ]]])}
       problems={[{ keyId: 'key_c', keyName: 'DB_URL', groupId: '', environmentId: 'env_a', kind: 'required-absent', message: 'missing' }]}
@@ -94,6 +95,7 @@ it('lists every blocker, invalid drafts included, and offers to discard each dra
       .toContain('Publish blocked: DB_URL in preview; PORT in preview; WORKERS in preview; THREADS in preview.');
     expect(view.container.textContent).toContain('THREADS is linked and someone else is editing it.');
     view.container.querySelector<HTMLButtonElement>('[aria-label="Discard your draft of WORKERS in preview"]')?.click();
+    expect(view.container.querySelector('[aria-label="Discard your draft of LOCKED in preview"]')).toBeNull();
     expect(onDiscard).toHaveBeenCalledWith('env_a', expect.objectContaining({ versionId: 'pcv_b' }));
   } finally {
     await view.unmount();

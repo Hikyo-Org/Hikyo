@@ -47,7 +47,9 @@ machine's principal id: within its class's capability allowlist, in its owning
 project only, and never narrowed by keys or folders. A machine rule that makes
 plaintext newly reachable also needs `manage-identities` on the project, the
 matching disclosure capability and a recent reauthentication over each newly
-reachable environment; the CLI prompts for it and retries.
+reachable environment; the CLI prompts for it and retries. A protected
+environment has no reauthentication window, so make that change on the
+browser's Machine access page, which asks for a passkey.
 
 ```bash
 hikyo access rule add --project <project-id> \
@@ -88,7 +90,8 @@ created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
 a machine that gains secret plaintext (`read` with `reveal` or
 `reveal-history`) also needs your recent reauthentication over the
-environment. A machine that gains `read` without `reveal` or
+environment. `reveal` or `reveal-history` there is enough to run that
+ceremony; it does not need `read`. A machine that gains `read` without `reveal` or
 `reveal-history`, or another permission, needs the confirmation alone. A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change

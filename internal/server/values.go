@@ -326,6 +326,9 @@ func wireValueCell(c service.ValueCell) apigen.ValueCell {
 		Set:            c.Set,
 		Revealed:       c.Revealed,
 	}
+	if c.Affordances {
+		out.CanEdit, out.CanEditDeclaration = &c.CanEdit, &c.CanEditDeclaration
+	}
 	if c.Revealed {
 		value := c.Value
 		out.Value = &value

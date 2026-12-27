@@ -187,6 +187,7 @@ export function createDemoFetch(role: DemoRole, options: Options = {}): typeof f
         if (!demoCanEdit(role, environment.id)) return refusal(403, 'This demo account cannot edit values in this environment.');
         const body = zDiscardDraftsRequest.parse(await request.json());
         request.signal.throwIfAborted();
+        if (new Set(body.version_ids).size !== body.version_ids.length) return refusal(400, 'A draft is named more than once.');
         const targets = body.version_ids.map((id) => [...drafts].find(([, draft]) => draft.version_id === id && draft.environment_id === environment.id));
         if (targets.some((target) => target === undefined)) return refusal(404, 'Unknown sample draft.');
         for (const target of targets) if (target !== undefined) drafts.delete(target[0]);

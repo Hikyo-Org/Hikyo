@@ -30,6 +30,8 @@ export type MatrixPendingEntry = {
   readonly validationDeferred?: boolean;
   /** The server's advisory verdict: publishing this draft would be refused. */
   readonly invalid?: boolean;
+  /** The server says this caller may not edit the cell, so none is offered. */
+  readonly readOnly?: boolean;
   /** A linked key whose draft belongs to someone else: the group cannot publish. */
   readonly blockedByLinkedKey?: string;
   /** The linked-key group this key belongs to, when the matrix knows it. */
@@ -126,13 +128,16 @@ export function MatrixPublishSheet({
     protectedEnvironmentIds.includes(environmentId),
   );
   const protectedConfirmationRequired = selectedProtectedIds.length > 0;
-  const protectedGuard = useProtectedPublishCeremony(
-    refData,
-    selectedEnvironmentIds.map((environmentId) => [
+  // Part of the ceremony's identity: a discard aborts a preflight still running
+  // over the drafts as they were.
+  const [discards, setDiscards] = useState(0);
+  const protectedGuard = useProtectedPublishCeremony(refData, [
+    String(discards),
+    ...selectedEnvironmentIds.map((environmentId) => [
       environmentId,
       (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.keyId),
     ]),
-  );
+  ]);
 
   const protectedTargets = (): readonly ProtectedPublishTarget[] =>
     selectedProtectedIds.map((environmentId) => {
@@ -228,19 +233,22 @@ export function MatrixPublishSheet({
                       </span>
                       <span>{publishPreview(entry)}</span>
                       {entry.invalid === true ? <Badge tone="danger">invalid</Badge> : null}
-                      <Button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
-                        onClick={() => {
-                          setProtectedConfirmed(false);
-                          // This row and its button are about to go.
-                          heading.current?.focus();
-                          onDiscard(environment.id, entry);
-                        }}
-                      >
-                        Discard
-                      </Button>
+                      {entry.readOnly === true ? null : (
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
+                          onClick={() => {
+                            setProtectedConfirmed(false);
+                            setDiscards((count) => count + 1);
+                            // This row and its button are about to go.
+                            heading.current?.focus();
+                            onDiscard(environment.id, entry);
+                          }}
+                        >
+                          Discard
+                        </Button>
+                      )}
                       {entry.validationDeferred === true ? (
                         <span>Validated at fetch: invalid resolved config refuses delivery.</span>
                       ) : null}

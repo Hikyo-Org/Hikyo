@@ -16,7 +16,7 @@ var selfConfigOperations = map[Operation]bool{
 	OpOrgIdentitySet: true, OpOrgIdentityImageSet: true, OpOrgIdentityImageClear: true, OpProjectIdentitySet: true, OpProjectIdentityImageSet: true, OpProjectIdentityImageClear: true, OpProjectIdentityImageGet: true,
 	OpEnvRead: true, OpEnvList: true, OpEnvRename: true, OpEnvReorder: true, OpEnvUpdateNote: true,
 	OpKeyGet: true, OpKeyList: true, OpKeyGroupGet: true, OpKeyGroupList: true, OpFolderGet: true, OpFolderList: true,
-	OpValueRead: true, OpValueList: true, OpValueReveal: true, OpRevealWindowRead: true,
+	OpValueRead: true, OpValueList: true, OpValueReveal: true, OpRevealWindowRead: true, OpRevealWindowReadReveal: true, OpRevealWindowReadHistory: true,
 	OpValueStage: true, OpValueDiscard: true, OpValuePendingList: true, OpValuePublish: true,
 	OpValueExport: true, OpValueExportReveal: true, OpValueExportRevealHistory: true,
 	OpRevisionList: true, OpRevisionShow: true, OpRevisionSignals: true, OpRevisionRestore: true, OpRevisionRestoreHistory: true, OpRevisionRestoreCurrent: true,

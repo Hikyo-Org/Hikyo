@@ -8475,6 +8475,12 @@ type Grant struct {
 
 // GrantList defines model for GrantList.
 type GrantList struct {
+	// CanResetCredential Whether THE CALLER holds `credential-reset` at the listed scope. A
+	// UI affordance, never authority: a reset authorizes against its
+	// target, which may need the instance grant. Sent on the organisation
+	// and instance listings.
+	CanResetCredential *bool `json:"can_reset_credential,omitzero"`
+
 	// Count Total rows matching, which for an unpaged list equals `items` length.
 	Count int     `json:"count"`
 	Items []Grant `json:"items"`
@@ -8885,6 +8891,12 @@ type InstanceConfigBinding struct {
 	OrgId         string `json:"org_id"`
 	ProjectId     string `json:"project_id"`
 	SchemaVersion int    `json:"schema_version"`
+}
+
+// InstanceConfigCancelRequest defines model for InstanceConfigCancelRequest.
+type InstanceConfigCancelRequest struct {
+	// JobId The preparing apply's job id, from the configuration status.
+	JobId string `json:"job_id"`
 }
 
 // InstanceConfigJob defines model for InstanceConfigJob.
@@ -13306,6 +13318,17 @@ type UpdateStatusChannel string
 // that state with the inheritance it existed to explain. A cell that is
 // not `set` carries no value from any source.
 type ValueCell struct {
+	// CanEdit Whether THE CALLER may stage a set or a clear of this cell (`edit`
+	// here, from a grant or an access rule reaching this key). A UI
+	// affordance, never authority: the write authorizes itself. Sent only
+	// on an environment's value listing read by a person.
+	CanEdit *bool `json:"can_edit,omitzero"`
+
+	// CanEditDeclaration Whether THE CALLER holds `definitions-edit` for this key. A UI
+	// affordance like `can_edit`, sent alongside it. A change that also
+	// needs `publish` or reveal still refuses without it.
+	CanEditDeclaration *bool `json:"can_edit_declaration,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
@@ -15090,6 +15113,9 @@ type AdoptInstanceConfigJSONRequestBody = InstanceConfigAdoptRequest
 // ApplyInstanceConfigJSONRequestBody defines body for ApplyInstanceConfig for application/json ContentType.
 type ApplyInstanceConfigJSONRequestBody = InstanceConfigApplyRequest
 
+// CancelInstanceConfigApplyJSONRequestBody defines body for CancelInstanceConfigApply for application/json ContentType.
+type CancelInstanceConfigApplyJSONRequestBody = InstanceConfigCancelRequest
+
 // TestInstanceConfigMailJSONRequestBody defines body for TestInstanceConfigMail for application/json ContentType.
 type TestInstanceConfigMailJSONRequestBody = InstanceConfigMailTestRequest
 
@@ -16786,6 +16812,9 @@ type ServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(w http.ResponseWriter, r *http.Request)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(w http.ResponseWriter, r *http.Request)
@@ -18365,6 +18394,12 @@ func (_ Unimplemented) AdoptInstanceConfig(w http.ResponseWriter, r *http.Reques
 // ApplyInstanceConfig Apply one published revision on this logical instance.
 // (POST /api/v1/instance/config/apply)
 func (_ Unimplemented) ApplyInstanceConfig(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+// (POST /api/v1/instance/config/apply/cancel)
+func (_ Unimplemented) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -22452,6 +22487,20 @@ func (siw *ServerInterfaceWrapper) ApplyInstanceConfig(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApplyInstanceConfig(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelInstanceConfigApply operation middleware
+func (siw *ServerInterfaceWrapper) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelInstanceConfigApply(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38127,6 +38176,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/instance/config/apply", wrapper.ApplyInstanceConfig)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/instance/config/apply/cancel", wrapper.CancelInstanceConfigApply)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/instance/config/mail/test", wrapper.TestInstanceConfigMail)
 	})
 	r.Group(func(r chi.Router) {
@@ -48031,6 +48083,142 @@ func (response ApplyInstanceConfig500JSONResponse) VisitApplyInstanceConfigRespo
 type ApplyInstanceConfig503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ApplyInstanceConfig503JSONResponse) VisitApplyInstanceConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApplyRequestObject struct {
+	Body *CancelInstanceConfigApplyJSONRequestBody
+}
+
+type CancelInstanceConfigApplyResponseObject interface {
+	VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error
+}
+
+type CancelInstanceConfigApply200JSONResponse InstanceConfigStatus
+
+func (response CancelInstanceConfigApply200JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CancelInstanceConfigApply400JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CancelInstanceConfigApply401JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CancelInstanceConfigApply403JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CancelInstanceConfigApply404JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CancelInstanceConfigApply409JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CancelInstanceConfigApply429JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply500JSONResponse struct{ InternalJSONResponse }
+
+func (response CancelInstanceConfigApply500JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CancelInstanceConfigApply503JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -93297,6 +93485,9 @@ type StrictServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(ctx context.Context, request ApplyInstanceConfigRequestObject) (ApplyInstanceConfigResponseObject, error)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(ctx context.Context, request CancelInstanceConfigApplyRequestObject) (CancelInstanceConfigApplyResponseObject, error)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(ctx context.Context, request TestInstanceConfigMailRequestObject) (TestInstanceConfigMailResponseObject, error)
@@ -96640,6 +96831,37 @@ func (sh *strictHandler) ApplyInstanceConfig(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ApplyInstanceConfigResponseObject); ok {
 		if err := validResponse.VisitApplyInstanceConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelInstanceConfigApply operation middleware
+func (sh *strictHandler) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+	var request CancelInstanceConfigApplyRequestObject
+
+	var body CancelInstanceConfigApplyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelInstanceConfigApply(ctx, request.(CancelInstanceConfigApplyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelInstanceConfigApply")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelInstanceConfigApplyResponseObject); ok {
+		if err := validResponse.VisitCancelInstanceConfigApplyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
