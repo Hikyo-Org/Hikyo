@@ -1753,9 +1753,13 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
-          canEditDeclaration={environmentRows.every(
-            (row) => row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
-          )}
+          // Unknown while nothing has been read; an older server sends no flag.
+          canEditDeclaration={
+            (environmentRows.length === 0 || environmentRows.some((row) => row.values.data !== undefined)) &&
+            environmentRows.every(
+              (row) => row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+            )
+          }
         />
       )}
     </>

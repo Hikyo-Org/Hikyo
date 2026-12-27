@@ -189,6 +189,7 @@ export function KeyDeclarationDetail({
           gitManaged={gitManaged}
           sourceResolved={definitions.isSuccess}
           permitted={permitted}
+          keyRefused={!canEditDeclaration}
           sourceFailed={sourceUntrusted}
           gitProvenance={definitions.data?.last_apply}
           historyPath={historyPath}
@@ -238,6 +239,7 @@ function KeyDeclarationBody({
   gitManaged,
   sourceResolved,
   permitted,
+  keyRefused,
   sourceFailed,
   gitProvenance,
   historyPath,
@@ -255,6 +257,7 @@ function KeyDeclarationBody({
   gitManaged: boolean;
   sourceResolved: boolean;
   permitted: boolean;
+  keyRefused: boolean;
   sourceFailed: boolean;
   gitProvenance:
     | { commit?: string; ref?: string; actor?: string; applied_by: string; applied_by_name?: string }
@@ -403,7 +406,9 @@ function KeyDeclarationBody({
             <p className="key-detail__state" role="status">
               {!sourceResolved
                 ? 'Checking whether declarations can be edited…'
-                : permitted
+                : keyRefused
+                  ? 'You do not have permission to edit this key\'s declaration.'
+                  : permitted
                   ? 'Declaration editing is unavailable for this project.'
                   : metadataEditable
                     ? 'Renaming, reclassifying, deleting or changing the rules of a key republishes every environment, and you do not have permission to publish to all of them.'

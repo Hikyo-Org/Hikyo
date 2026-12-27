@@ -129,6 +129,25 @@ describe('MatrixRowEditor with edit in another environment only (#1803)', () => 
   });
 });
 
+describe('MatrixRowEditor copy destinations (#1803)', () => {
+  it('still offers one the caller cannot edit: copying needs publish there', async () => {
+    const other = `${environmentId.slice(0, -1)}d`;
+    const view = await renderEditor(keyRecord, rows.flatMap((row) => [
+      row,
+      {
+        ...row,
+        environmentId: other,
+        environment: { ...row.environment, id: other, name: 'staging' },
+        cell: row.cell === undefined ? undefined : { ...row.cell, can_edit: false },
+      },
+    ]));
+    const toggle = [...view.container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Copy published'));
+    await act(async () => toggle?.click());
+    expect(view.container.querySelector('#matrix-editor-copy')?.textContent).toContain('staging');
+    await view.unmount();
+  });
+});
+
 describe('MatrixRowEditor provenance', () => {
   it('names the writer with the ID on hover, and shows the ID alone when unnamed', async () => {
     const written = (extra: { updated_by_name?: string }): MatrixRowEditorProps['rows'] =>
