@@ -25,7 +25,7 @@ import (
 
 // Remote apply is retired at configuration admission as well as runtime. Keep
 // the shared refusal vocabulary here: config is a leaf package.
-const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. Use the manual signed-bundle upgrade procedure at https://hikyo.app/docs/upgrades/."
+const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. For a nightly on a Linux systemd host with SQLite, run sudo hikyo upgrade. For stable releases and other installs, follow https://hikyo.app/docs/upgrades/."
 
 var ErrRemoteApplyDisabled = errors.New(RemoteApplyDisabledReason)
 
