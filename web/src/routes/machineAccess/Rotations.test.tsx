@@ -869,6 +869,57 @@ it('leaves the refusal on screen when the second confirmation is cancelled', asy
   }
 });
 
+it('asks for nothing when the rotation changed before the window was read again', async () => {
+  const reread = deferred<Response>();
+  let windows = 0;
+  let listed = 0;
+  actStub({
+    [`GET ${base}/keys`]: () => Response.json(rotationKeys),
+    [`GET ${listPath(PROD)}`]: () => Response.json({ items: [{ ...haltedRotation(), generation: listed++ > 0 ? 2 : 1 }] }),
+    [`GET ${windowPath}`]: () => (windows++ === 0 ? windowThat(() => true)() : reread.promise),
+    [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    await settleTask();
+    expect(dialog().textContent).toContain('changed since you opened this');
+    await act(async () => reread.resolve(windowThat(() => false)()));
+    await settleTask();
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+  } finally {
+    await unmount();
+  }
+});
+
+it('aborts the second window read when the dialog closes', async () => {
+  let windows = 0;
+  let signal: AbortSignal | undefined;
+  const sent = actStub({
+    ...reads([haltedRotation()]),
+    [`GET ${windowPath}`]: (request) => {
+      if (windows++ === 0) return windowThat(() => true)();
+      signal = request.signal;
+      return deferred<Response>().promise;
+    },
+    [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    await settleTask();
+    await click(buttonNamed(dialog(), 'Cancel'));
+    expect(signal?.aborted).toBe(true);
+    expect(acts(sent)).toHaveLength(1);
+  } finally {
+    await unmount();
+  }
+});
+
 it('shows a refusal under a live window without asking again', async () => {
   const sent = actStub({
     ...reads([haltedRotation()]),
