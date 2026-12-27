@@ -1,6 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useProjectKeys } from '../../api/adapters.ts';
+import { ApiError } from '../../api/client.ts';
+import { useTransport } from '../../api/transport.tsx';
+import { fetchRevealWindow } from '../../api/values.ts';
 import type { DynamicProvider } from '../../api/dynamic.ts';
 import {
   haltCause,
@@ -517,31 +520,61 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
   const [sending, setSending] = useState(false);
   // Cancel unmounts the dialog while the lookup it aborts has yet to settle.
   const mounted = useRef(true);
+  const rereading = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      rereading.current?.abort();
     };
   }, []);
-  const run = (verb: ActVerb | 'create', keys: ReturnType<typeof ceremonyKeys>, act: (settled: () => void) => void) => {
-    const send = () => {
+  const transport = useTransport();
+  const run = (
+    verb: ActVerb | 'create',
+    keys: ReturnType<typeof ceremonyKeys>,
+    act: (settled: () => void, refused: (error: unknown) => void) => void,
+    // True once the proposal can no longer be sent, so asking again would confirm nothing.
+    moot: () => boolean = () => false,
+  ) => {
+    const send = (mayReconfirm: boolean) => {
       setSending(true);
-      act(() => setSending(false));
+      act(
+        () => setSending(false),
+        (error) => {
+          if (mayReconfirm && error instanceof ApiError && error.status === 403) {
+            void reconfirm();
+          }
+        },
+      );
     };
     if (!CEREMONY_VERBS.has(verb)) {
-      send();
+      send(false);
       return;
     }
-    setLooking(true);
-    void guard
-      .run(
+    const confirm = (then: () => void) =>
+      guard.run(
         [{ environmentId: env.environment, environmentName, keys, purpose: verb === 'run-now' ? 'rotation-run' : verb === 'release-hold' ? 'rotation-release' : 'rotation' }],
-        send,
+        then,
         'The publish confirmation could not be started, so nothing was changed',
-      )
-      .finally(() => {
+      );
+    // A 403 can mean the window this act relied on ran out under it. Ask again
+    // only when it is no longer live, and retry once: a second refusal is shown.
+    const reconfirm = async () => {
+      setLooking(true);
+      try {
+        rereading.current = new AbortController();
+        const window = await fetchRevealWindow(env, transport.client, rereading.current.signal);
+        if (mounted.current && !window.live && !moot()) await confirm(() => send(false));
+      } catch {
+        // The act's own refusal is already on screen and stands.
+      } finally {
         if (mounted.current) setLooking(false);
-      });
+      }
+    };
+    setLooking(true);
+    void confirm(() => send(true)).finally(() => {
+      if (mounted.current) setLooking(false);
+    });
   };
   const ceremony =
     guard.request === null ? null : (
@@ -549,7 +582,9 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
     );
   // From submit until the act settles (window lookup, any ceremony, the request), the proposal is
   // fixed. Cancel is blocked only once sent: closing before that unmounts and aborts the lookup.
-  return { run, ceremony, error: guard.error, pending: looking || guard.request !== null || sending, sending };
+  // For a proposal that became unsendable: the second window read answers nobody.
+  const dropReread = useCallback(() => rereading.current?.abort(), []);
+  return { run, dropReread, ceremony, error: guard.error, pending: looking || guard.request !== null || sending, sending };
 }
 
 function RotationActDialog({
@@ -579,9 +614,11 @@ function RotationActDialog({
   const [reconciled, setReconciled] = useState(false);
   // The ceremony can outlast a re-read: the act checks the latest staleness, not the one at submit.
   const staleNow = useRef(stale);
+  const { dropReread } = guard;
   useLayoutEffect(() => {
     staleNow.current = stale;
-  }, [stale]);
+    if (stale) dropReread();
+  }, [stale, dropReread]);
   const sent = mutation.isPending || guard.sending;
   const busy = mutation.isPending || guard.pending;
   const name = catalogue.find((key) => key.id === rotation.key_id)?.name ?? rotation.id;
@@ -605,7 +642,8 @@ function RotationActDialog({
 
   const submit = () => {
     setFailure(null);
-    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), (settled) => {
+    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), (settled, refused) => {
+      setFailure(null);
       if (staleNow.current) {
         settled();
         return;
@@ -613,9 +651,12 @@ function RotationActDialog({
       mutation.mutate(act, {
         onSettled: settled,
         onSuccess: (reply) => onDone(done(reply ?? rotation)[verb]),
-        onError: (error) => setFailure(rotationActRefusalText(error, verb)),
+        onError: (error) => {
+          setFailure(rotationActRefusalText(error, verb));
+          refused(error);
+        },
       });
-    });
+    }, () => staleNow.current);
   };
 
   return (
@@ -788,13 +829,17 @@ function CreateRotationDialog({
     else if (delay >= interval) invalid = 'The overlap must be shorter than the interval.';
     setFailure(invalid === null ? null : `${invalid} Nothing was created.`);
     if (invalid !== null) return;
-    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), (settled) => {
+    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), (settled, refused) => {
+      setFailure(null);
       mutation.mutate(
         { providerId, keyId, usernameKeyId, intervalSeconds: interval, revocationDelaySeconds: delay },
         {
           onSettled: settled,
           onSuccess: (rotation) => onDone(`Rotation ${rotation.id} created; you are its recorded authority principal.`),
-          onError: (error) => setFailure(rotationActRefusalText(error, 'create')),
+          onError: (error) => {
+            setFailure(rotationActRefusalText(error, 'create'));
+            refused(error);
+          },
         },
       );
     });

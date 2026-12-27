@@ -393,6 +393,36 @@ export const ResumeAsksForCeremony: Story = {
   },
 };
 
+// The window the act relied on ran out under it: the refusal is read, the window
+// is read again and the publish ceremony is asked for once.
+let windowReads = 0;
+export const ReconfirmsWhenTheWindowRanOut: Story = {
+  parameters: {
+    app: {
+      auth: true,
+      responses: [
+        ...populated,
+        {
+          url: WINDOW,
+          handler: () =>
+            Promise.resolve(
+              Response.json({ protected: false, effective_window_seconds: 300, live: windowReads++ === 0, single_decision: false, can_reveal: true, totp_offered: true }),
+            ),
+        },
+        { url: `${LIST}/${HALTED_ROTATION}/resume`, method: 'POST', status: 403, body: { error: { code: 'forbidden', message: 'Forbidden' } } },
+        { url: '/api/v1/auth/totp', body: { has_password: true, has_passkey: true, can_reauth_oidc: false, confirmed: true, pending: false } },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    windowReads = 0;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Resume ANALYTICS_PASSWORD' }));
+    const dialog = await canvas.findByRole('dialog', { name: 'Resume rotation · ANALYTICS_PASSWORD' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Resume' }));
+    await expect(await canvas.findByRole('dialog', { name: 'hand scheduled publishing to a rotation in · production' })).toBeVisible();
+  },
+};
+
 // The recorded authority no longer holds the access: refused by name.
 export const ResumeRefused: Story = {
   parameters: {
