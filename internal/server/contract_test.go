@@ -1860,8 +1860,16 @@ func (s stubGrants) List(context.Context, service.Actor, domain.Scope) ([]servic
 	return nil, s.outcome()
 }
 
+func (s stubGrants) CanResetCredential(context.Context, service.Actor, domain.Scope) (bool, error) {
+	return false, s.outcome()
+}
+
 func (s stubGrants) ApplyTemplate(context.Context, service.Actor, domain.Template, domain.PrincipalID, domain.Scope) ([]service.GrantResult, error) {
 	return nil, s.outcome()
+}
+
+func (s stubGrants) RemoveMember(context.Context, service.Actor, domain.OrgID, domain.PrincipalID) (service.RemovedMember, error) {
+	return service.RemovedMember{}, s.outcome()
 }
 
 func (s stubGrants) InviteMember(context.Context, service.Actor, service.InviteSpec) (service.InvitationResult, error) {

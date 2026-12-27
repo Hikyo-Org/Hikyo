@@ -6,9 +6,21 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 
 	"golang.org/x/term"
 )
+
+// reservations holds the unused file sinks an interrupted prompt must remove:
+// os.Exit runs no deferred Abort.
+var reservations sync.Map // *PreparedSink -> struct{}
+
+func abortReservations() {
+	reservations.Range(func(sink, _ any) bool {
+		_ = sink.(*PreparedSink).Abort()
+		return true
+	})
+}
 
 // ReadPassword reads one no-echo secret from the same controlling terminal
 // handle used by the rest of the session. Platform construction records the
@@ -43,6 +55,7 @@ func (s *TerminalSession) ReadPassword(prompt string) (string, error) {
 			case <-interrupted:
 				_ = term.Restore(s.passwordFD, state)
 				_, _ = fmt.Fprintln(s.terminal)
+				abortReservations()
 				os.Exit(130)
 			case <-done:
 			}

@@ -35,6 +35,7 @@ Do not replace the deployed root or delete the nightly trust files.
 From a clean checkout of current main, after acceptance and design approval:
 
 ```sh
+scripts/release/require-green-main.sh Hikyo-Org/Hikyo $(git rev-parse HEAD) # if it names ci-main.yml, run that too; if main moves before build, start again
 gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD) # wait for green
 gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD) # wait for green
 scripts/release/ceremony.sh build VERSION

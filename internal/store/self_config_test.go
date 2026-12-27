@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -291,7 +292,9 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 			}
 			want.ID = "job_second"
 			want.IdempotencyKey = "second"
-			if _, err := r.SelfConfig().BeginJob(ctx, p, want); !errors.Is(err, domain.ErrConflict) {
+			_, err = r.SelfConfig().BeginJob(ctx, p, want)
+			var reason interface{ SafeDetail() string }
+			if !errors.Is(err, domain.ErrConflict) || !errors.As(err, &reason) || !strings.HasPrefix(reason.SafeDetail(), "an apply is being prepared (started ") {
 				return fmt.Errorf("parallel apply = %v", err)
 			}
 			if _, err := r.SelfConfig().CommitJob(ctx, p, job.ID); !errors.Is(err, domain.ErrConflict) {

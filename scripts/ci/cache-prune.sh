@@ -10,7 +10,7 @@
 #   is the summed size of the newest main entry of each lane whose key starts with one of the space-separated
 #   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest pull-request entry;
 #   a lane with no entry at all takes the bytes after its prefix's `=` (`go-race-v2-Linux-X64-=800000000`), and without
-#   one is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
+#   one is a ::warning:: naming it (its save is unreserved). `unsized-saves=<bytes>` is no lane: those bytes are always reserved, whatever keys the cache lists. A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
 #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
 #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
 #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
@@ -43,12 +43,12 @@ gh api --paginate "repos/${GH_REPO}/actions/caches?per_page=100" |
     | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and (((.last_accessed_at | epoch) < ($now - 86400)) or ([.key, .version] | IN($onMain[]))))] as $idle
     | ($superseded + $idle | .[:100]) as $regular
     | [$prefixes | split(" ")[] | select(. != "") | (capture("^(?<p>[^=]+)(=(?<d>[0-9]+))?$") // error("bad headroom prefix: " + .))] as $lanes
-    | [$lanes[].p] as $wanted
+    | [$lanes[].p | select(. != "unsized-saves")] as $wanted
     | ([$all[] | select(sized and (.key as $k | any($wanted[]; . as $p | $k | startswith($p))))]
         | group_by(.key | lane)
         | map(sort_by([.created_at, .id]) | reverse | sort_by(if .ref == "refs/heads/main" then 0 elif .ref == "refs/heads/dev" then 1 else 2 end) | .[0].size_in_bytes)
         | add // 0) as $planned
-    | [$lanes[] | select(.p as $p | any($all[]; sized and (.key | startswith($p))) | not)] as $missing
+    | [$lanes[] | select(.p == "unsized-saves" or (.p as $p | any($all[]; sized and (.key | startswith($p))) | not))] as $missing
     | ($planned + ([$missing[].d // empty | tonumber] | add // 0)) as $planned
     | [$missing[] | select(.d == null) | .p] as $absent
     | [$skip | split(" ")[] | select(. != "") | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end] as $keys

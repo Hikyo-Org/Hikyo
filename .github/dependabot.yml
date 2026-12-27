@@ -30,6 +30,11 @@ updates:
       # Moving this generator requires an architecture ADR amendment.
       - dependency-name: github.com/oapi-codegen/oapi-codegen/v2
         versions: ['*']
+      # controller-runtime compiles against one Kubernetes minor (0.25 with 0.37).
+      # Its own bump raises k8s.io to the minor it needs; patches still come here.
+      # Not covered: a controller-tools bump that raises k8s.io first.
+      - dependency-name: k8s.io/*
+        update-types: ['version-update:semver-minor']
 
   # npm version updates. Security updates are configured separately in the
   # repository settings and still go to main; these options do not apply to
