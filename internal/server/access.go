@@ -28,6 +28,7 @@ type GrantService interface {
 	Create(ctx context.Context, actor service.Actor, spec service.GrantSpec) (service.GrantResult, error)
 	Revoke(ctx context.Context, actor service.Actor, spec service.GrantSpec) error
 	List(ctx context.Context, actor service.Actor, scope domain.Scope) ([]service.Membership, error)
+	CanResetCredential(ctx context.Context, actor service.Actor, scope domain.Scope) (bool, error)
 	ApplyTemplate(ctx context.Context, actor service.Actor, template domain.Template, principal domain.PrincipalID, scope domain.Scope) ([]service.GrantResult, error)
 	InviteMember(ctx context.Context, actor service.Actor, spec service.InviteSpec) (service.InvitationResult, error)
 	RemoveMember(ctx context.Context, actor service.Actor, org domain.OrgID, target domain.PrincipalID) (service.RemovedMember, error)
@@ -120,6 +121,25 @@ func wireMemberships(lines []service.Membership) apigen.GrantList {
 	return apigen.GrantList{Items: items, Count: len(items)}
 }
 
+// grantListWithReset is the organisation or instance membership listing with the
+// caller's own credential-reset affordance. The listing authorizes first.
+func (a *API) grantListWithReset(ctx context.Context, scope domain.Scope) (apigen.GrantList, error) {
+	lines, err := a.Grants.List(ctx, service.Bearer(bearer(ctx)), scope)
+	if err != nil {
+		return apigen.GrantList{}, err
+	}
+	// The check only decides whether a button shows: a failure hides it rather
+	// than withholding a listing the caller was authorized to read.
+	held, err := a.Grants.CanResetCredential(ctx, service.Bearer(bearer(ctx)), scope)
+	if err != nil {
+		a.fault(ctx, "credential-reset affordance", err)
+		held = false
+	}
+	out := wireMemberships(lines)
+	out.CanResetCredential = &held
+	return out, nil
+}
+
 // applyTemplate is the shared body of the four template handlers: they differ
 // only in the scope their path addresses.
 func (a *API) applyTemplate(ctx context.Context, scope domain.Scope, principal, template string) (apigen.GrantResultList, error) {
@@ -152,11 +172,11 @@ func (a *API) applyTemplate(ctx context.Context, scope domain.Scope, principal, 
 // ---------------------------------------------------------------------------
 
 func (a *API) ListInstanceGrants(ctx context.Context, _ apigen.ListInstanceGrantsRequestObject) (apigen.ListInstanceGrantsResponseObject, error) {
-	lines, err := a.Grants.List(ctx, service.Bearer(bearer(ctx)), domain.Scope{})
+	out, err := a.grantListWithReset(ctx, domain.Scope{})
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ListInstanceGrants200JSONResponse(wireMemberships(lines)), nil
+	return apigen.ListInstanceGrants200JSONResponse(out), nil
 }
 
 func (a *API) CreateInstanceGrant(ctx context.Context, req apigen.CreateInstanceGrantRequestObject) (apigen.CreateInstanceGrantResponseObject, error) {
@@ -193,11 +213,11 @@ func (a *API) ApplyInstanceTemplate(ctx context.Context, req apigen.ApplyInstanc
 // ---------------------------------------------------------------------------
 
 func (a *API) ListOrgGrants(ctx context.Context, req apigen.ListOrgGrantsRequestObject) (apigen.ListOrgGrantsResponseObject, error) {
-	lines, err := a.Grants.List(ctx, service.Bearer(bearer(ctx)), domain.Scope{Org: domain.OrgID(req.Org)})
+	out, err := a.grantListWithReset(ctx, domain.Scope{Org: domain.OrgID(req.Org)})
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ListOrgGrants200JSONResponse(wireMemberships(lines)), nil
+	return apigen.ListOrgGrants200JSONResponse(out), nil
 }
 
 func (a *API) CreateOrgGrant(ctx context.Context, req apigen.CreateOrgGrantRequestObject) (apigen.CreateOrgGrantResponseObject, error) {
