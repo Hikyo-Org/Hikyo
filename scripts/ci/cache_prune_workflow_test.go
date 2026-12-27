@@ -861,7 +861,7 @@ func requireHeadroomBehavior(script string) error {
 	if want := []int{1, 3, 7, 14, 8, 9, 10}; !reflect.DeepEqual(got, want) {
 		return fmt.Errorf("a listed key replaced the fixed reserve: deleted %v, want %v", got, want)
 	}
-	// Nor add to it: counted as a lane, this 3 GB entry would make the save delete everything deletable.
+	// Nor add to it: counted as a lane, this 3 GB entry would make the save delete 8 and 9 too.
 	squatted[0][len(squatted[0])-1].Size = 3_000_000_000
 	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=1")
 	if err != nil {
