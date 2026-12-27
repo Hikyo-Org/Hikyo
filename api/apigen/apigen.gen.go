@@ -64055,6 +64055,20 @@ func (response TestAdapterTarget404JSONResponse) VisitTestAdapterTargetResponse(
 	return err
 }
 
+type TestAdapterTarget409JSONResponse struct{ ConflictJSONResponse }
+
+func (response TestAdapterTarget409JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TestAdapterTarget500JSONResponse struct{ InternalJSONResponse }
 
 func (response TestAdapterTarget500JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {

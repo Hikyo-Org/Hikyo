@@ -129,6 +129,8 @@ var SpecYAML []byte
 // own pending drafts. Revision 26 also adds the cancel of a preparing instance
 // configuration apply (#1786).
 // Revision 26 also adds the advisory verdict on a staged draft (#1799).
+// Revision 26 also declares the conflict an adapter connection test answers,
+// for an unreachable receiver and the refusals that already could (#1820).
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
