@@ -169,8 +169,12 @@ func NewPublic(a *API, ui fs.FS, publicOptions PublicOptions) http.Handler {
 			serveSPA(ui, origins, w, req)
 		})
 	} else {
-		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 			markUnmatched(w)
+			if req.URL.Path == "/" && (req.Method == http.MethodGet || req.Method == http.MethodHead) && wantsHTML(req) {
+				writeNoUI(w)
+				return
+			}
 			writeError(w, wirePolicyForCode(apigen.ErrorCodeNotFound), "")
 		})
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -258,17 +259,20 @@ func securityHeaders(hsts bool) func(http.Handler) http.Handler {
 // what `fetch` and curl send, and treating it as a navigation is how a typo'd
 // API call ends up parsed as JSON three frames from the mistake.
 func wantsHTML(r *http.Request) bool {
+	wildcard := false
 	for part := range strings.SplitSeq(r.Header.Get("Accept"), ",") {
 		media, params, _ := strings.Cut(strings.TrimSpace(part), ";")
 		media = strings.TrimSpace(media)
 		if !strings.EqualFold(media, "text/html") && !strings.EqualFold(media, "text/*") {
 			continue
 		}
-		if quality(params) > 0 {
-			return true
+		// The exact range decides whatever `text/*` says about it (RFC 9110 12.5.1).
+		if strings.EqualFold(media, "text/html") {
+			return quality(params) > 0
 		}
+		wildcard = wildcard || quality(params) > 0
 	}
-	return false
+	return wildcard
 }
 
 // qvaluePattern is RFC 9110 §12.4.2's qvalue grammar, exactly: zero or one,
@@ -404,6 +408,22 @@ func serveAsset(ui fs.FS, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.ServeFileFS(w, r, ui, representation)
+}
+
+// noUIPage is what a browser gets at `/` from a build compiled without the
+// `ui` tag: a bare contract 404 reads as a broken install.
+const noUIPage = `<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Hikyo: no web UI</title>
+<h1>This build has no web UI</h1>
+<p>For the web UI, use a released Hikyo build, or build from source:
+<code>pnpm --dir web build</code>, then <code>go build -tags ui ./cmd/hikyo</code>.</p>
+`
+
+func writeNoUI(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, noUIPage)
 }
 
 // serveSPA is the not-found leg once assets exist: an HTML navigation to a

@@ -3333,6 +3333,36 @@ fieldset.field > legend {
     display: none;
   }
 
+  /* A phone keeps the deprecation mark as its glyph alone, so the key name
+     keeps its room; the word stays for screen readers. */
+  .matrix__key-cell.matrix__key-cell > .matrix__deprecated > .glyph {
+    display: inline-block;
+  }
+
+  .matrix__deprecated-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* The icon-only column is one touch target wide: the glyph sits in its corner. */
+  .matrix__table:not(.matrix__table--key-names) .matrix__key-cell {
+    position: relative;
+  }
+
+  .matrix__table:not(.matrix__table--key-names) .matrix__key-cell > .matrix__deprecated {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    pointer-events: none;
+  }
+
   .matrix__key {
     width: var(--touch);
     min-width: var(--touch);
@@ -6365,6 +6395,13 @@ label.chk:has(input:disabled) {
   color: var(--tx-dim);
 }
 
+.login__dev-hint {
+  flex-basis: 100%;
+  color: var(--tx-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Where a new account lands, the one fact the sign-up door leads with. */
 .login__landing {
   margin: 0;
@@ -6673,6 +6710,19 @@ label.chk:has(input:disabled) {
 .import-wizard__suggestion {
   color: var(--tx-dim);
   font-size: var(--fs-sm);
+}
+
+.import-wizard__values {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-wizard__value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .import-wizard__collisions {
@@ -7560,10 +7610,23 @@ label.chk:has(input:disabled) {
   }
 }
 
+.matrix__key-cell > .matrix__deprecated,
 .matrix__key-cell > .matrix__linked-keys,
 .matrix__key-cell > .matrix__required {
   flex: none;
   margin-left: 0;
+}
+
+/* The word alone, set small and plain: an icon and capitals would cost the key
+   name its room at the default column width. A phone shows the icon instead. */
+.matrix__key-cell > .matrix__deprecated {
+  padding-inline: var(--space-1);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.matrix__key-cell > .matrix__deprecated > .glyph {
+  display: none;
 }
 
 /* In a compact key column the required label gives way too, after the name. */

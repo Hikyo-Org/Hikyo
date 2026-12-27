@@ -224,6 +224,8 @@ export const Populated: Story = {
     const selector = canvas.getByRole('combobox', { name: 'Revision' });
     await expect(selector).toHaveValue('11');
     await expect(canvas.getByRole('option', { name: /^r12 · current · / })).toBeInTheDocument();
+    // Each option says who published it and which keys changed.
+    await expect(canvas.getByRole('option', { name: /^r12 · current · .+ · .+ · changed [A-Z_]+/ })).toBeInTheDocument();
     await expect(canvas.getByRole('option', { name: /^r5 · payload collected · / })).toBeInTheDocument();
     // The selector heads the detail section; its heading keeps the outline for
     // screen readers, and the select is a keyboard stop of its own.
