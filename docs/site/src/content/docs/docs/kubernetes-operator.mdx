@@ -448,12 +448,13 @@ immutable). The condition is removed at the next reconcile.
 
 ```sh
 kubectl get hikyosecrets -A \
-  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason'
+  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason,LASTFETCH:.status.lastFetch'
 ```
 
-`<none>` under `TRUST` means post-quantum only for a resource that is `Ready`: it
-is also what an unresolved instance, a rejected `caBundle` or a resource not yet
-reconciled by this release shows.
+`<none>` under `TRUST` means post-quantum only for a resource that is `Ready`
+and whose `LASTFETCH` is later than the operator upgrade. It is also what an
+unresolved instance, a rejected `caBundle` or a resource not yet reconciled by
+this release shows.
 
 The operator refuses a bundle that holds a damaged PEM block, a PEM block other
 than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
