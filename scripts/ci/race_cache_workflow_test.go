@@ -26,6 +26,8 @@ const (
 	sharedRaceReuseRestoreKeys = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
 )
 
+const unsizedSaves = " unsized-saves=270000000"
+
 func readWorkflowFile(t *testing.T, name string) (map[string]any, []byte) {
 	t.Helper()
 	workflow, raw := decodeWorkflow[map[string]any](t, name)
@@ -116,13 +118,13 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		"module headroom is a second call": func(w map[string]any) {
 			h := headroomJob(w)
 			env := laneEnv(w, 2)
-			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-", "", 1)
 			h["steps"] = append(h["steps"].([]any), map[string]any{"name": "Make room in the Actions cache for the module cache", "env": map[string]any{
 				"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEADROOM_PREFIXES": "go-mod-v2-${{ runner.os }}-"}, "run": "./scripts/ci/cache-prune.sh"})
 		},
 		"module lane dropped from the headroom": func(w map[string]any) {
 			env := laneEnv(w, 2)
-			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-", "", 1)
 		},
 		"race lane names the runner image": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-mod-v2-${{ runner.os }}-"
@@ -130,6 +132,10 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		"evicted race lane unreserved": func(w map[string]any) {
 			env := laneEnv(w, 2)
 			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), "-=800000000 ", "- ", 1)
+		},
+		"headroom reserves nothing for unsized saves": func(w map[string]any) {
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
 		},
 		"headroom without its lane": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_PREFIXES"] = ""
@@ -494,6 +500,8 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 		prefixes += " go-mod-v2-${{ runner.os }}-"
 		key += " go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}"
 	}
+	// A byte count under a name no key matches: the room for the saves no lane sizes (docs/development/ci.md).
+	prefixes += unsizedSaves
 	steps = append(steps, script(spec.headroomName, prefixes, key))
 	want := map[string]any{
 		"if":                "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'",

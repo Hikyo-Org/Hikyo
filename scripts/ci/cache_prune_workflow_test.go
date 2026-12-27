@@ -1319,7 +1319,7 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 				"env": map[string]any{
 					"GH_TOKEN":          "${{ github.token }}",
 					"GH_REPO":           "${{ github.repository }}",
-					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-",
+					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves,
 					"HEADROOM_SKIP_KEY": "go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}",
 				},
 				"run": "./scripts/ci/cache-prune.sh",
@@ -1452,6 +1452,10 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		},
 		"go step ignores the pnpm stores": func(w map[string]any) {
 			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-"
+		},
+		"go step reserves nothing for unsized saves": func(w map[string]any) {
+			env := step(w, 4)["env"].(map[string]any)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
 		},
 		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
 		"pnpm runs every week": func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },

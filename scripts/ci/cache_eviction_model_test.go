@@ -366,7 +366,7 @@ func newReuseModel(t *testing.T, o modelOpts) (*reuseModel, []apiReuseEntry, tim
 	m.prune()
 	kept := m.entries[:0]
 	for _, e := range m.entries {
-		// The version-1 feedback lane was retired: nothing saves or restores it, so GitHub dropped its entries.
+		// The version-1 feedback lane was retired (#2061): nothing publishes it, so GitHub dropped its entries.
 		if !unfamilied.MatchString(e.Key) && !strings.HasPrefix(e.Key, "go-feedback-v1-") {
 			kept = append(kept, e)
 		}
@@ -596,8 +596,8 @@ func rotationDay(t *testing.T, p plan, limit int64) *reuseModel {
 			// seed ran 1 to 7 minutes on the observed days; its job limit is 30, and the model takes 20.
 			lead time.Duration
 		}{
-			{day(p.times.race), []string{"go-race-v2-", "go-mod-v2-"}, modelRaceLanes, 20 * time.Minute},
-			{day(p.times.lint), []string{"go-lintdriver-v2-"}, modelLintLanes, lintLead},
+			{day(p.times.race), []string{"go-race-v2-", "go-mod-v2-"}, headroomCall(t, "ci-race-cache.yml", 0), 20 * time.Minute},
+			{day(p.times.lint), []string{"go-lintdriver-v2-"}, headroomCall(t, "ci-lint-cache.yml", 0), lintLead},
 		} {
 			// The generations are read when the headroom job runs, before it deletes anything: the new one is
 			// what the writer compiles whatever the cache holds.
@@ -665,12 +665,12 @@ func ciMainSaves(p plan, m *reuseModel, save time.Time, busy bool) []modelEvent 
 			}
 			// Two steps of ci-main-headroom.yml, one after the other.
 			if p.pnpmApart {
-				m.headroom(modelCIMainGoLanes)
+				m.headroom(strings.Replace(headroomCall(m.t, "ci-main-headroom.yml", 0), modelCIMainPnpmLanes+" ", "", 1))
 			} else {
-				m.headroom(modelCIMainGoLanes + " " + modelCIMainPnpmLanes)
+				m.headroom(headroomCall(m.t, "ci-main-headroom.yml", 0))
 			}
 			if p.pnpm {
-				m.headroom(modelCIMainPnpmLanes)
+				m.headroom(headroomCall(m.t, "ci-main-headroom.yml", 1))
 			}
 		}})
 	}
@@ -781,7 +781,7 @@ func monday(t *testing.T, p plan, limit int64) *reuseModel {
 	}
 	if p.headroom {
 		// The headroom job runs before the seed's compile, about 20 minutes before the save.
-		events = append(events, modelEvent{save.Add(-20 * time.Minute), func() { m.headroom("go-lintdriver-v2-") }})
+		events = append(events, modelEvent{save.Add(-20 * time.Minute), func() { m.headroom(headroomCall(m.t, "ci-lint-cache.yml", 0)) }})
 	}
 	events = append(events, modelEvent{save, func() {
 		m.add("go-lintdriver-v2-Linux-X64-ubuntu26-"+strings.Repeat("a", 64)+"-2026-W49", "refs/heads/main", size, "", false)
@@ -968,15 +968,15 @@ func TestReuseBudgetModel(t *testing.T) {
 	// and the Monday rollover after a quiet weekend evicts the newest dev seed, with 10 GB or 10 GiB.
 	// Peaks per scenario at 10 GB and at 10 GiB (they differ once an eviction has run).
 	peaks := map[string][2]float64{
-		"before/weekday": {10.51, 11.23}, "before/monday rollover": {11.46, 11.75}, "before/sunday fuzz rollover": {10.02, 10.48},
-		"adopted/weekday": {9.74, 9.74}, "adopted/monday rollover": {10.34, 10.34}, "adopted/sunday fuzz rollover": {9.42, 9.42},
+		"before/weekday": {10.67, 10.99}, "before/monday rollover": {11.49, 11.49}, "before/sunday fuzz rollover": {10.02, 10.23},
+		"adopted/weekday": {9.48, 9.48}, "adopted/monday rollover": {10.08, 10.08}, "adopted/sunday fuzz rollover": {9.16, 9.16},
 	}
 	t.Run("before", func(t *testing.T) {
 		for i, l := range limits {
 			for _, s := range scenarios {
 				m := s.run(t, planBefore, l.bytes)
 				t.Log(m.report("before, " + s.name))
-				m.requireDemand(t, 10.04)
+				m.requireDemand(t, 9.78)
 				m.requirePeak(t, peaks["before/"+s.name][i])
 				if l.bytes == 10_000_000_000 && s.name == "weekday" && len(m.evicted) == 0 {
 					t.Fatal("the model no longer evicts on a weekday at 10 GB; update the budget section of docs/development/ci.md")
@@ -995,7 +995,7 @@ func TestReuseBudgetModel(t *testing.T) {
 			for _, s := range scenarios {
 				m := s.run(t, planAdopted, l.bytes)
 				t.Log(m.report("adopted, " + s.name))
-				m.requireDemand(t, 8.97)
+				m.requireDemand(t, 8.72)
 				m.requirePeak(t, peaks["adopted/"+s.name][i])
 				// At 10 GiB nothing live is evicted at all; at 10 GB only the Monday instant, when the
 				// old and new lint driver entries coexist for the two minutes before the prune, takes
@@ -1031,18 +1031,18 @@ func TestReuseBudgetModel(t *testing.T) {
 			peak [2]float64
 			live [2]int
 		}{
-			{"rotation day, observed times", planAdopted, rotationDay, [2]float64{10.26, 10.34}, [2]int{8, 0}},
-			{"rotation day, race at 14:14 and lint three minutes later (shared concurrency group)", followAt(planAdopted, 14*60+14), rotationDay, [2]float64{10.26, 10.34}, [2]int{5, 0}},
-			{"rotation day, race at 11:59 and lint three minutes later", followAt(planAdopted, 11*60+59), rotationDay, [2]float64{10.26, 10.34}, [2]int{7, 0}},
-			{"rotation day without the shared group, both saves at 14:14", coincideAt(planAdopted, 14*60+14), rotationDay, [2]float64{11.35, 11.63}, [2]int{12, 9}},
-			{"rotation day without the shared group, both saves at 11:59", coincideAt(planAdopted, 11*60+59), rotationDay, [2]float64{10.95, 11.63}, [2]int{11, 9}},
-			{"sunday go.sum", planAdopted, sundayGoSum, [2]float64{12.27, 12.27}, [2]int{8, 7}},
+			{"rotation day, observed times", planAdopted, rotationDay, [2]float64{10.06, 10.08}, [2]int{3, 0}},
+			{"rotation day, race at 14:14 and lint three minutes later (shared concurrency group)", followAt(planAdopted, 14*60+14), rotationDay, [2]float64{10.06, 10.08}, [2]int{3, 0}},
+			{"rotation day, race at 11:59 and lint three minutes later", followAt(planAdopted, 11*60+59), rotationDay, [2]float64{10.06, 10.08}, [2]int{3, 0}},
+			{"rotation day without the shared group, both saves at 14:14", coincideAt(planAdopted, 14*60+14), rotationDay, [2]float64{11.35, 11.37}, [2]int{12, 9}},
+			{"rotation day without the shared group, both saves at 11:59", coincideAt(planAdopted, 11*60+59), rotationDay, [2]float64{11.34, 11.37}, [2]int{9, 6}},
+			{"sunday go.sum", planAdopted, sundayGoSum, [2]float64{12.02, 12.02}, [2]int{7, 5}},
 		}
 		for i, l := range limits {
 			for _, d := range days {
 				m := d.run(t, d.p, l.bytes)
 				t.Log(m.report("adopted, " + d.name))
-				m.requireDemand(t, 8.97)
+				m.requireDemand(t, 8.72)
 				m.requirePeak(t, d.peak[i])
 				if len(m.evicted) != d.live[i] {
 					t.Fatalf("%s evicts %d live entries at %s, documented %d: %v", d.name, len(m.evicted), l.name, d.live[i], m.evicted)
@@ -1138,14 +1138,16 @@ func TestReuseBudgetModel(t *testing.T) {
 					}
 					p := planAdopted
 					p.ordinary = map[string]bool{"main": family != "dev", "dev": family != "main"}
+					// The losing minutes are short windows between the three-hour samples, so replay the crossings too.
+					p.crossings = l.bytes == 10_000_000_000
 					sweep := sweepRotation(t, p, l.bytes, followAt)
 					logSweep(t, "ordinary "+family, l, sweep)
 					// At 10.00 GB the seeds then lose to the hourly-touched entries on a rotation day; at
-					// 10 GiB the serialised saves peak at 10.75 GB at most and evict three idle entries, never a seed.
+					// 10 GiB the serialised saves peak at 10.84 GB at most and the main seed is never lost.
 					if l.bytes == 10_000_000_000 && len(sweep.lost) == 0 {
 						t.Fatalf("with the %s seed touched like any other entry no minute loses a seed at %s; the live-seed assumption is no longer load-bearing, update docs/development/ci.md", family, l.name)
 					}
-					// The dev seed alone loses at 4 of 361 minutes at 10 GiB (per-minute run, docs/development/ci.md),
+					// The dev seed alone loses at 2 of 361 minutes at 10 GiB (per-minute run, docs/development/ci.md),
 					// which the coarse sample does not see, so it is not pinned here.
 					if l.bytes != 10_000_000_000 && family != "dev" && len(sweep.lost) != 0 {
 						t.Fatalf("with the %s seed touched like any other entry a seed is lost at %v (%s); update docs/development/ci.md", family, sweep.lost, l.name)
@@ -1338,17 +1340,21 @@ func TestReuseBudgetModel(t *testing.T) {
 		if m := monday(t, without(func(p *plan) { p.devRefresh = false }), gb); len(m.seedLost) == 0 {
 			t.Fatalf("without the dev refresh the Monday rollover no longer loses the dev seed: %s", m.report("monday"))
 		}
-		// The shrinks take the weekly peak from 11.46 to 10.34 GB and the demand from 10.04 to 8.98.
+		// The shrinks take the weekly peak from 11.49 to 10.08 GB and the demand from 9.78 to 8.72.
 		if m := monday(t, without(func(p *plan) { p.scales = nil }), gb); float64(m.peak)/1e9 < 11.4 || len(m.evicted) <= 4 {
-			t.Fatalf("without the shrinks the Monday peak should be 11.46 GB and evict more than four entries: %s", m.report("monday"))
+			t.Fatalf("without the shrinks the Monday peak should be 11.49 GB and evict more than four entries: %s", m.report("monday"))
 		}
-		// The prune after a writer shortens the window in which two generations coexist. With the
-		// seeds saving after the CodeQL churn it matters on a weekday (9.74 GB and no eviction with it,
-		// 10.19 and three without at 10.00 GB); Monday and Sunday are unchanged because the
-		// model evicts at the moment of the save.
-		a, b := weekday(t, planAdopted, gb), weekday(t, without(func(p *plan) { p.writerPrune = false }), gb)
-		if a.peak >= b.peak || len(a.evicted) >= len(b.evicted) {
-			t.Fatalf("the prune after a writer no longer helps on a weekday (%.2f against %.2f GB); update the budget section of docs/development/ci.md", float64(a.peak)/1e9, float64(b.peak)/1e9)
+		// The prune after a writer shortens the window in which two generations coexist. On a rotation day
+		// that decides what is evicted (3 live entries at 10.00 GB with it, 11 without). On an ordinary
+		// weekday it only lowers the peak (9.48 against 10.00 GB, still just under the limit), so neither
+		// run evicts since the retired version-1 feedback seed left the budget. Monday and Sunday are
+		// unchanged because the model evicts at the moment of the save.
+		noPrune := without(func(p *plan) { p.writerPrune = false })
+		if a, b := weekday(t, planAdopted, gb), weekday(t, noPrune, gb); a.peak >= b.peak {
+			t.Fatalf("the prune after a writer no longer lowers the weekday peak (%.2f against %.2f GB); update the budget section of docs/development/ci.md", float64(a.peak)/1e9, float64(b.peak)/1e9)
+		}
+		if a, b := rotationDay(t, planAdopted, gb), rotationDay(t, noPrune, gb); a.peak >= b.peak || len(a.evicted) >= len(b.evicted) {
+			t.Fatalf("the prune after a writer no longer helps on a rotation day (%d against %d evicted); update the budget section of docs/development/ci.md", len(a.evicted), len(b.evicted))
 		}
 		for _, run := range []func(*testing.T, plan, int64) *reuseModel{monday, sunday} {
 			a, b := run(t, planAdopted, gb), run(t, without(func(p *plan) { p.writerPrune = false }), gb)
@@ -1358,6 +1364,27 @@ func TestReuseBudgetModel(t *testing.T) {
 		}
 	})
 }
+
+// headroomCall is what one headroom step of a workflow passes the script, as the script sees it: the replay makes
+// room with the workflows' own lanes and reserved bytes, so it proves them and not a copy.
+func headroomCall(t *testing.T, file string, step int) string {
+	t.Helper()
+	workflow, _ := readWorkflowFile(t, file)
+	job, _ := workflow["jobs"].(map[string]any)["headroom"].(map[string]any)
+	var calls []string
+	for _, value := range job["steps"].([]any) {
+		env, _ := value.(map[string]any)["env"].(map[string]any)
+		if prefixes, ok := env["HEADROOM_PREFIXES"].(string); ok {
+			calls = append(calls, templateExpression.ReplaceAllString(prefixes, ""))
+		}
+	}
+	if step >= len(calls) {
+		t.Fatalf("%s has no headroom call %d", file, step)
+	}
+	return calls[step]
+}
+
+var templateExpression = regexp.MustCompile(`\$\{\{[^}]*\}\}-`)
 
 // The lanes the model's headroom steps name, one entry per script invocation in the order of the workflow's steps, which
 // TestReuseModelNamesTheWorkflowLanes ties to the workflows': a lane dropped from a workflow's step must fail the model,
@@ -1373,7 +1400,8 @@ const (
 
 func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
 	// A lane's reserved size for when it has no entry (`=<bytes>`) is not part of the lane.
-	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-|=[0-9]+`)
+	// The reserve for saves no lane sizes is the workflows' own: the model reads it from them (headroomCall).
+	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-| unsized-saves=[0-9]+|=[0-9]+`)
 	for file, want := range map[string][]string{
 		"ci-race-cache.yml": {modelRaceLanes},
 		"ci-lint-cache.yml": {modelLintLanes},
