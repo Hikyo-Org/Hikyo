@@ -199,6 +199,26 @@ func (s *State) PutSession(a SessionArtifact) error {
 	return s.writeJSON(s.sessionsPath(), all)
 }
 
+// RefreshSession stores a rotated session only while the slot still holds the
+// token it rotated from: a login or logout that happened meanwhile owns it, and
+// the command carries on with its own token in memory.
+func (s *State) RefreshSession(previousToken string, a SessionArtifact) error {
+	unlock, err := lockStateDir(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	all, err := s.Sessions()
+	if err != nil {
+		return err
+	}
+	if all[a.Instance].Token != previousToken {
+		return nil
+	}
+	all[a.Instance] = a
+	return s.writeJSON(s.sessionsPath(), all)
+}
+
 // DeleteSession forgets an artifact.
 func (s *State) DeleteSession(instance string) error {
 	unlock, err := lockStateDir(s.dir)

@@ -376,9 +376,10 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 	if opened.SessionToken == nil || *opened.SessionToken == "" {
 		return failf(ExitInternal, "the server opened a window but returned no rotated session token to a CLI caller")
 	}
+	previous := artifact.Token
 	artifact.Token = *opened.SessionToken
 	artifact.SessionID = string(opened.SessionId)
-	if err := st.PutSession(*artifact); err != nil {
+	if err := st.RefreshSession(previous, *artifact); err != nil {
 		return err
 	}
 	client.Bearer = *opened.SessionToken

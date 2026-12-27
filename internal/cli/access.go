@@ -220,7 +220,8 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 			}
 		}
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path, body, &res) }
-		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope, attempt); err != nil {
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the capability on the browser's Members page", attempt); err != nil {
 			return err
 		}
 		row, err := grantResultRow(res)
@@ -244,7 +245,9 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 			Principal: principal, Template: templateWire(template),
 		}
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path+"/template", body, &res) }
-		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope, attempt); err != nil {
+		// The browser applies no template with a ceremony, only single capabilities.
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the template's capabilities one at a time on the browser's Members page, which is not all or nothing", attempt); err != nil {
 			return err
 		}
 		rows := make([][]string, 0, len(res.Items))
@@ -771,15 +774,12 @@ func settingsTable(s apigen.EnvironmentSettings) Table {
 // handoff: an environment the CLI cannot open a window on is granted in the
 // browser, which runs the mint-purpose passkey ceremony itself.
 func grantWithCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
-	resolved Resolved, instanceScope bool, attempt func() error) error {
+	resolved Resolved, instanceScope bool, page string, attempt func() error) error {
 	// A machine grant has a project; anything wider is refused outright.
 	base, err := projectBase(resolved)
 	if instanceScope || err != nil {
 		return attempt()
 	}
-	// The Members page runs the ceremony per environment for single
-	// capabilities (its templates do not), at any scope.
-	page := "grant the capability on the browser's Members page"
 	return withWideningCeremony(ctx, client, st, ios, artifact, base,
 		disclosure{purpose: "grant", authorized: true, browser: page}, attempt)
 }

@@ -27,14 +27,19 @@ in [Machine identities](/docs/machine-identities/).
 hikyo access grant add --principal <mch_...> --capability reveal --project <project-id>
 ```
 
+The grant covers the whole project, future environments included, only when
+nothing else names an environment: unset `HIKYO_ENV` and use a pin file and
+context without one, and check the target line the command prints.
+
 The one command asks for a reauthentication over each environment the project
 has, one authenticator code each (wait for a new code between them), and writes
-the grant only when all are covered. It needs reauthentication windows: a
-server's default is 0 outside development, so raise it for those environments
-first. An environment with no window the CLI can open, a protected one included,
-makes the command refuse; grant on the browser's Members page instead. Use the
-browser too for more environments than one window lasts for: at one code per
-30 seconds, a 300 second window covers about ten.
+the grant only when all are covered. An environment with no window the CLI can
+open (protected, or a window of 0, the default outside development) makes it
+refuse, and so do more environments than one window lasts for (about ten at
+300 seconds). Grant on the browser's Members page instead, which asks for a
+passkey and changes no setting. Raising a reauthentication window is a separate
+decision: it applies to every disclosure in that environment until you set it
+back.
 
 This grants the CI runner standing decryption authority over the preview project,
 including future environments. Give deployment workloads separate credentials;
