@@ -41,6 +41,8 @@ vi.mock('../api/selfConfig.ts', async (importActual) => {
   return { ...actual, useSelfConfig: () => ({ data: mocks.system && mocks.systemMetadataReady ? { binding: { org_id: 'org_a', project_id: 'project_a' }, state: 'active' } : undefined }) };
 });
 
+/** A cell save still running while the publish does. */
+const saving = vi.hoisted(() => ({ on: false }));
 const withDrafts = vi.hoisted(() => <P extends {
   environments: { data: { items: MatrixEnvironmentRow['environment'][] } };
   environmentRows: MatrixEnvironmentRow[];
@@ -158,7 +160,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
         pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
       }],
     })),
-    useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
+    useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: saving.on }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({
       // The first batch is never answered: the second is still to be sent.
@@ -188,7 +190,14 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it('says a publish was left with a batch still to send', async () => {
+it.each([
+  { running: false, says: ['You left while publishing. Part of it was not sent.'] },
+  {
+    running: true,
+    says: ['You left while publishing. Part of it was not sent.', 'no secret warning will be shown'],
+  },
+])('says what was left, with a save running: $running', async ({ running, says }) => {
+  saving.on = running;
   function Away() {
     const navigate = useNavigate();
     return <button type="button" onClick={() => { void navigate('/orgs/org_a/projects/project_b/matrix'); }}>Other project</button>;
@@ -211,6 +220,6 @@ it('says a publish was left with a batch still to send', async () => {
   await press('Publish drafts');
   await press('Publish both');
   await press('Other project');
-  expect(document.querySelector('.toast')?.textContent).toContain('You left while publishing. Part of it was not sent.');
+  for (const fact of says) expect(document.querySelector('.toast')?.textContent).toContain(fact);
   await view.unmount();
 });

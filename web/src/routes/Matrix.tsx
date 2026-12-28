@@ -201,17 +201,20 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
   useEffect(
     () => () => {
-      if (unsentBatches.current > 0) {
-        const message = 'You left while publishing. Part of it was not sent.';
-        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check what is left');
-        else notifyFailure(`${message} Check what is left in that project on the remote instance.`);
-      } else if (saving.current) {
-        const message = 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.';
-        // The notification's link opens a new window, where a remote
-        // workspace's session does not exist: no link there.
-        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check the drafts');
-        else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
-      }
+      // One notification holds one message, so both facts share it.
+      const left = [
+        unsentBatches.current > 0 ? 'You left while publishing. Part of it was not sent.' : null,
+        saving.current
+          ? 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.'
+          : null,
+      ].filter((fact) => fact !== null);
+      if (left.length === 0) return;
+      const message = left.join(' ');
+      // The notification's link opens a new window, where a remote
+      // workspace's session does not exist: no link there.
+      if (remote === '') {
+        notifyUpdate(message, matrixPath, () => undefined, saving.current ? 'Check the drafts' : 'Check what is left');
+      } else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
     },
     [matrixPath, remote],
   );
