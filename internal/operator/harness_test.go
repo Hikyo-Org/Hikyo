@@ -49,7 +49,8 @@ var testClock = time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 const (
 	testClusterID       = "0b3c1f6e-2d4a-4e8b-9c7d-5a6b7c8d9e0f"
 	testReporterVersion = "0.0.0-test"
-	advertisingMeta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1"]}`
+	advertisingMeta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1","delivery-target-report/2"]}`
+	vocabulary1Meta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1"]}`
 	oldServerMeta       = `{"server_version":"0.0.0-test","api_revision":4,"protocol_capabilities":["local-password"]}`
 )
 

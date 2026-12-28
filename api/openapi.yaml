@@ -20697,6 +20697,7 @@ components:
         - saml
         - webauthn
         - delivery-target-report/1
+        - delivery-target-report/2
         - desktop-app/1
 
     EstablishCredentialRequest:

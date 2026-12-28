@@ -11,6 +11,7 @@ import (
 // on. The concrete *opclient.Client satisfies it; tests inject a stub against an
 // httptest server so the reconciler is exercised without a real Hikyo server.
 type deliveryClient interface {
+	PostQuantum() bool
 	Fetch(ctx context.Context, r opclient.FetchRequest) (*opclient.DeliveryResponse, opclient.Outcome, error)
 	Capabilities(ctx context.Context) ([]string, error)
 	Report(ctx context.Context, org, project, environment, bearer string, body apigen.DeliveryTargetReportRequest) (int, error)
@@ -20,5 +21,9 @@ type deliveryClient interface {
 // clientFactory builds a deliveryClient for one instance's URL and CA bundle.
 // The reconciler's NewClientForURL hook defaults to this.
 func defaultClientFactory(rawURL string, caBundlePEM []byte) (deliveryClient, error) {
-	return opclient.NewClient(rawURL, caBundlePEM, "hikyo-operator/"+Version)
+	c, err := opclient.NewClient(rawURL, caBundlePEM, "hikyo-operator/"+Version)
+	if err != nil {
+		return nil, err // never a non-nil interface around a nil *Client
+	}
+	return c, nil
 }

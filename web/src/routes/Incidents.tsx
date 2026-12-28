@@ -226,7 +226,7 @@ function Ledger({ id }: { id: string }) {
             actions.resume.mutate({ proof: sent, items: resuming }, {
               onSuccess: (r) => {
                 setResuming(null);
-                feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.${r.stale > 0 ? ` ${r.stale} changed while it ran; list the items again.` : ''}`);
+                feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.${r.stale > 0 ? ` Not recorded, because the item or incident changed: ${r.stale}. Check the ledger below.` : ''}`);
               },
               onError: (error) => {
                 feedback.report(error);

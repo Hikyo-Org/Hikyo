@@ -8,6 +8,7 @@ import { generatePath, Link, useParams } from 'react-router';
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
+import { notifyFailure, notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
 import {
@@ -20,6 +21,7 @@ import {
   restorePreviewWasAttached,
   useClearMatrixValue,
   useCopyMatrixConfig,
+  useCurrentDraftVersion,
   useCreateKey,
   useMatrixProject,
   usePublishMatrix,
@@ -66,7 +68,7 @@ import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
 import { MatrixRowEditor } from './MatrixRowEditor.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
-import { ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
+import { ChangedValueError, ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
 import { useProjectSidebar } from './Shell.tsx';
 import {
   computeIndexedMatrixProblems,
@@ -119,6 +121,17 @@ type DisplayRow =
    */
   | { readonly kind: 'key'; readonly key: MatrixKey; readonly alt: boolean };
 
+/** A warned row, with the draft version its save produced. */
+type WarningItem = ScanWarnItem & { readonly version: string };
+
+type ScanWarning = {
+  readonly id: number;
+  readonly kind: 'initial' | 'edit';
+  readonly keyId: string;
+  readonly keyName: string;
+  readonly items: readonly WarningItem[];
+};
+
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
  *
@@ -130,8 +143,8 @@ type DisplayRow =
  */
 export function Matrix(props: MatrixProps) {
   const params = useParams();
-  // A mount per project: a mutation still running keeps the project it started
-  // on, so its outcome is never recorded or shown under another one.
+  // One mount per project: no dialog, editor or pending write of one project
+  // can act on another. A write still running is abandoned with its mount.
   return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
 }
 
@@ -158,6 +171,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const keyDetailId = keyDetailOpen ? params['key'] ?? '' : undefined;
   const matrix = useMatrixProject(ref);
   const stage = useStageMatrixValue(ref);
+  const currentDraftVersion = useCurrentDraftVersion(ref);
   const initialize = useInitializeMatrixValue(ref);
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
@@ -175,6 +189,26 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const pageCovered = usePageCovered();
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
+  // Leaving the matrix abandons a running write, so its findings never arrive
+  // (§6.2). Say so, with a way back and nothing that writes.
+  const saving = useRef(false);
+  // Held for a whole run of opening values: between two of them nothing is pending.
+  const [writingOpening, setWritingOpening] = useState(false);
+  saving.current =
+    writingOpening || stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
+  const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
+  useEffect(
+    () => () => {
+      if (saving.current) {
+        const message = 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.';
+        // The notification's link opens a new window, where a remote
+        // workspace's session does not exist: no link there.
+        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check the drafts');
+        else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
+      }
+    },
+    [matrixPath, remote],
+  );
   // Git-managed projects declare keys only through `definitions apply`; the SPA
   // keeps every value action but explains why declaration is unavailable (#492
   // AC4). A failed/absent settings read never fabricates 'git', so the Git
@@ -264,12 +298,16 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     readonly findings: readonly RefusalFinding[];
     readonly onOverride: ((tokens: readonly string[]) => Promise<void>) | null;
   } | null>(null);
-  const [warn, setWarn] = useState<{
-    readonly kind: 'initial' | 'edit';
-    readonly keyId: string;
-    readonly keyName: string;
-    readonly items: readonly ScanWarnItem[];
-  } | null>(null);
+  // Surface-1 warnings, first raised first shown. An open one is never
+  // replaced: its rows hold one key's values.
+  const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
+  const nextWarning = useRef(0);
+  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
+    nextWarning.current += 1;
+    const id = nextWarning.current;
+    setWarnings((open) => [...open, { ...raised, id }]);
+  };
+  const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
@@ -852,6 +890,16 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     }
   };
 
+  // A newly declared key has no draft until this writes one, so a draft already
+  // there was saved by hand meanwhile and is newer: leave it (#2361). Returns
+  // nothing when it was left. The read and the write are two requests.
+  const writeOpeningValue = async (input: Parameters<typeof initialize.mutateAsync>[0]) =>
+    (await currentDraftVersion(input.environment, input.key)) === undefined
+      ? initialize.mutateAsync(input)
+      : undefined;
+  const keptNote = (names: readonly string[]) =>
+    names.length === 0 ? '' : ` ${names.join(', ')} already held a newer draft, so the opening value was not written there.`;
+
   /**
    * declareKey runs the two-phase create journey (#492): the declaration, then
    * its optional opening values. It is reused verbatim by the Surface-2 override
@@ -922,7 +970,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
-    const warnItems: ScanWarnItem[] = [];
+    const keptEnvironments: string[] = [];
+    const warnItems: WarningItem[] = [];
     const blocked: {
       readonly environmentId: string;
       readonly environmentName: string;
@@ -931,15 +980,20 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     const normalizedValue =
       payload.firstValue === null ? '' : normalizeMatrixDraftValue(payload.firstValue.value);
     if (payload.firstValue !== null) {
+      setWritingOpening(true);
       for (const environmentId of payload.firstValue.environmentIds) {
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
         try {
-          const result = await initialize.mutateAsync({
+          const result = await writeOpeningValue({
             environment: environmentId,
             key: payload.name,
             value: normalizedValue,
           });
+          if (result === undefined) {
+            keptEnvironments.push(environmentName);
+            continue;
+          }
           stagedCount += 1;
           // Surface-1 warn (#74) is a CONFIG-only affordance: it holds the
           // value's canonical bytes for the keep-as-config re-stage. A secret
@@ -948,7 +1002,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           // finding is left to the server's own secret handling.
           if (payload.classification === 'config') {
             for (const finding of result.findings ?? []) {
-              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding });
+              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding, version: result.version_id });
             }
           }
         } catch (error) {
@@ -962,6 +1016,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           }
         }
       }
+      setWritingOpening(false);
     }
     const staged =
       stagedCount === 0
@@ -975,7 +1030,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       blocked.length === 0
         ? ''
         : ` Its opening value was blocked by secret scanning in ${blocked.map((entry) => entry.environmentName).join(', ')}: review below.`;
-    setNotice(`Declared ${payload.name}${staged}.${failedNote}${blockedNote}`);
+    setNotice(`Declared ${payload.name}${staged}.${keptNote(keptEnvironments)}${failedNote}${blockedNote}`);
     // A Surface-2 block takes the dialog; a Surface-1 warn (which needs a
     // succeeded save) only shows when nothing was blocked, so the two modals
     // never stack. The warned value is still reachable from its cell.
@@ -989,9 +1044,12 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         onOverride: overridable
           ? async () => {
               const stillFailed: string[] = [];
+              const kept: string[] = [];
+              let stagedAfterReview = 0;
+              setWritingOpening(true);
               for (const entry of blocked) {
                 try {
-                  await initialize.mutateAsync({
+                  const written = await writeOpeningValue({
                     environment: entry.environmentId,
                     key: payload.name,
                     value: normalizedValue,
@@ -999,20 +1057,24 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       .map((finding) => finding.acknowledgement)
                       .filter((token): token is string => token !== undefined),
                   });
+                  if (written === undefined) kept.push(entry.environmentName);
+                  else stagedAfterReview += 1;
                 } catch {
                   stillFailed.push(entry.environmentName);
                 }
               }
+              setWritingOpening(false);
+              const done = stagedAfterReview === 0 ? '' : `Staged the opening value for ${payload.name} after review.`;
               setNotice(
                 stillFailed.length === 0
-                  ? `Staged the opening value for ${payload.name} after review.`
-                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.`,
+                  ? `${done}${keptNote(kept)}`.trim()
+                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.${keptNote(kept)}`,
               );
             }
           : null,
       });
     } else if (warnItems.length > 0) {
-      setWarn({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
+      raiseWarning({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
     }
   };
 
@@ -1685,7 +1747,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
               );
             }
             let normalizedCount = 0;
-            const warnItems: ScanWarnItem[] = [];
+            const warnItems: WarningItem[] = [];
             for (const change of changes) {
               try {
                 if (change.operation === 'set') {
@@ -1712,6 +1774,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       environmentName,
                       value: normalizedValue,
                       finding,
+                      version: staged.version_id,
                     });
                   }
                 } else {
@@ -1722,6 +1785,10 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
+                // The values already saved keep their warnings (#2362).
+                if (warnItems.length > 0) {
+                  raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+                }
                 setMutationError({
                   owner: selection,
                   message: matrixMutationError(
@@ -1737,7 +1804,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
             );
             setSelection(null);
             if (warnItems.length > 0) {
-              setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+              raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
             }
           }}
           onCopy={(destinations, confirmProtected) => {
@@ -1754,10 +1821,11 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                   environmentName: landed.map(environmentName).join(', '),
                   value: '',
                   finding,
+                  // Never read: without a token there is nothing to keep.
+                  version: '',
                 }));
               if (items.length > 0) {
-                // Never over an open warning: its rows belong to its own key.
-                setWarn((open) => open ?? { kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
+                raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
               }
               return landed;
             };
@@ -1800,7 +1868,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           initialFolder={create.folder}
           existingKeyNames={keys.map((key) => key.name)}
           gitManaged={gitManaged}
-          busy={createKey.isPending || initialize.isPending}
+          busy={createKey.isPending || initialize.isPending || writingOpening}
           mutationError={createError}
           onClose={() => {
             setCreateError(null);
@@ -1853,26 +1921,35 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           intro={scanBlock.intro}
           findings={scanBlock.findings}
           onOverride={scanBlock.onOverride}
-          onClose={() => setScanBlock(null)}
+          // Only this block: an override that raised another must leave it up.
+          onClose={() => setScanBlock((open) => (open === scanBlock ? null : open))}
         />
       )}
 
-      {warn === null ? null : (
+      {warn === undefined ? null : (
         <ScanWarnDialog
-          key={warn.keyId}
+          key={warn.id}
           keyName={warn.keyName}
           items={warn.items}
-          onClose={() => setWarn(null)}
+          // By id: a late dismissal must not close the warning queued behind.
+          onClose={() => setWarnings((open) => open.filter((other) => other.id !== warn.id))}
           onReclassify={
             declarationsLocked
               ? undefined
               : async () => {
                   await reclassify.mutateAsync({ key: warn.keyId, classification: 'secret' });
+                  setWarnings((open) => open.filter((other) => other.keyId !== warn.keyId));
                   setTightened(`Reclassified ${warn.keyName} as secret. ${TIGHTEN_ADVISORY}`);
                 }
           }
           onDismiss={async (item) => {
             const write = warn.kind === 'initial' ? initialize : stage;
+            // Keeping writes the value again, so only while the cell still
+            // holds the draft this warning was raised for.
+            const held = warn.items.find((other) => other.environmentId === item.environmentId && other.value === item.value);
+            if (held === undefined || (await currentDraftVersion(item.environmentId, warn.keyName)) !== held.version) {
+              throw new ChangedValueError();
+            }
             const staged = await write.mutateAsync({
               environment: item.environmentId,
               key: warn.keyName,
@@ -1882,6 +1959,13 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                   ? undefined
                   : [item.finding.acknowledgement],
             });
+            // A re-fired finding belongs to the version just written.
+            setWarnings((open) => open.map((other) => other.id !== warn.id ? other : {
+              ...other,
+              items: other.items.map((row) => row.environmentId === item.environmentId && row.value === item.value
+                ? { ...row, version: staged.version_id }
+                : row),
+            }));
             return (staged.findings ?? []).map((finding) => ({
               environmentId: item.environmentId,
               environmentName: item.environmentName,

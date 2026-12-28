@@ -175,6 +175,8 @@ async function renderMatrixWithHeldCopies() {
         presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } }, group_id: '', created_at: '2026-08-24T08:00:00Z',
       }, 201);
     }
+    // No draft yet, so the opening value is written.
+    if (url.endsWith('/pending')) return json({ items: [], count: 0 });
     if (url.endsWith('/values/NEW_KEY/initialize')) {
       return json({
         version_id: 'pcv_01989abc-def0-7123-8123-123456789abc', key_id: 'key_01989abc-def0-7123-8123-123456789abc',

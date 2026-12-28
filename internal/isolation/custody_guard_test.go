@@ -157,6 +157,61 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 		if queryInt(t, db, attested) != 0 {
 			t.Fatal("a stale attestation settled a later abandon")
 		}
+		// A listing read while the item is renewed lists every item once, and as
+		// many as a close counts.
+		seen, after := map[string]bool{}, ""
+		for pages := 0; ; pages++ {
+			page, err := w.svc.Items(ctx, actor, inc.Incident.ID, after, 1, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			key := string(page[0].OwnerFunction) + "|" + page[0].ObjectKind + "|" + page[0].ObjectID
+			if seen[key] || pages > 100 {
+				t.Fatalf("listing repeated %s", key)
+			}
+			seen[key], after = true, page[0].ID
+			execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)
+			if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE incident_id='`+inc.Incident.ID+`'`); int64(len(seen)) != n {
+			t.Fatalf("listed %d items, a close counts %d", len(seen), n)
+		}
+		// An attested item renewed after an open-items listing passed it is still
+		// met by that listing.
+		openNow := func() int {
+			return int(queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE outcome IN ('pending','unknown','blocked') AND incident_id='`+inc.Incident.ID+`'`))
+		}
+		if err := w.svc.Attest(ctx, actor, inc.Incident.ID, current()); err != nil {
+			t.Fatal(err)
+		}
+		before, read := openNow(), 0
+		for after = ""; ; {
+			page, err := w.svc.Items(ctx, actor, inc.Incident.ID, after, 1, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			read, after = read+1, page[0].ID
+			if read == before {
+				execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)
+				if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if read > 100 {
+				t.Fatal("listing does not end")
+			}
+		}
+		if n := openNow(); read != n || n != before+1 {
+			t.Fatalf("listed %d open items, a close counts %d", read, n)
+		}
 		// An abandon that lands while a resume runs leaves that resume going.
 		w.svc.AfterSnapshot = func() {
 			execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)

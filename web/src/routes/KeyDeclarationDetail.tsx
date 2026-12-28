@@ -178,6 +178,8 @@ export function KeyDeclarationDetail({
         <KeyLoadError error={key.error} matrixPath={matrixPath} />
       ) : (
         <KeyDeclarationBody
+          // Drafts and a pending scanner override belong to one key.
+          key={keyId}
           refData={refData}
           keyId={keyId}
           record={key.data}

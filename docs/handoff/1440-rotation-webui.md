@@ -58,16 +58,11 @@ authorization. No API, executor or rotation semantics changed.
 - Hook: `useProtectedPublishCeremony.test.tsx` "rotation purpose": prompts in an
   unprotected environment, skips only for a live sliding window, prompts for a
   single-decision window and over a workspace transport.
-- e2e: `web/e2e/flows/machine-access.spec.ts` "the Rotations tab takes each act...": the
-  rotation routes are stubbed at the network boundary (no provider can mint in the dev
-  instance), the publish ceremony is real (reveal-window read and passkey assertion).
-  Request bodies are parsed strictly with the API's generated request schemas.
+- e2e: `web/e2e/flows/machine-access.spec.ts` "the Rotations tab takes each act against
+  the real server and a real database" (#1556): a disposable PostgreSQL, every act
+  through the real routes, one ceremony, and the named refusals. It runs on Linux only
+  (`web/e2e/fixtures/rotation-postgres.ts`).
 
 ## Remaining
 
-- No real-server e2e of a rotation act: it needs a PostgreSQL dynamic provider in the dev
-  instance. The Go service tests own the server behaviour, including that a live window
-  opened by one act satisfies `requireRotationCeremony` for the next; the e2e only shows
-  the client skips the second prompt.
-- A 403 is shown as "you may lack access"; the dialog does not re-prompt the ceremony
-  on its own. Retrying the act runs the ceremony again if no window is live.
+- A restore hold in that flow is written to the test store; no e2e runs a restore.
