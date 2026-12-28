@@ -441,14 +441,18 @@ func TestSecurityUnmarkedFailureCauseIsNotRepublished(t *testing.T) {
 	if err == nil {
 		t.Fatal("no failure recorded")
 	}
-	// The old format: cut at the bound, through the password, before the "@".
-	state.RetryCause = strings.Repeat("x ", maxDetailBytes/4-12) + "https://user:hunter2hu"
-	if err := e.Store.Save(state); err != nil {
-		t.Fatal(err)
-	}
-	for name, apply := range map[string]bool{"check": false, "backoff": true} {
-		if state, err = e.RunOnce(t.Context(), apply); err != nil || !strings.Contains(state.Detail, "the last attempt failed") || strings.Contains(state.Public().Detail, "hunter2") {
-			t.Fatalf("%s published %q: %v", name, state.Detail, err)
+	// The old format: cut at the bound, through the password, before the "@". The
+	// second one is an old message that happens to read like a published one.
+	cut := strings.Repeat("x ", maxDetailBytes/4-20) + "https://user:hunter2hu"
+	for _, legacy := range []string{cut, "last failure: " + cut} {
+		state.RetryCause = legacy
+		if err := e.Store.Save(state); err != nil {
+			t.Fatal(err)
+		}
+		for name, apply := range map[string]bool{"check": false, "backoff": true} {
+			if state, err = e.RunOnce(t.Context(), apply); err != nil || !strings.Contains(state.Detail, "the last attempt failed") || strings.Contains(state.Public().Detail, "hunter2") {
+				t.Fatalf("%s published %q: %v", name, state.Detail, err)
+			}
 		}
 	}
 	state.RetryDisruptive = maxDisruptiveAttempts
@@ -477,10 +481,10 @@ func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	if state, err := e.RunOnce(t.Context(), true); err == nil || state.RetryAttempts != 1 {
 		t.Fatalf("refusal did not record a retry: %+v %v", state, err)
 	}
-	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 || state.Detail != causeMarker+ErrNotStarted.Error() {
+	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 || state.Detail != "last failure: "+ErrNotStarted.Error() {
 		t.Fatalf("failed target retried immediately, or backed off without its cause: %+v %v", state, err)
 	}
-	if state, err := e.RunOnce(t.Context(), false); err != nil || state.Detail != causeMarker+ErrNotStarted.Error() || d.applies() != 1 {
+	if state, err := e.RunOnce(t.Context(), false); err != nil || state.Detail != "last failure: "+ErrNotStarted.Error() || d.applies() != 1 {
 		t.Fatalf("a check dropped the cause: %+v %v", state, err)
 	}
 	d.beforeApply = nil

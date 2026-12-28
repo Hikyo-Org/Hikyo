@@ -215,17 +215,24 @@ func (s *Status) noteUndone(restoreErr error) {
 	s.noteFailure(s.Operation.Target.Identity, s.LastAttempt, stopped, cause)
 }
 
-// causeMarker opens every RetryCause that was redacted before it was cut.
-const causeMarker = "last failure: "
+// causeMarker opens every RetryCause that was redacted before it was cut. It is
+// a control character (record separator), which no error message of an earlier
+// version starts with. A field of its own would stop an earlier binary, as after
+// a native rollback, from reading the state.
+const causeMarker = "\x1e"
 
 // publishableCause is the recorded cause. One without the marker is never
 // copied: an earlier version cut it first, which can leave half a credential
 // that the status redaction no longer matches.
 func (s Status) publishableCause() string {
-	if s.RetryCause != "" && !strings.HasPrefix(s.RetryCause, causeMarker) {
+	cause, marked := strings.CutPrefix(s.RetryCause, causeMarker)
+	switch {
+	case marked:
+		return "last failure: " + cause
+	case cause != "":
 		return "the last attempt failed; the coordinator log of that run has the details"
 	}
-	return s.RetryCause
+	return ""
 }
 
 // bounded cuts failure text for the status. Text that must be cut is redacted
