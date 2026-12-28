@@ -5333,6 +5333,14 @@ export const updateAccessPolicy = <ThrowOnError extends boolean = false>(options
  * and quorum progress. Gated by `read` on the environment; carries no
  * value material.
  *
+ * A request is live while `open` inside its review window or `granted`
+ * before its access expires. The oldest 1000 live requests are listed,
+ * plus the caller's own (at most 1000 more); `live_total` is present when
+ * that leaves some out. Of the finished ones only the 200
+ * most recently finished are; `history_truncated` says when older ones
+ * were left out. A request past either deadline counts as finished even
+ * before the expiry sweep has recorded it.
+ *
  */
 export const listAccessRequests = <ThrowOnError extends boolean = false>(options: Options<ListAccessRequestsData, ThrowOnError>): RequestResult<ListAccessRequestsResponses, ListAccessRequestsErrors, ThrowOnError> => (options.client ?? client).get<ListAccessRequestsResponses, ListAccessRequestsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
