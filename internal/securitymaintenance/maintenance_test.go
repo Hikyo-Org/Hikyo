@@ -460,6 +460,16 @@ func TestSecurityUnmarkedFailureCauseIsNotRepublished(t *testing.T) {
 	}
 }
 
+func TestSecurityEnrollDropsAStoredDetail(t *testing.T) {
+	e, _, _ := fixtureEngine(t)
+	if err := e.Store.Save(Status{Format: StatusFormat, Phase: "blocked", Applicable: []string{}, Detail: "https://user:hunter2hu"}); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := e.Enroll(t.Context()); err != nil || state.Detail != "" {
+		t.Fatalf("enroll kept %q: %v", state.Detail, err)
+	}
+}
+
 func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	e, f, d := fixtureEngine(t)
 	enrollFixture(t, e)

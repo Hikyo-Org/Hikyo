@@ -318,7 +318,8 @@ func (e *Engine) Enroll(ctx context.Context) (Status, error) {
 		state.Enrollment = &Enrollment{Instance: observed.Instance, Incarnation: observed.Incarnation, RestoreEpoch: observed.RestoreEpoch, ConsentedAt: e.now()}
 		policy := e.Policy
 		state.Policy = &policy
-		state.Running, state.Phase, state.Reason = &observed, "enrolled", ""
+		// A stored detail from an earlier version may have been cut before redaction.
+		state.Running, state.Phase, state.Reason, state.Detail = &observed, "enrolled", "", ""
 		result = state
 		return e.Store.Save(state)
 	})
