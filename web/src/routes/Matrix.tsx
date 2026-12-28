@@ -192,6 +192,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // Leaving the matrix abandons a running write, so its findings never arrive
   // (§6.2). Say so, with a way back and nothing that writes.
   const saving = useRef(false);
+  // The batches of a running publish not yet sent: leaving stops them (#2364).
+  const unsentBatches = useRef(0);
   // Held for a whole run of opening values: between two of them nothing is pending.
   const [writingOpening, setWritingOpening] = useState(false);
   saving.current =
@@ -199,7 +201,11 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
   useEffect(
     () => () => {
-      if (saving.current) {
+      if (unsentBatches.current > 0) {
+        const message = 'You left while publishing. Part of it was not sent.';
+        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check what is left');
+        else notifyFailure(`${message} Check what is left in that project on the remote instance.`);
+      } else if (saving.current) {
         const message = 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.';
         // The notification's link opens a new window, where a remote
         // workspace's session does not exist: no link there.
@@ -842,7 +848,10 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     acknowledge: (landed: readonly string[]) => void,
   ) => {
     const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
+    let started = 0;
     const { sent, failure } = await sendPublishBatches(batches, async (batch) => {
+      started += 1;
+      unsentBatches.current = batches.length - started;
       const result = await publish.mutateAsync({
         addressedEnvironment: batch[0] ?? '',
         environmentIds: batch,
@@ -855,6 +864,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       }
       return result;
     }, () => gone.current);
+    // A refusal stops the rest too, and the sheet says so itself.
+    unsentBatches.current = 0;
     // Secret-change approvals (#151): a covered environment stages a request
     // instead of publishing. Say so in plain language and point at the review
     // queue rather than reporting a revision that did not move.
