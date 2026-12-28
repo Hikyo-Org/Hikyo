@@ -204,6 +204,7 @@ async function renderMatrixWithHeldCopies() {
     const navigate = useNavigate();
     return <>
       <button type="button" onClick={() => { void navigate('/elsewhere'); }}>Leave</button>
+      <button type="button" onClick={() => { void navigate('/orgs/org_a/projects/project_a/history'); }}>History</button>
       <button type="button" onClick={() => { void navigate('/orgs/org_a/projects/project_a/matrix'); }}>Return</button>
       <button type="button" onClick={() => { void navigate('/orgs/org_a/projects/project_b/matrix'); }}>Other project</button>
     </>;
@@ -213,6 +214,7 @@ async function renderMatrixWithHeldCopies() {
       <Away />
       <Routes>
         <Route path="/orgs/:org/projects/:project/matrix" element={<Matrix />} />
+        <Route path="/orgs/:org/projects/:project/history" element={<Matrix historyOpen />} />
         <Route path="/elsewhere" element={<p>elsewhere</p>} />
       </Routes>
     </MemoryRouter>,
@@ -309,5 +311,30 @@ it('leaves an open scan warning alone when a copy settles with its own findings'
   const rules = [...document.querySelectorAll('.scan-warn__rule')].map((rule) => rule.textContent);
   expect(rules.length).toBeGreaterThan(0);
   expect(new Set(rules)).toEqual(new Set(['edit-rule']));
+  await view.unmount();
+});
+
+it('holds a report back while the warning it arrives with covers the page', async () => {
+  const { view, answers, press, reports, announced, startCopy } = await renderMatrixWithHeldCopies();
+  await startCopy();
+  // The copy fails with a finding while no dialog is open.
+  await act(async () => answers[0]?.());
+  await settleTask();
+  expect(reports()).toHaveLength(0);
+  await press('Close');
+  expect(announced()).toEqual(['alert']);
+  await view.unmount();
+});
+
+it('holds a report back on the history route, behind its panel', async () => {
+  const { view, answers, press, reports, announced, startCopy } = await renderMatrixWithHeldCopies();
+  await startCopy();
+  await press('Leave');
+  await act(async () => answers[0]?.());
+  await settleTask();
+  await press('History');
+  expect(reports()).toHaveLength(0);
+  await press('Return');
+  expect(announced()).toEqual(['alert']);
   await view.unmount();
 });

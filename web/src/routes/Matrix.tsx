@@ -1235,7 +1235,11 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       )}
       {/* A new report waits for any dialog or panel to close, so that it is announced. */}
       {copyOutcomes.items
-        .filter((outcome) => outcome.announced || !pageCovered)
+        .filter(
+          // The DOM check sees the last commit only, so what this one opens is named too.
+          (outcome) =>
+            outcome.announced || (!pageCovered && warn === undefined && !historyOpen && keyDetailId === undefined),
+        )
         .map((outcome) => (
           <CopyReport
             key={outcome.id}
