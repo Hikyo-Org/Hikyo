@@ -1238,7 +1238,9 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         .filter(
           // The DOM check sees the last commit only, so what this one opens is named too.
           (outcome) =>
-            outcome.announced || (!pageCovered && warn === undefined && !historyOpen && keyDetailId === undefined),
+            outcome.announced ||
+            // The history panel renders only with a readable environment.
+            (!pageCovered && warn === undefined && !(historyOpen && readableEnvironments.length > 0) && keyDetailId === undefined),
         )
         .map((outcome) => (
           <CopyReport

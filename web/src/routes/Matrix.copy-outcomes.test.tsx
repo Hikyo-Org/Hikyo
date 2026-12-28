@@ -55,11 +55,20 @@ const twoEnvironments = vi.hoisted(() => <P extends {
   return project;
 });
 
+/** Every environment's values read fails. */
+const unreadable = vi.hoisted(() => ({ on: false }));
+const withUnreadable = vi.hoisted(() => <P extends { environmentRows: MatrixEnvironmentRow[] }>(project: P): P => {
+  if (unreadable.on) {
+    project.environmentRows = project.environmentRows.map((row) => ({ ...row, readiness: 'error' as const }));
+  }
+  return project;
+});
+
 vi.mock('../api/matrix.ts', async (importActual) => {
   const actual = await importActual<typeof import('../api/matrix.ts')>();
   return {
     ...actual,
-    useMatrixProject: () => matrixProjectFixture(twoEnvironments({
+    useMatrixProject: () => matrixProjectFixture(withUnreadable(twoEnvironments({
       environments: {
         data: {
           items: [{
@@ -130,7 +139,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
         settings: { status: 'ready', data: { protected: false } },
         pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
       }],
-    })),
+    }))),
     useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({
@@ -155,6 +164,7 @@ vi.mock('./useProtectedPublishCeremony.ts', () => ({
 }));
 
 afterEach(() => {
+  unreadable.on = false;
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -336,5 +346,18 @@ it('holds a report back on the history route, behind its panel', async () => {
   expect(reports()).toHaveLength(0);
   await press('Return');
   expect(announced()).toEqual(['alert']);
+  await view.unmount();
+});
+
+it('shows a report on the history route when it has no panel', async () => {
+  const { view, answers, press, reports, startCopy } = await renderMatrixWithHeldCopies();
+  await startCopy();
+  await press('Leave');
+  await act(async () => answers[0]?.());
+  await settleTask();
+  // No environment can be read any more, so the history route draws no panel.
+  unreadable.on = true;
+  await press('History');
+  expect(reports()).toHaveLength(1);
   await view.unmount();
 });
