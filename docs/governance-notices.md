@@ -14,6 +14,7 @@ objection would reveal a vulnerability, report it privately under the
 | [One person may make 1.2.0 and urgent 1.2 fixes until 1 April 2027](https://github.com/Hikyo-Org/Hikyo/pull/2184) | [Notice on #1422](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-7972921913) | 2026-12-23 00:10, [corrected](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-7976960882) 2026-12-23 02:49 | Withdrawn on 2026-12-24 and replaced by the next row (was: 2027-01-06 03:00) |
 | [One person may make releases, two people only for `recovery-2` and recovery bridges](https://github.com/Hikyo-Org/Hikyo/pull/2235) | [Notice on #1422](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-8028634854) | 2026-12-24 09:45 | 2027-01-07 10:00 |
 | [Resume an incident after a fresh OIDC sign-in](https://github.com/Hikyo-Org/Hikyo/pull/2396) | [Notice on #1039](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8224800108) | 2026-12-30 14:55 | 2027-01-13 16:00 |
+| [Host command to read and halt one account's scheduled rotations](https://github.com/Hikyo-Org/Hikyo/pull/2395) | [Notice on #23](https://github.com/Hikyo-Org/Hikyo/issues/23#issuecomment-8224676923) | 2026-12-30 14:51 | 2027-01-13 16:00 |
 
 A listed amendment is a proposal until its pull request merges. Its row stays
 here afterwards as the record. The current rule is the
