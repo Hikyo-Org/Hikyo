@@ -2030,7 +2030,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.CheckConfigurationApplied": {
-      "hash": "e1949d9b1104af10cb90a24996b9ab5e7e494de1b2727dd29919ba4b2ab877b1",
+      "hash": "dbbad41fd3b3a0446b9336cbd7fa91401e0b16b985c68f98166434de20d2f885",
       "reason": "Read-only question to a healthy source before an upgrade writes: it probes historical columns that no current named query can assume, under the migration lock and the exact control state, and selects neither project nor snapshot.",
       "dependencies": [
         "internal/runtimeconfig/migrations.go:Migrations",
@@ -2063,7 +2063,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "d19217b901dfad249cbee7deec34ca211041fbb204fc87d8fd3c70e10c2fae58",
+      "hash": "6c809cf24d78986b77be108929cf6c33c90ec5434c42f26dfab9b35546713bbc",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",
@@ -2186,13 +2186,26 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.configurationBinding": {
-      "hash": "5cabcecd3a55435f1c0f77b62beb34b5efe280b94cd7214d5ecc270145d3ac24",
-      "reason": "Reads the owner-bound managed configuration row, its newest revision and open Apply count in one statement under migration exclusion, against source schemas older than the runtime queries. It returns no secret value and writes nothing."
+      "hash": "70306123f29a594bd34a04205d4fa5889d9d1c98663548d207eec973f67e5906",
+      "reason": "Reads the owner-bound managed configuration row, its newest revision, its open Apply count and whether the Apply that set its target completed, in one statement under migration exclusion, against source schemas older than the runtime queries. It returns no secret value and writes nothing.",
+      "dependencies": [
+        "internal/store/upgrade/state.go:Incarnation.MarshalText"
+      ]
     },
     "internal/store/upgrade/configuration_migrate.go:Session.configurationVersionCAS": {
       "hash": "e58ff54a72af28045a49e744a85b97f6bd509116574d56cf994547c3c32f0cfa",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
+        "internal/store/upgrade/configuration_migrate.go:configurationOneRow"
+      ]
+    },
+    "internal/store/upgrade/configuration_migrate.go:Session.refreshDescriptions": {
+      "hash": "a56e8d924ef52a48190b8abe3e525384b9d0417d0b577e11babfa993e55f026c",
+      "reason": "Part of the managed configuration migration and called only by it, in its transaction under migration exclusion: replaces the description text of the catalogue's own keys in the managed owner project with this release's text and raises that project's schema revision once. It reads and writes no value and touches no other key.",
+      "dependencies": [
+        "internal/config/managed_owner.go:ManagedOwnerKeys",
+        "internal/config/variables.go:VariableInventory",
+        "internal/runtimeconfig/catalogue.go:Catalogue",
         "internal/store/upgrade/configuration_migrate.go:configurationOneRow"
       ]
     },
@@ -3522,8 +3535,8 @@
     "internal/store/upgrade/candidate_keys.go:Session.existingKeys": "876f6796e3cdf48ae4fc8701b7d973296fb7a8b8309a1eb14f29fdab5e75522d",
     "internal/store/upgrade/candidate_keys.go:candidateKeys.check": "2918aeee5433c048386b641cccaf92c94e431da7568d8d6f5749247e8bdcaa8e",
     "internal/store/upgrade/configuration_migrate.go:addsConfiguration": "cfcca0b52c08581ffe4e1142bdb329468d41cbb56b2acea02194ec422f0c5994",
-    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkApplied": "05ac83410b35bf54740b6681d30849a01aad07b46c55c1d95b90b8a228e40534",
-    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended": "41e6981c2fa06c3893cce6ed3a079c8b422f5a564d9855398d6920d687ddbd43",
+    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkApplied": "13c257f56a129983c11cac1a480255da043fc00e79b0c8efcaf3b9b0f38f7489",
+    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended": "deec71c1a424150a03cde68bbf5c3aeac68665d845dcbafcc03fb69cfc382b91",
     "internal/store/upgrade/configuration_migrate.go:configurationID": "de8c3eacfbd8e674bd079ac773feaad59d96ede8ff7c83809f324bc345ef0f51",
     "internal/store/upgrade/configuration_migrate.go:configurationOneRow": "deab83c007cbea3468ddd4ce45d31ce18e8119e01d1966db7404afcdee096e50",
     "internal/store/upgrade/configuration_migrations.go:planConfigurationMigrations": "04042a7e2c360acbaae2197943e3b9aef61de5fe5c4c8143be624a00bc3e79ff",
