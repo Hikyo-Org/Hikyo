@@ -530,23 +530,27 @@ export function pendingConfigPreview(
 export function matrixPublishValidation(
   error: Error,
   keys: readonly { readonly id: string; readonly name: string }[],
-  environmentIds: readonly string[],
+  environments: readonly { readonly id: string; readonly name: string }[],
 ): { readonly keyId: string; readonly environmentId: string; readonly message: string } | null {
   if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
     return null;
   }
-  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment ([^ ]+) /.exec(
+  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment (.+)$/.exec(
     error.detail,
   );
   if (match === null) {
     return null;
   }
-  const [, keyName, environmentId] = match;
+  const [, keyName, rest = ''] = match;
   const key = keys.find((candidate) => candidate.name === keyName);
-  if (key === undefined || environmentId === undefined || !environmentIds.includes(environmentId)) {
+  // The server names the environment for who may see it, and sends the id otherwise.
+  const environment = environments.find(
+    ({ id, name }) => rest.startsWith(`${id} and resolves to `) || rest.startsWith(`${name} and resolves to `),
+  );
+  if (key === undefined || environment === undefined) {
     return null;
   }
-  return { keyId: key.id, environmentId, message: error.detail };
+  return { keyId: key.id, environmentId: environment.id, message: error.detail };
 }
 
 // SSE fan-out is per node (ops-spec section 13). A quiet healthy connection

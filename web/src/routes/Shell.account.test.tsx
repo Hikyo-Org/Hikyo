@@ -129,6 +129,17 @@ describe('account menu', () => {
     await unmount();
   });
 
+  it('stays open when a focused control blurs to nowhere, as WebKit does on disable', async () => {
+    const { container, trigger, unmount } = await renderAccountEntry();
+    await act(async () => trigger.click());
+
+    await act(async () => firstMenuItem(container).blur());
+
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
+
+    await unmount();
+  });
+
   it('uses a readable account label when the display name is absent or blank', async () => {
     const blank: WhoAmI = { ...session, principal: { ...session.principal, display_name: '' } };
     const { container, trigger, unmount } = await renderAccountEntry(blank);
