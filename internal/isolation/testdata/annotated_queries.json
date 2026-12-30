@@ -2504,8 +2504,8 @@
     "engine": "postgres",
     "name": "ListOpenIncidentsOfOrg",
     "annotation": "authn-resolution",
-    "hash": "ab4cc8d44f3e0bc9544281825bfc8c7de67775f730630211ddf728f7a63e2def",
-    "reason": "The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit."
+    "hash": "f65ac152111354107b925a0d9ad6d028222dcfd028a16a610190542b5a6c403c",
+    "reason": "The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit."
   },
   {
     "engine": "postgres",
@@ -6815,8 +6815,8 @@
     "engine": "sqlite",
     "name": "ListOpenIncidentsOfOrg",
     "annotation": "authn-resolution",
-    "hash": "ab4cc8d44f3e0bc9544281825bfc8c7de67775f730630211ddf728f7a63e2def",
-    "reason": "The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit."
+    "hash": "f65ac152111354107b925a0d9ad6d028222dcfd028a16a610190542b5a6c403c",
+    "reason": "The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit."
   },
   {
     "engine": "sqlite",

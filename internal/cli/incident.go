@@ -397,7 +397,7 @@ func accountIncidentRefusal(err error) error {
 	if !errors.As(err, &refused) || refused.Code != ExitNotFound {
 		return err
 	}
-	return failf(ExitNotFound, "%s; an account incident answers this both for an unknown account and when you lack credential-reset where the account holds access (its organisation, or the instance when it spans several)", refused.Error())
+	return failf(ExitNotFound, "%s; an account incident answers this both for an unknown account and when you lack credential-reset where the account holds access (its organisation, or the instance when it spans several); a session that did not pass multi-factor sign-in is answered the same way (hikyo account factor step-up)", refused.Error())
 }
 
 func incidentTable(i apigen.Incident) Table {

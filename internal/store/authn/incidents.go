@@ -186,8 +186,9 @@ func (r *Resolver) IncidentByID(ctx context.Context, id string) (Incident, error
 	return pgIncident(row), nil
 }
 
-// ListOpenIncidentsOfOrg pages the open incidents owned by org, or the
-// instance's own with an empty org, in id order.
+// ListOpenIncidentsOfOrg pages the open incidents owned by org in id order.
+// With an empty org they are those no org owns and those whose org is gone,
+// which instance authority reads by id too.
 func (r *Resolver) ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error) {
 	if limit < 1 || limit > domain.MaxIncidentPage {
 		return nil, fmt.Errorf("authn: incident page limit %d: %w", limit, domain.ErrInvalid)

@@ -109,6 +109,8 @@ type Incidents struct {
 	SCIM     *SCIM
 	// Identities names service account items for a caller who may list them.
 	Identities *Identities
+	// Keys names a rotation item by its key, for a caller who may list keys.
+	Keys *Keys
 	// Auth verifies the fresh account-security proof Resume requires and spends a
 	// one-time code.
 	Auth *Auth
@@ -571,6 +573,8 @@ type IncidentItemView struct {
 	// ObjectName is what a tenant listing the caller may read calls the object,
 	// empty where none names it.
 	ObjectName string
+	// keyID is a rotation item's key, to be named from the key list.
+	keyID string
 }
 
 // ItemViews pages one incident's items like Items and adds each rotation item's
@@ -598,7 +602,7 @@ func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID stri
 				Attestable: attestable(it) && it.Outcome.Open() && inc.Status == domain.IncidentOpen && !ownIncident(caller, inc),
 			}
 			if it.ObjectKind == domain.ObjectKindRotation {
-				v.ObjectState = rotationLiveState(ctx, r, az, caller, it, reads)
+				v.ObjectState, v.keyID = rotationLiveState(ctx, r, az, caller, it, reads)
 			}
 			if it.OwnerFunction == domain.OwnerAccountContain && it.ObjectKind == domain.ObjectKindAccount {
 				holder, err := az.PrincipalContainedIncident(ctx, domain.PrincipalID(it.ObjectID))
@@ -615,7 +619,8 @@ func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID stri
 	if err != nil {
 		return nil, err
 	}
-	return out, s.nameItems(ctx, actor, sources, out)
+	s.nameItems(ctx, actor, sources, out)
+	return out, nil
 }
 
 // rotationRead is the authority to read rotations in one scope, decided once per
@@ -630,23 +635,23 @@ type rotationRead struct {
 // authority. A rotation the caller cannot read, or whose scope does not parse, has
 // no state to show. The capability is probed first so a presentation read never
 // records a denial.
-func rotationLiveState(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, it authz.IncidentItem, reads map[string]rotationRead) string {
+func rotationLiveState(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, it authz.IncidentItem, reads map[string]rotationRead) (state, keyID string) {
 	access, seen := reads[it.Scope]
 	if !seen {
 		access = rotationReadAccess(ctx, az, caller, it.Scope)
 		reads[it.Scope] = access
 	}
 	if !access.ok {
-		return ""
+		return "", ""
 	}
 	cur, err := r.Rotations().Get(ctx, access.proof, it.ObjectID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return "gone"
+		return "gone", ""
 	}
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return cur.State
+	return cur.State, cur.KeyID
 }
 
 func rotationReadAccess(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, itemScope string) rotationRead {

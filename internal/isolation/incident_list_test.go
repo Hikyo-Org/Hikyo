@@ -104,6 +104,16 @@ func TestIncidentListShowsOnlyWhatTheCallerMayRead(t *testing.T) {
 			t.Fatalf("name for a caller who may not list it = %q", got)
 		}
 
+		// An incident outlives its organisation: instance authority reads it by
+		// id, so the instance list shows it.
+		const orphan = "inc_01900000-0000-7000-8000-0000000000ff"
+		execRaw(t, db, `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('`+orphan+`', 'org', 'org_gone', 'org_gone', 'usr_irsp', `+ts+`)`)
+		if got := ids(incInstance, "", "", 500); !slices.Contains(got, orphan) || !slices.Contains(got, instance) || len(got) != 2 {
+			t.Fatalf("instance list with a deleted organisation = %v", got)
+		}
+		if _, err := w.svc.Get(ctx, w.as(incInstance), orphan); err != nil {
+			t.Fatalf("reading the listed orphan: %v", err)
+		}
 		if _, err := w.svc.Close(ctx, w.as(incResponder), inA, true); err != nil {
 			t.Fatal(err)
 		}

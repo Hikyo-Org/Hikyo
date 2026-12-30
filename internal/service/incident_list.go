@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -57,57 +58,94 @@ type incidentNameSource struct {
 	scope domain.Scope
 }
 
-var incidentNameOps = map[string]authz.Operation{
-	domain.ObjectKindServiceAccount:  authz.OpServiceAccountList,
-	domain.ObjectKindDynamicProvider: authz.OpDynamicProviderInspect,
-	domain.ObjectKindAdapter:         authz.OpAdapterInspect,
+// incidentNameOps is the authority that lets a caller see each named object,
+// and so its name.
+var incidentNameOps = map[string][]authz.Operation{
+	domain.ObjectKindServiceAccount:    {authz.OpServiceAccountList},
+	domain.ObjectKindMachineCredential: {authz.OpServiceAccountList, authz.OpCredentialList},
+	domain.ObjectKindDynamicProvider:   {authz.OpDynamicProviderInspect},
+	domain.ObjectKindAdapter:           {authz.OpAdapterInspect},
+	domain.ObjectKindAdapterTarget:     {authz.OpAdapterInspect},
+	domain.ObjectKindRotation:          {authz.OpKeyList},
 }
 
-// wantedNames collects the listings that would name these items and that the
-// caller may already read. It asks without recording a refusal: an unreadable
-// object simply stays unnamed.
+// holdsAll asks for every operation at scope without recording a refusal.
+func holdsAll(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, ops []authz.Operation, scope domain.Scope) (bool, error) {
+	for _, op := range ops {
+		holds, err := az.CallerHolds(ctx, caller, op, scope)
+		if err != nil || !holds {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// wantedNames names what the ledger's own transaction can, the service
+// accounts behind credentials, and collects the tenant listings that would name
+// the rest, only where the caller may already read them: an unreadable object
+// stays unnamed. A rotation is named only when its state was readable.
 func wantedNames(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, views []IncidentItemView) ([]incidentNameSource, error) {
 	var out []incidentNameSource
 	seen := map[incidentNameSource]bool{}
+	credentials := map[string]string{}
 	for i := range views {
 		it := &views[i]
-		op, named := incidentNameOps[it.ObjectKind]
-		if !named {
+		ops, named := incidentNameOps[it.ObjectKind]
+		if !named || it.ObjectKind == domain.ObjectKindRotation && it.keyID == "" {
 			continue
 		}
 		scope, err := parseIncidentScope(it.Scope)
 		if err != nil || scope.Project == "" {
 			continue
 		}
-		source := incidentNameSource{kind: it.ObjectKind, scope: domain.Scope{Org: scope.Org, Project: scope.Project}}
-		if seen[source] {
-			continue
+		kind := it.ObjectKind
+		if kind == domain.ObjectKindAdapterTarget {
+			kind = domain.ObjectKindAdapter
 		}
-		seen[source] = true
-		holds, err := az.CallerHolds(ctx, caller, op, source.scope)
-		if err != nil {
-			return nil, err
+		source := incidentNameSource{kind: kind, scope: domain.Scope{Org: scope.Org, Project: scope.Project}}
+		if !seen[source] {
+			seen[source] = true
+			holds, err := holdsAll(ctx, az, caller, ops, source.scope)
+			if err != nil {
+				return nil, err
+			}
+			if holds && kind == domain.ObjectKindMachineCredential {
+				accounts, err := az.ServiceAccountsIn(ctx, source.scope)
+				if err != nil {
+					return nil, err
+				}
+				for _, account := range accounts {
+					creds, err := az.MachineCredentialsFor(ctx, account.ID)
+					if err != nil {
+						return nil, err
+					}
+					for _, cred := range creds {
+						credentials[cred.ID] = account.Name
+					}
+				}
+			} else if holds {
+				out = append(out, source)
+			}
 		}
-		if holds {
-			out = append(out, source)
+		if kind == domain.ObjectKindMachineCredential {
+			it.ObjectName = credentials[it.ObjectID]
 		}
 	}
 	return out, nil
 }
 
 // nameItems reads each wanted listing under the caller's own authority and
-// names the items it covers.
-func (s *Incidents) nameItems(ctx context.Context, actor Actor, sources []incidentNameSource, views []IncidentItemView) error {
+// names the items it covers. A name is optional: a listing that fails leaves
+// its items unnamed and the ledger readable.
+func (s *Incidents) nameItems(ctx context.Context, actor Actor, sources []incidentNameSource, views []IncidentItemView) {
 	names := map[string]string{}
 	for _, source := range sources {
-		var err error
 		switch source.kind {
 		case domain.ObjectKindServiceAccount:
 			if s.Identities == nil {
 				continue
 			}
-			var accounts []ServiceAccountView
-			accounts, err = s.Identities.ListServiceAccounts(ctx, actor, source.scope)
+			accounts, _ := s.Identities.ListServiceAccounts(ctx, actor, source.scope)
 			for _, a := range accounts {
 				names[source.kind+a.ID] = a.Name
 			}
@@ -115,8 +153,7 @@ func (s *Incidents) nameItems(ctx context.Context, actor Actor, sources []incide
 			if s.Dynamic == nil {
 				continue
 			}
-			var providers []DynamicProviderView
-			providers, err = s.Dynamic.List(ctx, actor, source.scope)
+			providers, _ := s.Dynamic.List(ctx, actor, source.scope)
 			for _, p := range providers {
 				names[source.kind+p.ID] = p.Origin
 			}
@@ -124,21 +161,30 @@ func (s *Incidents) nameItems(ctx context.Context, actor Actor, sources []incide
 			if s.Adapters == nil {
 				continue
 			}
-			var adapters []AdapterView
-			adapters, err = s.Adapters.List(ctx, actor, source.scope)
+			adapters, _ := s.Adapters.List(ctx, actor, source.scope)
 			for _, a := range adapters {
 				names[source.kind+a.Adapter.ID] = fmt.Sprintf("%s %s", a.Adapter.Provider, a.Adapter.Origin)
+				for _, t := range a.Targets {
+					names[domain.ObjectKindAdapterTarget+t.ID] = strings.Trim(t.DestinationOwner+"/"+t.DestinationName, "/")
+				}
 			}
-		}
-		// Authority that moved since the ledger read leaves the items unnamed.
-		if err != nil && !refusedRead(err) {
-			return err
+		case domain.ObjectKindRotation:
+			if s.Keys == nil {
+				continue
+			}
+			keys, _, _ := s.Keys.List(ctx, actor, source.scope)
+			for _, k := range keys {
+				names[source.kind+k.ID] = k.Name
+			}
 		}
 	}
 	for i := range views {
-		if name, ok := names[views[i].ObjectKind+views[i].ObjectID]; ok {
+		id := views[i].ObjectID
+		if views[i].ObjectKind == domain.ObjectKindRotation {
+			id = views[i].keyID
+		}
+		if name, ok := names[views[i].ObjectKind+id]; ok {
 			views[i].ObjectName = name
 		}
 	}
-	return nil
 }

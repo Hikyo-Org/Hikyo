@@ -2921,7 +2921,7 @@ export const resetCredential = <ThrowOnError extends boolean = false>(options: O
  *
  * With `org`, the open incidents that organisation owns, for a caller with
  * credential-reset there. Without it, the open incidents no organisation
- * owns, for a caller with credential-reset at the instance. It is the
+ * owns, or whose organisation is gone, for a caller with credential-reset at the instance. It is the
  * authority reading one of those incidents takes, and every refusal
  * answers `404`.
  *

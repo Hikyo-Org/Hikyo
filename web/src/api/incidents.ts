@@ -65,23 +65,31 @@ export function useIncident(id: string): UseQueryResult<Incident> {
 const openKey = (org: string) => ['open-incidents', org] as const;
 
 /**
- * The open incidents the caller may work: the organisation's, and the instance's
- * own. The server answers a list the caller may not read as not found, which
- * shows as nothing to list.
+ * One organisation's open incidents, or with no organisation those of the
+ * instance. A list the caller may not read is answered not found, which shows as
+ * nothing to list. The server records that refusal, so the instance list is read
+ * only when asked for.
  */
-export function useOpenIncidents(org: string) {
+export function useOpenIncidents(org: string | undefined, enabled = true) {
   return useQuery({
-    queryKey: openKey(org),
+    queryKey: openKey(org ?? ''),
+    enabled,
     queryFn: async (): Promise<readonly Incident[]> => {
-      const read = async (query: { org?: string }) => {
-        try {
-          return (await parsed(listOpenIncidentsOp, { query: { ...query, limit: ITEM_PAGE } })).items;
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 404) return [];
-          throw error;
+      const all: Incident[] = [];
+      let after: string | undefined;
+      try {
+        for (let n = 0; n < ITEM_PAGE_CAP; n++) {
+          const query = { limit: ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
+          const page = await parsed(listOpenIncidentsOp, { query });
+          all.push(...page.items);
+          if (page.next_after === undefined || page.items.length === 0) break;
+          after = page.next_after;
         }
-      };
-      return [...(await read({ org })), ...(await read({}))];
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return [];
+        throw error;
+      }
+      return all;
     },
   });
 }

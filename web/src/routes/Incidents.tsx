@@ -85,23 +85,45 @@ const REASON_TEXT: Readonly<Record<string, string>> = {
 const ACCOUNT_REFUSED =
   'No such account, or you lack credential-reset where it holds access: its organisation, or the instance when it spans several. A session that did not pass multi-factor sign-in is answered the same way.';
 
+function IncidentLinks({ incidents, onSelect }: { incidents: readonly Incident[]; onSelect: (id: string) => void }) {
+  return (
+    <ul className="incident__resume-items">
+      {incidents.map((incident) => (
+        <li key={incident.id}>
+          <Button type="button" onClick={() => onSelect(incident.id)}>
+            {scopeLabel(incident.scope_kind)} <span className="mono">{incident.scope_id}</span>
+          </Button>
+          {' '}opened <time dateTime={incident.opened_at}>{formatWhen(incident.opened_at)}</time>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function OpenIncidents({ org, onSelect }: { org: string; onSelect: (id: string) => void }) {
   const list = useOpenIncidents(org);
-  if (list.isPending) return <p role="status">Loading open incidents…</p>;
-  if (list.isError) return <Alert>{incidentFailureText(list.error)}</Alert>;
+  const [instanceAsked, setInstanceAsked] = useState(false);
+  const instance = useOpenIncidents(undefined, instanceAsked);
   return (
     <Panel id="incident-list" title="Open incidents">
-      {list.data.length === 0 ? <p role="status">No open incident that you may work.</p> : (
-        <ul className="incident__resume-items">
-          {list.data.map((incident) => (
-            <li key={incident.id}>
-              <Button type="button" onClick={() => onSelect(incident.id)}>
-                {scopeLabel(incident.scope_kind)} <span className="mono">{incident.scope_id}</span>
-              </Button>
-              {' '}opened <time dateTime={incident.opened_at}>{formatWhen(incident.opened_at)}</time>
-            </li>
-          ))}
-        </ul>
+      {list.isPending ? <p role="status">Loading open incidents…</p> : null}
+      {list.isError ? <Alert>{incidentFailureText(list.error)}</Alert> : null}
+      {list.data === undefined ? null : list.data.length === 0
+        ? <p role="status">No open incident in this organisation that you may work.</p>
+        : <IncidentLinks incidents={list.data} onSelect={onSelect} />}
+      {!instanceAsked ? (
+        <div className="actions">
+          <Button type="button" onClick={() => setInstanceAsked(true)}>Show instance-wide incidents</Button>
+        </div>
+      ) : (
+        <>
+          <h3>Instance-wide</h3>
+          {instance.isPending ? <p role="status">Loading instance-wide incidents…</p> : null}
+          {instance.isError ? <Alert>{incidentFailureText(instance.error)}</Alert> : null}
+          {instance.data === undefined ? null : instance.data.length === 0
+            ? <p role="status">No instance-wide incident that you may work.</p>
+            : <IncidentLinks incidents={instance.data} onSelect={onSelect} />}
+        </>
       )}
     </Panel>
   );
