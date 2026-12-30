@@ -638,6 +638,7 @@ const (
 	unfinishedApply = "INSERT INTO self_config_jobs(id,idempotency_key,principal_id,snapshot_id,revision,schema_version,expected_generation,generation,status,created_at,updated_at) VALUES('job','job','operator','snapshot',1,1,1,2,'preparing','2026-09-20T00:00:00Z','2026-09-20T00:00:00Z')"
 	suspend         = "UPDATE self_config_binding SET suspended=TRUE"
 	restore         = "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'"
+	targetCommitted = "INSERT INTO audit_tenant_events(id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,scope_class,org_id,outcome,origin,payload) VALUES($1,'self_config.target_committed',1,'2026-09-20T00:00:00Z',FALSE,'2026-09-20T00:00:00Z','system','org','org','success','system',$2)"
 )
 
 // The early check on the healthy source and the late one after the schema
@@ -895,6 +896,10 @@ func restoredConfiguration(t *testing.T, apply string) {
 				applied = pending
 			}
 			exec(job)
+			// Only a commit writes this event.
+			if committed && apply != "aborted, then recovered by hand" {
+				exec(targetCommitted, "commit", `{"generation":2,"job_id":"job"}`)
+			}
 			exec("INSERT INTO self_config_retention VALUES('candidate','ahead')")
 			switch apply {
 			case "under repair":
@@ -1115,16 +1120,24 @@ func TestAddsConfigurationMatchesThePlan(t *testing.T) {
 	}
 }
 
-// Which configurations count as unconverged, by the Apply jobs and the
-// generations that migration hops produced. A generation above the last job
-// that no hop produced is a host recovery.
+// Which configurations count as unconverged, by the Apply jobs, the commit
+// events and the generations that migration hops produced. A generation above
+// the last commit that no hop produced is a host recovery.
 func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
 	type job struct {
 		generation             int
 		snapshot, status, code string
+		committed              bool
 	}
 	// Jobs need an existing snapshot: "ahead" stands for any other target.
 	const desired, other = "snapshot", "ahead"
+	committed := func(generation int, snapshot, status, code string) job {
+		return job{generation, snapshot, status, code, true}
+	}
+	prepared := func(generation int, snapshot, status, code string) job {
+		return job{generation, snapshot, status, code, false}
+	}
+	superseded := committed(2, other, "superseded", "superseded")
 	for name, tt := range map[string]struct {
 		generation int
 		hops       []int
@@ -1133,25 +1146,32 @@ func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
 	}{
 		"no job":                              {generation: 1},
 		"no job, two hops":                    {generation: 3, hops: []int{2, 3}},
-		"applied":                             {generation: 2, jobs: []job{{2, desired, "applied", ""}}},
-		"applied, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "applied", ""}}},
-		"partial":                             {generation: 2, jobs: []job{{2, desired, "partial", ""}}, want: true},
-		"applying":                            {generation: 2, jobs: []job{{2, desired, "applying", ""}}, want: true},
-		"partial, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "partial", ""}}, want: true},
-		"restored":                            {generation: 2, jobs: []job{{2, desired, "aborted", "restored"}}, want: true},
-		"restored, then two hops":             {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "aborted", "restored"}}, want: true},
-		"preparation failed":                  {generation: 1, jobs: []job{{2, other, "aborted", "preparation_failed"}}},
-		"preparing, never committed":          {generation: 1, jobs: []job{{2, other, "preparing", ""}}},
-		"preparing, then two hops":            {generation: 3, hops: []int{2, 3}, jobs: []job{{2, other, "preparing", ""}}},
-		"applied, restored prepare, two hops": {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "applied", ""}, {3, other, "aborted", "restored"}}},
-		"superseded under repair":             {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, desired, "partial", ""}}, want: true},
-		"superseded, prepare restored, hops":  {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "restored"}}, want: true},
-		"superseded, then recovered":          {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "recovered"}}},
-		"superseded, recovered, then a hop":   {generation: 4, hops: []int{4}, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "recovered"}}},
-		"superseded, failed, then recovered":  {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "preparation_failed"}}},
-		"partial recovered":                   {generation: 3, jobs: []job{{2, other, "aborted", "recovered"}}},
-		"recovered without an open job":       {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}}},
-		"recovered, then two hops":            {generation: 5, hops: []int{4, 5}, jobs: []job{{2, other, "superseded", "superseded"}}},
+		"applied":                             {generation: 2, jobs: []job{committed(2, desired, "applied", "")}},
+		"applied, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "applied", "")}},
+		"partial":                             {generation: 2, jobs: []job{committed(2, desired, "partial", "")}, want: true},
+		"applying":                            {generation: 2, jobs: []job{committed(2, desired, "applying", "")}, want: true},
+		"partial, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "partial", "")}, want: true},
+		"restored":                            {generation: 2, jobs: []job{committed(2, desired, "aborted", "restored")}, want: true},
+		"restored, then two hops":             {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "aborted", "restored")}, want: true},
+		"preparation failed":                  {generation: 1, jobs: []job{prepared(2, other, "aborted", "preparation_failed")}},
+		"preparing, never committed":          {generation: 1, jobs: []job{prepared(2, other, "preparing", "")}},
+		"preparing, then two hops":            {generation: 3, hops: []int{2, 3}, jobs: []job{prepared(2, other, "preparing", "")}},
+		"applied, restored prepare, two hops": {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "applied", ""), prepared(3, other, "aborted", "restored")}},
+		"superseded under repair":             {generation: 3, jobs: []job{superseded, committed(3, desired, "partial", "")}, want: true},
+		"superseded, prepare restored, hops":  {generation: 4, hops: []int{3, 4}, jobs: []job{superseded, prepared(3, other, "aborted", "restored")}, want: true},
+		"superseded, then recovered":          {generation: 3, jobs: []job{superseded, prepared(3, other, "aborted", "recovered")}},
+		"superseded, recovered, then a hop":   {generation: 4, hops: []int{4}, jobs: []job{superseded, prepared(3, other, "aborted", "recovered")}},
+		"superseded, failed, then recovered":  {generation: 3, jobs: []job{superseded, prepared(3, other, "aborted", "preparation_failed")}},
+		"partial recovered":                   {generation: 3, jobs: []job{committed(2, other, "aborted", "recovered")}},
+		"recovered without an open job":       {generation: 3, jobs: []job{superseded}},
+		"recovered, then two hops":            {generation: 5, hops: []int{4, 5}, jobs: []job{superseded}},
+		// A repair that was only prepared holds the generation and snapshot that
+		// a later host recovery made current.
+		"prepared only":                           {generation: 2, jobs: []job{prepared(2, desired, "aborted", "restored")}},
+		"prepare restored, then recovered":        {generation: 3, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
+		"prepare restored, recovered, then a hop": {generation: 4, hops: []int{4}, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
+		"commit event pruned":                     {generation: 2, jobs: []job{prepared(2, desired, "partial", "")}},
+		"hop event pruned":                        {generation: 4, hops: []int{4}, jobs: []job{committed(2, other, "partial", "")}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
@@ -1173,6 +1193,9 @@ func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
 							"'preparing'", "'"+j.status+"'").Replace(unfinishedApply)
 						exec(row)
 						exec("UPDATE self_config_jobs SET error_code=$1,snapshot_id=$2 WHERE id=$3", j.code, j.snapshot, id)
+						if j.committed {
+							exec(targetCommitted, "commit-"+id, fmt.Sprintf(`{"generation":%d,"job_id":"%s"}`, j.generation, id))
+						}
 					}
 					for _, generation := range tt.hops {
 						exec("INSERT INTO audit_instance_events(id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload) VALUES($1,'self_config.migrated',1,'2026-09-20T00:00:00Z',FALSE,'2026-09-20T00:00:00Z','system','success','system',$2)",

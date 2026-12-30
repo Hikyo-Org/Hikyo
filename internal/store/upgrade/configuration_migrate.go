@@ -28,11 +28,10 @@ type configurationBinding struct {
 	version, generation, revision, latest, jobs     int64
 	snapshot, previous, latestSnapshot, environment string
 	suspended                                       bool
-	// unconverged is a configuration whose last Apply made its target and never
-	// completed, with nothing since but migration hops, which raise the
-	// generation and add no job. Anything else that raises it, a host recovery
-	// above all, chose a new target and ends the carry-over. A hop is known by
-	// its audit event.
+	// unconverged is a configuration whose last committed Apply never completed,
+	// with nothing since but migration hops. It needs positive proof of both: the
+	// audit event that only a commit writes, and one hop event for every later
+	// generation. Without them the desired snapshot counts as the last target.
 	unconverged bool
 	// restored is a row on another recovery incarnation: a restore or an operator
 	// key rotation, nothing else changes it. Both invalidate the pending operation,
@@ -57,61 +56,47 @@ func (s *Session) configurationBinding(ctx context.Context, expected State, proj
 	if err != nil {
 		return b, err
 	}
+	var job string
+	var committed int64
 	hops := map[int64]bool{}
-	events, err := s.conn.QueryContext(ctx, "SELECT payload FROM audit_instance_events WHERE type='self_config.migrated'")
+	events, err := s.conn.QueryContext(ctx, `SELECT type,payload FROM audit_instance_events WHERE type='self_config.migrated'
+ UNION ALL SELECT type,payload FROM audit_tenant_events WHERE org_id=$1 AND type='self_config.target_committed' AND outcome='success'`, projection.OrgID)
 	if err != nil {
 		return b, err
 	}
 	defer func() { _ = events.Close() }()
 	for events.Next() {
+		var kind string
 		var raw []byte
 		var payload struct {
-			Generation int64 `json:"generation"`
+			Generation int64  `json:"generation"`
+			Job        string `json:"job_id"`
 		}
-		if err := events.Scan(&raw); err != nil {
+		if err := events.Scan(&kind, &raw); err != nil {
 			return b, err
 		}
 		if err := json.Unmarshal(raw, &payload); err != nil {
 			return b, err
 		}
-		hops[payload.Generation] = true
+		if kind == "self_config.migrated" {
+			hops[payload.Generation] = true
+		} else if payload.Generation <= b.generation && payload.Generation > committed {
+			committed, job = payload.Generation, payload.Job
+		}
 	}
 	if err := events.Err(); err != nil {
 		return b, err
 	}
-	// The newest Apply that made its target. A restore aborts one after it did,
-	// every other abort happens before. At the present generation the target
-	// must be the desired snapshot; an older generation that a hop produced
-	// shows that the job holding it never committed.
-	jobs, err := s.conn.QueryContext(ctx, "SELECT generation,snapshot_id,status,error_code FROM self_config_jobs WHERE generation<=$1 ORDER BY generation DESC", b.generation)
-	if err != nil {
-		return b, err
+	if committed == 0 {
+		return b, nil
 	}
-	defer func() { _ = jobs.Close() }()
-	var last int64
-	applied := map[int64]bool{}
-	for jobs.Next() {
-		var generation int64
-		var snapshot, status, code string
-		if err := jobs.Scan(&generation, &snapshot, &status, &code); err != nil {
-			return b, err
-		}
-		applied[generation] = applied[generation] || status == "applied"
-		if last != 0 || status == "aborted" && code != "restored" {
-			continue
-		}
-		if generation == b.generation && snapshot == b.snapshot || generation < b.generation && status != "preparing" && !hops[generation] {
-			last = generation
+	for generation := committed + 1; generation <= b.generation; generation++ {
+		if !hops[generation] {
+			return b, nil
 		}
 	}
-	if err := jobs.Err(); err != nil {
-		return b, err
-	}
-	b.unconverged = last != 0 && !applied[last]
-	for generation := last + 1; b.unconverged && generation <= b.generation; generation++ {
-		b.unconverged = hops[generation]
-	}
-	return b, nil
+	err = s.conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM self_config_jobs WHERE id=$1 AND generation=$2 AND status<>'applied')", job, committed).Scan(&b.unconverged)
+	return b, err
 }
 
 // checkSuspended refuses a configuration whose own server suspended it: that
