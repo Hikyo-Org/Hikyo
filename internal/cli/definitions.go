@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/dotenv"
+	"github.com/Hikyo-Org/hikyo/internal/importer"
 	"github.com/Hikyo-Org/hikyo/internal/scanning"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 )
@@ -242,7 +243,7 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 	if err != nil {
 		return failf(ExitRefused, "the embedded secret-scanning ruleset failed to load: %v", err)
 	}
-	var credentials []string
+	var credentials, settings []string
 	bundle := definitions.Bundle{FormatVersion: definitions.FormatVersion, Keys: make([]definitions.Key, 0, len(entries))}
 	for _, e := range entries {
 		rule := &schema.Rule{Type: schema.TypeString}
@@ -257,6 +258,8 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		}
 		if len(findings) > 0 {
 			credentials = append(credentials, fmt.Sprintf("%s (%s)", e.Key, findings[0].RuleID))
+		} else if hint := importer.ClassificationHint(e.Key); hint != "" {
+			settings = append(settings, fmt.Sprintf("%s (%s)", e.Key, hint))
 		}
 		bundle.Keys = append(bundle.Keys, definitions.Key{
 			Name:           e.Key,
@@ -292,6 +295,10 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		len(entries), definitions.UnreviewedMarker)
 	if len(credentials) > 0 {
 		fmt.Fprintf(ios.Stderr, "scaffold: these values look like credentials, keep them secret: %s\n", strings.Join(credentials, ", "))
+	}
+	// A hint never applies: the key stays secret until a person changes it.
+	if len(settings) > 0 {
+		fmt.Fprintf(ios.Stderr, "scaffold: these names look like settings, consider config after checking the value: %s\n", strings.Join(settings, ", "))
 	}
 	return nil
 }

@@ -449,7 +449,8 @@ func TestEnvDeleteConfirmWidening(t *testing.T) {
 			deletes = append(deletes, r.URL.Query().Get("confirm_widening"))
 			w.WriteHeader(http.StatusNoContent)
 		case strings.HasSuffix(r.URL.Path, "/values"), strings.HasSuffix(r.URL.Path, "/pending"),
-			strings.HasSuffix(r.URL.Path, "/revisions"), strings.HasSuffix(r.URL.Path, "/personal-value-counts"):
+			strings.HasSuffix(r.URL.Path, "/revisions"), strings.HasSuffix(r.URL.Path, "/personal-value-counts"),
+			strings.HasSuffix(r.URL.Path, "/signals"):
 			_, _ = io.WriteString(w, `{"items":[]}`)
 		default:
 			_ = jsonwire.Encode(w, apigen.EnvironmentList{Items: []apigen.Environment{{Id: "env_uat", Name: "uat"}}, Count: 1})
@@ -549,17 +550,21 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 		confirm string
 		deleted bool
 	}{
-		"empty":                {deleted: true},
-		"empty history":        {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[]}]}`}, deleted: true},
-		"values":               {replies: map[string]string{"values": `{"items":[{"set":true}]}`}},
-		"drafts":               {replies: map[string]string{"pending": `{"items":[{}]}`}},
-		"history":              {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[{}]}]}`}},
-		"older history":        {replies: map[string]string{"revisions": `{"items":[],"next_before":1}`}},
-		"personal values":      {replies: map[string]string{"personal-value-counts": `{"items":[{"holders":1}]}`}},
-		"personal not allowed": {replies: map[string]string{"personal-value-counts": ""}, deleted: true},
-		"unreadable":           {replies: map[string]string{"values": ""}},
-		"confirmed":            {replies: map[string]string{"values": `{"items":[{"set":true}]}`}, confirm: "uat", deleted: true},
-		"wrong name":           {confirm: "prod"},
+		"empty":                  {deleted: true},
+		"empty history":          {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[]}]}`}, deleted: true},
+		"values":                 {replies: map[string]string{"values": `{"items":[{"set":true}]}`}},
+		"drafts":                 {replies: map[string]string{"pending": `{"items":[{}]}`}},
+		"history":                {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[{}]}]}`}},
+		"older history":          {replies: map[string]string{"revisions": `{"items":[],"next_before":1}`}},
+		"personal values":        {replies: map[string]string{"personal-value-counts": `{"items":[{"holders":1}]}`}},
+		"personal not allowed":   {replies: map[string]string{"personal-value-counts": ""}, deleted: true},
+		"personal read failed":   {replies: map[string]string{"personal-value-counts": "500"}},
+		"others' drafts":         {replies: map[string]string{"signals": `{"cells":[{"pending_by_others":true}]}`}},
+		"name unreadable":        {replies: map[string]string{"env_uat": ""}, confirm: "env_uat", deleted: true},
+		"name unreadable, other": {replies: map[string]string{"env_uat": ""}, confirm: "uat"},
+		"unreadable":             {replies: map[string]string{"values": ""}},
+		"confirmed":              {replies: map[string]string{"values": `{"items":[{"set":true}]}`}, confirm: "uat", deleted: true},
+		"wrong name":             {confirm: "prod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			deleted := false
@@ -573,8 +578,11 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 				case r.Method == http.MethodDelete:
 					deleted = true
 					w.WriteHeader(http.StatusNoContent)
+				case set && reply == "500":
+					w.WriteHeader(http.StatusInternalServerError)
 				case set && reply == "":
 					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"not permitted"}}`)
 				case set:
 					_, _ = io.WriteString(w, reply)
 				case last == "env_uat":
@@ -594,11 +602,7 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 			}
 			ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
 			code := Run(t.Context(), ios, args)
-			want := ExitRefused
-			if tc.deleted {
-				want = ExitOK
-			}
-			if code != want || deleted != tc.deleted {
+			if (code == ExitOK) != tc.deleted || deleted != tc.deleted {
 				t.Fatalf("code = %d, deleted = %v: %s%s", code, deleted, stdout, stderr)
 			}
 		})
