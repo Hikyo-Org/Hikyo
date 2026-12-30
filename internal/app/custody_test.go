@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,25 +142,41 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		rotate(host, own.PrimaryPublic)
 		return
 	}
-	untouched := func(name string, err error, want string) {
+	// held is what a state directory holds, without the lock files.
+	held := func(directory string) map[string]string {
 		t.Helper()
+		entries, err := os.ReadDir(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{}
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".lock") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(directory, entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[entry.Name()] = string(raw)
+		}
+		return files
+	}
+	refused := func(name string, cfg config.Config, want string, more ...string) {
+		t.Helper()
+		before := held(cfg.Upgrade.StateDirectory)
+		err := restore(cfg, more...)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: got %v, want %q", name, err, want)
 		}
 		if _, err := upgrade.InspectControl(t.Context(), backupGateConfig(target)); !errors.Is(err, upgrade.ErrAbsent) {
 			t.Fatalf("%s: the target was written: %v", name, err)
 		}
-		entries, err := os.ReadDir(host.Upgrade.StateDirectory)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range entries {
-			if !strings.HasSuffix(entry.Name(), ".lock") {
-				t.Fatalf("%s: the state directory was written: %s", name, entry.Name())
-			}
+		if after := held(cfg.Upgrade.StateDirectory); !maps.Equal(before, after) {
+			t.Fatalf("%s: the state directory was written: %v, before %v", name, slices.Collect(maps.Keys(after)), slices.Collect(maps.Keys(before)))
 		}
 	}
-	untouched("no custody", restore(host), "it is not the state directory of this installation")
+	refused("no custody", host, "it is not the state directory of this installation")
 	foreign := host
 	foreign.Upgrade.StateDirectory = filepath.Join(keys, "foreign")
 	if err := os.Mkdir(foreign.Upgrade.StateDirectory, 0o700); err != nil {
@@ -167,12 +185,12 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 	if _, err := upgradegate.InstallLegacyOperator(t.Context(), foreign.Upgrade.StateDirectory, "ins_00000000000000000000000000000000", vault.PublicKey(), 0); err != nil {
 		t.Fatal(err)
 	}
-	untouched("custody of another installation", restore(foreign), "different installation; nothing was restored")
+	refused("custody of another installation", foreign, "different installation; nothing was restored")
 	other := host
 	other.Upgrade.OperatorPublicKeyFile = keep("other.pub", trustfixture.New(t).PrimaryPublic)
-	untouched("another operator key", restore(other, "--custody", bundle), upgradegate.ErrOperatorKeyDiffers.Error())
+	refused("another operator key", other, upgradegate.ErrOperatorKeyDiffers.Error(), "--custody", bundle)
 	broken := keep("broken.json", append(bytes.Clone(raw), '{'))
-	untouched("a damaged bundle", restore(host, "--custody", broken), "not a custody bundle")
+	refused("a damaged bundle", host, "not a custody bundle", "--custody", broken)
 
 	if err := restore(host, "--custody", bundle); err != nil {
 		t.Fatalf("restore on the new host: %v", err)

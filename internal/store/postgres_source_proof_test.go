@@ -193,14 +193,17 @@ func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer source.Rollback(context.Background())
 	same, err := db.BeginPostgres(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer same.Rollback(context.Background())
 	onClone, err := clone.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer onClone.Rollback(context.Background())
 	if err := proveSharedPostgresLocks(t.Context(), source, same, bytes.Repeat([]byte{1}, 16)); err != nil {
 		t.Fatalf("the same database: %v", err)
 	}
