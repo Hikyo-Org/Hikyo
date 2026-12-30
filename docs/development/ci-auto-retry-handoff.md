@@ -60,6 +60,9 @@ before merge. After merge, check on a real PR:
 - PRs into `dev` get the comment only once `dev` carries the workflow
   (main-to-dev merge-back) or through the manual backfill.
 - Ticking the box does not retry a failure that already happened.
+- The approval belongs to the PR, not to one head: it stays on when the author pushes
+  again, for fork PRs too, until someone unticks the box. A rerun has the same
+  rights as the original run, and the merge queue tests the PR again before it lands.
 - Comment writes re-read before writing, but GitHub has no conditional update, so a
   person's edit between that read and the write can be overwritten. The jobs that
   write the comment run one at a time per PR, and the toggle job that follows a

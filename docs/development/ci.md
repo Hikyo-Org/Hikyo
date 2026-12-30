@@ -1510,7 +1510,7 @@ the same bytes.
 `ci-feedback.yml` needs history for its merge base, so it keeps a full-depth fetch but
 leaves old blobs behind, under the same one-minute step limit. In 129 runs from 2026-12-08 to
 2026-12-30 (mostly failed ones, where a timeout would show) that step took a median of 6 s
-and a 95th percentile of 7 s. One of 399 reached the limit (run 52180789321), because `git
+and a 95th percentile of 7 s. One of the 399 such checkouts reached the limit (run 52180789321), because `git
 checkout` hung after a normal fetch, so the limit stays. `fast-feedback.sh` fetches
 the blobs its whitespace check needs in one batch, anonymously. That relies on this
 repository being public, and a lane fails if GitHub refuses anonymous fetches at that moment.
