@@ -1,0 +1,264 @@
+//go:build darwin || linux
+
+package app
+
+import (
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gofrs/flock"
+
+	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
+	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+)
+
+// The packaged test reaches only some of these states (restoreProveChild).
+func TestRestoreUnfinishedStates(t *testing.T) {
+	image, newer := preparationIdentity("1.0.0", 1), preparationIdentity("1.2.0", 3)
+	between := releaseidentity.Source{Release: preparationIdentity("1.1.0", 2)}
+	journal := func(phase string) *automaticJournal {
+		return &automaticJournal{Phase: phase, Target: newer, Source: upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: image}}}
+	}
+	another := journal("write-intent")
+	another.Source.Identity = between
+	for name, test := range map[string]struct {
+		phase                            upgrade.Phase
+		invalidated, serving             bool
+		journal                          *automaticJournal
+		unproved, unfinished, imageStays bool
+	}{
+		"restored":                             {phase: upgrade.RestoreRequired, invalidated: true, unproved: true, unfinished: true, imageStays: true},
+		"restored after an upgrade failed":     {phase: upgrade.RestoreRequired, invalidated: true, journal: journal("write-intent"), unproved: true, unfinished: true, imageStays: true},
+		"proof accepted":                       {phase: upgrade.Prepared, unfinished: true, imageStays: true},
+		"proof writes the schema":              {phase: upgrade.SchemaWriteStarted, journal: journal("complete"), unfinished: true, imageStays: true},
+		"proof wrote the schema":               {phase: upgrade.SchemaApplied, journal: journal("complete"), unfinished: true, imageStays: true},
+		"proof failed its health check":        {phase: upgrade.RestoreRequired, journal: journal("complete"), unfinished: true, imageStays: true},
+		"second step of an unfinished upgrade": {phase: upgrade.SchemaWriteStarted, journal: journal("write-intent"), imageStays: true},
+		"upgrade makes its backup":             {phase: upgrade.BackupPreparing},
+		"unfinished upgrade of another image":  {phase: upgrade.SchemaWriteStarted, journal: another},
+		"running after a finished upgrade":     {phase: upgrade.Healthy, serving: true, journal: journal("complete")},
+		"running":                              {phase: upgrade.Healthy, serving: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := upgrade.State{Maintenance: !test.serving, Applied: between, Pending: &upgrade.Operation{Phase: test.phase, Invalidated: test.invalidated}}
+			if unproved, unfinished, stays := restoredUnproved(state), restoreUnfinished(state, test.journal), installedImageStays(state, test.journal, image); unproved != test.unproved || unfinished != test.unfinished || stays != test.imageStays {
+				t.Fatalf("unproved = %t, unfinished = %t, image stays = %t", unproved, unfinished, stays)
+			}
+		})
+	}
+	if err := runRestoreProve(t.Context(), &config.Config{}, []string{"prove", "--from"}, io.Discard); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
+		t.Fatalf("restore prove with an argument: %v", err)
+	}
+}
+
+// restoreProveChild restores a backup in an unattended container (#2394), on a copy
+// of the installation's state and an empty database. It runs in a binary linked to
+// the signed release claim. "restore-previous" is the image before an upgrade that
+// failed: it makes the backup. "restore-older" is the newer image with that backup.
+func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable string) {
+	t.Helper()
+	ctx, live := t.Context(), fixture.Config
+	copied := filepath.Join(t.TempDir(), "state")
+	if output, err := exec.CommandContext(ctx, "cp", "-a", live.Upgrade.StateDirectory, copied).CombinedOutput(); err != nil {
+		t.Fatalf("copy the state directory: %v %s", err, output)
+	}
+	directory := filepath.Join(copied, "unattended")
+	// The copy gets a scratch database of its own.
+	if err := os.Remove(filepath.Join(directory, "scratch-ownership.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	live.Upgrade.StateDirectory = copied
+	journalPath := filepath.Join(directory, "operation.json")
+	start := func(cfg config.Config) error {
+		installer := unattendedFixtureInstaller{fixture.Releases}
+		if err := runPreparedUnattended(ctx, &cfg, UnattendedUpgradeOptions{}, directory, fixture.Root, fixture.Pinned, installer, installer, fixture.Target); err != nil {
+			return err
+		}
+		_, err := databaseGate(ctx, &cfg, fixture.Root, upgradegate.Boot)
+		return err
+	}
+	upgradeBackup := []string{"evidence-failed", "backup-failed"}
+	archive := filepath.Join(fixture.Config.Upgrade.StateDirectory, "older-backup.age")
+	state, err := upgrade.InspectControl(ctx, backupGateConfig(storeConfig(&live)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := upgradecustody.OpenLocal(filepath.Join(directory, "custody"), fixture.Root, state.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer vault.Close()
+	if fixture.Operator == "restore-previous" {
+		digest, err := fileDigest(executable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		image := fixture.Target
+		image.BinarySHA256 = releaseidentity.Digest(strings.TrimPrefix(digest, "sha256:"))
+		if err := recordUnattendedImage(directory, image); err != nil {
+			t.Fatal(err)
+		}
+		source := live
+		if err := resolveUnattendedOperator(ctx, &source, executable, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(runRestoreExport(t, &source, "export", vault.Recipient()), archive); err != nil {
+			t.Fatal(err)
+		}
+		// The newer image stopped after it began to write, and only its journal names
+		// the backup that it made.
+		for _, name := range upgradeBackup {
+			if err := os.Mkdir(filepath.Join(directory, name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		journal := &automaticJournal{Format: containerJournalFormat, Phase: "write-intent", Target: fixture.Releases[1].Identity, Instance: state.InstanceID, Route: releaseidentity.Hash([]byte("route")),
+			Source:  upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: fixture.Target.Identity}, Migrations: releaseidentity.MigrationManifest{Engine: releaseidentity.Engine(live.Store.Engine), Entries: []releaseidentity.Migration{}}, SchemaSHA256: releaseidentity.Hash([]byte("schema"))},
+			Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: fixture.Target.BundleDirectory, EvidenceDirectory: filepath.Join(directory, upgradeBackup[0]), CiphertextPath: filepath.Join(directory, upgradeBackup[1], "archive.age")}}
+		if err := writeAutomaticJournal(journalPath, journal); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identity := filepath.Join(t.TempDir(), "identity")
+	if err := os.WriteFile(identity, []byte(vault.BackupUnlock().Identity), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copies := attemptCopies(t, directory)
+	engine := store.Engine(live.Store.Engine)
+	target := upgradeDrillDatabase(t, engine)
+	live.Store.Path, live.Store.DSN = target.Path, target.DSN
+	if engine == store.EnginePostgres {
+		live.Upgrade.ScratchPostgresDSN = upgradeDrillDatabase(t, engine).DSN
+	}
+	restoring := func(change func(*config.Config), args ...string) error {
+		cfg := live
+		if err := resolveUnattendedOperator(ctx, &cfg, executable, true); err != nil {
+			return err
+		}
+		if change != nil {
+			change(&cfg)
+		}
+		return RunRestore(ctx, &cfg, testLogger(), args, io.Discard, nil, nil)
+	}
+	other := live
+	if err := resolveUnattendedOperator(ctx, &other, executable, false); err == nil {
+		t.Fatal("another command ran on an installation without a database")
+	}
+	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "run hikyo restore run first") {
+		t.Fatalf("a proof without a database: %v", err)
+	}
+	if err := restoring(nil, "run", "--from", archive, "--identity-file", identity); err != nil {
+		t.Fatalf("restore run: %v", err)
+	}
+	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), "hikyo restore prove") {
+		t.Fatalf("start on the restored database without a proof: %v", err)
+	}
+	if _, stays, err := installedUnattendedImage(ctx, &live, directory); err != nil || !stays {
+		t.Fatalf("another image may replace the one that can prove the restore: %t %v", stays, err)
+	}
+	_, hybrid, err := backup.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = restoring(func(cfg *config.Config) {
+		cfg.ManagedInputs = maps.Clone(cfg.ManagedInputs)
+		if cfg.ManagedInputs == nil {
+			cfg.ManagedInputs = map[string]string{}
+		}
+		cfg.ManagedInputs["HIKYO_BACKUP_RECIPIENTS"], cfg.BackupDir = hybrid, t.TempDir()
+	}, "prove")
+	if !errors.Is(err, ErrHybridPolicyClassicalCustody) || !slices.Equal(attemptCopies(t, directory), copies) {
+		t.Fatalf("a classical proof under a hybrid backup policy: %v", err)
+	}
+	server := flock.New(filepath.Join(directory, "coordinator.lock"))
+	if held, err := server.TryLock(); err != nil || !held {
+		t.Fatal(held, err)
+	}
+	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "stop the server container first") {
+		t.Fatalf("a proof next to a running server: %v", err)
+	}
+	if err := server.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	// The process stops after the gate accepted the evidence. Migrate mode ends
+	// there, before the health check.
+	interrupted := live
+	if err := resolveUnattendedOperator(ctx, &interrupted, executable, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := proveRestore(ctx, &interrupted, io.Discard, upgradegate.Migrate); err != nil {
+		t.Fatalf("first half of the proof: %v", err)
+	}
+	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), "hikyo restore prove") {
+		t.Fatalf("start after an interrupted proof: %v", err)
+	}
+	if engine == store.EngineSQLite {
+		failed := live
+		failed.Store.Path = filepath.Join(t.TempDir(), "failed.db")
+		if output, err := exec.CommandContext(ctx, "cp", target.Path, failed.Store.Path).CombinedOutput(); err != nil {
+			t.Fatalf("copy the database: %v %s", err, output)
+		}
+		database := backupGateConfig(storeConfig(&failed))
+		if err := upgrade.WithLock(ctx, database, func(session *upgrade.Session) error {
+			state, err := upgrade.InspectControl(ctx, database)
+			if err != nil {
+				return err
+			}
+			_, err = session.Advance(ctx, state, upgrade.RestoreRequired)
+			return err
+		}); err != nil {
+			t.Fatalf("fail the health check: %v", err)
+		}
+		if err := start(failed); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), "hikyo restore prove") {
+			t.Fatalf("start after a proof that failed: %v", err)
+		}
+		if err := restoring(func(cfg *config.Config) { cfg.Store.Path = failed.Store.Path }, "prove"); err == nil || !strings.Contains(err.Error(), "cannot be used any more") {
+			t.Fatalf("a proof after one that failed: %v", err)
+		}
+	}
+	if err := restoring(nil, "prove"); err != nil {
+		t.Fatalf("restore prove: %v", err)
+	}
+	if err := start(live); err != nil {
+		t.Fatalf("start after the proof: %v", err)
+	}
+	admitted, err := upgrade.InspectControl(ctx, backupGateConfig(target))
+	if err != nil || admitted.InstanceID != state.InstanceID || admitted.Applied.Release != fixture.Target.Identity || requireHealthyAdmittedState(admitted) != nil {
+		t.Fatalf("restored installation: %+v %v", admitted, err)
+	}
+	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "does not wait for a proof") {
+		t.Fatalf("a second proof: %v", err)
+	}
+	if err := resolveUnattendedOperator(ctx, &live, executable, false); err != nil {
+		t.Fatalf("other commands after the restore: %v", err)
+	}
+	if journal, err := readAutomaticJournal(journalPath); err != nil || journal != nil && journal.Phase != "complete" {
+		t.Fatalf("the failed upgrade is still open: %+v %v", journal, err)
+	}
+	for _, name := range attemptCopies(t, directory) {
+		if !slices.Contains(copies, name) {
+			t.Fatalf("the proof left %s", name)
+		}
+	}
+	if fixture.Operator == "restore-previous" {
+		for _, name := range upgradeBackup {
+			if _, err := os.Stat(filepath.Join(directory, name)); err != nil {
+				t.Fatalf("the backup of the failed upgrade is gone: %v", err)
+			}
+		}
+	}
+}

@@ -48,10 +48,19 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 		cfg := &config.Config{Upgrade: config.UpgradeConfiguration{Unattended: true, StateDirectory: state}, AutoMigrate: true}
 		return installation{cfg: cfg, directory: directory}
 	}
+	unfinished := func(t *testing.T, i installation, phase string) {
+		t.Helper()
+		manifest := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{}}
+		journal := &automaticJournal{Format: containerJournalFormat, Phase: phase, Target: identity, Route: releaseidentity.Hash([]byte("route")), Source: upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: identity}, Migrations: manifest, SchemaSHA256: releaseidentity.Hash([]byte("schema"))}}
+		if err := writeAutomaticJournal(filepath.Join(i.directory, "operation.json"), journal); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, test := range []struct {
-		name   string
-		change func(*testing.T, installation)
-		want   string
+		name    string
+		change  func(*testing.T, installation)
+		want    string
+		command []string
 	}{
 		{name: "development", change: func(_ *testing.T, i installation) { i.cfg.Dev = true }, want: "signed production release"},
 		{name: "relative state directory", change: func(_ *testing.T, i installation) { i.cfg.Upgrade.StateDirectory = "state" }, want: "absolute HIKYO_UPGRADE_STATE_DIR"},
@@ -87,11 +96,19 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 			}
 		}, want: "enrollment is unfinished"},
 		{name: "unfinished upgrade", change: func(t *testing.T, i installation) {
-			manifest := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{}}
-			journal := &automaticJournal{Format: containerJournalFormat, Phase: "restore-required", Target: identity, Route: releaseidentity.Hash([]byte("route")), Source: upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: identity}, Migrations: manifest, SchemaSHA256: releaseidentity.Hash([]byte("schema"))}}
-			if err := writeAutomaticJournal(filepath.Join(i.directory, "operation.json"), journal); err != nil {
-				t.Fatal(err)
-			}
+			unfinished(t, i, "restore-required")
+		}, want: `unfinished (phase "restore-required")`},
+		{name: "restore during a rollback", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
+			unfinished(t, i, "rolling-back")
+		}, want: `unfinished (phase "rolling-back")`},
+		{name: "restore after a failed upgrade", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
+			unfinished(t, i, "restore-required")
+		}, want: "executable differs from the image the installation last admitted"},
+		{name: "proof after a failed upgrade", command: []string{"restore", "prove"}, change: func(t *testing.T, i installation) {
+			unfinished(t, i, "restore-required")
+		}, want: "executable differs from the image the installation last admitted"},
+		{name: "another restore command", command: []string{"restore", "status"}, change: func(t *testing.T, i installation) {
+			unfinished(t, i, "restore-required")
 		}, want: `unfinished (phase "restore-required")`},
 		{name: "unreadable journal", change: func(t *testing.T, i installation) {
 			if err := os.WriteFile(filepath.Join(i.directory, "operation.json"), []byte("{"), 0600); err != nil {
@@ -109,7 +126,7 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 			i := enrolled(t)
 			test.change(t, i)
 			before := *i.cfg
-			err := resolveUnattendedOperator(t.Context(), i.cfg, os.Args[0])
+			err := ResolveUnattendedOperator(t.Context(), i.cfg, test.command...)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("got %v, want %q", err, test.want)
 			}

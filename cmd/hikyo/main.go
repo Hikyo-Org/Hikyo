@@ -512,7 +512,7 @@ func runOperator(ctx context.Context, name string, args []string,
 	// An escrow check reads only a root-key file and opens no datastore, so it
 	// needs no installed release or operator pin; help opens nothing either.
 	if name != "escrow" && !cli.HelpRequested(args) {
-		if err := app.ResolveUnattendedOperator(ctx, cfg); err != nil {
+		if err := app.ResolveUnattendedOperator(ctx, cfg, append([]string{name}, args...)...); err != nil {
 			fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
 			return 1
 		}
@@ -719,6 +719,7 @@ local host authority (server host only; --dev directly after the group):
   hikyo backup [--dev] upgrade-export|upgrade-drill
   hikyo escrow [--dev] verify --root-key-file FILE --assert-separate-custody
   hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH) [--custody FILE]
+  hikyo restore prove
   hikyo restore [--dev] status
   hikyo restore [--dev] reconcile --principal ID
   hikyo restore [--dev] drill --from ARCHIVE

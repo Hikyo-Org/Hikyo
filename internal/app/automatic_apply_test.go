@@ -210,7 +210,7 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 		}
 	}
 	container := &automaticJournal{Format: containerJournalFormat}
-	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") {
+	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") || !strings.Contains(text, "Restore an unattended container") {
 		t.Fatalf("a container is not sent to its guide: %s", text)
 	}
 }

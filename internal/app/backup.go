@@ -131,6 +131,7 @@ func RestoreUsage(w io.Writer) {
   hikyo restore run --from ARCHIVE
                     (--identity-file PATH | --passphrase-file PATH)
                     [--custody FILE]
+  hikyo restore prove
   hikyo restore status
   hikyo restore reconcile --principal ID
   hikyo restore drill --from ARCHIVE
@@ -154,6 +155,12 @@ directory with mode 0700. The bundle is refused before anything is written when
 it belongs to another installation, is older than the archive, or pins another
 operator key than HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY. On a host that still has
 its state directory, leave --custody out.
+
+prove is for a container with HIKYO_UPGRADE_UNATTENDED=true, after run. It backs up
+the restored database, restores that backup into a scratch database, and signs the
+result with the operator key in the installation's custody vault. The container
+starts after it, and refuses the restored database without it. Stop the container
+first. A manual installation signs that evidence with its own operator key.
 
 A restore is a fail-closed security event. It advances the instance credential
 epoch in the same act that loads the data, which makes every restored
@@ -458,11 +465,13 @@ func RunRestoreTo(ctx context.Context, cfg *config.Config, log *slog.Logger, arg
 ) error {
 	if len(args) == 0 {
 		RestoreUsage(stderr)
-		return errors.New("usage: hikyo restore run --from ARCHIVE | hikyo restore status | hikyo restore reconcile --principal ID | hikyo restore drill --from ARCHIVE")
+		return errors.New("usage: hikyo restore run --from ARCHIVE | hikyo restore prove | hikyo restore status | hikyo restore reconcile --principal ID | hikyo restore drill --from ARCHIVE")
 	}
 	switch args[0] {
 	case "run":
 		return runRestoreRun(ctx, cfg, log, args, stderr)
+	case "prove":
+		return runRestoreProve(ctx, cfg, args, stderr)
 	case "status":
 		return runRestoreStatus(ctx, cfg, stderr)
 	case "reconcile":
@@ -571,6 +580,9 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	fmt.Fprintf(stderr, "restored %s (schema %d); credential epoch is now %d\n",
 		manifest.Engine, manifest.SchemaVersion, status.State.CredentialEpoch)
 	printPending(stderr, status)
+	if cfg.Upgrade.Unattended {
+		_, _ = fmt.Fprintln(stderr, "next: run hikyo restore prove, then start the container")
+	}
 	return nil
 }
 

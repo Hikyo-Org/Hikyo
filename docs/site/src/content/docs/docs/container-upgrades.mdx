@@ -154,6 +154,7 @@ Once an upgrade has finished, the previous image never starts again.
 ## If recovery is required
 
 An uncertain or failed schema write keeps the instance fenced. Preserve its
-journal and backup for [operator recovery](/docs/backup-and-restore/). There is no
-automatic database restore or old-image rollback. Removing the flag or deleting
-upgrade state cannot safely bypass recovery.
+journal and backup, and
+[restore your last backup](/docs/backup-and-restore/#restore-an-unattended-container)
+into an empty database. That guide says with which image. There is no automatic
+database restore or old-image rollback. Removing the flag or deleting upgrade state cannot safely bypass recovery.

@@ -205,6 +205,14 @@ values this way instead:
   prepared volume on Docker. `docker cp` can also copy a file out of or into a Docker
   container without a tool inside it.
 
+`hikyo restore run` and `hikyo restore prove` are the exception to the list above.
+They run in a one-off container while the server is stopped, accept an empty or a
+restored database, and accept an unfinished upgrade: the restore ends it. Only a
+rollback by the security coordinator still blocks them. `restore prove` takes the
+coordinator lock and uses the operator key in the vault, only for a database that
+`restore run` wrote. See
+[Restore an unattended container](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container).
+
 Manual installations (`HIKYO_UPGRADE_UNATTENDED` unset) are unchanged and keep the
 manual inputs. The earlier recipe that set `HIKYO_UPGRADE_BUNDLE` and
 `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` for `admin create` in an unattended container now
@@ -229,10 +237,11 @@ installed image, and its bundle stays, until the database is admitted for the ta
 So the source image starts from its own verified release, without a download. A
 download would refuse it, because the target's release is already recorded as the
 newest accepted one; that record is never lowered. The database decides which image is
-the installed one. When the database of this installation is absent, unreadable or
-another one, the target stops before it downloads or records anything, unless the
-security coordinator is restoring that database. The bundle of the source stays until
-the next bundle is assembled.
+the installed one. While an upgrade or the proof of a restore is unfinished, the image
+that was recorded before it stays the installed one. When the database of this
+installation is absent, unreadable or another one, the target stops before it downloads
+or records anything, unless the security coordinator is restoring that database. The
+bundle of the source stays until the next bundle is assembled.
 
 While an upgrade is unfinished, its journal names the target and the bundle, and that
 bundle also stays when another image starts in between. From `write-intent` on, the
@@ -264,8 +273,8 @@ This holds for a target from after 1.2.0, with any source. Limits:
   three again before you start a target.
 - A source that was revoked in the meantime starts, as at an ordinary restart.
 - After a failure later than that, the source starts only as described next. Once the
-  journal is at `write-intent`, also when nothing was written yet, only a rollback by
-  the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
+  journal is at `write-intent`, also when nothing was written yet, only a restore, or a
+  rollback by the security coordinator, lets it start. Release 1.0.0 cannot lift the freeze of a
   failed preparation.
 
 A target that fails before the database is written leaves the source frozen under
@@ -295,10 +304,12 @@ that point the volume briefly holds two encrypted backups; no capacity check run
 beforehand, and a full volume fails the attempt, which then removes only its own
 copies.
 
-If a schema write fails or its outcome is uncertain, preserve the journal and
-backup. Unless the security coordinator rolls back, as described above, use explicit
-operator recovery. The service remains fenced and can
-show recovery-required status. Never delete the state directory, switch to an
-older image or restore the database automatically to make readiness green. The one
-older image that may start is the source of a journal still at `preparing`, as
-described above.
+If a schema write fails or its outcome is uncertain, preserve the journal and backup.
+Unless the security coordinator rolls back, as described above, use explicit operator
+recovery. The service remains fenced and can show recovery-required status. Never
+delete the state directory, switch to an older image or restore the database
+automatically to make readiness green. Once the target has written its journal, an
+older image has a use in two cases only. The source of a journal still at `preparing`
+starts, as described above. The source of a failed upgrade can [restore your own
+backup](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
+into an empty database, and starts after that.
