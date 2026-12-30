@@ -42,7 +42,7 @@ func TestMCPRouteIsExactAndFeatureGated(t *testing.T) {
 	// A switched-off endpoint answers a client with a token 404 too.
 	for _, path := range []string{"/mcp", "/mcp/codex"} {
 		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(http.MethodPost, path, nil)
+		req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
 		req.Header.Set("Authorization", "Bearer any")
 		disabled.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNotFound {
