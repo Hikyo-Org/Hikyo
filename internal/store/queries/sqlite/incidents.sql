@@ -40,7 +40,7 @@ WHERE id = sqlc.arg(id) AND row_version = sqlc.arg(expected_version) AND status 
 INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at)
 SELECT sqlc.arg(id), incidents.id, sqlc.arg(owner_function), sqlc.arg(object_kind), sqlc.arg(object_id), sqlc.arg(scope), sqlc.arg(outcome), sqlc.arg(reason), 1, sqlc.arg(at), sqlc.arg(at)
 FROM incidents WHERE incidents.id = sqlc.arg(incident_id) AND incidents.status = 'open'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (incident_id, owner_function, object_kind, object_id) DO NOTHING;
 
 -- Keyset paging in id order keeps every read bounded and stable. The key is the
 -- first 28 characters of the id, which stay when an open item is renewed, so a

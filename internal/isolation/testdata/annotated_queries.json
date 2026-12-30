@@ -1983,7 +1983,7 @@
     "engine": "postgres",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
@@ -6287,7 +6287,7 @@
     "engine": "sqlite",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
