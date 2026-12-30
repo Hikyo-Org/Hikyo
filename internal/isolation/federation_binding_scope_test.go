@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
@@ -13,12 +14,14 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // A federation binding belongs to the project of its service account
@@ -388,6 +391,39 @@ func TestFederationExpiredBindingKeepsPair(t *testing.T) {
 		}
 		if _, err := r.fed.CreateBinding(t.Context(), admin, prjScope(), firstSA.ID, request); err != nil {
 			t.Fatalf("bind after the expired binding is revoked = %v, want acceptance", err)
+		}
+	})
+}
+
+// TestFederatedCallerNeedsTheBindingsScope: only the full org and project of a
+// binding resolve it, whatever the claim check answers.
+func TestFederatedCallerNeedsTheBindingsScope(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newFedRig(t, db)
+		seedSecondOrg(t, db)
+		shape := oidctest.GitHubActionsShape("acme/service", 4242, 77, "refs/heads/main", "push")
+		issuer := r.configureIssuer(t, domain.IssuerGitHubActions, []string{shape.DefaultAudience})
+		r.bindShape(t, "first-workload", shape, hikyoAudience)
+		accept := func(authz.FederationIssuer, authz.Binding) error { return nil }
+		for _, tc := range []struct {
+			name  string
+			scope domain.Scope
+			want  error
+		}{
+			{"its own project", prjScope(), nil},
+			{"no scope", domain.Scope{}, domain.ErrUnauthenticated},
+			{"no project", domain.Scope{Org: orgA}, domain.ErrUnauthenticated},
+			{"no org", domain.Scope{Project: prjA1}, domain.ErrUnauthenticated},
+			{"a project of another org", domain.Scope{Org: orgA, Project: scopeProj}, domain.ErrUnauthenticated},
+			{"its project under another org", domain.Scope{Org: scopeOrg, Project: prjA1}, domain.ErrUnauthenticated},
+		} {
+			err := tx.Read(t.Context(), db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+				_, err := az.AuthenticateFederated(ctx, tc.scope, issuer.ID, shape.Subject, accept, r.clk.Now())
+				return err
+			})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("%s: %v, want %v", tc.name, err, tc.want)
+			}
 		}
 	})
 }

@@ -25,8 +25,8 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 	}{
 		{87, false},
 		{89, true},
-		// The last schemas (113 is PostgreSQL-only) whose credential rows do not
-		// repeat their project: the drill must mint its trial credential there too.
+		// Credential rows do not repeat their project before 117: the drill must
+		// mint its trial credential there too. 113 is PostgreSQL-only.
 		{112, true},
 		{113, true},
 		{114, true},
