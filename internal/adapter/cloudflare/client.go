@@ -146,13 +146,13 @@ var (
 func validateCredential(token string) error {
 	switch {
 	case token == "":
-		return errors.New("cloudflare: a scoped API token is required")
+		return adapter.InputError("cloudflare: a scoped API token is required")
 	case globalAPIKey.MatchString(token):
-		return errors.New("cloudflare: Global API Key refused; create a scoped API token for one account")
+		return adapter.InputError("cloudflare: Global API Key refused; create a scoped API token for one account")
 	case strings.Contains(token, ":") || strings.Contains(token, "@"):
-		return errors.New("cloudflare: email/key credential pairs are refused; use a scoped API token")
+		return adapter.InputError("cloudflare: email/key credential pairs are refused; use a scoped API token")
 	case !apiToken.MatchString(token):
-		return errors.New("cloudflare: credential is not a Cloudflare API token")
+		return adapter.InputError("cloudflare: credential is not a Cloudflare API token")
 	}
 	return nil
 }

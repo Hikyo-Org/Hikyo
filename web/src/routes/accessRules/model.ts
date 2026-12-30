@@ -572,7 +572,8 @@ export const hasWhere = (rule: Pick<Rule, 'projects' | 'envs' | 'keys'>) =>
 
 /** Why a typed environment name cannot be sent: the server's name grammar, or undefined when it can. */
 export function envNameRefusal(name: string): string | undefined {
-  if (name !== name.trim()) return 'A name has no leading or trailing spaces.';
+  // Go's strings.TrimSpace, not trim(): the two differ on U+FEFF.
+  if (/^\p{White_Space}|\p{White_Space}$/u.test(name)) return 'A name has no leading or trailing spaces.';
   if (/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name)) return 'A name has no control or text direction characters.';
   if (new TextEncoder().encode(name).length > 128) return 'A name is at most 128 bytes.';
   return undefined;
