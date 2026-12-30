@@ -14,6 +14,7 @@ import (
 // org or instance bound is shared by everyone else who is admitted to it. The
 // check is textual order inside one function: one of these calls has to appear
 // above the first acquire. budget.go owns the primitives and is excluded.
+// chargeTransit charges for its caller, so the check applies where it is called.
 func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
 	authorizers := []string{"authorize", "authorizeKey", "AuthorizeKey", "authorizeAuditActor", "preflightAuthorize", "prepareTargetMutation", "Authorize"}
 	files, err := filepath.Glob("*.go")
@@ -31,6 +32,9 @@ func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, decl := range parsed.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Name.Name == "chargeTransit" {
+				continue
+			}
 			var acquired, authorized token.Pos
 			ast.Inspect(decl, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -44,7 +48,7 @@ func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
 				case *ast.SelectorExpr:
 					name = fun.Sel.Name
 				}
-				if (name == "acquire" || name == "acquireWeighted" || name == "holdOnce") && (!acquired.IsValid() || call.Pos() < acquired) {
+				if (name == "acquire" || name == "acquireWeighted" || name == "holdOnce" || name == "chargeTransit") && (!acquired.IsValid() || call.Pos() < acquired) {
 					acquired = call.Pos()
 				}
 				if slices.Contains(authorizers, name) && (!authorized.IsValid() || call.Pos() < authorized) {
