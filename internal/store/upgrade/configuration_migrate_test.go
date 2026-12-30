@@ -1170,7 +1170,9 @@ func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
 		"prepared only":                           {generation: 2, jobs: []job{prepared(2, desired, "aborted", "restored")}},
 		"prepare restored, then recovered":        {generation: 3, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
 		"prepare restored, recovered, then a hop": {generation: 4, hops: []int{4}, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
-		"commit event pruned":                     {generation: 2, jobs: []job{prepared(2, desired, "partial", "")}},
+		"commit event pruned":                     {generation: 2, jobs: []job{prepared(2, desired, "partial", "")}, want: true},
+		"superseded, commit events pruned":        {generation: 3, hops: []int{3}, jobs: []job{prepared(2, other, "superseded", "superseded")}, want: true},
+		"aborted, commit event pruned":            {generation: 2, jobs: []job{prepared(2, other, "aborted", "restored")}},
 		"hop event pruned":                        {generation: 4, hops: []int{4}, jobs: []job{committed(2, other, "partial", "")}},
 	} {
 		t.Run(name, func(t *testing.T) {

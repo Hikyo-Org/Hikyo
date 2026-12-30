@@ -29,9 +29,12 @@ type configurationBinding struct {
 	snapshot, previous, latestSnapshot, environment string
 	suspended                                       bool
 	// unconverged is a configuration whose last committed Apply never completed,
-	// with nothing since but migration hops. It needs positive proof of both: the
-	// audit event that only a commit writes, and one hop event for every later
-	// generation. Without them the desired snapshot counts as the last target.
+	// with nothing since but migration hops. It needs positive proof of both. A
+	// commit is proven by the audit event only it writes, or by a job status only
+	// a committed job reaches; each later generation by its hop event. Without
+	// them the desired snapshot counts as the last target. An aborted job may
+	// never have committed, so one whose event audit retention removed falls
+	// back to that on purpose.
 	unconverged bool
 	// restored is a row on another recovery incarnation: a restore or an operator
 	// key rotation, nothing else changes it. Both invalidate the pending operation,
@@ -86,6 +89,16 @@ func (s *Session) configurationBinding(ctx context.Context, expected State, proj
 	}
 	if err := events.Err(); err != nil {
 		return b, err
+	}
+	// Audit retention can remove the event. These statuses follow only a commit.
+	var proven string
+	var at int64
+	err = s.conn.QueryRowContext(ctx, "SELECT id,generation FROM self_config_jobs WHERE status IN ('applying','partial','applied','superseded') AND generation<=$1 ORDER BY generation DESC LIMIT 1", b.generation).Scan(&proven, &at)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return b, err
+	}
+	if at > committed {
+		committed, job = at, proven
 	}
 	if committed == 0 {
 		return b, nil
