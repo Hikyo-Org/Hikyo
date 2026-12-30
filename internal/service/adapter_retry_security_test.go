@@ -182,6 +182,17 @@ func TestRoutingPreflightRefusalsConsumeAdapterBudget(t *testing.T) {
 	}
 }
 
+func TestRoutingPreflightRefusesStoredCredentialByShape(t *testing.T) {
+	svc, request := routingBudgetService(t, nil)
+	svc.ModuleFactory = providerBlindTestModuleFactory(func(string, string) (adapter.Module, func(), error) {
+		return nil, nil, adapter.InputError("fixture: credential is malformed")
+	})
+	err := svc.preflightTargetRouting(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, request, new(bool))
+	if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("preflightTargetRouting() = %v, want a refused connection test", err)
+	}
+}
+
 func TestRoutingPreflightAndCommitChargeOnce(t *testing.T) {
 	var calls int
 	svc, request := routingBudgetService(t, fakeAdapterTestModule{gates: &calls})
