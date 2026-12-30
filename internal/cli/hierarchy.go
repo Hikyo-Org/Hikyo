@@ -353,7 +353,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		target := base + "/" + url.PathEscape(id)
 		if confirm != "" {
 			var env apigen.Environment
-			err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(id), nil, &env)
+			err := client.Do(ctx, http.MethodGet, target, nil, &env)
 			switch {
 			case err != nil && readRefused(err) && confirm == id:
 				// Deleting needs no read access; without it the id is the only
@@ -365,7 +365,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 					"--confirm %q does not name environment %s, which is called %q. Refusing rather than deleting something you did not name",
 					confirm, id, env.Name)
 			}
-		} else if reason := environmentHolds(ctx, client, base+"/"+url.PathEscape(id)); reason != "" {
+		} else if reason := environmentHolds(ctx, client, target); reason != "" {
 			return failf(ExitRefused,
 				"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean (its id if you cannot read it)",
 				reason)
@@ -425,10 +425,11 @@ func environmentHolds(ctx context.Context, client *Client, envBase string) strin
 		return "it has value history"
 	}
 	// Counting other members' personal values needs manage-members, which
-	// deleting does not; only that refusal is passed over.
+	// deleting does not; only that refusal (404) is passed over. A 403 means the
+	// caller holds it and this session needs a step-up, so it counts as unknown.
 	var personal apigen.PersonalValueCounts
 	switch err := client.Do(ctx, http.MethodGet, envBase+"/personal-value-counts", nil, &personal); {
-	case err != nil && !readRefused(err):
+	case err != nil && !notVisible(err):
 		return unknown
 	case slices.ContainsFunc(personal.Items, func(c apigen.PersonalValueCount) bool { return c.Holders > 0 }):
 		return "members hold personal values in it"
@@ -436,11 +437,16 @@ func environmentHolds(ctx context.Context, client *Client, envBase string) strin
 	return ""
 }
 
-// readRefused reports an authorization refusal, as opposed to a failed request:
-// the server answers 403, or 404 for what the caller may not see.
+// notVisible is the server's 404 for what the caller may not see.
+func notVisible(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == ExitNotFound
+}
+
+// readRefused reports an authorization refusal, as opposed to a failed request.
 func readRefused(err error) bool {
 	var refusal *Error
-	return errors.As(err, &refusal) && (refusal.Code == ExitNotFound || refusal.Status == http.StatusForbidden)
+	return notVisible(err) || errors.As(err, &refusal) && refusal.Status == http.StatusForbidden
 }
 
 // runFolder is the folder family: namespace and display grouping only.

@@ -557,7 +557,8 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 		"history":                {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[{}]}]}`}},
 		"older history":          {replies: map[string]string{"revisions": `{"items":[],"next_before":1}`}},
 		"personal values":        {replies: map[string]string{"personal-value-counts": `{"items":[{"holders":1}]}`}},
-		"personal not allowed":   {replies: map[string]string{"personal-value-counts": ""}, deleted: true},
+		"personal not allowed":   {replies: map[string]string{"personal-value-counts": "404"}, deleted: true},
+		"personal needs step-up": {replies: map[string]string{"personal-value-counts": ""}},
 		"personal read failed":   {replies: map[string]string{"personal-value-counts": "500"}},
 		"others' drafts":         {replies: map[string]string{"signals": `{"cells":[{"pending_by_others":true}]}`}},
 		"name unreadable":        {replies: map[string]string{"env_uat": ""}, confirm: "env_uat", deleted: true},
@@ -578,6 +579,9 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 				case r.Method == http.MethodDelete:
 					deleted = true
 					w.WriteHeader(http.StatusNoContent)
+				case set && reply == "404":
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, `{"error":{"code":"not_found","message":"not found"}}`)
 				case set && reply == "500":
 					w.WriteHeader(http.StatusInternalServerError)
 				case set && reply == "":

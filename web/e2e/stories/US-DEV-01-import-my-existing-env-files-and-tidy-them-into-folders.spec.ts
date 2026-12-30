@@ -9,7 +9,9 @@ import { removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zP
 
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
-const zBundle = z.object({ keys: z.array(z.object({ name: z.string(), classification: z.string() })) });
+const zBundle = z.looseObject({
+  keys: z.array(z.looseObject({ name: z.string(), classification: z.string(), description: z.string().optional() })),
+});
 const zPlan = /(dpl_[0-9a-f-]+)/;
 
 let seed: StorySeed;
@@ -37,15 +39,13 @@ let cleanup: Project;
 let web: Project;
 
 const scope = (project: Project) => scopeFor(project);
-const zBundle = z.looseObject({
-  keys: z.array(z.looseObject({ classification: z.string(), description: z.string().optional() })),
-});
 const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.boolean() })) });
 
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
   const scaffold = await hikyoOk(home, ['definitions', 'scaffold', '--from', file]);
-  // The review plan demands: classify every key and drop the unreviewed marker.
+  // Test shortcut for the review `plan` demands: every key becomes config, as the
+  // story's later steps read the values, and the unreviewed marker is dropped.
   const scaffolded = zBundle.parse(JSON.parse(scaffold.stdout));
   for (const key of scaffolded.keys) {
     key.classification = 'config';
