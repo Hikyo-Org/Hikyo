@@ -193,7 +193,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:GET /api/v1/orgs/{org}/audit/export":                                                                               {Class: ClassTenant, Ops: []Operation{OpAuditExportOrg}, Events: []audit.EventType{audit.EventAuditExportStarted, audit.EventAuditExportCompleted}},
 	"http:GET /api/v1/orgs/{org}/email-invitations":                                                                          {Class: ClassTenant, Ops: []Operation{OpEmailInvitationList}},
 	"http:GET /api/v1/orgs/{org}/grants":                                                                                     {Class: ClassTenant, Ops: []Operation{OpGrantListOrg}},
-	"http:GET /api/v1/orgs/{org}/identity/image":                                                                             {Class: ClassUnauthenticated},
+	"http:GET /api/v1/orgs/{org}/identity/image":                                                                             {Class: ClassTenant, Ops: []Operation{OpOrgGet}},
 	"http:GET /api/v1/orgs/{org}/projects":                                                                                   {Class: ClassTenant, Ops: []Operation{OpProjectList}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}":                                                                         {Class: ClassTenant, Ops: []Operation{OpProjectGet}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/access-policies":                                                         {Class: ClassTenant, Ops: []Operation{OpAccessPolicyRead}, Events: []audit.EventType{audit.EventAccessPolicyRead}},

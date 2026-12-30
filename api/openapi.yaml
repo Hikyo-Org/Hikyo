@@ -1512,7 +1512,7 @@ paths:
         instance operator on the organisation's settings page. Anyone else,
         a machine credential, or no image is the uniform 404. `v` is the `identity.image_version` the caller is rendering and
         only busts caches; it never selects a version.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: tenant
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 14
       parameters:
