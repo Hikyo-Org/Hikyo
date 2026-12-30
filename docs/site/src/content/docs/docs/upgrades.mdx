@@ -520,6 +520,29 @@ or schema-applied targets can continue. An uncertain or failed schema change
 leaves the service stopped and requires explicit operator recovery; the command
 never automatically rolls back the database or starts an older binary.
 
+#### If the upgrade fails before the database change
+
+The service stays stopped, and the command says why. Usually you remove the cause
+and run `sudo hikyo upgrade` again. Sometimes only the installed release can remove
+it: a configuration revision that was published during the upgrade has to be applied
+first, and only the running server can do that.
+
+Run in a terminal, the command therefore asks whether to start the installed release
+again. Answer `y`, remove the cause, and run `sudo hikyo upgrade` again. The command
+starts the installed release only if all of this is proven, and otherwise leaves the
+service stopped and says what is not:
+
+- this upgrade did not reach its database change, and the database is still the one of
+  the installed release;
+- the program in `/usr/bin/hikyo` is the signed program of that release. The command
+  may download that release for the comparison.
+
+The command does not ask when it runs without a terminal, or after you answered an
+earlier question with no. It also does not ask once the backup is proven, because the
+database change starts right after that, or when the upgrade belongs to security
+maintenance, which starts the installed release again by itself. Then follow what it
+prints.
+
 ### Upgrade the CLI on macOS or Windows
 
 macOS and Windows have no supported server host, so `hikyo upgrade` there

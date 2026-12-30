@@ -110,12 +110,11 @@ func (h *Host) Environment() map[string]string {
 	return result
 }
 
-// CheckRunning verifies the configured binary and the active systemd process
-// against an independently authenticated digest. It only reads identity and
-// health; it never starts, stops or fences the service.
-func (h *Host) CheckRunning(ctx context.Context, digest string) error {
+// CheckInstalled verifies the configured binary against an independently
+// authenticated digest. It only reads.
+func (h *Host) CheckInstalled(digest string) error {
 	if h == nil || !validDigest(digest) {
-		return errors.New("running release proof requires an exact binary SHA-256")
+		return errors.New("installed release proof requires an exact binary SHA-256")
 	}
 	if err := trustedFile(h.config.Binary); err != nil {
 		return err
@@ -124,12 +123,21 @@ func (h *Host) CheckRunning(ctx context.Context, digest string) error {
 	if err != nil || actual != digest {
 		return errors.Join(err, errors.New("installed binary differs from authenticated source release"))
 	}
+	return nil
+}
+
+// CheckRunning verifies the configured binary and the active systemd process
+// against an independently authenticated digest. It only reads identity and
+// health; it never starts, stops or fences the service.
+func (h *Host) CheckRunning(ctx context.Context, digest string) error {
+	if err := h.CheckInstalled(digest); err != nil {
+		return err
+	}
 	if err := h.checkCandidate(ctx, digest, true); err != nil {
 		return err
 	}
-	actual, err = fileDigest(h.config.Binary)
-	if err != nil || actual != digest {
-		return errors.Join(err, errors.New("installed binary changed during running release proof"))
+	if err := h.CheckInstalled(digest); err != nil {
+		return fmt.Errorf("installed binary changed during running release proof: %w", err)
 	}
 	return nil
 }
