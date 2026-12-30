@@ -32,7 +32,7 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	query := url.Values{}
 	st, flags, err := parseCommon("audit "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.BoolVar(&instance, "instance-scope", false, "read instance security events (human session only)")
-		for _, key := range []string{"from", "to", "actor", "actor-name", "operation", "object-type", "object-id", "correlation-id"} {
+		for _, key := range []string{"from", "to", "actor", "actor-name", "operation", "object-type", "object-id", "correlation-id", "key"} {
 			fs.Func(key, "audit filter (times use RFC3339)", func(value string) error {
 				wireKey := key
 				switch key {
@@ -71,6 +71,14 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 			fs.StringVar(&format, "o", "table", "output format: table or json")
 			fs.IntVar(&limit, "limit", 100, "rows per page (1 to 1000)")
 			fs.Int64Var(&after, "after-seq", 0, "resume after this sequence")
+			fs.BoolFunc("newest-first", "list newest events first", func(value string) error {
+				if value != "true" {
+					query.Del("order")
+					return nil
+				}
+				query.Set("order", "newest")
+				return nil
+			})
 			fs.Int64Var(&ceiling, "to-seq", 0, "pinned upper_seq from the first query page")
 		}
 	})

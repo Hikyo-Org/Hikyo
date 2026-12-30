@@ -1030,6 +1030,9 @@ var filterSchema = Schema{
 	"filter_object_type":    {Kind: KindString},
 	"filter_object_id":      {Kind: KindString},
 	"filter_correlation_id": {Kind: KindString},
+	"filter_key":            {Kind: KindString},
+	// Present only for a newest-first read.
+	"filter_newest_first": {Kind: KindBool},
 }
 
 func merged(a, b Schema) Schema {
@@ -3748,7 +3751,9 @@ var registry = map[EventType]TypeSpec{
 			// classifications are schema and are recorded; nothing derived from
 			// the material itself ever appears — the disclosure is that a value
 			// was delivered, never what it was.
-			"key":            {Kind: KindFreeText, Required: true},
+			"key": {Kind: KindFreeText, Required: true},
+			// Optional because rows written before it existed carry only the name.
+			"key_id":         {Kind: KindString},
 			"classification": {Kind: KindString, Required: true},
 			"revision":       {Kind: KindInt, Required: true},
 			// Which credential received it — the forensic answer to "which token

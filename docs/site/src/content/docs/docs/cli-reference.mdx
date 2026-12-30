@@ -688,7 +688,12 @@ the server, separately from the trail scope.
 
 Filters are `--from` and `--to` (RFC3339), `--actor` (principal ID),
 `--actor-name`, `--operation`, `--object-type`, `--object-id` (the same `*`
-wildcards as the API), `--correlation-id`, and repeatable `--outcome`. Query
+wildcards as the API), `--correlation-id`, `--key`, and repeatable `--outcome`.
+`--key` takes a key id or name and finds the key's own events and the deliveries
+of it; a delivery recorded by an older server carries the name only. `audit
+query --newest-first` pages from the latest event back; `--after-seq` then
+continues with older events. An export is always in trail order. Actor names
+show the person behind a developer credential. Query
 pages return `next_after_seq`, `upper_seq` and `exhausted`. Continue with
 `--after-seq` and the original `--to-seq` ceiling. Interactive pages are
 allocation ordered; concurrent PostgreSQL commits can require a fresh query

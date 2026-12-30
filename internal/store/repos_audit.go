@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -50,15 +51,21 @@ type AuditFilter struct {
 	AfterSeq          int64
 	ToSeq             int64 // session ceiling: interactive pages never return seq above this
 	Limit             int
-	Actor             string         // actor_id (the acting principal), exact
-	ActorName         string         // actor display name/username, glob; service-resolved (see below)
-	Type              string         // event type (the operation), glob
-	Outcomes          []string       // outcomes; empty = any, else set membership
-	ObjectType        string         // object type (a supported resource identifier), glob
-	ObjectID          string         // object id (a supported resource identifier), glob
-	CorrelationID     string         // links INTENT and OUTCOME of one act, exact
-	Order             AuditPageOrder // service-controlled page mode; excluded from Normalized
-	AfterCommitSeq    AuditCommitSeq // service-controlled export cursor; excluded from Normalized
+	Actor             string   // actor_id (the acting principal), exact
+	ActorName         string   // actor display name/username, glob; service-resolved (see below)
+	Type              string   // event type (the operation), glob
+	Outcomes          []string // outcomes; empty = any, else set membership
+	ObjectType        string   // object type (a supported resource identifier), glob
+	ObjectID          string   // object id (a supported resource identifier), glob
+	CorrelationID     string   // links INTENT and OUTCOME of one act, exact
+	// Key matches one configuration key, by id or by name, across the event
+	// shapes that record it (see eventNamesKey). Exact.
+	Key string
+	// Newest reads interactive pages newest first. AfterSeq is then the
+	// exclusive upper cursor: the page holds rows with seq < AfterSeq.
+	Newest         bool
+	Order          AuditPageOrder // service-controlled page mode; excluded from Normalized
+	AfterCommitSeq AuditCommitSeq // service-controlled export cursor; excluded from Normalized
 }
 
 // matchGlob reports whether s satisfies a `*`-wildcard pattern. A pattern with
@@ -106,6 +113,7 @@ func (g auditGlob) matches(s string) bool {
 // Cursor, normalization and actor-name resolution remain owned by the caller.
 // It is safe to reuse across chunks even when the source filter is later edited.
 type AuditMatcher struct {
+	key                       string
 	actor, correlationID      string
 	typ, objectType, objectID auditGlob
 	outcomes                  []string
@@ -124,7 +132,7 @@ func (f AuditFilter) rowMatcher() AuditMatcher {
 	return AuditMatcher{
 		actor: f.Actor, correlationID: f.CorrelationID,
 		typ: compileAuditGlob(f.Type), objectType: compileAuditGlob(f.ObjectType),
-		objectID: compileAuditGlob(f.ObjectID), outcomes: f.Outcomes,
+		objectID: compileAuditGlob(f.ObjectID), outcomes: f.Outcomes, key: f.Key,
 	}
 }
 
@@ -158,9 +166,26 @@ func (m AuditMatcher) Matches(e AuditEvent) bool {
 		return false
 	case m.correlationID != "" && e.CorrelationID != m.correlationID:
 		return false
+	case m.key != "" && !eventNamesKey(e, m.key):
+		return false
 	default:
 		return true
 	}
+}
+
+// eventNamesKey reports whether a row is about the key: its object is that key,
+// or its payload records the key's id ("key_id") or, on delivery events, its
+// name ("key"). A payload "name" counts only on a key object, because other
+// events use that member for unrelated names.
+func eventNamesKey(e AuditEvent, key string) bool {
+	if e.Object.Type == "key" && e.Object.ID == key {
+		return true
+	}
+	var payload map[string]any
+	if json.Unmarshal([]byte(e.RawPayload), &payload) != nil {
+		return false
+	}
+	return payload["key_id"] == key || payload["key"] == key || e.Object.Type == "key" && payload["name"] == key
 }
 
 // MatchesActorName reports whether a resolved actor display name satisfies the
@@ -179,7 +204,7 @@ func (f AuditFilter) MatchesActorName(name string) bool {
 // caller's page is filled. Kept beside Matches so the field list stays in sync.
 func (f AuditFilter) Selective() bool {
 	return f.Actor != "" || f.ActorName != "" || f.Type != "" || len(f.Outcomes) > 0 ||
-		f.ObjectType != "" || f.ObjectID != "" || f.CorrelationID != ""
+		f.ObjectType != "" || f.ObjectID != "" || f.CorrelationID != "" || f.Key != ""
 }
 
 // AuditPageOrder names the storage order for an audit page.
@@ -266,6 +291,12 @@ func (f AuditFilter) Normalized() audit.Payload {
 	}
 	if f.CorrelationID != "" {
 		p["filter_correlation_id"] = f.CorrelationID
+	}
+	if f.Key != "" {
+		p["filter_key"] = f.Key
+	}
+	if f.Newest {
+		p["filter_newest_first"] = true
 	}
 	return p
 }
@@ -416,6 +447,9 @@ func (a sqliteAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilte
 			return nil, err
 		}
 	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageTenantNewest(ctx, chain, level, f, from, to)
+	}
 	if f.Order == AuditPageByCommit {
 		return a.pageTenantExport(ctx, chain, level, f, from, to)
 	}
@@ -470,6 +504,9 @@ func (a sqliteAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFil
 		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageInstanceNewest(ctx, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageInstanceExport(ctx, f, from, to)
@@ -679,6 +716,9 @@ func (a pgAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilter) (
 	if err := a.planForValues(ctx); err != nil {
 		return nil, err
 	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageTenantNewest(ctx, chain, level, f, from, to)
+	}
 	if f.Order == AuditPageByCommit {
 		return a.pageTenantExport(ctx, chain, level, f, from, to)
 	}
@@ -736,6 +776,9 @@ func (a pgAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFilter)
 	}
 	if err := a.planForValues(ctx); err != nil {
 		return nil, err
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageInstanceNewest(ctx, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageInstanceExport(ctx, f, from, to)

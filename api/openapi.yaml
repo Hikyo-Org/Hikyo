@@ -13909,6 +13909,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -13976,6 +13978,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14038,6 +14041,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14081,6 +14086,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14144,6 +14150,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14188,6 +14196,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14257,6 +14266,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14307,6 +14318,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -18220,6 +18232,32 @@ components:
       schema:
         type: string
         maxLength: 64
+    AuditKey:
+      name: key
+      in: query
+      required: false
+      description: |
+        Match only events about one configuration key, given by id or by name
+        (exact): events whose object is the key, events whose payload records
+        its id, and delivery events that record its name. A delivery recorded
+        by an older server carries the name only, so filtering by id does not
+        find it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    AuditOrder:
+      name: order
+      in: query
+      required: false
+      description: |
+        Page order by sequence; `oldest` is the default. With `newest`,
+        `after_seq` is the cursor of the previous page and the page continues
+        with older events: keep passing back `next_after_seq` and `upper_seq`.
+      schema:
+        type: string
+        enum: [oldest, newest]
+        default: oldest
     AuditActorName:
       name: actor_name
       in: query

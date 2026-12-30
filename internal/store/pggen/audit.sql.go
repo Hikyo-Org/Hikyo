@@ -285,6 +285,70 @@ func (q *Queries) PageInstanceAuditExport(ctx context.Context, arg PageInstanceA
 	return items, nil
 }
 
+const pageInstanceAuditNewest = `-- name: PageInstanceAuditNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_instance_events
+WHERE seq < $1
+    AND recorded_at >= $2 AND recorded_at <= $3
+ORDER BY seq DESC LIMIT $4
+`
+
+type PageInstanceAuditNewestParams struct {
+	BeforeSeq int64
+	FromTime  pgtype.Timestamptz
+	ToTime    pgtype.Timestamptz
+	PageLimit int32
+}
+
+func (q *Queries) PageInstanceAuditNewest(ctx context.Context, arg PageInstanceAuditNewestParams) ([]AuditInstanceEvent, error) {
+	rows, err := q.db.Query(ctx, pageInstanceAuditNewest,
+		arg.BeforeSeq,
+		arg.FromTime,
+		arg.ToTime,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditInstanceEvent
+	for rows.Next() {
+		var i AuditInstanceEvent
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.OccurredAt,
+			&i.OccurredAsserted,
+			&i.RecordedAt,
+			&i.ActorID,
+			&i.ActorClass,
+			&i.ActorCredentialID,
+			&i.AuthorityID,
+			&i.ObjectType,
+			&i.ObjectID,
+			&i.Outcome,
+			&i.CorrelationID,
+			&i.SourceIp,
+			&i.UserAgent,
+			&i.Origin,
+			&i.Payload,
+			&i.CommitSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pageTenantAuditEnv = `-- name: PageTenantAuditEnv :many
 SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
     actor_id, actor_class, actor_credential_id, authority_id,
@@ -314,6 +378,82 @@ func (q *Queries) PageTenantAuditEnv(ctx context.Context, arg PageTenantAuditEnv
 		arg.ChainProjectID,
 		arg.ChainEnvID,
 		arg.AfterSeq,
+		arg.FromTime,
+		arg.ToTime,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditTenantEvent
+	for rows.Next() {
+		var i AuditTenantEvent
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.OccurredAt,
+			&i.OccurredAsserted,
+			&i.RecordedAt,
+			&i.ActorID,
+			&i.ActorClass,
+			&i.ActorCredentialID,
+			&i.AuthorityID,
+			&i.ScopeClass,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.ObjectType,
+			&i.ObjectID,
+			&i.Outcome,
+			&i.CorrelationID,
+			&i.SourceIp,
+			&i.UserAgent,
+			&i.Origin,
+			&i.Payload,
+			&i.CommitSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pageTenantAuditEnvNewest = `-- name: PageTenantAuditEnvNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = $1 AND project_id = $2
+    AND env_id = $3 AND seq < $4
+    AND recorded_at >= $5 AND recorded_at <= $6
+ORDER BY seq DESC LIMIT $7
+`
+
+type PageTenantAuditEnvNewestParams struct {
+	ChainOrgID     string
+	ChainProjectID pgtype.Text
+	ChainEnvID     pgtype.Text
+	BeforeSeq      int64
+	FromTime       pgtype.Timestamptz
+	ToTime         pgtype.Timestamptz
+	PageLimit      int32
+}
+
+func (q *Queries) PageTenantAuditEnvNewest(ctx context.Context, arg PageTenantAuditEnvNewestParams) ([]AuditTenantEvent, error) {
+	rows, err := q.db.Query(ctx, pageTenantAuditEnvNewest,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.BeforeSeq,
 		arg.FromTime,
 		arg.ToTime,
 		arg.PageLimit,
@@ -661,6 +801,80 @@ func (q *Queries) PageTenantAuditOrg(ctx context.Context, arg PageTenantAuditOrg
 	return items, nil
 }
 
+const pageTenantAuditOrgNewest = `-- name: PageTenantAuditOrgNewest :many
+
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = $1 AND seq < $2
+    AND recorded_at >= $3 AND recorded_at <= $4
+ORDER BY seq DESC LIMIT $5
+`
+
+type PageTenantAuditOrgNewestParams struct {
+	ChainOrgID string
+	BeforeSeq  int64
+	FromTime   pgtype.Timestamptz
+	ToTime     pgtype.Timestamptz
+	PageLimit  int32
+}
+
+// Newest-first interactive pages: the same predicates as the oldest-first
+// pages with an exclusive upper cursor.
+func (q *Queries) PageTenantAuditOrgNewest(ctx context.Context, arg PageTenantAuditOrgNewestParams) ([]AuditTenantEvent, error) {
+	rows, err := q.db.Query(ctx, pageTenantAuditOrgNewest,
+		arg.ChainOrgID,
+		arg.BeforeSeq,
+		arg.FromTime,
+		arg.ToTime,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditTenantEvent
+	for rows.Next() {
+		var i AuditTenantEvent
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.OccurredAt,
+			&i.OccurredAsserted,
+			&i.RecordedAt,
+			&i.ActorID,
+			&i.ActorClass,
+			&i.ActorCredentialID,
+			&i.AuthorityID,
+			&i.ScopeClass,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.ObjectType,
+			&i.ObjectID,
+			&i.Outcome,
+			&i.CorrelationID,
+			&i.SourceIp,
+			&i.UserAgent,
+			&i.Origin,
+			&i.Payload,
+			&i.CommitSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pageTenantAuditProject = `-- name: PageTenantAuditProject :many
 SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
     actor_id, actor_class, actor_credential_id, authority_id,
@@ -688,6 +902,80 @@ func (q *Queries) PageTenantAuditProject(ctx context.Context, arg PageTenantAudi
 		arg.ChainOrgID,
 		arg.ChainProjectID,
 		arg.AfterSeq,
+		arg.FromTime,
+		arg.ToTime,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AuditTenantEvent
+	for rows.Next() {
+		var i AuditTenantEvent
+		if err := rows.Scan(
+			&i.Seq,
+			&i.ID,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.OccurredAt,
+			&i.OccurredAsserted,
+			&i.RecordedAt,
+			&i.ActorID,
+			&i.ActorClass,
+			&i.ActorCredentialID,
+			&i.AuthorityID,
+			&i.ScopeClass,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.ObjectType,
+			&i.ObjectID,
+			&i.Outcome,
+			&i.CorrelationID,
+			&i.SourceIp,
+			&i.UserAgent,
+			&i.Origin,
+			&i.Payload,
+			&i.CommitSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pageTenantAuditProjectNewest = `-- name: PageTenantAuditProjectNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = $1 AND project_id = $2
+    AND seq < $3
+    AND recorded_at >= $4 AND recorded_at <= $5
+ORDER BY seq DESC LIMIT $6
+`
+
+type PageTenantAuditProjectNewestParams struct {
+	ChainOrgID     string
+	ChainProjectID pgtype.Text
+	BeforeSeq      int64
+	FromTime       pgtype.Timestamptz
+	ToTime         pgtype.Timestamptz
+	PageLimit      int32
+}
+
+func (q *Queries) PageTenantAuditProjectNewest(ctx context.Context, arg PageTenantAuditProjectNewestParams) ([]AuditTenantEvent, error) {
+	rows, err := q.db.Query(ctx, pageTenantAuditProjectNewest,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.BeforeSeq,
 		arg.FromTime,
 		arg.ToTime,
 		arg.PageLimit,

@@ -4229,6 +4229,24 @@ func (e WorkspaceHandoffStepUpPurpose) Valid() bool {
 	}
 }
 
+// Defines values for AuditOrder.
+const (
+	AuditOrderNewest AuditOrder = "newest"
+	AuditOrderOldest AuditOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the AuditOrder enum.
+func (e AuditOrder) Valid() bool {
+	switch e {
+	case AuditOrderNewest:
+		return true
+	case AuditOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditOutcome.
 const (
 	AuditOutcomeDenied       AuditOutcome = "denied"
@@ -4346,6 +4364,24 @@ func (e QueryInstanceAuditParamsOutcomes) Valid() bool {
 	case QueryInstanceAuditParamsOutcomesSuccess:
 		return true
 	case QueryInstanceAuditParamsOutcomesUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryInstanceAuditParamsOrder.
+const (
+	QueryInstanceAuditParamsOrderNewest QueryInstanceAuditParamsOrder = "newest"
+	QueryInstanceAuditParamsOrderOldest QueryInstanceAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryInstanceAuditParamsOrder enum.
+func (e QueryInstanceAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryInstanceAuditParamsOrderNewest:
+		return true
+	case QueryInstanceAuditParamsOrderOldest:
 		return true
 	default:
 		return false
@@ -4505,6 +4541,24 @@ func (e QueryOrgAuditParamsOutcomes) Valid() bool {
 	}
 }
 
+// Defines values for QueryOrgAuditParamsOrder.
+const (
+	QueryOrgAuditParamsOrderNewest QueryOrgAuditParamsOrder = "newest"
+	QueryOrgAuditParamsOrderOldest QueryOrgAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryOrgAuditParamsOrder enum.
+func (e QueryOrgAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryOrgAuditParamsOrderNewest:
+		return true
+	case QueryOrgAuditParamsOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportOrgAuditParamsOutcome.
 const (
 	ExportOrgAuditParamsOutcomeDenied       ExportOrgAuditParamsOutcome = "denied"
@@ -4658,6 +4712,24 @@ func (e QueryProjectAuditParamsOutcomes) Valid() bool {
 	}
 }
 
+// Defines values for QueryProjectAuditParamsOrder.
+const (
+	QueryProjectAuditParamsOrderNewest QueryProjectAuditParamsOrder = "newest"
+	QueryProjectAuditParamsOrderOldest QueryProjectAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryProjectAuditParamsOrder enum.
+func (e QueryProjectAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryProjectAuditParamsOrderNewest:
+		return true
+	case QueryProjectAuditParamsOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportProjectAuditParamsOutcome.
 const (
 	ExportProjectAuditParamsOutcomeDenied       ExportProjectAuditParamsOutcome = "denied"
@@ -4787,6 +4859,24 @@ func (e QueryEnvAuditParamsOutcomes) Valid() bool {
 	case QueryEnvAuditParamsOutcomesSuccess:
 		return true
 	case QueryEnvAuditParamsOutcomesUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryEnvAuditParamsOrder.
+const (
+	QueryEnvAuditParamsOrderNewest QueryEnvAuditParamsOrder = "newest"
+	QueryEnvAuditParamsOrderOldest QueryEnvAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryEnvAuditParamsOrder enum.
+func (e QueryEnvAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryEnvAuditParamsOrderNewest:
+		return true
+	case QueryEnvAuditParamsOrderOldest:
 		return true
 	default:
 		return false
@@ -13860,6 +13950,9 @@ type AuditCorrelationID = string
 // AuditFrom defines model for AuditFrom.
 type AuditFrom = time.Time
 
+// AuditKey defines model for AuditKey.
+type AuditKey = string
+
 // AuditLimit defines model for AuditLimit.
 type AuditLimit = int
 
@@ -13871,6 +13964,9 @@ type AuditObjectType = string
 
 // AuditOperation defines model for AuditOperation.
 type AuditOperation = string
+
+// AuditOrder defines model for AuditOrder.
+type AuditOrder string
 
 // AuditOutcome defines model for AuditOutcome.
 type AuditOutcome string
@@ -14217,6 +14313,18 @@ type QueryInstanceAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryInstanceAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryInstanceAuditParamsOutcome defines parameters for QueryInstanceAudit.
@@ -14224,6 +14332,9 @@ type QueryInstanceAuditParamsOutcome string
 
 // QueryInstanceAuditParamsOutcomes defines parameters for QueryInstanceAudit.
 type QueryInstanceAuditParamsOutcomes string
+
+// QueryInstanceAuditParamsOrder defines parameters for QueryInstanceAudit.
+type QueryInstanceAuditParamsOrder string
 
 // ExportInstanceAuditParams defines parameters for ExportInstanceAudit.
 type ExportInstanceAuditParams struct {
@@ -14267,6 +14378,13 @@ type ExportInstanceAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
@@ -14357,6 +14475,18 @@ type QueryOrgAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryOrgAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryOrgAuditParamsOutcome defines parameters for QueryOrgAudit.
@@ -14364,6 +14494,9 @@ type QueryOrgAuditParamsOutcome string
 
 // QueryOrgAuditParamsOutcomes defines parameters for QueryOrgAudit.
 type QueryOrgAuditParamsOutcomes string
+
+// QueryOrgAuditParamsOrder defines parameters for QueryOrgAudit.
+type QueryOrgAuditParamsOrder string
 
 // ExportOrgAuditParams defines parameters for ExportOrgAudit.
 type ExportOrgAuditParams struct {
@@ -14407,6 +14540,13 @@ type ExportOrgAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
@@ -14517,6 +14657,18 @@ type QueryProjectAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryProjectAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryProjectAuditParamsOutcome defines parameters for QueryProjectAudit.
@@ -14524,6 +14676,9 @@ type QueryProjectAuditParamsOutcome string
 
 // QueryProjectAuditParamsOutcomes defines parameters for QueryProjectAudit.
 type QueryProjectAuditParamsOutcomes string
+
+// QueryProjectAuditParamsOrder defines parameters for QueryProjectAudit.
+type QueryProjectAuditParamsOrder string
 
 // ExportProjectAuditParams defines parameters for ExportProjectAudit.
 type ExportProjectAuditParams struct {
@@ -14567,6 +14722,13 @@ type ExportProjectAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
@@ -14694,6 +14856,18 @@ type QueryEnvAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryEnvAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryEnvAuditParamsOutcome defines parameters for QueryEnvAudit.
@@ -14701,6 +14875,9 @@ type QueryEnvAuditParamsOutcome string
 
 // QueryEnvAuditParamsOutcomes defines parameters for QueryEnvAudit.
 type QueryEnvAuditParamsOutcomes string
+
+// QueryEnvAuditParamsOrder defines parameters for QueryEnvAudit.
+type QueryEnvAuditParamsOrder string
 
 // ExportEnvAuditParams defines parameters for ExportEnvAudit.
 type ExportEnvAuditParams struct {
@@ -14744,6 +14921,13 @@ type ExportEnvAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. A delivery recorded
+	// by an older server carries the name only, so filtering by id does not
+	// find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
@@ -22312,6 +22496,32 @@ func (siw *ServerInterfaceWrapper) QueryInstanceAudit(w http.ResponseWriter, r *
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryInstanceAudit(w, r, params)
 	}))
@@ -22458,6 +22668,19 @@ func (siw *ServerInterfaceWrapper) ExportInstanceAudit(w http.ResponseWriter, r 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}
@@ -24651,6 +24874,32 @@ func (siw *ServerInterfaceWrapper) QueryOrgAudit(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryOrgAudit(w, r, org, params)
 	}))
@@ -24806,6 +25055,19 @@ func (siw *ServerInterfaceWrapper) ExportOrgAudit(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}
@@ -26874,6 +27136,32 @@ func (siw *ServerInterfaceWrapper) QueryProjectAudit(w http.ResponseWriter, r *h
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryProjectAudit(w, r, org, project, params)
 	}))
@@ -27038,6 +27326,19 @@ func (siw *ServerInterfaceWrapper) ExportProjectAudit(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}
@@ -28819,6 +29120,32 @@ func (siw *ServerInterfaceWrapper) QueryEnvAudit(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryEnvAudit(w, r, org, project, environment, params)
 	}))
@@ -28992,6 +29319,19 @@ func (siw *ServerInterfaceWrapper) ExportEnvAudit(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}

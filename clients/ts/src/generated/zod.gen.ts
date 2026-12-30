@@ -6039,6 +6039,24 @@ export const zRevisionLimit = z.int().gte(1).lte(500).default(100);
 export const zAuditActor = z.string().max(64);
 
 /**
+ * Match only events about one configuration key, given by id or by name
+ * (exact): events whose object is the key, events whose payload records
+ * its id, and delivery events that record its name. A delivery recorded
+ * by an older server carries the name only, so filtering by id does not
+ * find it.
+ *
+ */
+export const zAuditKey = z.string().min(1).max(256);
+
+/**
+ * Page order by sequence; `oldest` is the default. With `newest`,
+ * `after_seq` is the cursor of the previous page and the page continues
+ * with older events: keep passing back `next_after_seq` and `upper_seq`.
+ *
+ */
+export const zAuditOrder = z.enum(['oldest', 'newest']).default('oldest');
+
+/**
  * Match only events whose acting principal's display name (or username)
  * matches this pattern. Supports `*` wildcards (e.g. `alice*`, `*bot`).
  * Names are resolved only for principals that already appear in the trail
@@ -9394,7 +9412,9 @@ export const zQueryOrgAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9431,6 +9451,7 @@ export const zExportOrgAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9471,7 +9492,9 @@ export const zQueryProjectAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9509,6 +9532,7 @@ export const zExportProjectAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9550,7 +9574,9 @@ export const zQueryEnvAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9589,6 +9615,7 @@ export const zExportEnvAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9624,7 +9651,9 @@ export const zQueryInstanceAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9657,6 +9686,7 @@ export const zExportInstanceAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
