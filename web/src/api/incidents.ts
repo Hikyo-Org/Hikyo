@@ -56,7 +56,7 @@ export class IncidentListTooLong extends Error {
 /** Thrown when the open incidents exceed the page cap: a half list is never shown as the whole. */
 export class OpenIncidentsTooLong extends Error {
   constructor() {
-    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some to list them all.`);
+    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some, or page through GET /api/v1/incidents with its after parameter.`);
   }
 }
 

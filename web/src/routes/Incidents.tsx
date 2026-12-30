@@ -108,7 +108,7 @@ function OpenIncidents({ org, onSelect }: { org: string; onSelect: (id: string) 
     <Panel id="incident-list" title="Open incidents">
       {list.isPending ? <p role="status">Loading open incidents…</p> : null}
       {list.isError ? <Alert>{incidentFailureText(list.error)}</Alert> : null}
-      {list.data === undefined ? null : list.data === null || list.data.length === 0
+      {list.data === undefined || list.isError ? null : list.data === null || list.data.length === 0
         ? <p role="status">No open incident in this organisation that you may work.</p>
         : <IncidentLinks incidents={list.data} onSelect={onSelect} />}
       {!instanceAsked ? (
@@ -120,7 +120,7 @@ function OpenIncidents({ org, onSelect }: { org: string; onSelect: (id: string) 
           <h3>Instance-wide</h3>
           {instance.isPending ? <p role="status">Loading instance-wide incidents…</p> : null}
           {instance.isError ? <Alert>{incidentFailureText(instance.error)}</Alert> : null}
-          {instance.data === undefined ? null : instance.data === null || instance.data.length === 0
+          {instance.data === undefined || instance.isError ? null : instance.data === null || instance.data.length === 0
             ? <p role="status">No instance-wide incident that you may work.</p>
             : <IncidentLinks incidents={instance.data} onSelect={onSelect} />}
         </>

@@ -264,6 +264,14 @@ func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, dis
 	s.RetryAfter = now.Add(delay)
 }
 
+// dropWithdrawnRetry forgets a failure whose target the catalog no longer
+// offers: its cause and count do not describe what is being waited for.
+func (s *Status) dropWithdrawnRetry(catalog Catalog) {
+	if s.RetryTarget != nil && !slices.ContainsFunc(catalog.Targets, func(t Target) bool { return !t.Withdrawn && t.Identity == *s.RetryTarget }) {
+		s.clearRetry()
+	}
+}
+
 func (s *Status) clearRetry() {
 	s.RetryTarget, s.RetryAttempts, s.RetryAfter, s.RetryDisruptive, s.RetryCause = nil, 0, time.Time{}, 0, ""
 }
@@ -619,11 +627,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			return e.Store.Save(state)
 		}
 		if decision.Target == nil {
-			// A failure belongs to its target: once that is no longer offered,
-			// its cause and count do not describe what is being waited for.
-			if state.RetryTarget != nil && !slices.ContainsFunc(catalog.Targets, func(t Target) bool { return !t.Withdrawn && t.Identity == *state.RetryTarget }) {
-				state.clearRetry()
-			}
+			state.dropWithdrawnRetry(catalog)
 			return saveFailure("blocked", decision.Blocked, nil)
 		}
 		target := *decision.Target
@@ -707,6 +711,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 		// the staged artifact is applied only if it is still the one to install.
 		if newDecision.Target == nil || newDecision.Target.Identity != target.Identity || newDecision.Target.Image != target.Image || newDecision.Target.RuntimeImageSHA256 != target.RuntimeImageSHA256 {
 			state.Selected = nil
+			state.dropWithdrawnRetry(current)
 			// A window closing or a rollout slot is a wait, not a withdrawal.
 			if newDecision.Target == nil && slices.Contains([]string{"maintenance_window", "staged_rollout"}, newDecision.Blocked) {
 				return saveFailure("blocked", newDecision.Blocked, nil)

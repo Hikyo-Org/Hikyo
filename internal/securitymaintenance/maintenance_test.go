@@ -1930,3 +1930,40 @@ func testPendingFailure(t *testing.T, withdraw bool) {
 		t.Fatal("a check applied")
 	}
 }
+
+// The catalog can withdraw the target between selection and the apply.
+func TestSecurityWithdrawalBeforeApplyDropsThePendingFailure(t *testing.T) {
+	e, _, d := fixtureEngine(t)
+	now := time.Date(2026, 11, 1, 1, 29, 0, 0, time.UTC)
+	e.Now = func() time.Time { return now }
+	f := e.Feed.(*fixtureFeed)
+	f.catalog.IssuedAt, f.catalog.ExpiresAt = now.Add(-time.Hour), now.Add(48*time.Hour)
+	enrollFixture(t, e)
+	first, err := e.RunOnce(t.Context(), false)
+	if err != nil || first.Selected == nil {
+		t.Fatalf("no target selected: %+v %v", first, err)
+	}
+	first.noteFailure(first.Selected.Identity, now, false, errors.New("pull failed"))
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(first) }); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(retryCap)
+	f.calls = 0
+	f.change = func(call int, c *Catalog) {
+		if call == 2 {
+			c.Sequence++
+			for i := range c.Targets {
+				if c.Targets[i].Identity == first.Selected.Identity {
+					c.Targets[i].Withdrawn = true
+				}
+			}
+		}
+	}
+	state, err := e.RunOnce(t.Context(), true)
+	if err != nil && !errors.Is(err, ErrProtectionGap) {
+		t.Fatal(err)
+	}
+	if state.Reason != "target_withdrawn_or_changed" || state.RetryTarget != nil || d.applies() != 0 {
+		t.Fatalf("reason=%s retry=%v applies=%d", state.Reason, state.RetryTarget, d.applies())
+	}
+}

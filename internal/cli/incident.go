@@ -385,7 +385,7 @@ func incidentList(ctx context.Context, client *Client, org string) (apigen.Incid
 		}
 		query.Set("after", *out.NextAfter)
 	}
-	return all, failf(ExitRefused, "more than %d open incidents; close some first", len(all.Items))
+	return all, failf(ExitRefused, "more than %d open incidents; close some, or page through GET /api/v1/incidents with its after parameter", len(all.Items))
 }
 
 func incidentListTable(list apigen.IncidentList) Table {
