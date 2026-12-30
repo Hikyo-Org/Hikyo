@@ -76,7 +76,7 @@ func runtimeRecoveryOperation(id string) bool {
 		"startCLIReauth", "showCLIReauthTransaction", "approveCLIReauth", "redeemCLIReauth",
 		"startCLILogin", "showCLILoginTransaction", "approveCLILogin", "redeemCLILogin", "startCLIDevice", "pollCLIDevice",
 		"beginRecovery", "regenerateRecoveryCodes", "getMyProfile", "listMyOrgs", "listOrgs", "listMySessions", "revokeMySession",
-		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "testInstanceConfigMail",
+		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "cancelInstanceConfigApply", "testInstanceConfigMail",
 		"listRemotes", "showRemote", "startWorkspaceHandoff", "approveWorkspaceHandoff", "redeemWorkspaceHandoff", "showWorkspaceHandoff":
 		return true
 	default:
@@ -88,7 +88,7 @@ func runtimeRepairHierarchyOperation(id string) bool {
 	switch id {
 	case "getOrg", "listProjects", "getProject", "listEnvironments", "getEnvironment",
 		"listKeys", "getKey", "listKeyGroups", "getKeyGroup", "listFolders", "getFolder",
-		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "publishPendingChanges",
+		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "discardPendingDrafts", "publishPendingChanges",
 		"listRevisions", "getRevision", "rollbackRevision", "diffRevisions", "revealRevisionDiff",
 		"getEnvironmentSignals", "getRevealWindow", "watchProjectEvents", "revealValue", "revealValues", "listValueOccurrences":
 		return true

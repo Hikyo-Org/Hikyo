@@ -70,7 +70,7 @@ func TestUpdateMessagesExplainOutcome(t *testing.T) {
 				"  Installed  1.0.0\n" +
 				"  Latest     1.0.1\n" +
 				"  Channel    stable\n" +
-				"  Release    https://example.com/hikyo/v1.0.1\n",
+				"  Notes      https://example.com/hikyo/v1.0.1\n",
 		},
 	}
 	for _, test := range tests {

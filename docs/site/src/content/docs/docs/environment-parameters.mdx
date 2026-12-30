@@ -83,11 +83,12 @@ After substitution, Hikyo validates the complete value against the config key's
 schema captured at publication. A schema failure or render-size overflow refuses
 the whole fetch/export, with no partial output. This means a published template
 can be structurally valid while a particular caller's input produces a value the
-schema refuses. The owner draft advisory reports `validation_deferred: true` for
-these templates; `valid: true` then means the reference syntax, declared names
+schema refuses. The drafts list reports `validation_deferred: true` for the
+owner's templates; `valid: true` then means the reference syntax, declared names
 and presence rules pass, not that every caller input satisfies the config schema.
 Escaped-only values are schema-validated before publication because their result
-is known. One synthetic input cannot prove validity for all allowed inputs.
+is known. The answer to a save does neither: it leaves any config value holding
+`${` unjudged. One synthetic input cannot prove validity for all allowed inputs.
 Errors identify the parameter or config key.
 
 Secret export still requires `--reveal`, the separate reveal capability and the

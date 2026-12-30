@@ -219,33 +219,9 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 				return err
 			}
 		}
-		// A grant that makes machine plaintext reachable (reveal on a machine
-		// principal) consumes the grantor's reauthentication window over the
-		// environments it reaches. For an environment-scoped grant that is
-		// exactly the addressed environment, so the inline TOTP ceremony can
-		// open it here; a wider scope is answered by the server's refusal,
-		// which names the environments to reauthenticate over.
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path, body, &res) }
-		var err error
-		env, envErr := resolved.Optional(DimEnv)
-		if envErr != nil {
-			return envErr
-		}
-		if env != "" && !instanceScope && capability == "reveal" {
-			base, perr := projectBase(resolved)
-			if perr != nil {
-				return perr
-			}
-			// Only the widening refusal opens a ceremony; any other refusal,
-			// such as a missing grant, is the server's answer. No browser
-			// handoff for a widening: a 0-window environment's grant is made
-			// in the browser's Machine access page, which runs the
-			// mint-purpose passkey ceremony itself.
-			err = withWideningCeremony(ctx, client, st, ios, artifact, base, disclosure{purpose: "grant", authorized: true}, attempt)
-		} else {
-			err = attempt()
-		}
-		if err != nil {
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the capability on the browser's Members page", attempt); err != nil {
 			return err
 		}
 		row, err := grantResultRow(res)
@@ -268,7 +244,10 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 		body := apigen.ApplyTemplateRequest{
 			Principal: principal, Template: templateWire(template),
 		}
-		if err := client.Do(ctx, http.MethodPost, scope.path+"/template", body, &res); err != nil {
+		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path+"/template", body, &res) }
+		// The browser applies no template with a ceremony, only single capabilities.
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the template's capabilities one at a time on the browser's Members page, which is not all or nothing", attempt); err != nil {
 			return err
 		}
 		rows := make([][]string, 0, len(res.Items))
@@ -712,11 +691,17 @@ func renderGrantScope(s apigen.GrantScope) string {
 
 // renderOrigins is the origin chip row: the kind, with the subject for a
 // manual grant so "who granted this" is answerable without a second lookup.
-func renderOrigins(origins []apigen.GrantOrigin) string {
+// names holds only principals the same listing already names.
+func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) string {
 	chips := make([]string, 0, len(origins))
 	for _, o := range origins {
 		if o.Kind == "manual" {
-			chips = append(chips, "manual("+o.Subject+")")
+			chip := o.Subject
+			// Quoted: a display name may hold ")" and ",", which would read as more origins.
+			if name := names[o.Subject]; name != nil && cleanName(*name) != "" {
+				chip += " " + strconv.Quote(cleanName(*name))
+			}
+			chips = append(chips, "manual("+chip+")")
 			continue
 		}
 		chips = append(chips, string(o.Kind))
@@ -726,9 +711,13 @@ func renderOrigins(origins []apigen.GrantOrigin) string {
 
 func grantTable(list apigen.GrantList) Table {
 	rows := make([][]string, 0, len(list.Items))
+	names := make(map[string]*string, len(list.Items))
+	for _, g := range list.Items {
+		names[g.PrincipalId] = g.PrincipalName
+	}
 	for _, g := range list.Items {
 		rows = append(rows, []string{
-			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins),
+			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins, names),
 		})
 	}
 	return Table{Columns: grantColumns, Rows: rows, JSON: list}
@@ -784,4 +773,23 @@ func settingsTable(s apigen.EnvironmentSettings) Table {
 		Rows:    [][]string{{strconv.FormatBool(s.Protected), window}},
 		JSON:    s,
 	}
+}
+
+// grantWithCeremony sends a grant. One that makes plaintext newly reachable to
+// a machine principal is refused until the grantor has reauthenticated over
+// each environment it reaches. The server names them one at a time and writes
+// nothing until all are covered, one added meanwhile included, so this opens a
+// window per named environment and sends the same grant again. Only that
+// refusal opens a ceremony; any other is the server's answer. No browser
+// handoff: an environment the CLI cannot open a window on is granted in the
+// browser, which runs the mint-purpose passkey ceremony itself.
+func grantWithCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
+	resolved Resolved, instanceScope bool, page string, attempt func() error) error {
+	// A machine grant has a project; anything wider is refused outright.
+	base, err := projectBase(resolved)
+	if instanceScope || err != nil {
+		return attempt()
+	}
+	return withWideningCeremony(ctx, client, st, ios, artifact, base,
+		disclosure{purpose: "grant", authorized: true, browser: page}, attempt)
 }

@@ -38,16 +38,19 @@ const TONES: Record<Tone, { className: string; role: AriaRole; glyph: GlyphName 
 export function Alert({
   tone = 'danger',
   action,
+  quiet = false,
   children,
 }: {
   tone?: Tone;
   /** One action that answers the message (retry, replace); sits at the end of the row, drops under it when narrow. */
   action?: ReactNode;
+  /** No live-region role: the message was announced before and is only shown again. */
+  quiet?: boolean;
   children: ReactNode;
 }) {
   const { className, role, glyph } = TONES[tone];
   return (
-    <div className={className} role={role}>
+    <div className={className} role={quiet ? undefined : role}>
       <Glyph name={glyph} className="alert__glyph" />
       <span className="alert__text">{children}</span>
       {action !== undefined ? <span className="alert__action">{action}</span> : null}

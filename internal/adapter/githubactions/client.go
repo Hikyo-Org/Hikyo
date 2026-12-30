@@ -282,11 +282,11 @@ func validateCredential(token string) error {
 	case strings.HasPrefix(token, "github_pat_"):
 		return nil
 	case strings.HasPrefix(token, "ghp_"):
-		return errors.New("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
+		return adapter.InputError("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
 	case token == "":
-		return errors.New("github-actions: a fine-grained PAT is required")
+		return adapter.InputError("github-actions: a fine-grained PAT is required")
 	default:
-		return errors.New("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
+		return adapter.InputError("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
 	}
 }
 
@@ -397,7 +397,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 	c.captureCredentialExpiry(resp.Header)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return resp.StatusCode, errors.New("github-actions: provider response could not be read")
+		return resp.StatusCode, fmt.Errorf("github-actions: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return resp.StatusCode, errors.New("github-actions: provider response exceeded 1 MiB")
@@ -630,3 +630,6 @@ func IsStatus(err error, status int) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status == status
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

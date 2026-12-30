@@ -90,6 +90,8 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 	// ---- DEFAULT-EXPENSIVE (charged budgetDefault at the owning service method) ----
 	add(budgetClassDefaultExpensive, "crypto rewrap proportional to every stored/historical row",
 		authz.OpReencryptProject, authz.OpReencryptInstance)
+	add(budgetClassDefaultExpensive, "draft discard authorizes each of up to 100 ids on its own key (charged after the first)",
+		authz.OpValueDiscard)
 	add(budgetClassDefaultExpensive, "bulk value fan-out across environments/keys",
 		authz.OpValueImport,
 		authz.OpValueCopySource, authz.OpValueCopyDestination, authz.OpValueCopyDestinationConfig)
@@ -171,7 +173,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpDefinitionsSettingsGet, authz.OpDefinitionsSettingsSet,
 		// values (non-export, non-copy, non-import, non-publish): single-cell reads/writes
 		authz.OpValueRead, authz.OpValueList, authz.OpValueSet, authz.OpValueClear,
-		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpRevealWindowRead,
+		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpRevealWindowRead, authz.OpRevealWindowReadReveal, authz.OpRevealWindowReadHistory,
 		// personal values: the caller's own names, one own cell, or one key's holder metadata
 		authz.OpPersonalValueList, authz.OpPersonalValueDelete, authz.OpPersonalValueMembers, authz.OpPersonalValueDeleteMember,
 		// personal counts: one environment's per-key counts; offboarding report: one person's retained audit trail in one project

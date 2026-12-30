@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
+import type { QueryClient } from '@tanstack/react-query';
 import { act } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
+import { makeQueryClient } from '../app/queryClient.ts';
 import { CLILogin } from './CLILogin.tsx';
 
 const auth = vi.hoisted(() => ({ revision: 0, anonymous: false, epoch: 'browser-one', endSession: vi.fn() }));
@@ -51,8 +53,8 @@ function screen(query: string) {
     </MemoryRouter>
   );
 }
-async function mount(query: string) {
-  const view = await renderForm(screen(query));
+async function mount(query: string, client?: QueryClient) {
+  const view = await renderForm(screen(query), client === undefined ? {} : { client });
   cleanups.push(view.unmount);
   await settleTask();
   return view;
@@ -140,6 +142,60 @@ it('retains the held session and retry when recovery sign-out fails', async () =
   expect(container.querySelector('[data-return-to]')).toBeNull();
   expect(container.textContent).toContain('Sign-out failed');
   expect(retry.disabled).toBe(false);
+});
+
+it('names a throttled approval as a rate limit and lets it be retried', async () => {
+  let approvals = 0;
+  const displayed = transaction();
+  fetcher.mockImplementation(async (input) => {
+    if (!(input instanceof Request)) throw new Error('expected a request');
+    if (input.method === 'GET') return response(displayed);
+    approvals += 1;
+    return new Response(JSON.stringify({ error: { code: 'too_many_requests', message: 'too many requests' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '23' },
+    });
+  });
+  const { container } = await mount(`state=${state}`);
+  await act(async () => approve(container).click());
+  await settleTask();
+  expect(container.textContent).toContain('Too many requests. Wait 23 s, then try again.');
+  expect(container.textContent).not.toContain('may have expired');
+  expect(approve(container).disabled).toBe(false);
+  await act(async () => approve(container).click());
+  await settleTask();
+  expect(approvals).toBe(2);
+});
+
+it('names the rate limit while the app query client is still retrying the page load', async () => {
+  fetcher.mockImplementation(async () =>
+    new Response(JSON.stringify({ error: { code: 'too_many_requests', message: 'too many requests' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '23' },
+    }),
+  );
+  const { container } = await mount(`state=${state}`, makeQueryClient());
+  expect(container.textContent).toContain('Too many requests. Retrying automatically in 23 s.');
+  expect(container.textContent).not.toContain('Loading');
+});
+
+it('keeps the consent page when a later read of the request is throttled', async () => {
+  let throttled = false;
+  const displayed = transaction();
+  fetcher.mockImplementation(async () =>
+    throttled
+      ? new Response(JSON.stringify({ error: { code: 'too_many_requests', message: 'too many requests' } }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      : response(displayed),
+  );
+  const { container, client } = await mount(`state=${state}`);
+  throttled = true;
+  await act(async () => client.refetchQueries({ queryKey: ['cli-login'] }));
+  await settleTask();
+  expect(container.textContent).not.toContain('may have expired');
+  expect(approve(container).disabled).toBe(false);
 });
 
 it.each([

@@ -106,6 +106,7 @@ func TestWorkloadRevealHistoryWireSurfaceStaysPinBound(t *testing.T) {
 		// Generic file destinations (#164): the bound client's value-free report.
 		"reportFileTarget":      "value-free file-target report, report-delivery-status required",
 		"publishPendingChanges": "not reachable with workload read",
+		"discardPendingDrafts":  "value-free draft removal, needs edit",
 		"getRevision":           "non-value-bearing revision metadata",
 		// Dynamic secrets (#147): a workload mints and manages its OWN leased
 		// credential. Mint discloses a freshly created credential once (never a

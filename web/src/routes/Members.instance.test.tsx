@@ -9,7 +9,7 @@ import { renderForm } from '../testkit/renderForm.tsx';
 import { Members } from './Members.tsx';
 
 type GrantsQuery = {
-  data: { items: Grant[]; count: number } | undefined;
+  data: { items: Grant[]; count: number; can_reset_credential?: boolean } | undefined;
   error: unknown;
   isError: boolean;
   isPending: boolean;
@@ -266,4 +266,23 @@ it('edits and revokes an instance permission from its access card without migrat
     expect(mocks.revoke).toHaveBeenCalledWith({ grant: instanceGrant }, expect.objectContaining({ onSuccess: expect.any(Function) }));
     expect(view.container.querySelector('dialog')).toBeNull();
   } finally { await view.unmount(); }
+});
+
+it.each([
+  { held: true, offered: true },
+  { held: false, offered: false },
+  { held: undefined, offered: true },
+])('offers Reset credential only when the listing says it is held: $held', async ({ held, offered }) => {
+  mocks.instanceGrants = {
+    ...idle(),
+    isSuccess: true,
+    data: { items: [instanceGrant], count: 1, ...(held === undefined ? {} : { can_reset_credential: held }) },
+  };
+  const view = await renderInstanceMembers();
+  try {
+    const labels = [...view.container.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'));
+    expect(labels.some((label) => label?.startsWith('Reset credential for'))).toBe(offered);
+  } finally {
+    await view.unmount();
+  }
 });

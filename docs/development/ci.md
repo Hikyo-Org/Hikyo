@@ -23,17 +23,16 @@ for activation, promotion and operator commands.
 
 | What you need | Actions workflow | What it does |
 | --- | --- | --- |
-| Check each pushed commit | `ci-feedback` | Selected formatting, compilation, lint, package tests, workflow and docs checks on the exact PR head. Four-minute runner deadline includes setup; queue time is separate. It has no author or label condition: for a fork, GitHub's fork-run approval decides whether the run starts, and gate-dev and gate-queue recheck the vouch live from main. They treat a run in which every job was skipped as no evidence, so admission stays pending and never falls back to an older success. A Go, `go.mod`/`go.sum`, or `internal/store/` change also runs the source-only static invariants (`scripts/ci/static-invariants.sh`) on the `tooling` runner, in parallel with the application lane: `internal/boundary` and the numbered `internal/isolation` invariants (`TestInvariant` and a number, including the invariant 12 cache registry) with `TestCacheDeclarationFindings` and `TestPackageScopeNames`; unnumbered ones such as `TestInvariantAuditCompleteness` stay in the full runs. They need no database. The same step runs `TestVetDriverChangedPackages`, the driver-handle and fence analyzers over only the packages the push changed in the default build context (more than 25 changed packages skips it with a notice). The whole-module `TestVetDriverRepo` across all four contexts, the CI policy suite and the isolation shards stay in the advisory and full runs: that vet pass does not fit the runner deadline. The test binaries are built from the compact feedback cache. The `tooling` entry of the dev family seeded by `cache-seed-feedback-backend` holds their compiled dependencies, so the build restores them instead of compiling cold; without a current dev seed the build compiles cold (about 115 s) and the tooling job can approach its deadline. A base retarget runs the same lanes through `ci-feedback-retarget.yml`, whose runs are also named `ci-feedback`. The supply-chain fixtures job is the one dated exception below. A change to `api/openapi.yaml` or anything under `clients/ts/` also regenerates the TypeScript client on the `frontend` runner (`scripts/ci/check-client-generated.sh`) and fails when `clients/ts/src/generated` differs, so a stale client is reported before the slower `client` job in `ci.yml`; typecheck, the round-trip tests and the skew check stay there. |
+| Check each pushed commit | `ci-feedback` | Selected formatting, compilation, lint, package tests, workflow and docs checks on the exact PR head. Four-minute runner deadline includes setup; queue time is separate. It has no author or label condition: for a fork, GitHub's fork-run approval decides whether the run starts, and gate-dev and gate-queue recheck the vouch live from main. They treat a run in which every job was skipped as no evidence, so admission stays pending and never falls back to an older success. A Go, `go.mod`/`go.sum`, or `internal/store/` change also runs the source-only static invariants (`scripts/ci/static-invariants.sh`) on the `tooling` runner, in parallel with the application lane: `internal/boundary` and the numbered `internal/isolation` invariants (`TestInvariant` and a number, including the invariant 12 cache registry) with `TestCacheDeclarationFindings` and `TestPackageScopeNames`; unnumbered ones such as `TestInvariantAuditCompleteness` stay in the full runs. They need no database. The same step runs `TestVetDriverChangedPackages`, the driver-handle and fence analyzers over only the packages the push changed in the default build context (more than 25 changed packages skips it with a notice). The whole-module `TestVetDriverRepo` across all four contexts, the CI policy suite and the isolation shards stay in the advisory and full runs: that vet pass does not fit the runner deadline. The test binaries are built from the compact feedback cache. The `tooling` entry of the dev family seeded by `cache-seed-feedback-backend` holds their compiled dependencies, so the build restores them instead of compiling cold; without a current dev seed the build compiles cold (about 115 s) and the tooling job can approach its deadline. A base retarget runs the same lanes through `ci-feedback-retarget.yml`, whose runs are also named `ci-feedback`. The supply-chain fixtures job is the one dated exception below. A change to `api/openapi.yaml` or anything under `clients/ts/` also regenerates the TypeScript client on the `frontend` runner (`scripts/ci/check-client-generated.sh`) and fails when `clients/ts/src/generated` differs, so a stale client is reported before the slower `client` job in `ci.yml`; typecheck, the round-trip tests and the skew check stay there. A PR whose merge changes a `go.mod` line of sqlc, its parser modules, oapi-codegen, `kin-openapi`, `jinzhu/inflection` or `golang.org/x/tools` also regenerates the sqlc and OpenAPI code in the `go` lane, after fast feedback and outside its deadline (8 minutes), and fails on stale output. It selects on the merge but generates on the PR head, so a query added to the base after the PR branched is not regenerated; a change to `sqlc.yaml`, queries or the OpenAPI document alone does not select it. |
 | Rerun feedback after a base retarget | `ci-feedback` (file `ci-feedback-retarget.yml`) | Starts on `edited` only, never on opened, synchronize or reopened, so its suites are never the oldest on a head. The job runs for a genuine base retarget and is skipped for every title or body edit, and each skipped run still starts a `requested` callback in `gate-queue` and `gate-dev` (priced in the hourly model; the `completed` callback of a skipped run is dropped by both). Label events start no feedback run: the gates recheck the vouch live, and `gate-dev-unvouched` (next rows) reassesses a dev PR at once when its label is removed. Adding the label to a same-repository PR whose author is not in `VOUCHED.td` takes effect at the next gate pass (`gate-queue` every 15 minutes, `gate-dev` hourly), or at once with `gh workflow run ci-queue-gate.yml -f pr_number=N` for a main PR or `gh workflow run ci-dev-gate.yml -f pr_number=N` for a dev PR. It calls `ci-feedback.yml`. It shares the name `ci-feedback` because the gates select callbacks by name; they tell the two files apart by path. |
 | Route the advisory checks by changed path | `ci-advisory` | `opened`, `synchronize` and `reopened`, with no author condition. One `route` job (about 10 s) checks out main's `scripts/ci`, reads the PR's changed-file list through `scripts/ci/advisory.py` against `scripts/ci/advisory-paths.json`, and outputs the lanes to call; a missing or incomplete list runs them all. Each advisory suite is a `workflow_call` of the router, so none is a required context. The rules are a trusted copy from main: a PR cannot narrow its own advisories. |
 | Merge routine dependency bumps | `ci-routine-bot` | After a successful `gate-dev` run on main, only with `CI_ROUTINE_BOTS=true`, in the `nightly-release` environment. Merges one Dependabot Go minor-or-patch head whose `ci-dev-required` is green, whose commit is authored by the bot and committed by `web-flow` with a valid GitHub signature, and whose `go.mod`/`go.sum` diff bumps only same-major versions of non-sensitive modules; `go.sum` lines may name only modules the `go.mod` diff bumped. It refuses a PR with a `hold` label or a reviewer whose latest decisive review requests changes, and rechecks both just before the merge. Candidate detection runs in a job without the environment and with read-only `actions` and `pull-requests`; only the merge job enters `nightly-release`, builds main's publisher (bounded by a step timeout) and mints the App token, so the token exists only once a candidate does. A `gate-dev` success that finds no candidate, or whose merge job fails, is not retried: rerun that `gate-dev` run. |
 | Reassess a dev PR after its vouch is removed | `gate-dev-unvouched` (file `ci-dev-unvouched.yml`) | `pull_request_target` `unlabeled` on a PR that targets dev, only for the label `vouched`. Holds `actions: write` and nothing else, checks nothing out and dispatches `ci-dev-gate.yml` for that PR number through its existing `pr_number` input, from the default branch, with one `POST` to the dispatches endpoint (1 request), so `ci-dev-required` is evaluated against the live vouch without waiting for the next sweep. A main PR has no such dispatch: `gate-queue` reassesses it on its next event, or by hand with `gh workflow run ci-queue-gate.yml -f pr_number=<n>`. Priced in the hourly model. A `pull_request_target` run reads this file from the PR's base branch, so dev needs it through a backmerge. If a run is missed, the hourly :19 `gate-dev` sweep reassesses the PR, or `gh workflow run ci-dev-gate.yml -f pr_number=<n>` does at once. |
 | Refresh the bounded feedback compiler caches | `cache-seed-feedback-backend` | A push to main that changes `go.mod`, `go.sum` or `scripts/ci/go-tool-modules.txt` also dispatches it (`cache-seed-feedback-modules`, `actions: write` only, no checkout), so a toolchain or module bump does not leave fast feedback cold until the daily run. Compiles the feedback lanes' Go exports without DWARF into fresh dedicated directories, checks each entry's size and file count against the existing bound, and publishes version-2 entries: three per family, each under the existing 1,610,612,736 byte and 12,000 file bound: `application` (`internal/app`) and `cli` (`internal/cli`), both restored by the go lane, and `tooling` (`scripts/ci`, `internal/boundary`, `internal/isolation`, `internal/lint` and the pinned `actionlint`), restored by the tooling lane. The whole graph is about 1.6 GB, so no single entry can hold it. Two trust families, named in every key: `main` (daily or manual, from main; the key ends in `<commit>-<UTC day>` so a day on which main did not move still saves, which keeps the seed recently accessed) is read only by feedback runs on PRs that do not target dev; `dev` (a push to dev, at most one seed per UTC day, or a manual run on dev) is read only by runs on PRs that target dev. The reader picks its family from the PR's base branch and its entry from the lane's Go scope, and neither restore prefix matches the other family. Seeds publish only from those two refs, from the immutable pushed commit with a read-only token; pull requests, including their edited workflows' own runs, never publish. What separates the families is GitHub's ref scoping: a PR reads entries saved on its base branch and on the default branch, nothing else, and only trusted refs can write. The family string in the key and prefix keeps the prefixes honest and covers prefix fallbacks, but it is not the boundary: GitHub's `==` on strings ignores case, so a base branch named `DEV` takes the `dev` family string, finds no dev-saved entries in its own ref scope, and builds cold. Go does not re-hash a restored object: it looks up an action ID and checks that the output exists with the right size (only `GODEBUG=gocacheverify=1` re-hashes), so the guarantee is that only trusted refs can write, not content verification. After a successful seed a separate `prune` job (`actions: write` only, no checkout, no repository code, same trusted guard) deletes the superseded entries of the same ref, family and entry by exact key prefix and cache id, keeping the entry just saved and the newest one, and treating a 404 as done; the compiling job keeps a read-only token. Steady-state footprint (compressed): the 2026-11-25 measurement is two main `go-feedback-v2` entries of 306 MB each (a 0.20 ratio on the roughly 1.54 GB they hold); applied to the measured raw sizes this is an estimated 0.69 GB for the main family and 0.76 GB for the dev family, about 1.45 GB for both, replacing the old 0.3 to 0.6 GB single entry. Within one runner image (ABI) each family holds one set once its prune has run; a set exists twice only between a save and its prune. After a runner image change that no longer holds: the seed prune's prefix contains the ABI, so it never sees the old image's set (about 0.7 GB per family), and the hourly prune does not list `go-feedback-v2`. The old set stays until a headroom run needs room (it is then the first thing deleted, as an older feedback entry), until GitHub evicts it by least recent access, or until it expires; the 1.45 GB estimate below does not count it. Repository usage was measured at 10.59 GB over 37 entries, already above the 10 GB budget before this change; the repository's limit setting is not readable with the workflow token (HTTP 402), so 10 GB is the documented default, not a measurement. The two old unfamilied `go-feedback-v2-<os>-<arch>-<abi>-<hash>-<sha>` entries (612 MB) match neither family's prune prefix and expire or are evicted on their own; deleting them after the first main seed frees that space. Until the backmerge, dev's old reader prefix also matches the new main-family entries (it names no family), so dev PRs restore a main entry; after it, dev PRs build cold until the first dev push seeds. The go lane restores two entries (`application` and `cli`, about 2.4 GB and 18,500 files expanded): read their hosted restore times from the first warm run (`gh run view <run> --json jobs`, the two restore steps) and the tooling lane's from its own, instead of the 4 to 5 s of the old single 321 MB entry. The seed workflow runs from the pushed ref, so a change to it reaches dev through a backmerge before dev pushes seed. Dispatch it manually (`--ref main`, `--ref dev`) after the workflow changes or a `go.mod`/`go.sum` change lands. |
-| Refresh the production-fixture compiler cache | `cache-seed-feedback` | Daily or manual, trusted main only. Publishes the version-1 CLI/CI seed with default compiler flags. Only `source-artifact-security` in the full suite reads it; feedback no longer does. |
 | Refresh the shared race compiler cache | `cache-seed-race` | Daily or manual, trusted main only. Compiles every race-instrumented package and test dependency without running tests, then publishes the single cache that all merge-group race shards and the reliability race suite restore. It is also the daily second writer of `go-mod-v2` (restore, `scripts/ci/populate-go-module-cache.sh` on a miss, save from trusted main only; `ci.yml` runs the same script, so the two writers save the same contents), so an evicted module cache refills within a day instead of at the next Sunday `ci-main` run. Run it manually after a `go.mod`/`go.sum` change lands. |
 | Refresh the lint driver compiler cache | `cache-seed-lint` | Daily or manual, trusted main only. Prepares the lint matrix compiler cache and runs the `internal/lint` tests in a fresh cache, then publishes one entry per ISO week that `test_core_serial` and `ci-advisory-invariants` restore by prefix. Its key follows `go.mod`, `go.sum`, the tool modules, the runner toolchain and the week, so a seed is at most a week stale. Expect up to two seeds during a weekly rotation, plus one per module change; superseded seeds go idle and age out after seven days. Run it manually after a dependency or toolchain change on main. |
 | Refresh the pinned tool downloads | `cache-seed-tools` | Daily or manual, trusted main only. Downloads each checksum-pinned release file (ShellCheck, kind, Cosign, Node, Helm, the Calico manifest) with bounded backoff and publishes one entry per `scripts/ci/pinned-tools/<name>.pin`. `lint`, `supply-chain-checks`, `k8s-e2e`, reliability and `ci-feedback` restore it so a GitHub release outage does not fail them. Dispatch it manually after a pin file changes. |
-| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families, idle pull-request entries, and pull-request copies of an entry main holds, so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
+| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool seed; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families, idle pull-request entries, and pull-request copies of an entry main holds, so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
 | Refresh the dev feedback seed | `cache-refresh-dev-seed` | Daily (cron 03:44 UTC, which in practice runs hours later, see the budget section) or manual, trusted main only, `actions: write` and nothing else, no checkout: runs `gh workflow run ci-feedback-backend-cache.yml --ref dev`. Schedules run on the default branch only, so dev has no cron; without this the dev seed is last used on the Friday before a quiet weekend and is the first entry the Monday lint driver rollover evicts. The dispatched run is a dev run in every respect (it checks out dev, the key carries the dev family and the UTC day, only the dev ref can save it), so the trust families stay apart. A run takes about 3.6 minutes when it compiles (measured on the main seed) and 0.2 when the day already has a seed. |
 | Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Two jobs on the exact PR head: `internal/boundary` with `scripts/ci`, and `internal/lint` with its cache preparation. They share no work beyond setup, so a pull request waits for the longer one (lint) and not for their sum, at the cost of a second job slot. Not a required context; the queue still runs everything. Slower than the 2 to 3 minute feedback path, so it stays advisory; `ci-feedback` catches its boundary and registry failures, and the driver-handle and fence findings in changed packages, earlier. |
 | Cross-check new Go module pins | `ci-advisory-module-origins` | PRs that change any `go.mod` or `go.sum`. Fetches each new or changed module version from its VCS origin and compares hashes. Not a required context; the merge queue repeats the check as a blocking step. See [build input cross-checks](#build-input-cross-checks). |
@@ -101,9 +100,9 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
 | Config-rollout rehearsal | `config-rollout-rehearsal.yml` | Nightly strict-authority enrollment and rollout of the dev head on a disposable kind cluster; main's schedule dispatches it on dev, so dev code runs only in dev's cache scope. Dispatched on main with `revision` for the release commit; `release-build` and `ceremony.sh build` require its latest run for that commit to be green. Until dev's strict enrollment (#1662) reaches main, every run dispatched on main fails its strict step and stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09). |
-| Compiler cache seeds | `ci-feedback-cache.yml`, `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants jobs only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
+| Compiler cache seeds | `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants jobs only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
 | Pinned tool seed | `ci-tool-cache.yml` | Trusted-main-only producer of the pinned release-file entries. Every other workflow only restores them, and the helper verifies each file's SHA-256 before use, so a poisoned or stale entry cannot run. |
-| Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, `cache-seed-feedback`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Pull request: entries on `refs/pull/*` not accessed for 24 hours, and copies whose key and cache version both equal an entry on main that this run does not delete as superseded and that is not a `go-feedback-v2` seed (every pull-request run can restore main's). Deletes go by cache id, and a listing that fails deletes nothing. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run, then the race re-seed step: two run listings and one cache listing, and only when no race entry is on main, one more run listing and one dispatch of `cache-seed-race` on main. Each `gh` run listing or dispatch costs two calls, because it looks the workflow up first, while a workflow has fewer than 100 runs in 31 days. That is at most 111 calls a run against the shared 1000 an hour, with 24 scheduled runs a day plus a few per writer. |
+| Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Pull request: entries on `refs/pull/*` not accessed for 24 hours, and copies whose key and cache version both equal an entry on main that this run does not delete as superseded and that is not a `go-feedback-v2` seed (every pull-request run can restore main's). Deletes go by cache id, and a listing that fails deletes nothing. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run, then the race re-seed step: two run listings and one cache listing, and only when no race entry is on main, one more run listing and one dispatch of `cache-seed-race` on main. Each `gh` run listing or dispatch costs two calls, because it looks the workflow up first, while a workflow has fewer than 100 runs in 31 days. That is at most 111 calls a run against the shared 1000 an hour, with 24 scheduled runs a day plus a few per writer. |
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
 | Release acceptance | `release-acceptance.yml`, `ops-floor.yml` | Manual secret-bearing acceptance is separate from PR-capable operations validation. |
 | Publication | `nightly-promote.yml`, `nightly.yml`, `nightly-manual.yml`, `release.yml`, `apple-release-recovery.yml`, `security-release.yml`, `security-feed.yml`, `docs.yml` | Promotion, nightly, stable tags, the security feed, and Pages retain separate credentials and gates. Promotion opens its PR as the nightly App, because a PR opened with the workflow token starts no CI. |
@@ -288,14 +287,18 @@ the repository sat at 10.646 GB, over the limit, in two listings 12 hours apart 
 still present. `ci-cache-prune.yml` removes the dead entries first, so the model below, which evicts at
 the instant of the save, is the worst case.
 
-**Before this round the budget did not fit.** Everything is measured unless marked estimated.
+**Before this round the budget did not fit.** Everything is measured unless marked estimated. The
+version-1 feedback seed (`go-feedback-v1`) has since been retired (#2061): it had published nothing
+since 2026-11-28, so the figures below leave its entry and its daily save out. The demand is under the
+limit without it, but the weekday and Monday peaks are still over it and the newest dev seed is still
+lost on Monday.
 
 | Demand once the prune has run (the low point) | GB | Source |
 | --- | --- | --- |
-| 26 entries from the 2026-11-25 listing after the rules and the by-hand deletion | 8.18 | measured |
+| 25 entries from the 2026-11-25 listing after the rules and the by-hand deletion, without the retired `go-feedback-v1` entry | 7.92 | measured |
 | `pnpm-store-v2-host` and `-playwright`, 0.205 each | 0.41 | host measured (zstd, macOS arm64), playwright estimated equal |
 | Main and dev feedback seeds | 1.45 | estimated: 0.69 and 0.76 from 306 MB per entry measured; one set per family, an old runner image's set (about 0.7 GB per family) is not counted |
-| Total | 10.04 | margin -0.04 GB at 10.00 GB, +0.70 GB at 10 GiB |
+| Total | 9.78 | margin +0.22 GB at 10.00 GB, +0.96 GB at 10 GiB |
 
 **Adopted:** DWARF off in the k8s-e2e and lint driver compiles, `go-mod-v2` archiving `cache/download`
 only, the prune also right after each writer, and a daily dev seed refresh. Measured on macOS arm64
@@ -307,7 +310,7 @@ entry, so they are estimated.
 | `GOFLAGS=-gcflags=all=-dwarf=false` in the k8s-e2e job; key suffix `-nodwarf` | 898 to 755 MB (x0.84) | 1.62 to 1.36 GB (-0.26) | none for a run; the binaries lose DWARF |
 | The same flag in `internal/lint` `BuildContext.Env` (`loaderGOFLAGS`, replacing the cleared `GOFLAGS`); weekly key suffix `-nodwarf` (both replaced since, see "Cache footprint") | 1135 to 905 MB (x0.80) | 1.71 to 1.37 GB (-0.35); also the weekly overshoot | the seed re-saves at its next run; readers fall back to the old entry until then |
 | `go-mod-v2` archives `~/go/pkg/mod/cache/download` in the two writer steps (`ci.yml` and `ci-race-cache.yml`, both filled by `scripts/ci/populate-go-module-cache.sh`) and the 25 restores | 663 to 372 MB (x0.56; 791 to 437 with a toolchain in the tree, x0.55) | 1.03 to 0.58 GB (-0.45) | see below |
-| Prune after each writer (`workflow_run`, and a direct call in the race and lint seeds) | n/a | window in which two generations coexist drops from up to 60 minutes to about 2 (seconds for the race and lint seeds) | none; on a weekday the replay peaks at 9.74 GB with it and 10.19 GB without (10.26 at 10 GiB), on Monday and Sunday it changes nothing because the model evicts at the instant of the save |
+| Prune after each writer (`workflow_run`, and a direct call in the race and lint seeds) | n/a | window in which two generations coexist drops from up to 60 minutes to about 2 (seconds for the race and lint seeds) | none; on a weekday the replay peaks at 9.48 GB with it and 10.00 GB without, on a rotation day at 10.00 GB it evicts 3 entries with it and 11 without, on Monday and Sunday it changes nothing because the model evicts at the instant of the save |
 | Daily dev seed refresh (`cache-refresh-dev-seed`) | main seed run 3.6 min (measured) | keeps the dev seed the newest-accessed entry before the Monday rollover | one 0.76 GB save and one prune a day |
 
 Cost of the module cache change, measured on the same macOS arm64 host at load average 10 to 15 (so
@@ -340,47 +343,47 @@ the schedule-event runs; `run_started_at` to `updated_at`) started 8 to 10.5 hou
 
 | Workflow | Cron (UTC) | Started (UTC), 11-22 to 11-25 | Took |
 | --- | --- | --- | --- |
-| `cache-seed-feedback` (`go-feedback-v1`) | 03:17 | 11:25, 12:40, 13:42, 12:55 | about 2 min |
 | `cache-seed-feedback-backend` (main seed) | 03:32 | 11:46, 13:26, 14:04, 13:18 | 0 to 4 min |
 | `cache-seed-race` (race and `go-mod-v2`) | 03:41 | 11:58, 13:39, 14:15, 13:29 | 1 to 7 min |
 | `cache-seed-lint` (lint driver) | 04:11 | 14:46 (ended 14:57), 14:12 | 2 to 11 min |
 | `ci-main` (Sunday) | 13:23 | 20:24 on 11-22, cancelled at 21:07 | n/a |
 
-The order (feedback, main seed, race, lint) held on every observed day; the gaps did not. The model
-replays the saves at the run ends of 2026-11-25 (feedback 12:58, main seed 13:22, race 13:36, lint
+The order (main seed, race, lint) held on every observed day; the gaps did not. The model
+replays the saves at the run ends of 2026-11-25 (main seed 13:22, race 13:36, lint
 14:14, Sunday `ci-main` 20:31); the dev refresh is not deployed, so its time is assumed to follow the main
 seed (13:26). Earlier revisions of this section used the cron minutes (03:41, 04:11), which were never
 observed. The `ci-main` run of 11-22 was cancelled, so whatever only it writes was not refreshed that week.
 
 | Scenario | Plan | Demand | Peak at 10.00 GB / 10 GiB | Evicted live entries at 10.00 GB / 10 GiB | Newest seeds |
 | --- | --- | --- | --- | --- | --- |
-| Weekday | before | 10.04 | 10.51 / 11.23 | 8 / 6 | both survive |
-| Weekday | adopted | 8.98 | 9.74 / 9.74 | 0 / 0 | both survive |
-| Monday lint driver rollover (14:14) after a quiet weekend | before | 10.04 | 11.46 / 11.75 | 4 / 4 (shellcheck, helm, cosign, `go-mod-v2`) | **dev seed evicted** at both limits |
-| Monday lint driver rollover | adopted | 8.98 | 10.34 / 10.34 | 4 / 0 | both survive |
-| Sunday 20:31 fuzz rollover | before | 10.04 | 10.02 / 10.48 | 0 / 0 | main seed entry evicted on the tie at 10.00 GB |
-| Sunday 20:31 | adopted | 8.98 | 9.42 / 9.42 | 0 / 0 | both survive |
-| go.mod/go.sum change day, observed times | adopted | 8.98 | 10.26 / 10.34 | 8 / 0 | both survive |
-| same, race at 14:14 and lint three minutes later (the shared concurrency group) | adopted | 8.98 | 10.26 / 10.34 | 5 / 0 | both survive |
-| same, race at 11:59 and lint three minutes later | adopted | 8.98 | 10.26 / 10.34 | 7 / 0 | both survive |
-| same, without the shared group, both saves at 14:14 | adopted | 8.98 | 11.35 / 11.63 | 12 / 9 | both survive |
-| same, without the shared group, both at 11:59 | adopted | 8.98 | 10.95 / 11.63 | 11 / 9 | both survive |
-| Sunday 20:31 `ci-main` after a go.sum change (every save at once) | adopted | 8.98 | 12.27 / 12.27 | 8 / 7 | both survive |
-| Monday after a quiet weekend, main key by commit alone (before the daily key component) | adopted | 8.98 | 10.34 / 10.34 | 0 / 0 | **main seed evicted** at 10.00 GB, none at 10 GiB |
-| Sunday `ci-main` after a go.sum change, main key by commit alone | adopted | 8.98 | 12.27 / 12.27 | 8 / 7 | **main seed evicted** at every minute of the sweep, both limits |
+| Weekday | before | 9.78 | 10.67 / 10.99 | 14 / 3 | both survive |
+| Weekday | adopted | 8.72 | 9.48 / 9.48 | 0 / 0 | both survive |
+| Monday lint driver rollover (14:14) after a quiet weekend | before | 9.78 | 11.49 / 11.49 | 4 / 0 (shellcheck, helm, cosign, `go-mod-v2`) | **dev seed evicted** at both limits |
+| Monday lint driver rollover | adopted | 8.72 | 10.08 / 10.08 | 4 / 0 | both survive |
+| Sunday 20:31 fuzz rollover | before | 9.78 | 10.02 / 10.23 | 0 / 0 | **dev seed evicted** at 10.00 GB |
+| Sunday 20:31 | adopted | 8.72 | 9.16 / 9.16 | 0 / 0 | both survive |
+| go.mod/go.sum change day, observed times | adopted | 8.72 | 10.06 / 10.08 | 3 / 0 | both survive |
+| same, race at 14:14 and lint three minutes later (the shared concurrency group) | adopted | 8.72 | 10.06 / 10.08 | 3 / 0 | both survive |
+| same, race at 11:59 and lint three minutes later | adopted | 8.72 | 10.06 / 10.08 | 3 / 0 | both survive |
+| same, without the shared group, both saves at 14:14 | adopted | 8.72 | 11.35 / 11.37 | 12 / 9 | both survive |
+| same, without the shared group, both at 11:59 | adopted | 8.72 | 11.34 / 11.37 | 9 / 6 | both survive |
+| Sunday 20:31 `ci-main` after a go.sum change (every save at once) | adopted | 8.72 | 12.02 / 12.02 | 7 / 5 | both survive |
+| Monday after a quiet weekend, main key by commit alone (before the daily key component) | adopted | 8.72 | 10.08 / 10.08 | 0 / 0 | **main seed evicted** at 10.00 GB, none at 10 GiB |
+| Sunday `ci-main` after a go.sum change, main key by commit alone (every minute of the sweep) | adopted | 8.72 | 12.02 / 12.02 | at most 7 / 6 | **main seed evicted** at every minute of the sweep, both limits |
 
-New low point 8.98 GB (before 10.04): margin +1.02 GB at 10.00 GB and +1.76 GB at 10 GiB. Peaks 9.74
-(weekday), 9.42 (Sunday fuzz) and 10.34 (Monday), against 10.51, 10.02 and 11.46 before. Verdict for
+New low point 8.72 GB (before 9.78): margin +1.28 GB at 10.00 GB and +2.02 GB at 10 GiB. Peaks 9.48
+(weekday), 9.16 (Sunday fuzz) and 10.08 (Monday), against 10.67, 10.02 and 11.49 before. Verdict for
 the three ordinary scenarios: the newest main and dev seeds survive a weekday, the Sunday fuzz rollover
 and the Monday rollover at both limits. The one residual of those three is at exactly 10.00 GB on
 Monday: for the instant in which the old and new lint driver entries coexist (until the prune two
 minutes later) the model evicts the four least recently used idle entries (three pinned tools and
 `go-mod-v2`); at 10 GiB nothing live is evicted. Without the dev refresh the dev seed is lost again on
-Monday at 10.00 GB; without the shrinks the Monday peak is back at 11.46 GB and seven entries go; without
-the prune after a writer an ordinary weekday peaks at 10.19 GB (10.26 at 10 GiB) and evicts three entries
-at 10.00 GB (the test pins all of these). On Monday and Sunday the prune after a writer changes nothing,
-because the model evicts at the moment of the save; it shortens the window in which two generations
-coexist, which matters if GitHub's eviction is lazy, as the 12-hour observation suggests.
+Monday at 10.00 GB; without the shrinks the Monday peak is back at 11.49 GB and seven entries go. The
+prune after a writer lowers the weekday peak from 10.00 to 9.48 GB, where neither evicts, and on a
+rotation day at 10.00 GB it takes the evictions from 11 entries to 3 (the test pins all of these). On
+Monday and Sunday the prune after a writer changes nothing, because the model evicts at the moment of
+the save; it shortens the window in which two generations coexist, which matters if GitHub's eviction
+is lazy, as the 12-hour observation suggests.
 
 **The main seed is saved every day (review finding M1).** The main feedback key used to end in the
 commit alone and the save runs only on a miss, so on a day on which main did not move (5 of the last 37
@@ -399,9 +402,9 @@ day` subtests, which fail if the daily component stops being load-bearing).
 
 **Days that rotate keys are not covered by the first three scenarios.** `go.mod` or `go.sum` changed on
 main on 7 of the last 30 days (committer date, `origin/main` at 2026-11-25). Then the daily race seed
-(with `go-mod-v2`), the daily `go-feedback-v1` save and the lint driver seed each save next to the old
-generation. With the observed run ends the day peaks at 10.26 GB and takes eight idle entries at
-10.00 GB, none at 10 GiB, and both seeds survive.
+(with `go-mod-v2`) and the lint driver seed each save next to the old generation. With the observed run
+ends the day peaks at 10.06 GB and takes three idle entries at 10.00 GB, none at 10 GiB, and both seeds
+survive.
 
 Four things keep the newest seeds alive on such a day. The first three are the situation without the
 fourth (the headroom delete, below), which is what makes survival independent of traffic.
@@ -419,7 +422,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
    group: a third run queued meanwhile (a manual dispatch, say) replaces the pending one, which is then
    reported as cancelled. The replaced run's save is not lost for good: the next scheduled run (the
    cron fires daily) saves what it would have saved. The model replays that as the lint save three minutes after the race save. Saves in
-   one minute (the case without the shared group, kept as a contrast) peak 0.6 to 1.0 GB higher.
+   one minute (the case without the shared group, kept as a contrast) peak 0.6 to 0.8 GB higher.
 3. **Without the headroom delete (item 4) the survival rests on an assumption: the newest main and dev
    seeds are restored by every feedback run on a weekday**, so
    their last access is always recent. The listing shows the newest main seed accessed 5 minutes before it
@@ -457,7 +460,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      credentials, the runner ABI step and the script, nothing else; `seed` keeps the read-only token and
      is pinned so by the workflow tests. The job is best effort (`continue-on-error`), so the seed never
      waits on its success. It makes one script call: for the race,
-     feedback and module lanes together (race; two calls would each judge their own save against room the
+     module lanes and the unsized-save reserve together (race; two calls would each judge their own save against room the
      other still needs, and overshoot together by up to the smaller one), or for the lint driver lane (lint, with
      `HEADROOM_SKIP_KEY` set to the exact key the seed is about to look up: on an exact main hit the script frees no extra room
      for a save. No save follows only if the seed's later lookup hits too: an eviction between the listing and that
@@ -501,7 +504,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      go-lanes skip key never sizes them on its own. The headroom must count them together with the go
      lanes: the first design gave them a step of their own that sized only the stores, so on a day with
      both changes each step left room for its own save and not for the other's, short by the smaller one
-     (0.41 GB). The model lost the newest seed at 10.00 GB with it (peak 10.31 GB; kept as a mutation, the
+     (0.41 GB). The model loses a newest seed at 10.00 GB with it (114 of 721 minutes, peak 10.56 GB; kept as a mutation, the
      test asserts the loss). The go step now names `pnpm-store-v2-` as well, so the room covers 3.7 GB at
      once; the second step stays for a day on which only a lockfile changed (the go skip key hits and the
      first step does nothing). Cost: on a go.sum-only day the go step counts 0.41 GB that is not saved, a
@@ -541,18 +544,22 @@ fourth (the headroom delete, below), which is what makes survival independent of
      all three lanes every day, saves or not (see "Cache footprint"). GitHub also matches the cache version,
      which includes the cached path, and the headroom job cannot compute it: after a change of a cached path that
      keeps the key, the first save is unreserved, so change the key with the path. When either key is missing the
-     call sizes all three lanes, the `go-feedback-v1` save included.
+     call sizes both lanes and the reserve for unsized saves.
    * Window: the headroom job runs before the seed's compile, so the room is made minutes before the
      save, not seconds: the race seed ran 1 to 7 minutes on the observed days (its job limit is 30; the
      model takes 20), the lint seed 2 to 11 (the model takes 11, and less behind the race run in the
      shared group, which it cannot precede), and `ci-main` 45 minutes on the Sunday cron. The model plays
-     these leads, and a test ties the lanes it names to the workflows' own. The
-     per-minute sweep of the first version of this move showed what the window costs: the daily
-     `go-feedback-v1` save (observed 12:58, between the race and lint saves) landed unsized and the seed
-     was lost at 30 of 361 minutes at 10.00 GB. Both seed headroom jobs therefore also reserve the
-     newest `go-feedback-v1` entry's size when a save of their own follows (a prefix of the same script call); the sweep then loses none.
+     these leads, and a test ties the lanes it names to the workflows' own.
+   * **Reserve for unsized saves: `unsized-saves=270000000`.** The race, lint and `ci-main` go-lane calls
+     pass this token, which is not a lane: the script always takes the byte count after its `=` as incoming
+     (270,000,000 bytes), whenever the call reserves anything at all. It covers saves no lane sizes, which
+     can land between the headroom job and the seed's save. The retired `go-feedback-v1` lane held about
+     that much (259,166,194 bytes in the 2026-11-25 listing) in the race and lint calls and covered those
+     saves as a side effect; without the reserve in the race or `ci-main` call the model loses a newest seed; in the lint call it only lowers the peak. The script reserves these bytes whatever the cache lists, so no entry with that name can replace them or add to them. The `ci-main` call never
+     named that lane and needs the reserve too. The pnpm-only step has none. The workflow tests pin the
+     reserve in all three calls and the model reads the calls from the workflows.
      A short peak that evicts one idle entry remains possible and is accepted.
-   * Cost: the headroom deletes live entries the cache would not yet have evicted. The model shows 3 to 6
+   * Cost: the headroom deletes live entries the cache would not yet have evicted. The model shows 4 to 8, usually 5 or 6
      live least-recently-used entries freed per rotation day and 3 on Monday; they are rebuilt by the
      next run that needs them.
    * Residual: the CodeQL saves (`codeql-trap`, `codeql-dependencies` and the overlays, about 12 saves
@@ -573,50 +580,48 @@ other saves and deletes), derived from the model's own event list (`sweepMinutes
 replay is constant between two such crossings, so a seed lost over ten minutes is found at the crossing
 that opens them and the minute after it (events that tie at the crossing sort either way), wherever the
 coarse samples fall; the hourly prune and touch recur every hour and are
-left to the coarse samples and the full sweep. This is what makes the default run see the failure that
-the first version of this move had: with `go-feedback-v1-` removed from the model's race and lint
-headroom lanes (the mutation of the review) the default run loses the seed at 20 of 65 sampled minutes
-and fails, where the three-minute sample passed. Default-mode `TestReuseBudgetModel`: about 13 s (measured,
+left to the coarse samples and the full sweep. The sensitivity sweeps at 10.00 GB replay the crossings
+too: their losing minutes all fall between the three-hour samples. Default-mode `TestReuseBudgetModel`: about 13 s (measured,
 quiet host, 4 cores); `HIKYO_CACHE_SWEEP_FULL=1 go test -run TestReuseBudgetModel ./scripts/ci/` runs
 every minute (several minutes) and is how the tables below were measured.
 
 | Sweep (adopted plan, live seeds) | Limit | Minutes with a newest seed lost | Worst peak | Most live entries evicted |
 | --- | --- | --- | --- | --- |
-| Rotation day, race then lint (shared group), **no headroom** | 10.00 GB | 0 of 361 | 10.77 GB | 18 |
-| Rotation day, race then lint (shared group), **no headroom** | 10 GiB | 0 of 361 | 11.10 GB | 11 |
-| Rotation day, both saves in one minute (no shared group) | 10.00 GB | 0 of 361 | 11.35 GB | 18 |
-| Rotation day, both saves in one minute (no shared group) | 10 GiB | 0 of 361 | 12.09 GB | 12 |
-| Sunday after a go.sum week | 10.00 GB | 0 of 721 | 12.27 GB | 9 |
-| Sunday after a go.sum week | 10 GiB | 0 of 721 | 12.27 GB | 8 |
-| Sunday after a go.sum week, main key by commit alone | 10.00 GB | 721 of 721 | 12.27 GB | 8 |
-| Sunday after a go.sum week, main key by commit alone | 10 GiB | 721 of 721 | 12.27 GB | 7 |
+| Rotation day, race then lint (shared group), **no headroom** | 10.00 GB | 0 of 361 | 10.74 GB | 17 |
+| Rotation day, race then lint (shared group), **no headroom** | 10 GiB | 0 of 361 | 10.84 GB | 6 |
+| Rotation day, both saves in one minute (no shared group) | 10.00 GB | 0 of 361 | 11.36 GB | 18 |
+| Rotation day, both saves in one minute (no shared group) | 10 GiB | 0 of 361 | 11.64 GB | 9 |
+| Sunday after a go.sum week | 10.00 GB | 0 of 721 | 12.02 GB | 8 |
+| Sunday after a go.sum week | 10 GiB | 0 of 721 | 12.02 GB | 7 |
+| Sunday after a go.sum week, main key by commit alone | 10.00 GB | 721 of 721 | 12.02 GB | 7 |
+| Sunday after a go.sum week, main key by commit alone | 10 GiB | 721 of 721 | 12.02 GB | 6 |
 
-With the headroom jobs (measured per minute, `HIKYO_CACHE_SWEEP_FULL=1`, merged tree 79e28858c, agent-heavy job 8123; the seed
+With the headroom jobs (measured per minute, `HIKYO_CACHE_SWEEP_FULL=1`; the seed
 jobs' headroom leads are 20 minutes (race) and 11 minutes or less (lint), ci-main's 45 minutes unless a
 row says otherwise):
 
 | Case (with headroom) | Limit | Minutes with a newest seed lost | Worst peak | Most live entries evicted |
 | --- | --- | --- | --- | --- |
-| Rotation day, observed traffic (main 4, dev 10 restores a day) | 10.00 GB | 0 of 361 | 10.41 GB | 1 |
-| Rotation day, observed traffic | 10 GiB | 0 of 361 | 10.41 GB | 0 |
-| Rotation day, sparse traffic: no restore between the daily saves | 10.00 GB | 0 of 361 | 10.41 GB | 1 |
-| Rotation day, sparse traffic | 10 GiB | 0 of 361 | 10.41 GB | 0 |
-| Monday rollover, no restore between saves | 10.00 GB | 0 | 9.74 GB | 0 (headroom freed 3) |
-| Sunday ci-main after a go.sum week | 10.00 GB | 0 of 721 | 9.74 GB | 0 |
-| Sunday ci-main after a go.sum week | 10 GiB | 0 of 721 | 9.74 GB | 0 |
-| Manual ci-main on a weekday after a go.sum change (headroom workflow dispatched 45 minutes ahead) | 10.00 GB | 0 of 721 | 10.66 GB | 1 |
-| Manual ci-main on a weekday after a go.sum change (same) | 10 GiB | 0 of 721 | 10.66 GB | 0 |
-| The same, headroom started by the run's request, listing taken 1 / 3 / 5 / 10 minutes after it | 10.00 GB | 0 of 721 each | 10.59 / 10.37 / 9.96 / 10.40 GB | 1 / 1 / 0 / 2 |
-| The same, 1 / 3 / 5 / 10 minutes | 10 GiB | 0 of 721 each | 10.59 / 10.37 / 9.96 / 10.40 GB | 0 |
-| The same, 20 minutes after the request | 10.00 GB | 669 of 721 | 10.64 GB | 9 |
-| The same, 20 minutes after the request | 10 GiB | 502 of 721 | 11.40 GB | 8 |
+| Rotation day, observed traffic (main 4, dev 10 restores a day) | 10.00 GB | 0 of 361 | 10.26 GB | 1 |
+| Rotation day, observed traffic | 10 GiB | 0 of 361 | 10.26 GB | 0 |
+| Rotation day, sparse traffic: no restore between the daily saves | 10.00 GB | 0 of 361 | 10.26 GB | 1 |
+| Rotation day, sparse traffic | 10 GiB | 0 of 361 | 10.26 GB | 0 |
+| Monday rollover, no restore between saves | 10.00 GB | 0 | 9.48 GB | 0 (headroom freed 3) |
+| Sunday ci-main after a go.sum week | 10.00 GB | 0 of 721 | 9.48 GB | 0 |
+| Sunday ci-main after a go.sum week | 10 GiB | 0 of 721 | 9.48 GB | 0 |
+| Manual ci-main on a weekday after a go.sum change (headroom workflow dispatched 45 minutes ahead) | 10.00 GB | 0 of 721 | 9.48 GB | 0 |
+| Manual ci-main on a weekday after a go.sum change (same) | 10 GiB | 0 of 721 | 9.48 GB | 0 |
+| The same, headroom started by the run's request, listing taken 1 / 3 / 5 / 10 minutes after it | 10.00 GB | 0 of 721 each | 9.48 / 9.70 / 9.70 / 10.14 GB | 0 / 0 / 0 / 2 |
+| The same, 1 / 3 / 5 / 10 minutes | 10 GiB | 0 of 721 each | 9.48 / 9.70 / 9.70 / 10.14 GB | 0 |
+| The same, 20 minutes after the request | 10.00 GB | 589 of 721 | 10.63 GB | 8 |
+| The same, 20 minutes after the request | 10 GiB | 6 of 721 | 11.42 GB | 3 |
 
 The same cases without the headroom, which is what the headroom is for: sparse traffic on a rotation day
-loses a newest seed at 311 of 361 minutes at 10.00 GB (peak 10.77 GB, 10 evicted); a manual ci-main run
-on a weekday after a go.sum change at 687 of 721 minutes at both limits (peak 12.54 GB, 11 and 9
+loses a newest seed at 292 of 361 minutes at 10.00 GB (peak 10.74 GB, 5 evicted); a manual ci-main run
+on a weekday after a go.sum change at 687 of 721 minutes at both limits (peak 12.28 GB, 11 and 9
 evicted, because every entry but the saved ones is touched hourly). Two mutations of the script the model
 must see: a selection that may delete a newest seed loses it at 361 of 361 minutes, and one that frees
-nothing at 311. The cost: at 10 GiB the manual weekday case shows the headroom freeing entries GitHub
+nothing at 292. The cost: at 10 GiB the manual weekday case shows the headroom freeing entries GitHub
 would not have evicted; the Monday rollover frees 3 live entries.
 
 The on-request rows are the race between the headroom job and the writers' first saves (finding F-B): the
@@ -632,28 +637,29 @@ at these minutes of 361:
 
 | Seed treated as an ordinary entry | At 10.00 GB | At 10 GiB |
 | --- | --- | --- |
-| main only | 162 | 0 |
-| dev only | 166 | 4 |
-| both | 166 | 0 (earlier revision; the sampled sweep of this case was dropped for test time) |
+| main only | 71 | 0 |
+| dev only | 75 | 2 |
 
 Before the daily key and the shared group the same case lost a seed at 327 of 361 minutes at 10.00 GB and
-326 at 10 GiB. What remains is at 10.00 GB only, when the day's peak (up to 10.77 GB) passes the limit
-and the hourly-touched entries tie with a seed; short peaks that evict other entries are ordinary LRU
-behaviour and accepted, the acceptance test being that the newest main and dev seeds survive under the
-stated assumption. If the assumption is wrong for main, a rotation day at exactly 10.00 GB can lose it, when no headroom
-job runs; the with-headroom rows above show the sparse-traffic case, which is what the headroom is for, losing none.
+326 at 10 GiB. What remains is at 10.00 GB, and 2 minutes for dev at 10 GiB, when the day's peak (up to
+10.74 GB, 10.84 at 10 GiB) passes the limit and the hourly-touched entries tie with a seed; short peaks
+that evict other entries are ordinary LRU behaviour and accepted, the acceptance test being that the
+newest main and dev seeds survive under the stated assumption. The assumption therefore still carries the
+survival without headroom: if it is wrong for main, a rotation day at exactly 10.00 GB can lose it when no
+headroom job runs; the with-headroom rows above show the sparse-traffic case, which is what the headroom
+is for, losing none.
 The cost is below. An earlier revision of this section said the seeds are lost only when the saves
 coincide at 11:59; that was an artefact of per-key offsets in the model and a labelling slip (the case
 named 14:14 had actually moved the lint save to 13:36), both removed.
 
-**Restated steady state after M1.** Demand once the prune has run (the low point) is 8.98 GB: margin
-+1.02 GB at 10.00 GB and +1.76 GB at 10 GiB. Peaks at 10.00 GB / 10 GiB: weekday 9.74 / 9.74, Monday
-10.34 / 10.34 (4 / 0 live entries evicted), Sunday fuzz 9.42 / 9.42 (the weekly fuzz rollover, 0.44 GB, is not sized by any headroom job on a Sunday
+**Restated steady state after M1.** Demand once the prune has run (the low point) is 8.72 GB: margin
++1.28 GB at 10.00 GB and +2.02 GB at 10 GiB. Peaks at 10.00 GB / 10 GiB: weekday 9.48 / 9.48, Monday
+10.08 / 10.08 (4 / 0 live entries evicted), Sunday fuzz 9.16 / 9.16 (the weekly fuzz rollover, 0.44 GB, is not sized by any headroom job on a Sunday
 without a go.sum change, where the exact `go-test-v2` key exists and the step skips; its peak stays under
 the 9.75 GB budget in the model, with no eviction at either limit, which `adopted/sunday fuzz rollover`
-pins), rotation day 10.26 / 10.34 at the
-observed times and at most 10.77 / 11.10 with the saves serialised, Sunday after a go.sum week 12.27 /
-12.27. The daily main save of M1 is already inside the 8.98 GB demand.
+pins), rotation day 10.06 / 10.08 at the
+observed times and at most 10.74 / 10.84 with the saves serialised, Sunday after a go.sum week 12.02 /
+12.02. The daily main save of M1 is already inside the 8.72 GB demand.
 
 How long a lost seed stays lost: the main and dev seeds are re-saved daily (main by its day key, dev by
 its refresh); the main-seed saves ended 11:46 to 14:07 (2.35 hours apart) on the observed days, and the
@@ -666,10 +672,10 @@ Sunday after a go.sum week. Only the weekly `ci-main` writes the test, lint, gen
 fuzz entries, so on every Sunday after a week with a `go.mod` or `go.sum` change it saves about 3.3 GB at
 once: module, test, lint, generated, k8s-e2e and fuzz entries, with the old ones restored and so freshly
 accessed. That is the usual Sunday after such a week, not a rare one: 3 of the last 4 Sundays followed a
-week with a change (the weeks ending 11-01, 11-08 and 11-15; not 11-22). The model evicts 8 live entries
-at 10.00 GB and 7 at 10 GiB (peak 12.27 GB), both seeds survive, and the evicted entries are idle ones:
-`buildx-dl-bin` (next Docker build), three CodeQL overlays, `codeql-dependencies` and `codeql-trap`
-(next CodeQL run on main), `go-feedback-v1` (the daily save), and `go-lintdriver-v2` (the weekly seed
+week with a change (the weeks ending 11-01, 11-08 and 11-15; not 11-22). The model evicts 7 live entries
+at 10.00 GB and 5 at 10 GiB (peak 12.02 GB), both seeds survive, and the evicted entries are idle ones:
+`buildx-dl-bin` (next Docker build), three CodeQL overlays, `codeql-dependencies` and, at 10.00 GB only,
+`codeql-trap` (next CodeQL run on main) and `go-lintdriver-v2` (the weekly seed
 saves it again on Monday, so lint runs without the driver cache until then). `ci-main` saves over its
 run, not at one instant, and it was cancelled on 11-22, so the figure is a worst case. Its superseded
 entries are removed by the existing prune on `workflow_run` of `ci-main`, so the two generations coexist
@@ -702,7 +708,7 @@ gap and reserves the refill instead:
 
 * After its prune step, `ci-cache-prune.yml` checks for any `go-race-v2` entry on main. If none is left, it
   dispatches `cache-seed-race` on main, the run the cron would start. Prunes run after every CodeQL,
-  `ci-main`, tool and feedback seed run on main, and hourly. The seed is back one prune and one seed run
+  `ci-main` and tool seed run on main, and hourly. The seed is back one prune and one seed run
   after the eviction: the seed job took 5 to 7 minutes on the observed days, plus the runner queue.
 * The re-seed step runs only in the standalone prune (`github.workflow == 'cache-prune'`). A seed's own
   `workflow_call` prune skips it, so a lookup error cannot fail that seed's run after its save succeeded.
@@ -778,7 +784,7 @@ estimated cost, not measured on a runner).
 
 Removing the Monday instant for real would need the lint driver seed to delete the old week's entry
 before it saves, with a cold lint cache until the new one lands; that is the owner's call and is not
-done here. `go-feedback-v1` stays: `ci.yml` reads it. CodeQL's overlay and dependency entries are
+done here. CodeQL's overlay and dependency entries are
 written by default setup, so their prune is the `workflow_run` trigger on `CodeQL`; GitHub fires
 `workflow_run` for that workflow by name, which is not checked here until the first run on main.
 

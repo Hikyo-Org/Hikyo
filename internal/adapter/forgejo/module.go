@@ -36,7 +36,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	if !supportedVersion(version) {
-		return adapter.Connection{}, fmt.Errorf("%w: this Forgejo lacks the variables API (%s)", adapter.ErrVersionFloor, version)
+		return adapter.Connection{}, fmt.Errorf("%w: this Forgejo lacks the variables API (%s)", adapter.ErrVersionFloor, adapter.VersionLabel(version))
 	}
 	if err := req.Gate(ctx); err != nil {
 		return adapter.Connection{}, err

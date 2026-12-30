@@ -261,3 +261,17 @@ export function cssToPenVariables(css: TokenSides): Record<string, PenVariable> 
   }
   return variables;
 }
+
+/**
+ * The exporter's reader takes most quoted weights (`"500"`, `"Medium"`, a
+ * variable) for 400 without a word, so a design must write them as numbers.
+ */
+export function findStringFontWeights(pen: string): string[] {
+  const found: string[] = [];
+  // A reviver sees decoded keys, however the file spells them.
+  JSON.parse(pen, (key, value: unknown) => {
+    if (key === 'fontWeight' && typeof value === 'string') found.push(value);
+    return value;
+  });
+  return found;
+}
