@@ -79,7 +79,10 @@ export function useOpenIncidents(org: string | undefined, enabled = true) {
   return useQuery({
     queryKey: openKey(org ?? ''),
     enabled,
-    // null: the caller may not read this list, so nothing asks again.
+    // null: the caller may not read this list. Asking again records another
+    // denial, so only a reload does.
+    refetchOnMount: (query) => query.state.data !== null,
+    refetchOnReconnect: (query) => query.state.data !== null,
     queryFn: async (): Promise<readonly Incident[] | null> => {
       const all: Incident[] = [];
       let after: string | undefined;

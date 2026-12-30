@@ -84,9 +84,8 @@ func holdsAll(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity
 
 // wantedNames collects the tenant listings that would name these items, only
 // where the caller may already read them: an unreadable object stays unnamed. A
-// rotation is named only when its state was readable. A probe that fails leaves
-// the item unnamed too, since a name never fails the ledger.
-func wantedNames(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, views []IncidentItemView) []incidentNameSource {
+// rotation is named only when its state was readable.
+func wantedNames(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, views []IncidentItemView) ([]incidentNameSource, error) {
 	var out []incidentNameSource
 	seen := map[incidentNameSource]bool{}
 	for _, it := range views {
@@ -107,11 +106,15 @@ func wantedNames(ctx context.Context, az *authz.TxAuthorizer, caller authz.Ident
 			continue
 		}
 		seen[source] = true
-		if holds, err := holdsAll(ctx, az, caller, ops, source.scope); err == nil && holds {
+		holds, err := holdsAll(ctx, az, caller, ops, source.scope)
+		if err != nil {
+			return nil, err
+		}
+		if holds {
 			out = append(out, source)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // listingNames reads one listing under the caller's own authority and returns
@@ -169,15 +172,33 @@ func (s *Incidents) listingNames(ctx context.Context, actor Actor, source incide
 
 // nameItems names the items the wanted listings cover. A name is optional: a
 // listing that fails leaves its items unnamed and the ledger readable.
-func (s *Incidents) nameItems(ctx context.Context, actor Actor, sources []incidentNameSource, views []IncidentItemView) {
+// The probes run in their own transaction, after the ledger's: a statement that
+// fails aborts its transaction on PostgreSQL, and a name must not take the
+// ledger read with it.
+func (s *Incidents) nameItems(ctx context.Context, actor Actor, views []IncidentItemView) {
+	log := s.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	now := s.now()
+	var sources []incidentNameSource
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+		caller, err := actor.resolve(ctx, az, now)
+		if err != nil {
+			return err
+		}
+		az.SetClock(now)
+		sources, err = wantedNames(ctx, az, caller, views)
+		return err
+	})
+	if err != nil {
+		log.Warn("incident items left unnamed", "error", err)
+		return
+	}
 	names := map[string]string{}
 	for _, source := range sources {
 		found, err := s.listingNames(ctx, actor, source)
 		if err != nil {
-			log := s.Log
-			if log == nil {
-				log = slog.Default()
-			}
 			log.Warn("incident items left unnamed", "kind", source.kind, "project", source.scope.Project, "error", err)
 			continue
 		}
