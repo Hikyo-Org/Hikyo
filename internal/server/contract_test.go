@@ -1637,6 +1637,10 @@ func (s stubValues) Unset(context.Context, service.Actor, domain.Scope, string) 
 	return service.StagedChange{}, s.outcome()
 }
 
+func (s stubValues) Discard(context.Context, service.Actor, domain.Scope, []string) ([]string, error) {
+	return nil, s.outcome()
+}
+
 func (s stubValues) Declare(context.Context, service.Actor, domain.Scope, []string, string, string) ([]service.ValueCell, []service.Finding, error) {
 	return nil, nil, s.outcome()
 }
@@ -1860,8 +1864,16 @@ func (s stubGrants) List(context.Context, service.Actor, domain.Scope) ([]servic
 	return nil, s.outcome()
 }
 
+func (s stubGrants) CanResetCredential(context.Context, service.Actor, domain.Scope) (bool, error) {
+	return false, s.outcome()
+}
+
 func (s stubGrants) ApplyTemplate(context.Context, service.Actor, domain.Template, domain.PrincipalID, domain.Scope) ([]service.GrantResult, error) {
 	return nil, s.outcome()
+}
+
+func (s stubGrants) RemoveMember(context.Context, service.Actor, domain.OrgID, domain.PrincipalID) (service.RemovedMember, error) {
+	return service.RemovedMember{}, s.outcome()
 }
 
 func (s stubGrants) InviteMember(context.Context, service.Actor, service.InviteSpec) (service.InvitationResult, error) {

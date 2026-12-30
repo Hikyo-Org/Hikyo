@@ -47,7 +47,9 @@ machine's principal id: within its class's capability allowlist, in its owning
 project only, and never narrowed by keys or folders. A machine rule that makes
 plaintext newly reachable also needs `manage-identities` on the project, the
 matching disclosure capability and a recent reauthentication over each newly
-reachable environment; the CLI prompts for it and retries.
+reachable environment; the CLI prompts for it and retries. A protected
+environment has no reauthentication window, so make that change on the
+browser's Machine access page, which asks for a passkey.
 
 ```bash
 hikyo access rule add --project <project-id> \
@@ -88,7 +90,8 @@ created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
 a machine that gains secret plaintext (`read` with `reveal` or
 `reveal-history`) also needs your recent reauthentication over the
-environment. A machine that gains `read` without `reveal` or
+environment. `reveal` or `reveal-history` there is enough to run that
+ceremony; it does not need `read`. A machine that gains `read` without `reveal` or
 `reveal-history`, or another permission, needs the confirmation alone. A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change
@@ -304,6 +307,71 @@ Microsoft Entra and GitHub app setup, policy admission and CLI sign-in. The
 [signup mail runbook](/docs/signup-mail/) covers transport inputs, explicit test
 delivery and verification failures.
 
+## Remove a member
+
+A holder of `manage-members` on the organisation, in a session that passed a
+second factor, removes a person from it in one step. In the browser, use
+**Members → Remove member**. With the CLI:
+
+```bash
+hikyo access member remove --principal <id> --org <org-id>
+```
+
+Run it with no project selected. `--org` does not clear a project or environment
+that comes from `HIKYO_PROJECT`, `HIKYO_ENV`, a project pin file or a named
+context. Unset those variables and `HIKYO_CONTEXT`, and run the command outside
+the pinned directory. If you trust more than one instance, add
+`--instance <name>`, because the context or pin file no longer selects it.
+
+Removal revokes everything the person holds in the organisation: grants at every
+scope, access rules, temporary access and developer credentials. It cancels
+their open access requests and ends all their sessions. Either all of it happens
+or none of it, and each revoked item keeps its own audit event. You can remove
+yourself; that signs you out.
+
+When the person only had open access requests here, removal cancels those and
+leaves their sessions and developer credentials alone.
+
+Someone whose access here comes only from an instance grant is not a member. If
+they also hold a developer credential here, removal does not end it. Revoke it in
+**Project settings → Developer credentials**, which needs `manage-identities`.
+
+If the command ends without an answer, check what the person still holds before
+you run it again. A second run also removes access they were given since.
+
+Grants in other organisations and at instance scope stay. An instance grant can
+still give access to this organisation. The person signs in again to use them. Developer credentials they have in other organisations stop
+working, as after any revoked grant, so they mint new ones there.
+
+The removal is refused, and changes nothing, when:
+
+- the person is the last one who can manage members of the organisation;
+- SCIM provisioning holds one of their grants: remove them from the group at the
+  identity provider, or change the mapping, first;
+- they hold approved temporary access in an environment you cannot read.
+
+A workspace session of another instance cannot remove members: use the
+organisation's own instance.
+
+The result lists the personal values the person still has in the organisation, by
+key, project and environment, never the contents. Hikyo stops delivering them
+when the person's access ends and deletes them 14 days later, unless they regain
+access first. To delete one now, open the key in the browser or run:
+
+```bash
+hikyo personal set <KEY> --org <org-id> --project <project-id> \
+  --env <environment-id> --clear --member <id>
+```
+
+Then rotate the shared secrets the person could read.
+`hikyo personal offboarding-report <id> --org <org-id> --project <project-id>`
+lists them for one project. Removal does not touch a pending email invitation: revoke it too, or the person can rejoin.
+
+With a project selected, by `--project` or in one of the ways above, or with
+`--instance-scope`, the command revokes the grants at that scope one by one
+instead. A failure part way leaves the earlier ones
+revoked, and access rules stay.
+
 ## Temporary access
 
 Temporary access lets a person ask for named capabilities in one environment
@@ -354,6 +422,13 @@ resolves the request at once; the approval that reaches `--min-approvals` writes
 the time-bound grants. The requester can `cancel` an open request. `revoke` ends
 granted access early and is open to the holder, a project member manager and an
 eligible approver.
+
+A request is live while it is still waiting for a decision or its access has
+not expired. The list holds the oldest 1000 live requests and your own, and
+says how many there are when that is not all of them. Of the finished ones it
+holds the 200 most recently finished, and the web app and CLI say when older
+ones are left out. The audit trail keeps their events for as long as audit
+retention does.
 
 A named bypasser can take the policy's capabilities without a quorum:
 

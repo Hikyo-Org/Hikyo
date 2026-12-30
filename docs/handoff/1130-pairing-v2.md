@@ -6,8 +6,8 @@ New pairings use protocol v2, specified in
 [pairing-v2.md](../security/pqc/pairing-v2.md): a single-use 256-bit code,
 HKDF-SHA256 and HMAC-SHA256 bound to the RFC 9266 `tls-exporter` value over strict
 hybrid TLS, and a mutual HMAC proof on every later directory fetch. Existing v1
-connections keep working, are logged, and appear in the serving instance's
-diagnostics.
+connections keep working, are logged, and appear in the diagnostics of both
+instances.
 
 ## Evidence (local)
 
@@ -46,7 +46,6 @@ diagnostics.
 
 ## Not done
 
-- The viewing side of a v1 connection is only logged, not reported in diagnostics.
 - Before and after UI screenshots.
 
 ## Review round 1

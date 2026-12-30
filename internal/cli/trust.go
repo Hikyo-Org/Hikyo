@@ -278,10 +278,22 @@ func validateCredentialTransport(entry TrustEntry) error {
 	return nil
 }
 
+// errPlaceholderName refuses manualValue, which a hint prints for a reference it
+// cannot quote, as an instance reference: such a command does not run as pasted.
+func errPlaceholderName() error {
+	return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place. "+
+		"An entry an older build stored under that name is removed with `hikyo context delete --instance %s` and established again", manualValue, manualValue)
+}
+
 // Lookup resolves a reference. A missing reference is ErrUntrusted, never a
 // silent trust-on-first-use. A reference that is an instance URL selects the
 // one existing entry whose origin equals it; it never creates or re-pins one.
 func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
+	// An entry an older build stored under the placeholder is never selected by
+	// it, so a pasted unfinished hint stops here. Delete still removes it.
+	if name == manualValue {
+		return TrustEntry{}, errPlaceholderName()
+	}
 	entries, err := s.Load()
 	if err != nil {
 		return TrustEntry{}, err
@@ -315,14 +327,18 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 	// exit-code matrix pins that so a script can tell the difference.
 	return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
 		"%w: %q. Establish it interactively with `hikyo login <url>`, or provision it with "+
-			"`hikyo context create <name> --instance <url> --trust-file <bundle>`",
+			"`hikyo context create <name> --instance <url> --trust-file <bundle>`. A machine command also reads HIKYO_TRUST_BUNDLE",
 		ErrUntrusted, name)}
 }
 
 // Put records an entry. Rewriting an existing origin or pin is refused: a
 // silent re-pin is indistinguishable from the attack the pin exists to stop,
 // so changing one is a delete-then-establish, done deliberately.
-func (s *TrustStore) Put(e TrustEntry) error {
+func (s *TrustStore) Put(e TrustEntry) error { return s.put(e, nil) }
+
+// put is Put with a condition on recording a new entry, checked under the store
+// lock so no credential can be saved between the check and the write.
+func (s *TrustStore) put(e TrustEntry, admit func() error) error {
 	if err := validateTrustEntry(e.Name, e); err != nil {
 		return failf(ExitRefused, "invalid trust entry %q: %v", e.Name, err)
 	}
@@ -355,6 +371,16 @@ func (s *TrustStore) Put(e TrustEntry) error {
 				e.Name, prior.Origin, effectiveTLSMode(prior), clienttrust.ShortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), clienttrust.ShortPin(e.SPKIPin), e.Name)
 		}
 		return nil
+	}
+	// Only a new entry is refused, so writing an identical one an older build
+	// stored still succeeds.
+	if e.Name == manualValue {
+		return errPlaceholderName()
+	}
+	if admit != nil {
+		if err := admit(); err != nil {
+			return err
+		}
 	}
 	entries[e.Name] = e
 	return s.write(entries)

@@ -39,6 +39,10 @@ func (c *Client) withHint(err error, hint string) error {
 	}
 	hinted := *ce
 	hinted.Err = fmt.Errorf("%w\nhint: %s", ce.Err, hint)
+	var partial *partialCopyError
+	if errors.As(err, &partial) {
+		return &partialCopyError{error: &hinted, committed: partial.committed}
+	}
 	return &hinted
 }
 

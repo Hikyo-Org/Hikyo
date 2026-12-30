@@ -471,7 +471,7 @@ test.describe('instance administration', () => {
     const granted = page.locator('.notice').filter({ hasText: `Grant results for ${INSTANCE_GRANT_TARGET}` });
     await expectStatusIsTextAndAria(page, granted);
     const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${INSTANCE_GRANT_TARGET}"]`) });
-    await expect(row).toContainText(`manual: ${seed.principal}`);
+    await expect(row).toContainText(`manual: ${ADMIN.displayName} (${seed.principal})`);
     await row.getByRole('button', { name: 'Edit access on instance · everything', exact: true }).click();
     await page.getByRole('dialog')
       .getByRole('button', { name: `Revoke read on instance · everything for ${INSTANCE_GRANT_TARGET}` })
@@ -515,7 +515,7 @@ test.describe('instance administration', () => {
       const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });
       await expect(row.locator('.member-name')).toHaveText(name);
       await expect(row).toContainText('manage-members');
-      await expect(row).toContainText(`manual: ${seed.principal}`);
+      await expect(row).toContainText(`manual: ${ADMIN.displayName} (${seed.principal})`);
       const listed = await browserApi(page, 'GET', '/api/v1/instance/grants', zGrantList);
       expect(listed.items.filter((grant) => grant.principal_id === principal).length).toBeGreaterThan(1);
     } finally {

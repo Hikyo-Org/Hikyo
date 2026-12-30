@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -199,6 +200,41 @@ func TestCentralWirePoliciesFitMigratedOperationContracts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A part-way copy error lists what committed, except to an unauthenticated
+// caller, whose refusal stays uniform (#1846).
+func TestPartialCopyErrorCarriesCommittedDestinations(t *testing.T) {
+	const path = "/api/v1/orgs/org_a/projects/prj_a/values/copy"
+	for _, tc := range []struct {
+		cause  error
+		status int
+		listed bool
+	}{
+		{domain.ErrConflict, http.StatusConflict, true},
+		{domain.ErrLimitExceeded, http.StatusConflict, true},
+		{context.DeadlineExceeded, http.StatusInternalServerError, true},
+		{domain.ErrNotFound, http.StatusNotFound, true},
+		// Retry-After comes with these two; the contract check below needs it.
+		{service.ErrLifecycleRetry, http.StatusServiceUnavailable, true},
+		{admission.ErrOverloaded, http.StatusTooManyRequests, true},
+		{domain.ErrUnauthenticated, http.StatusUnauthorized, false},
+	} {
+		recorder := renderContractError(t, http.MethodPost, path, &service.CopyPartialError{Err: tc.cause, Result: service.CopyResult{
+			Copied:   []service.CopiedValue{{KeyName: "LOG_LEVEL", DestinationEnvironment: "env_0198a1b2-0000-7000-8000-000000000001"}},
+			Findings: []service.Finding{{RuleID: "aws-access-token", Surface: "value_write", Locator: "LOG_LEVEL"}},
+		}})
+		var body apigen.Error
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.Code != tc.status || (body.Error.PartialCopy != nil) != tc.listed {
+			t.Fatalf("%v: status %d, body %s", tc.cause, recorder.Code, recorder.Body)
+		}
+		if tc.listed && (len(body.Error.PartialCopy.Copied) != 1 || body.Error.PartialCopy.Findings == nil) {
+			t.Fatalf("%v: partial_copy incomplete: %s", tc.cause, recorder.Body)
+		}
 	}
 }
 

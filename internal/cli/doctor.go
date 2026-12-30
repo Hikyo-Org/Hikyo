@@ -67,6 +67,12 @@ func runDoctor(ctx context.Context, ios IO, args []string) error {
 	}
 	collectedAt := time.Now().UTC()
 	result, rows := doctorResults(providers, health, collectedAt)
+	for i := range result.Findings {
+		result.Findings[i].Message = retarget(result.Findings[i].Message, flags.Targeting())
+	}
+	for _, row := range rows {
+		row[len(row)-1] = retarget(row[len(row)-1], flags.Targeting())
+	}
 	output := Table{
 		Columns: []string{"STATUS", "PROVIDER", "CHECK", "EFFECTIVE AT", "MESSAGE"}, Rows: rows, JSON: result,
 	}

@@ -1,6 +1,6 @@
 import { client } from '@hikyo/runtime';
 import type { Key, Revision } from '@hikyo/client';
-import { zCreateKeyRequest, zPublishRequest, zSetValueRequest } from '@hikyo/zod';
+import { zCreateKeyRequest, zDiscardDraftsRequest, zPublishRequest, zSetValueRequest } from '@hikyo/zod';
 import { ZodError } from 'zod';
 import { createReadOnlyFixtures } from './readOnlyFixtures.ts';
 import { DEMO_ACCOUNTS, DEMO_IDS, demoCanEdit, type DemoRole } from './config.ts';
@@ -182,6 +182,16 @@ export function createDemoFetch(role: DemoRole, options: Options = {}): typeof f
           drafts.set(`${environment.id}:${key.id}`, draft);
           return json(pending(draft));
         }
+      }
+      if (method === 'POST' && resource === 'pending/discard') {
+        if (!demoCanEdit(role, environment.id)) return refusal(403, 'This demo account cannot edit values in this environment.');
+        const body = zDiscardDraftsRequest.parse(await request.json());
+        request.signal.throwIfAborted();
+        if (new Set(body.version_ids).size !== body.version_ids.length) return refusal(400, 'A draft is named more than once.');
+        const targets = body.version_ids.map((id) => [...drafts].find(([, draft]) => draft.version_id === id && draft.environment_id === environment.id));
+        if (targets.some((target) => target === undefined)) return refusal(404, 'Unknown sample draft.');
+        for (const target of targets) if (target !== undefined) drafts.delete(target[0]);
+        return json({ version_ids: body.version_ids });
       }
       if (method === 'POST' && resource === 'publish') {
         if (role !== 'admin') return refusal(403, 'Only the demo admin can publish sample values.');

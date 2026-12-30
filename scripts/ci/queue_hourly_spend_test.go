@@ -1,6 +1,7 @@
 package ci_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,7 @@ func reserveConstants(t *testing.T) (reserve, nonGroupCost, groupCost int) {
 		}
 	}
 	goSource := read("scripts", "ci", "pr-gate", "reserve.go")
+	autoretry := read("scripts", "ci", "autoretry", "reserve.go")
 	retry := read(".github", "workflows", "ci-queue-retry.yml")
 	discover := read("scripts", "ci", "discover-dev-prs.sh")
 	one := func(source, pattern string) int {
@@ -63,6 +65,8 @@ func reserveConstants(t *testing.T) (reserve, nonGroupCost, groupCost int) {
 	agree("ci-queue-retry.yml other_cost", nonGroupCost, all(retry, `(?m)^\s+other_cost=(\d+)$`), 2)
 	agree("discover-dev-prs.sh reserve", reserve, all(discover, `(?m)^reserve=(\d+)$`), 1)
 	agree("discover-dev-prs.sh cost", nonGroupCost, all(discover, `(?m)^cost=(\d+)$`), 1)
+	agree("autoretry/reserve.go reserve", reserve, all(autoretry, `(?m)^\s+groupReserve\s+= (\d+)$`), 1)
+	agree("autoretry/reserve.go cost", nonGroupCost, all(autoretry, `(?m)^\s+jobCost\s+= (\d+)$`), 1)
 	return reserve, nonGroupCost, groupCost
 }
 
@@ -177,6 +181,38 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if devWithCallbacks > ceiling {
 		t.Fatalf("dev %d exceeds the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
 	}
+	// Opt-in auto-retry. E: 6 reruns an hour, each with an in_progress and a completed callback of 3 ungated
+	// reads (2 in gate-dev, 1 in gate-queue). Since 2026-12-22 two figures above count 12 too many: each of the 9
+	// retarget callbacks costs 3, not callbackUngated, and the 3 PR events (M: pushes, two publisher jobs each)
+	// among the 34 discoveries cost 2, not 3.
+	const autoRetry = 6*2*3 - (retargetRuns+retargetActive)*(callbackUngated-3) - 3*(3-2)
+	devWithRetry, mainWithRetry := devWithCallbacks+autoRetry, mainWithCallbacks+autoRetry
+	if devWithRetry != 1391 || mainWithRetry != 1390 {
+		t.Fatalf("auto-retry pricing changed: dev %d (want 1391), main %d (want 1390)", devWithRetry, mainWithRetry)
+	}
+	if devWithRetry > ceiling {
+		t.Fatalf("dev %d with auto-retry exceeds the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithRetry, ceiling)
+	}
+	// Cut 8 (docs/adr/ci-coverage-cuts.md), on main only: two narrowed groups with three attempts, each
+	// planned twice, and a nightly's one release proof of the longest chain, ending at a narrowed promotion.
+	const (
+		narrowedGroups   = 2 * 3 * 2 * narrowedPlanReads
+		longestProof     = 181 + (103 - 65) // TestReleaseProofReadsArePinned, TestNarrowedRaceOnANarrowedPromotion
+		narrowedAccepted = 1681             // owner, 2026-12-26, with auto-retry (1,657 before it, 2026-12-25); the ceiling above still holds without cut 8
+	)
+	if worst := mainWithRetry + narrowedGroups + longestProof; worst > narrowedAccepted {
+		t.Fatalf("main's worst hour with narrowed race runs is %d, over the accepted %d: the owner must accept the new figure and docs/development/ci.md must follow", worst, narrowedAccepted)
+	}
+	proofIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "source-proof", "main_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Authority: testSource}, 65},", "Authority: testSource}, 181},", "if reads != 103 {",
+		"Authority: testSource}, 73},", `macOS(), options{Mode: "macos", Commit: testSource}, 28},`, `macOS(501), options{Mode: "macos", Commit: testSource}, 34},`, `retried(macOS(501)), options{Mode: "macos", Commit: testSource}, 46},`} {
+		if strings.Count(string(proofIn), want) != 1 {
+			t.Fatalf("the proof reads pinned here must be the ones scripts/ci/source-proof/main_test.go counts: %q", want)
+		}
+	}
 	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -230,6 +266,28 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A stable release never follows a chain. Each gate below makes a main and a macOS proof, the last one only a main proof.
+	releaseIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for proof, want := range map[string]int{"scripts/release/require-green-main.sh": 1, "scripts/release/require-signed-tag.sh": 2, "scripts/ci/source-proof": 1} {
+		if got := strings.Count(string(releaseIn), proof); got != want {
+			t.Fatalf("release.yml names %s %d times, want %d: recount the proofs of a stable release here and in docs/development/ci.md", proof, got, want)
+		}
+	}
+	full := mainWithRetry + narrowedGroups + 181
+	if want := fmt.Sprintf("| 5, the most | %d,%03d | %d,%03d |", full/1000, full%1000, (full+38)/1000, (full+38)%1000); !strings.Contains(string(raw), want) {
+		t.Fatalf("docs/development/ci.md must state the worst hour with narrowed race runs: missing %q", want)
+	}
+	for _, macOSReads := range []int{28, 34, 46} {
+		reads := 4*73 + 3*macOSReads
+		worst := mainWithRetry + narrowedGroups + reads
+		chained := worst + 4*(longestProof-73)
+		if want := fmt.Sprintf("| 4 x 73 + 3 x %d = %d | %d,%03d | %d,%03d |", macOSReads, reads, worst/1000, worst%1000, chained/1000, chained%1000); !strings.Contains(string(raw), want) {
+			t.Fatalf("docs/development/ci.md must state the worst hour of a stable release: missing %q", want)
+		}
+	}
 	// The figures must sit in the exception's own section: elsewhere in the file they would satisfy the pin by accident.
 	const heading = "#### Interim exception to the delay-only rule (2026-11-26, ends when #1598 lands)"
 	_, section, found := strings.Cut(string(raw), heading)
@@ -248,6 +306,9 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		if strings.Count(section, want) != 1 {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}
+	}
+	if want := "6 x 2 x 3 = 36, less 12 counted too high above, so 24 more: 1,391/h dev and 1,390/h main"; strings.Count(section, want) != 1 {
+		t.Fatalf("the interim exception section of docs/development/ci.md must state the auto-retry pricing once: %q", want)
 	}
 	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.
 	for _, once := range []string{

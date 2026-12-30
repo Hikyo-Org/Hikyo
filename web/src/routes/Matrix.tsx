@@ -2,12 +2,13 @@ import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
 
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
+import { notifyFailure, notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
 import {
@@ -16,14 +17,17 @@ import {
   matrixPublishValidation,
   matrixMutationError,
   pendingConfigPreview,
+  restorePreviewFor,
   restorePreviewWasAttached,
   useClearMatrixValue,
   useCopyMatrixConfig,
+  useCurrentDraftVersion,
   useCreateKey,
   useMatrixProject,
   usePublishMatrix,
   useReclassifyKey,
   useStageMatrixValue,
+  useDiscardMatrixDraft,
   TIGHTEN_ADVISORY,
   useInitializeMatrixValue,
   type MatrixKeyList,
@@ -48,27 +52,36 @@ import {
   MatrixPublishSheet,
   type MatrixPendingEntry,
 } from './MatrixPublishSheet.tsx';
+import { useApprovalPolicies } from '../api/approvals.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
+import { describeCopyOutcome, useCopyOutcomes, type CopyOutcome } from '../api/copyOutcomes.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { usePageCovered } from '../ui/usePageCovered.ts';
 import { useMediaQuery } from '../ui/useMediaQuery.ts';
 import { Glyph, type GlyphName } from '../ui/Glyph.tsx';
 import { NoticeStack } from '../ui/NoticeStack.tsx';
 import { BREAKPOINTS } from '../ui/tokens.ts';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
 import { MatrixRowEditor } from './MatrixRowEditor.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
-import { ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
+import { ChangedValueError, ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
 import { useProjectSidebar } from './Shell.tsx';
 import {
   computeIndexedMatrixProblems,
   groupProblemCounts,
   indexMatrixProblems,
+  filedDrafts,
+  linkedKeyHeldByOthers,
   isSecret,
   keysForMatrixFilter,
   normalizeMatrixDraftValue,
+  publishBatches,
+  sendPublishBatches,
+  underReview,
   requiredInEnvironment,
   toggleVisibleEnvironment,
   type MatrixFilter,
@@ -108,6 +121,17 @@ type DisplayRow =
    */
   | { readonly kind: 'key'; readonly key: MatrixKey; readonly alt: boolean };
 
+/** A warned row, with the draft version its save produced. */
+type WarningItem = ScanWarnItem & { readonly version: string };
+
+type ScanWarning = {
+  readonly id: number;
+  readonly kind: 'initial' | 'edit';
+  readonly keyId: string;
+  readonly keyName: string;
+  readonly items: readonly WarningItem[];
+};
+
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
  *
@@ -117,10 +141,16 @@ type DisplayRow =
  * cross-environment comparison survive here. Lineage is one gesture away in
  * the cell modal as the API's actor, timestamp, and revision facts.
  */
-export function Matrix({
-  historyOpen = false,
-  keyDetailOpen = false,
-}: { historyOpen?: boolean; keyDetailOpen?: boolean } = {}) {
+export function Matrix(props: MatrixProps) {
+  const params = useParams();
+  // One mount per project: no dialog, editor or pending write of one project
+  // can act on another. A write still running is abandoned with its mount.
+  return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
+}
+
+type MatrixProps = { historyOpen?: boolean; keyDetailOpen?: boolean };
+
+function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixProps) {
   const params = useParams();
   // Inside a workspace, every link to another of the workspace's own surfaces
   // must carry the `?remote=` marker or it silently drops back to this
@@ -141,12 +171,53 @@ export function Matrix({
   const keyDetailId = keyDetailOpen ? params['key'] ?? '' : undefined;
   const matrix = useMatrixProject(ref);
   const stage = useStageMatrixValue(ref);
+  const currentDraftVersion = useCurrentDraftVersion(ref);
   const initialize = useInitializeMatrixValue(ref);
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
+  const discard = useDiscardMatrixDraft(ref);
+  // A refusal naming a draft since discarded (by version id or key name) is out
+  // of date; one about any other draft stays. Derived, not reset: a reset could
+  // land on a publish that started while the discard was in flight.
+  const [discardedMarks, setDiscardedMarks] = useState<readonly string[]>([]);
+  const publishRefusal = publish.isError
+    ? matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error))
+    : null;
+  const publishRefusalIsStale = discardedMarks.some((mark) => publishRefusal?.includes(mark) === true);
   const copy = useCopyMatrixConfig(ref);
+  const copyOutcomes = useCopyOutcomes(ref);
+  const pageCovered = usePageCovered();
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
+  // Leaving the matrix abandons a running write, so its findings never arrive
+  // (§6.2). Say so, with a way back and nothing that writes.
+  const saving = useRef(false);
+  // The batches of a running publish not yet sent: leaving stops them (#2364).
+  const unsentBatches = useRef(0);
+  // Held for a whole run of opening values: between two of them nothing is pending.
+  const [writingOpening, setWritingOpening] = useState(false);
+  saving.current =
+    writingOpening || stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
+  const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
+  useEffect(
+    () => () => {
+      // One notification holds one message, so both facts share it.
+      const left = [
+        unsentBatches.current > 0 ? 'You left while publishing. Part of it was not sent.' : null,
+        saving.current
+          ? 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.'
+          : null,
+      ].filter((fact) => fact !== null);
+      if (left.length === 0) return;
+      const message = left.join(' ');
+      // The notification's link opens a new window, where a remote
+      // workspace's session does not exist: no link there.
+      if (remote === '') {
+        notifyUpdate(message, matrixPath, () => undefined, saving.current ? 'Check the drafts' : 'Check what is left');
+      } else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
+    },
+    [matrixPath, remote],
+  );
   // Git-managed projects declare keys only through `definitions apply`; the SPA
   // keeps every value action but explains why declaration is unavailable (#492
   // AC4). A failed/absent settings read never fabricates 'git', so the Git
@@ -220,7 +291,7 @@ export function Matrix({
   // A failed catalogue refetch can retain old data. Only trust its paths for
   // suggestions and cleanup creation decisions while the read is successful.
   const catalogueFolderPaths = useMemo(
-    () => folderRows.isSuccess ? folderRows.data.items.map((folder) => folder.path) : [],
+    () => (folderRows.isSuccess ? folderRows.data?.items.map((folder) => folder.path) : undefined) ?? [],
     [folderRows.data, folderRows.isSuccess],
   );
   const folderOptions = useMemo(() => [...new Set([
@@ -236,14 +307,31 @@ export function Matrix({
     readonly findings: readonly RefusalFinding[];
     readonly onOverride: ((tokens: readonly string[]) => Promise<void>) | null;
   } | null>(null);
-  const [warn, setWarn] = useState<{
-    readonly kind: 'initial' | 'edit';
-    readonly keyId: string;
-    readonly keyName: string;
-    readonly items: readonly ScanWarnItem[];
-  } | null>(null);
+  // Surface-1 warnings, first raised first shown. An open one is never
+  // replaced: its rows hold one key's values.
+  const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
+  const nextWarning = useRef(0);
+  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
+    nextWarning.current += 1;
+    const id = nextWarning.current;
+    setWarnings((open) => [...open, { ...raised, id }]);
+  };
+  const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
+  // Draft versions already sent for approval from this page.
+  // Leaving the matrix, or its workspace session ending, stops the batches not yet sent.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const submittedVersionIds = useSyncExternalStore(filedDrafts.subscribe, filedDrafts.versionIds);
+  // Draft versions this page has published: spent, even if a failed signals
+  // refetch still lists them.
+  const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -270,6 +358,7 @@ export function Matrix({
   const historyOpener = useRef<HTMLAnchorElement>(null);
   const keyDetailOpener = useRef<HTMLAnchorElement>(null);
   const draftsButton = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
 
   /**
    * The group rows stick UNDER the column header, so they need its height.
@@ -529,9 +618,9 @@ export function Matrix({
   const keyRowChars = useMemo(
     () => groups.reduce((most, group) => group.keys.reduce((widest, key) => {
       const required = requiredLabel(key, environments);
-      return Math.max(widest, key.name.length + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
+      return Math.max(widest, key.name.length + (key.deprecated ? (phone ? LINKED_MARK_CHARS : DEPRECATED_MARK_CHARS) : 0) + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
     }, most), 0),
-    [groups, environments],
+    [groups, environments, phone],
   );
   // Each environment's longest cell text, from the data rather than the DOM:
   // the table is virtualised, so the longest value may not be rendered. Its
@@ -565,17 +654,23 @@ export function Matrix({
       }
       const rows: MatrixPendingEntry[] = [];
       for (const signal of row.signals.data?.cells ?? []) {
-        if (signal.pending !== undefined) {
+        if (signal.pending !== undefined && !publishedVersionIds.includes(signal.pending.versionId)) {
           const groupId = keys.find((key) => key.id === signal.key_id)?.group_id ?? '';
           const group = groupId === '' ? undefined : keyGroups.find((candidate) => candidate.id === groupId);
+          // The server refuses to split a linked group between two owners.
+          const theirs = group === undefined ? undefined : linkedKeyHeldByOthers(row.signals.data?.cells ?? [], keys, group.id);
           rows.push({
+            ...(theirs === undefined ? {} : { blockedByLinkedKey: theirs.name }),
             versionId: signal.pending.versionId,
+            // Discard needs the same right as editing the cell (#1803).
+            readOnly: valuesByCell.get(cellID(signal.key_id, row.environmentId))?.can_edit === false,
             keyId: signal.key_id,
             name: signal.name,
             classification: signal.classification,
             operation: signal.pending.operation,
             configPreview: pendingConfigPreview(signal, draftsByVersion),
             validationDeferred: draftsByVersion.get(signal.pending.versionId)?.advisory?.validation_deferred === true,
+            invalid: draftsByVersion.get(signal.pending.versionId)?.advisory?.valid === false,
             ...(group === undefined ? {} : { group: { id: group.id, name: group.name } }),
           });
         }
@@ -583,7 +678,12 @@ export function Matrix({
       pending.set(row.environmentId, rows);
     }
     return pending;
-  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys]);
+  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, publishedVersionIds, valuesByCell]);
+  // Read only when there is something to split: the read needs project settings,
+  // so for anyone else it is a refusal on the audit record.
+  const severalPendingEnvironments =
+    [...pendingByEnvironment.values()].filter((entries) => entries.length > 0).length > 1;
+  const approvalPolicies = useApprovalPolicies(ref, publishOpen && severalPendingEnvironments);
   const pendingCount = [...pendingByEnvironment.values()].reduce(
     (total, entries) => total + entries.length,
     0,
@@ -678,12 +778,12 @@ export function Matrix({
   const loadError =
     !catalogueForbidden &&
     ((matrix.environments.isError && matrix.environments.data == null) ||
-      (matrix.keys.isError && matrix.keys.data === undefined) ||
-      (matrix.groups.isError && matrix.groups.data === undefined));
+      (matrix.keys.isError && matrix.keys.data == null) ||
+      (matrix.groups.isError && matrix.groups.data == null));
   const backgroundRefreshError =
     (matrix.environments.isError && matrix.environments.data != null) ||
-    (matrix.keys.isError && matrix.keys.data !== undefined) ||
-    (matrix.groups.isError && matrix.groups.data !== undefined) ||
+    (matrix.keys.isError && matrix.keys.data != null) ||
+    (matrix.groups.isError && matrix.groups.data != null) ||
     environmentRows.some((row) => row.readiness === 'stale');
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualPaddingTop = virtualRows[0]?.start ?? 0;
@@ -704,7 +804,21 @@ export function Matrix({
       { keyId, environmentId, message },
     ]);
 
-  const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
+  const approvalEnvironmentIds = environments.flatMap((environment) =>
+    // A cached list survives the read being switched off, so gate on both.
+    severalPendingEnvironments &&
+    !approvalPolicies.isError &&
+    approvalPolicies.data?.items.some(
+      (policy) => policy.enabled && (policy.environment_id === environment.id || policy.environment_id === ''),
+    ) === true
+      ? [environment.id]
+      : [],
+  );
+
+  const publishSelected = (
+    selectedEnvironmentIds: readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
+  ) => {
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -712,65 +826,93 @@ export function Matrix({
     if (degradedSelection !== undefined) {
       throw new Error(`cannot publish the degraded environment ${degradedSelection}`);
     }
-    const addressedEnvironment = selectedEnvironmentIds[0];
-    if (addressedEnvironment === undefined) {
+    if (selectedEnvironmentIds.length === 0) {
       throw new Error('publish action has no selected environment');
     }
-    const selectedVersionIds = selectedEnvironmentIds.flatMap((environmentId) =>
-      (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.versionId),
-    );
-    if (selectedVersionIds.length === 0) {
+    const versionIdsOf = (ids: readonly string[]) =>
+      ids.flatMap((id) => (pendingByEnvironment.get(id) ?? []).map((entry) => entry.versionId));
+    if (versionIdsOf(selectedEnvironmentIds).length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
-    publish.mutate(
-      {
-        addressedEnvironment,
-        environmentIds: selectedEnvironmentIds,
-        versionIds: selectedVersionIds,
-      },
-      {
-        onSuccess: (result) => {
-          setValidationErrors((current) =>
-            current.filter(
-              (error) => !selectedEnvironmentIds.includes(error.environmentId),
-            ),
-          );
-          setPublishOpen(false);
-          // Secret-change approvals (#151): a covered environment stages a
-          // request instead of publishing. Say so in plain language and point
-          // at the review queue rather than reporting a revision that did not
-          // move.
-          if (!('environments' in result)) {
-            const environment = environments.find(
-              (candidate) => candidate.id === result.environment_id,
-            );
-            setNotice(
-              `Submitted for approval in ${environment?.name ?? result.environment_id}. ` +
-                'Track it under Change approvals.',
-            );
-            return;
-          }
-          const revisions = result.environments.map((published) => {
-            const environment = environments.find(
-              (candidate) => candidate.id === published.environment_id,
-            );
-            return `${environment?.name ?? published.environment_id} r${String(published.revision)}`;
-          });
-          setNotice(`Published atomically: ${revisions.join(', ')}. Signals updated.`);
-        },
-        onError: (error) => {
-          const validation = matrixPublishValidation(error, keys, selectedEnvironmentIds);
-          if (validation !== null) {
-            recordValidation(
-              validation.keyId,
-              validation.environmentId,
-              validation.message,
-            );
-          }
-        },
-      },
-    );
+    // A new attempt's refusal is about the drafts as they are now.
+    setDiscardedMarks([]);
+    // A restore selection that no longer matches its preview is refused before
+    // the request leaves.
+    const batches = publishBatches(selectedEnvironmentIds, approvalEnvironmentIds, (batch) => {
+      const preview = restorePreviewFor(ref, versionIdsOf(batch));
+      return preview !== null && 'conflict' in preview;
+    });
+    void runPublish(batches, versionIdsOf, acknowledge);
   };
+
+  const runPublish = async (
+    batches: readonly (readonly string[])[],
+    versionIdsOf: (ids: readonly string[]) => readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
+  ) => {
+    const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
+    let started = 0;
+    const { sent, failure } = await sendPublishBatches(batches, async (batch) => {
+      started += 1;
+      unsentBatches.current = batches.length - started;
+      const result = await publish.mutateAsync({
+        addressedEnvironment: batch[0] ?? '',
+        environmentIds: batch,
+        versionIds: versionIdsOf(batch),
+      });
+      // Held as each request is filed: a later batch may still be in flight
+      // when the reader leaves the matrix.
+      if (!('environments' in result)) {
+        filedDrafts.add(versionIdsOf(batch));
+      }
+      return result;
+    }, () => gone.current);
+    // A refusal stops the rest too, and the sheet says so itself.
+    unsentBatches.current = 0;
+    // Secret-change approvals (#151): a covered environment stages a request
+    // instead of publishing. Say so in plain language and point at the review
+    // queue rather than reporting a revision that did not move.
+    const notice = sent
+      .map(({ result }) =>
+        'environments' in result
+          ? `Published atomically: ${result.environments
+              .map((published) => `${nameOf(published.environment_id)} r${String(published.revision)}`)
+              .join(', ')}. Signals updated.`
+          : `Submitted for approval in ${nameOf(result.environment_id)}. Track it under Change approvals.`,
+      )
+      .join(' ');
+    const landed = sent.flatMap(({ batch }) => batch);
+    acknowledge(landed);
+    setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
+    if (notice !== '') {
+      setNotice(notice);
+    }
+    // Published versions are spent; filed ones were recorded as they landed.
+    setPublishedVersionIds((current) => [
+      ...current,
+      ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
+    ]);
+    if (failure === null) {
+      setPublishOpen(false);
+      return;
+    }
+    // The sheet stays open with the refusal.
+    const validation =
+      failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, failure.batch) : null;
+    if (validation !== null) {
+      recordValidation(validation.keyId, validation.environmentId, validation.message);
+    }
+  };
+
+  // A newly declared key has no draft until this writes one, so a draft already
+  // there was saved by hand meanwhile and is newer: leave it (#2361). Returns
+  // nothing when it was left. The read and the write are two requests.
+  const writeOpeningValue = async (input: Parameters<typeof initialize.mutateAsync>[0]) =>
+    (await currentDraftVersion(input.environment, input.key)) === undefined
+      ? initialize.mutateAsync(input)
+      : undefined;
+  const keptNote = (names: readonly string[]) =>
+    names.length === 0 ? '' : ` ${names.join(', ')} already held a newer draft, so the opening value was not written there.`;
 
   /**
    * declareKey runs the two-phase create journey (#492): the declaration, then
@@ -842,7 +984,8 @@ export function Matrix({
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
-    const warnItems: ScanWarnItem[] = [];
+    const keptEnvironments: string[] = [];
+    const warnItems: WarningItem[] = [];
     const blocked: {
       readonly environmentId: string;
       readonly environmentName: string;
@@ -851,15 +994,20 @@ export function Matrix({
     const normalizedValue =
       payload.firstValue === null ? '' : normalizeMatrixDraftValue(payload.firstValue.value);
     if (payload.firstValue !== null) {
+      setWritingOpening(true);
       for (const environmentId of payload.firstValue.environmentIds) {
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
         try {
-          const result = await initialize.mutateAsync({
+          const result = await writeOpeningValue({
             environment: environmentId,
             key: payload.name,
             value: normalizedValue,
           });
+          if (result === undefined) {
+            keptEnvironments.push(environmentName);
+            continue;
+          }
           stagedCount += 1;
           // Surface-1 warn (#74) is a CONFIG-only affordance: it holds the
           // value's canonical bytes for the keep-as-config re-stage. A secret
@@ -868,7 +1016,7 @@ export function Matrix({
           // finding is left to the server's own secret handling.
           if (payload.classification === 'config') {
             for (const finding of result.findings ?? []) {
-              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding });
+              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding, version: result.version_id });
             }
           }
         } catch (error) {
@@ -882,6 +1030,7 @@ export function Matrix({
           }
         }
       }
+      setWritingOpening(false);
     }
     const staged =
       stagedCount === 0
@@ -895,7 +1044,7 @@ export function Matrix({
       blocked.length === 0
         ? ''
         : ` Its opening value was blocked by secret scanning in ${blocked.map((entry) => entry.environmentName).join(', ')}: review below.`;
-    setNotice(`Declared ${payload.name}${staged}.${failedNote}${blockedNote}`);
+    setNotice(`Declared ${payload.name}${staged}.${keptNote(keptEnvironments)}${failedNote}${blockedNote}`);
     // A Surface-2 block takes the dialog; a Surface-1 warn (which needs a
     // succeeded save) only shows when nothing was blocked, so the two modals
     // never stack. The warned value is still reachable from its cell.
@@ -909,9 +1058,12 @@ export function Matrix({
         onOverride: overridable
           ? async () => {
               const stillFailed: string[] = [];
+              const kept: string[] = [];
+              let stagedAfterReview = 0;
+              setWritingOpening(true);
               for (const entry of blocked) {
                 try {
-                  await initialize.mutateAsync({
+                  const written = await writeOpeningValue({
                     environment: entry.environmentId,
                     key: payload.name,
                     value: normalizedValue,
@@ -919,20 +1071,24 @@ export function Matrix({
                       .map((finding) => finding.acknowledgement)
                       .filter((token): token is string => token !== undefined),
                   });
+                  if (written === undefined) kept.push(entry.environmentName);
+                  else stagedAfterReview += 1;
                 } catch {
                   stillFailed.push(entry.environmentName);
                 }
               }
+              setWritingOpening(false);
+              const done = stagedAfterReview === 0 ? '' : `Staged the opening value for ${payload.name} after review.`;
               setNotice(
                 stillFailed.length === 0
-                  ? `Staged the opening value for ${payload.name} after review.`
-                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.`,
+                  ? `${done}${keptNote(kept)}`.trim()
+                  : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.${keptNote(kept)}`,
               );
             }
           : null,
       });
     } else if (warnItems.length > 0) {
-      setWarn({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
+      raiseWarning({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
     }
   };
 
@@ -1009,7 +1165,7 @@ export function Matrix({
           that itself. */}
       <SystemProjectNotice org={ref.org} project={ref.project} />
       <div className="matrix__head">
-        <h1 id="matrix-title">Environment matrix</h1>
+        <h1 id="matrix-title" ref={title} tabIndex={-1}>Environment matrix</h1>
         <span className="matrix__head-spacer" />
         {phone ? environmentPicker : null}
         {phone ? (
@@ -1039,7 +1195,11 @@ export function Matrix({
             // Only while the controlled section exists: a dangling id reference
             // is an accessibility error, not a promise.
             aria-controls={publishOpen ? 'matrix-publish' : undefined}
-            onClick={() => setPublishOpen((open) => !open)}
+            onClick={() => {
+              // Resetting a running discard would drop its success handler.
+              if (!discard.isPending) discard.reset();
+              setPublishOpen((open) => !open);
+            }}
           >
             <Glyph name="own-draft" />{' '}
             {`${String(pendingCount)} unpublished edit${pendingCount === 1 ? '' : 's'} · Publish drafts`}
@@ -1084,9 +1244,30 @@ export function Matrix({
         ) : null}
       </div>
 
+      {copyOutcomes.dropped === 0 ? null : (
+        <Alert tone="warn" quiet>{`Older copy reports were dropped: ${String(copyOutcomes.dropped)}. The audit log has every copy.`}</Alert>
+      )}
+      {/* A new report waits for any dialog or panel to close, so that it is announced. */}
+      {copyOutcomes.items
+        .filter(
+          // The DOM check sees the last commit only, so what this one opens is named too.
+          (outcome) =>
+            outcome.announced ||
+            // The history panel renders only with a readable environment.
+            (!pageCovered && warn === undefined && !(historyOpen && readableEnvironments.length > 0) && keyDetailId === undefined),
+        )
+        .map((outcome) => (
+          <CopyReport
+            key={outcome.id}
+            outcome={outcome}
+            text={describeCopyOutcome(outcome, (id) => environments.find((environment) => environment.id === id)?.name ?? id)}
+            onShown={() => copyOutcomes.markAnnounced(outcome.id)}
+            onDismiss={() => copyOutcomes.dismiss(outcome.id)}
+          />
+        ))}
       <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
-          <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
         {notice === null ? null : (
@@ -1110,20 +1291,39 @@ export function Matrix({
           pendingByEnvironment={pendingByEnvironment}
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
-          busy={publish.isPending}
+          approvalEnvironmentIds={approvalEnvironmentIds}
+          submittedEnvironmentIds={underReview(pendingByEnvironment, submittedVersionIds)}
+          checkingApprovals={severalPendingEnvironments && approvalPolicies.isFetching}
+          busy={publish.isPending || discard.isPending}
+          onDiscard={(environmentId, entry) => {
+            discard.mutate({ environment: environmentId, versionId: entry.versionId }, {
+              // Also on failure: the draft may be gone with its response lost.
+              // A draft that survives is refused, and recorded, again at publish.
+              onSettled: () => clearValidation(entry.keyId, environmentId),
+              onSuccess: () => {
+                setDiscardedMarks((current) => [...current, entry.versionId, `"${entry.name}"`]);
+                setNotice(`Draft discarded for ${entry.name}.`);
+              },
+            });
+          }}
+          // Both, never one hiding the other: neither mutation is reset to show the next.
           mutationError={
-            publish.isError
-              ? matrixMutationError(
-                  publish.error,
-                  'publish',
-                  restorePreviewWasAttached(publish.error),
-                )
-              : null
+            [
+              publishRefusalIsStale || publishRefusal === null
+                ? null
+                : // The server names environments by id; the reader knows names.
+                  environments.reduce(
+                    (text, environment) => text.replaceAll(environment.id, environment.name),
+                    publishRefusal,
+                  ),
+              discard.isError ? matrixMutationError(discard.error, 'discard') : null,
+            ].filter((message) => message !== null).join(' ') || null
           }
           onPublish={publishSelected}
           onClose={() => {
             setPublishOpen(false);
-            draftsButton.current?.focus();
+            // With the last draft discarded the drafts button is gone too.
+            (draftsButton.current ?? title.current)?.focus();
           }}
         />
       ) : null}
@@ -1164,7 +1364,7 @@ export function Matrix({
                 the whole configuration surface at a glance.
               </p>
               {gitManaged ? (
-                <p role="status">{GIT_DEFINITIONS_NOTICE}</p>
+                <p role="status">{monoCommands(GIT_DEFINITIONS_NOTICE)}</p>
               ) : (
                 <div className="actions">
                   {declarationsLocked ? null : (
@@ -1190,7 +1390,7 @@ export function Matrix({
                   : 'Or use Import above to bring in a .env file from this browser. The CLI is the alternative:'}
               </p>
               <pre className="matrix__cli">
-                <code>{'hikyo definitions scaffold --from .env > hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
+                <code>{'hikyo definitions scaffold --from .env --output-file hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
               </pre>
             </div>
           ) : filter === 'problems' && filteredKeyIDs.size === 0 ? (
@@ -1431,6 +1631,11 @@ export function Matrix({
                               keyDetailOpener.current = anchor;
                             }}
                           />
+                          {key.deprecated ? (
+                            <Badge className="matrix__deprecated" icon="history">
+                              <span className="matrix__deprecated-word">Deprecated</span>
+                            </Badge>
+                          ) : null}
                           {linkedGroupName === null ? null : (
                             <span
                               className="matrix__linked-keys"
@@ -1524,7 +1729,25 @@ export function Matrix({
                 problemsByCell.get(cellID(selectedKey.id, row.environmentId)) ?? [],
             };
           })}
-          busy={stage.isPending || clear.isPending || copy.isPending}
+          busy={stage.isPending || clear.isPending || copy.isPending || discard.isPending}
+          onDiscard={async (discardEnvironmentId, versionId) => {
+            setMutationError(null);
+            try {
+              await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
+            } catch (error) {
+              setMutationError({
+                owner: selection,
+                message: matrixMutationError(error instanceof Error ? error : new Error('discard failed'), 'discard'),
+              });
+              throw error;
+            } finally {
+              // The editor shows its own message; the sheet must not repeat it.
+              discard.reset();
+              clearValidation(selectedKey.id, discardEnvironmentId);
+            }
+            setDiscardedMarks((current) => [...current, versionId, `"${selectedKey.name}"`]);
+            setNotice(`Draft discarded for ${selectedKey.name}.`);
+          }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
           onClose={() => {
             setMutationError(null);
@@ -1544,7 +1767,7 @@ export function Matrix({
               );
             }
             let normalizedCount = 0;
-            const warnItems: ScanWarnItem[] = [];
+            const warnItems: WarningItem[] = [];
             for (const change of changes) {
               try {
                 if (change.operation === 'set') {
@@ -1571,6 +1794,7 @@ export function Matrix({
                       environmentName,
                       value: normalizedValue,
                       finding,
+                      version: staged.version_id,
                     });
                   }
                 } else {
@@ -1581,6 +1805,10 @@ export function Matrix({
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
+                // The values already saved keep their warnings (#2362).
+                if (warnItems.length > 0) {
+                  raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+                }
                 setMutationError({
                   owner: selection,
                   message: matrixMutationError(
@@ -1596,11 +1824,31 @@ export function Matrix({
             );
             setSelection(null);
             if (warnItems.length > 0) {
-              setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+              raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
             }
           }}
           onCopy={(destinations, confirmProtected) => {
             setMutationError(null);
+            const environmentName = (id: string) =>
+              environments.find((environment) => environment.id === id)?.name ?? id;
+            // Copy findings carry no keep-as-config token and no environment:
+            // the same value landed in every listed destination.
+            const warnCopied = (result: NonNullable<ApiError['partialCopy']>) => {
+              const landed = [...new Set(result.copied.map((copied) => copied.destination_environment_id))];
+              const items = [...new Map((result.findings ?? []).map((finding) => [finding.rule_id, finding])).values()]
+                .map((finding) => ({
+                  environmentId: '',
+                  environmentName: landed.map(environmentName).join(', '),
+                  value: '',
+                  finding,
+                  // Never read: without a token there is nothing to keep.
+                  version: '',
+                }));
+              if (items.length > 0) {
+                raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
+              }
+              return landed;
+            };
             copy.mutate(
               {
                 sourceEnvironment: selectedEnvironment.id,
@@ -1609,17 +1857,23 @@ export function Matrix({
                 confirmProtected,
               },
               {
-                onSuccess: () => {
+                onSuccess: (result) => {
                   setMutationError(null);
                   setNotice(
                     `${selectedKey.name} copied to ${String(destinations.length)} environment${destinations.length === 1 ? '' : 's'}.`,
                   );
                   setSelection(null);
+                  warnCopied(result);
                 },
-                onError: (error) => setMutationError({
-                  owner: selection,
-                  message: matrixMutationError(error, 'copy'),
-                }),
+                onError: (error) => {
+                  const partial = error instanceof ApiError ? error.partialCopy : undefined;
+                  if (partial !== undefined && warnCopied(partial).length > 0) {
+                    // Reported on the matrix, so this editor gets out of its way.
+                    setSelection((current) => (current === selection ? null : current));
+                    return;
+                  }
+                  setMutationError({ owner: selection, message: matrixMutationError(error, 'copy') });
+                },
               },
             );
           }}
@@ -1634,7 +1888,7 @@ export function Matrix({
           initialFolder={create.folder}
           existingKeyNames={keys.map((key) => key.name)}
           gitManaged={gitManaged}
-          busy={createKey.isPending || initialize.isPending}
+          busy={createKey.isPending || initialize.isPending || writingOpening}
           mutationError={createError}
           onClose={() => {
             setCreateError(null);
@@ -1687,25 +1941,35 @@ export function Matrix({
           intro={scanBlock.intro}
           findings={scanBlock.findings}
           onOverride={scanBlock.onOverride}
-          onClose={() => setScanBlock(null)}
+          // Only this block: an override that raised another must leave it up.
+          onClose={() => setScanBlock((open) => (open === scanBlock ? null : open))}
         />
       )}
 
-      {warn === null ? null : (
+      {warn === undefined ? null : (
         <ScanWarnDialog
+          key={warn.id}
           keyName={warn.keyName}
           items={warn.items}
-          onClose={() => setWarn(null)}
+          // By id: a late dismissal must not close the warning queued behind.
+          onClose={() => setWarnings((open) => open.filter((other) => other.id !== warn.id))}
           onReclassify={
             declarationsLocked
               ? undefined
               : async () => {
                   await reclassify.mutateAsync({ key: warn.keyId, classification: 'secret' });
+                  setWarnings((open) => open.filter((other) => other.keyId !== warn.keyId));
                   setTightened(`Reclassified ${warn.keyName} as secret. ${TIGHTEN_ADVISORY}`);
                 }
           }
           onDismiss={async (item) => {
             const write = warn.kind === 'initial' ? initialize : stage;
+            // Keeping writes the value again, so only while the cell still
+            // holds the draft this warning was raised for.
+            const held = warn.items.find((other) => other.environmentId === item.environmentId && other.value === item.value);
+            if (held === undefined || (await currentDraftVersion(item.environmentId, warn.keyName)) !== held.version) {
+              throw new ChangedValueError();
+            }
             const staged = await write.mutateAsync({
               environment: item.environmentId,
               key: warn.keyName,
@@ -1715,6 +1979,13 @@ export function Matrix({
                   ? undefined
                   : [item.finding.acknowledgement],
             });
+            // A re-fired finding belongs to the version just written.
+            setWarnings((open) => open.map((other) => other.id !== warn.id ? other : {
+              ...other,
+              items: other.items.map((row) => row.environmentId === item.environmentId && row.value === item.value
+                ? { ...row, version: staged.version_id }
+                : row),
+            }));
             return (staged.findings ?? []).map((finding) => ({
               environmentId: item.environmentId,
               environmentName: item.environmentName,
@@ -1753,11 +2024,19 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
+          // Only a read cell that says so refuses; while loading, offer nothing yet.
+          // A failed read or an older server leaves the server to decide.
+          canEditDeclaration={environmentRows.every(
+            (row) =>
+              row.readiness !== 'pending' &&
+              row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
   );
 }
+
 
 /** The one tip on screen: opening a tip hides whichever other one is open. */
 let shownTip: { readonly id: string; readonly hide: () => void } | null = null;
@@ -2064,6 +2343,8 @@ function MatrixKeyLink({
 
 /** The linked-keys glyph and its gap in a key row, in mono characters (`--matrix-icon` plus a gap). */
 const LINKED_MARK_CHARS = 3;
+/** The deprecation badge (word and padding) in a key row, in mono characters. */
+const DEPRECATED_MARK_CHARS = 11;
 /** A phone key column at least this wide shows key names: twice `--touch` (44px, tokens.css), the icon-only width. */
 const KEY_NAME_WIDTH = 88;
 /** Pointer travel under this many pixels is a tap on the handle, not a drag (a finger wobbles more). */
@@ -2307,7 +2588,7 @@ function MatrixCell({
             <Glyph name="draft" />
           </span>
         ) : null}
-        {stateClass === 'matrix-cell--problem' ? null : <Glyph name="edit" className="matrix-cell__edit" />}
+        {stateClass === 'matrix-cell--problem' || cell?.can_edit === false ? null : <Glyph name="edit" className="matrix-cell__edit" />}
       </button>
       {full === undefined ? null : (
         <span ref={tip} popover="manual" className="matrix__key-tip matrix__key-tip--value" aria-hidden="true" onPointerLeave={tipLeave} onClick={dismiss}>
@@ -2446,4 +2727,31 @@ function requiredLabel(key: MatrixKey, environments: readonly Environment[]): st
   if (required.length === 0) return '';
   if (required.length === environments.length) return 'req';
   return `req · ${required.map((environment) => environment.name).join(', ')}`;
+}
+
+function CopyReport({ outcome, text, onShown, onDismiss }: {
+  readonly outcome: CopyOutcome;
+  readonly text: string;
+  readonly onShown: () => void;
+  readonly onDismiss: () => void;
+}) {
+  // Read at mount: marking it announced must not strip the role just added.
+  const [quiet] = useState(outcome.announced);
+  const shown = useRef(onShown);
+  useEffect(() => {
+    if (!quiet) shown.current();
+  }, [quiet]);
+  return (
+    <Alert
+      tone={outcome.failed ? 'danger' : 'warn'}
+      quiet={quiet}
+      action={
+        <Button type="button" variant="quiet" onClick={onDismiss}>
+          Dismiss<span className="visually-hidden"> copy report for {outcome.key}</span>
+        </Button>
+      }
+    >
+      {text}
+    </Alert>
+  );
 }

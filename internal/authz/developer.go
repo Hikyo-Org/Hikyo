@@ -63,16 +63,20 @@ func (a *TxAuthorizer) ClampDeveloperCredentialExpiry(ctx context.Context, id st
 	return a.r.ClampDeveloperCredentialExpiry(ctx, id, at)
 }
 
-// developerCredentialsFor reads one authority's delegations by its index, or
-// every delegation when no authority is given.
-func (a *TxAuthorizer) developerCredentialsFor(ctx context.Context, authority domain.PrincipalID) ([]DeveloperCredential, error) {
-	if authority == "" {
-		return a.r.ListDeveloperCredentials(ctx)
+// DeveloperCredentials reads one authority's delegations in every scope when an
+// authority is given, else one project's when the scope names one, else every
+// delegation. Callers still filter by authority and scope.
+func (a *TxAuthorizer) DeveloperCredentials(ctx context.Context, authority domain.PrincipalID, scope domain.Scope) ([]DeveloperCredential, error) {
+	switch {
+	case authority != "":
+		return a.r.DeveloperCredentialsByAuthority(ctx, authority)
+	case scope.Project != "":
+		return a.r.DeveloperCredentialsByProject(ctx, scope.Org, scope.Project)
 	}
-	return a.r.DeveloperCredentialsByAuthority(ctx, authority)
+	return a.r.ListDeveloperCredentials(ctx)
 }
 func (a *TxAuthorizer) RevokeDeveloperCredentials(ctx context.Context, authority domain.PrincipalID, scope domain.Scope, id string, at time.Time) ([]DeveloperCredential, error) {
-	rows, err := a.developerCredentialsFor(ctx, authority)
+	rows, err := a.DeveloperCredentials(ctx, authority, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +149,7 @@ func (a *TxAuthorizer) RevokeDeveloperCredentialsByProvenance(ctx context.Contex
 // providers. A directory lifecycle event uses it: it ends exactly the OIDC-born
 // delegation of one account, never a credential minted from a password session.
 func (a *TxAuthorizer) RevokeDeveloperCredentialsForSessions(ctx context.Context, authority domain.PrincipalID, sessionIDs, providerIDs []string, at time.Time) ([]DeveloperCredential, error) {
-	rows, err := a.developerCredentialsFor(ctx, authority)
+	rows, err := a.DeveloperCredentials(ctx, authority, domain.Scope{})
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +170,7 @@ func (a *TxAuthorizer) RevokeDeveloperCredentialsForSessions(ctx context.Context
 	return out, nil
 }
 func (a *TxAuthorizer) RevokeInvalidDeveloperCredentials(ctx context.Context, authority domain.PrincipalID, org domain.OrgID, at time.Time) ([]DeveloperCredential, error) {
-	rows, err := a.developerCredentialsFor(ctx, authority)
+	rows, err := a.DeveloperCredentials(ctx, authority, domain.Scope{})
 	if err != nil {
 		return nil, err
 	}

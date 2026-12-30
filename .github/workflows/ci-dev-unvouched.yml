@@ -5,9 +5,8 @@
 # out and runs no repository code; the dispatched run rechecks the vouch live.
 # It never runs on opened, synchronize or reopened, so it hosts no gate record.
 # A pull_request_target run reads this file from the PR's base branch: dev gets
-# it with the next backmerge of main. While pull_request_target runs end in
-# startup_failure (#1697, still open) this workflow never starts; the hourly
-# :19 gate-dev sweep then reassesses the PR, and
+# it with the next backmerge of main. If a run is missed, the hourly :19 gate-dev
+# sweep reassesses the PR, and
 # `gh workflow run ci-dev-gate.yml -f pr_number=<n>` does it at once.
 name: gate-dev-unvouched
 
