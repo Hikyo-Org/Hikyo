@@ -887,6 +887,9 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       .join(' ');
     const landed = sent.flatMap(({ batch }) => batch);
     acknowledge(landed);
+    // What published directly is no longer covered.
+    const direct = sent.flatMap(({ batch, result }) => ('environments' in result ? batch : []));
+    setRefusedAsCovered((current) => current.filter((id) => !direct.includes(id)));
     setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
     if (notice !== '') {
       setNotice(notice);

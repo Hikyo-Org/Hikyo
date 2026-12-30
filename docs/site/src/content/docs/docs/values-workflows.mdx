@@ -172,7 +172,8 @@ several environments have drafts, a reader with `project-settings` sees it marke
 "needs approval", and publishing it
 together with other environments publishes those first and then sends one request
 per covered environment. Anyone else is refused with the covered environment
-named; the sheet then marks it, so publishing again sends it on its own. A CLI or
+named; the sheet then marks it, so publishing again sends it on its own (a
+refusal names one environment at a time). A CLI or
 API publish that selects it alongside another is refused the same way. A request
 past its `--ttl` is listed as expired.
 
