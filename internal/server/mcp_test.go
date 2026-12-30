@@ -39,7 +39,7 @@ func TestMCPRouteIsExactAndFeatureGated(t *testing.T) {
 	if rec.Code != http.StatusNotFound || rec.Body.String() == "SPA" {
 		t.Fatalf("disabled /mcp = %d %q", rec.Code, rec.Body.String())
 	}
-	// A switched-off endpoint answers a client like any unknown path, token or not.
+	// A switched-off endpoint answers a client with a token 404 too.
 	for _, path := range []string{"/mcp", "/mcp/codex"} {
 		rec = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodPost, path, nil)
