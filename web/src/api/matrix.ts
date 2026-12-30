@@ -530,23 +530,28 @@ export function pendingConfigPreview(
 export function matrixPublishValidation(
   error: Error,
   keys: readonly { readonly id: string; readonly name: string }[],
-  environmentIds: readonly string[],
+  environments: readonly { readonly id: string; readonly name: string }[],
 ): { readonly keyId: string; readonly environmentId: string; readonly message: string } | null {
   if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
     return null;
   }
-  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment ([^ ]+) /.exec(
+  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment (.+)$/.exec(
     error.detail,
   );
   if (match === null) {
     return null;
   }
-  const [, keyName, environmentId] = match;
+  const [, keyName, rest = ''] = match;
   const key = keys.find((candidate) => candidate.name === keyName);
-  if (key === undefined || environmentId === undefined || !environmentIds.includes(environmentId)) {
+  // The server names the environment for who may see it, and sends the id otherwise.
+  // The whole suffix, so a name that itself holds "and resolves to" still matches alone.
+  const label = /^(.*) and resolves to (?:absent|set): publish is vetoed$/.exec(rest)?.[1];
+  // A label that is one environment's name and another's id marks no cell.
+  const [environment, ambiguous] = environments.filter(({ id, name }) => id === label || name === label);
+  if (key === undefined || environment === undefined || ambiguous !== undefined) {
     return null;
   }
-  return { keyId: key.id, environmentId, message: error.detail };
+  return { keyId: key.id, environmentId: environment.id, message: error.detail };
 }
 
 // SSE fan-out is per node (ops-spec section 13). A quiet healthy connection

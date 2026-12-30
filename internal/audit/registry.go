@@ -534,6 +534,9 @@ const (
 	// staged (mcp-write ADR § 1). It carries the verdict and counts, never
 	// the proposed material or the problem text.
 	EventValueChangeValidated EventType = "value.change_validated"
+	// mcp.read records one successful MCP read page: tool, scope and number of
+	// keys, never a value or a key's content (#1825).
+	EventMCPRead EventType = "mcp.read"
 	// revision.published records ONE environment advancing to a new revision.
 	// Every materialization emits it -- a selective publish, a declare, a copy,
 	// a clone, an environment's creation, and a semantic schema change's
@@ -2020,6 +2023,20 @@ var registry = map[EventType]TypeSpec{
 		"operation":      {Kind: KindString, Required: true, Enum: []string{"set", "unset"}},
 		"version_id":     {Kind: KindString, Required: true},
 	}),
+	// Machine read traffic, so the access retention class (#1825).
+	EventMCPRead: {
+		SchemaVersion: 1,
+		Retention:     RetentionAccess,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"tool": {Kind: KindString, Required: true, Enum: []string{
+				"hikyo_list_definitions", "hikyo_list_environments", "hikyo_inspect_configuration",
+				"hikyo_list_pending_changes", "hikyo_list_revisions",
+			}},
+			"key_count": {Kind: KindInt, Required: true},
+		},
+	},
 	EventValueChangeValidated: hierarchyEvent(Schema{
 		"key_id":         {Kind: KindString, Required: true},
 		"name":           {Kind: KindFreeText, Required: true},

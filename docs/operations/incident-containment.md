@@ -371,8 +371,9 @@ items through the owner functions. They need a human session that passed
 multi-factor sign-in, with `credential-reset` at the incident's organisation, or at
 the instance for an incident that spans several organisations or none. An account
 incident's organisation comes from the account's footprint: every organisation that
-holds any row about the account (a grant, an access grant, a rule, its service account,
-its developer credential or its SCIM provisioning), not its grants alone. An account
+holds any row about the account (a grant, an access grant, a rule or its SCIM
+provisioning; for a machine principal also its service account or developer
+credential), not its grants alone. An account
 whose footprint is one organisation needs that organisation's authority; a footprint of
 several organisations, or none, needs the instance's. An account that holds an
 instance-scope grant is host-local: its incident is refused as one that does not exist,
