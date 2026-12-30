@@ -9123,8 +9123,7 @@ type InviteMemberRequest struct {
 	// nothing until someone grants it something.
 	Template *RoleTemplate `json:"template,omitzero"`
 
-	// Username Refused. The server generates the login handle, so that an
-	// invitation cannot tell whether a name is taken on the instance.
+	// Username Refused. The server generates the login handle.
 	// Send `display_name` and read `username` from the result.
 	Username *string `json:"username,omitzero"`
 }

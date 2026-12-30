@@ -19,8 +19,7 @@ func TestMemberInvite(t *testing.T) {
 // holder invites a human at organisation or instance scope; the account, the
 // optional template grants and the credential-establishment authority commit
 // in ONE transaction; the invitee establishes a password with the authority
-// and signs in like anyone else; a taken username is a conflict that leaves
-// nothing behind; and both trails carry the fact — member.invited on the
+// and signs in like anyone else; and both trails carry the fact — member.invited on the
 // scope's trail, the mint on the instance trail with issuer `invitation`.
 func runMemberInvite(t *testing.T, db *store.DB) {
 	factorAdmin := bootstrapFactorAdmin(t, db)
@@ -72,9 +71,8 @@ func runMemberInvite(t *testing.T, db *store.DB) {
 		t.Error("a consumed invitation authority was accepted again")
 	}
 
-	// The handle is generated, so an invitation answers the same whether a name
-	// is in use in another organisation or nowhere: a chosen username is
-	// refused before the store is read, and a repeated name just invites.
+	// The handle is generated: a chosen username is refused and a repeated
+	// display name just invites.
 	accountsBefore := queryInt(t, db, "SELECT COUNT(*) FROM accounts")
 	for _, chosen := range []string{inv.Username, "nobody-has-this"} {
 		if _, err = grants.InviteMember(ctx, admin, service.InviteSpec{

@@ -2297,8 +2297,7 @@ export type EmailInvitationAcceptance = {
 
 export type InviteMemberRequest = {
     /**
-     * Refused. The server generates the login handle, so that an
-     * invitation cannot tell whether a name is taken on the instance.
+     * Refused. The server generates the login handle.
      * Send `display_name` and read `username` from the result.
      *
      */

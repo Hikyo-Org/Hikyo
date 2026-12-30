@@ -240,7 +240,7 @@ func TestResetCredentialPositionalGrammar(t *testing.T) {
 			want: cli.ExitUsage,
 		},
 		{
-			name: "invite username may follow flags",
+			name: "invite name may follow flags",
 			args: []string{"access", "member", "invite", "--output-file", output, "--org", "org_a", "dana", "--instance", server.URL},
 			want: cli.ExitRefused,
 		},

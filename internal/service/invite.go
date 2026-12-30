@@ -21,8 +21,7 @@ import (
 type InviteSpec struct {
 	// Scope is the organisation invited into; the zero Scope is instance scope.
 	Scope domain.Scope
-	// Username is refused: the handle is generated, so a collision can never
-	// tell the caller that a name is taken in another organisation.
+	// Username is refused: the server generates the handle.
 	Username    string
 	DisplayName string
 	// Template is optional: "" invites an account that can sign in and see

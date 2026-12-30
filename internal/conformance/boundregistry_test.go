@@ -118,6 +118,8 @@ var Registry = []Bound{
 	bound("mail-test-budget", "Operator test mail budget", "social-signin §8", "five/hour/principal and one concurrent per instance", "Shared datastore bucket and lease across active/snapshot test routes", StatusEnforced,
 		goTest("internal/service", "TestInstanceMailTestRequiresProofAndBoundsRateBothEngines"),
 		goTest("internal/service", "TestInstanceMailTestConcurrentRefusalBothEngines")),
+	bound("username-change-budget", "Username change budget", "ops-catalogue §Registration", "rate limited past ten attempts per account or 100 per instance in a clock hour", "Counted in the datastore across replicas; a managed account spends none", StatusEnforced,
+		goTest("internal/isolation", "TestAccountProfileSelfService")),
 	bound("mail-send-deadline", "SMTP send deadline", "ops-catalogue §Registration / social-signin §7", "bounded synchronous send; context deadline or redacted delivery failure", "Caller deadline interrupts a stalled relay; SMTP command deadline refresh cannot extend the operation", StatusEnforced,
 		goTest("internal/mail", "TestSendHonorsEarlierCallerDeadline"),
 		goTest("internal/mail", "TestSMTPDeadlineRefreshCannotExtendOperation")),
