@@ -1455,6 +1455,8 @@ const (
 	StoreAccessPolicyInsert       StoreOp = "access.InsertPolicy"
 	StoreAccessPolicyGet          StoreOp = "access.GetPolicy"
 	StoreAccessPolicyCovering     StoreOp = "access.CoveringPolicy"
+	StoreAccessPolicyRead         StoreOp = "access.ReadPolicy"
+	StoreAccessPolicyReadCovering StoreOp = "access.ReadCoveringPolicy"
 	StoreAccessPolicyList         StoreOp = "access.ListPolicies"
 	StoreAccessPolicyUpdate       StoreOp = "access.UpdatePolicy"
 	StoreAccessPolicyDelete       StoreOp = "access.DeletePolicy"
@@ -1477,6 +1479,7 @@ const (
 	StoreAccessVoteInsert         StoreOp = "access.InsertVote"
 	StoreAccessVoteGet            StoreOp = "access.GetVote"
 	StoreAccessVoteList           StoreOp = "access.ListVotes"
+	StoreAccessVoteListBatch      StoreOp = "access.ListVotesForRequests"
 
 	// Audit trails (#45). INSERT and SELECT only — the append-only invariant
 	// lives at the query layer; these are the only store doors to it. The
@@ -1778,6 +1781,8 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessPolicyGet:          true,
 	StoreAccessPolicyList:         true,
 	StoreAccessPolicyCovering:     true,
+	StoreAccessPolicyRead:         true,
+	StoreAccessPolicyReadCovering: true,
 	StoreAccessApproverList:       true,
 	StoreAccessBypasserList:       true,
 	StoreAccessBypasserGet:        true,
@@ -1786,6 +1791,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestActiveInOrg: true,
 	StoreAccessVoteGet:            true,
 	StoreAccessVoteList:           true,
+	StoreAccessVoteListBatch:      true,
 	StoreAccessRequestSelectDue:   true,
 	StoreAccessRequestCounts:      true,
 }
@@ -3823,7 +3829,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true,
 			StoreAccessRequestGet: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3839,8 +3845,8 @@ var operationTable = map[Operation]opSpec{
 		auditedNone: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestList: true,
-			StoreAccessVoteList: true, StoreAccessPolicyGet: true,
-			StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessVoteListBatch: true, StoreAccessPolicyRead: true,
+			StoreAccessPolicyReadCovering: true, StoreAccessApproverList: true,
 			StoreAccessBypasserGet: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 		},
@@ -3858,7 +3864,7 @@ var operationTable = map[Operation]opSpec{
 			StoreAccessRequestGet: true, StoreAccessRequestGrant: true,
 			StoreAccessRequestResolve: true, StoreAccessVoteGet: true,
 			StoreAccessVoteInsert: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3888,7 +3894,7 @@ var operationTable = map[Operation]opSpec{
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestResolve: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3903,7 +3909,7 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
+			StoreAccessPolicyCovering: true, StoreAccessPolicyReadCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,
 			StoreAuditTenantInsert: true,
@@ -5261,8 +5267,11 @@ var operationTable = map[Operation]opSpec{
 		level:    domain.LevelOrg,
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
+		// A create with `active:false` on an existing account also deactivates.
 		events: []audit.EventType{
-			audit.EventSCIMUserProvisioned, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventSCIMUserProvisioned, audit.EventSCIMUserDeprovisioned,
+			audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
 	},

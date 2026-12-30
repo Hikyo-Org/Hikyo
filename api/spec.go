@@ -144,6 +144,8 @@ var SpecYAML []byte
 // adds its optional `history_truncated` and `live_total`.
 // Revision 27 also adds `lookup_only` to an instance configuration apply (#2320),
 // the list of open incidents and an incident item's `object_name` (#1835).
+// Revision 27 also adds `self_approval_refused` on a listed change-approval
+// request.
 const Revision = 27
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

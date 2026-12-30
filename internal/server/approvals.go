@@ -96,6 +96,9 @@ func wireApprovalRequest(r service.ApprovalRequestView) apigen.ApprovalRequest {
 	if r.ResolvedAt != nil {
 		out.ResolvedAt = r.ResolvedAt
 	}
+	if r.SelfApprovalRefused {
+		out.SelfApprovalRefused = &r.SelfApprovalRefused
+	}
 	return out
 }
 

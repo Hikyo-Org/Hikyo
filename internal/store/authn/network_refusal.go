@@ -86,6 +86,18 @@ func (r *Resolver) RecordDenials(ctx context.Context, denials []CapturedDenial) 
 			if w, err = r.refusalWindowOf(ctx, n.CredentialID); err != nil && !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
+			// Ahead of the clock (it stepped back) and owing a summary: move it
+			// here, as SealNetworkRefusals does.
+			if w != nil && w.start > start && w.total > w.events {
+				w.start = start
+				// Saved now, so that the account's count below includes it.
+				if err := r.saveRefusalWindow(ctx, w); err != nil {
+					return err
+				}
+				if _, counted := separate[n.ServiceAccountID]; counted {
+					separate[n.ServiceAccountID] += w.events
+				}
+			}
 			if w != nil && w.start != start && w.total > w.events {
 				if err := r.writeRefusalSummary(ctx, w, now); err != nil {
 					return err
@@ -141,10 +153,22 @@ func (r *Resolver) SealNetworkRefusals(ctx context.Context) error {
 		return err
 	}
 	for _, w := range due {
+		// A window ahead of the clock keeps its counts and moves to the current
+		// minute, to be summarised when that ends. Summarised now, it would go on
+		// counting once the clock reached it, and count the same refusals again.
+		if w.start > now {
+			w.start = now / networkRefusalWindow * networkRefusalWindow
+			if err := r.saveRefusalWindow(ctx, w); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := r.writeRefusalSummary(ctx, w, now); err != nil {
 			return err
 		}
-		w.events, w.addresses = w.total, nil
+		// Nothing of a summarised window is counted again, also when the clock
+		// steps back into its minute.
+		w.events, w.total, w.addresses = 0, 0, nil
 		if err := r.saveRefusalWindow(ctx, w); err != nil {
 			return err
 		}

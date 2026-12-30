@@ -2126,7 +2126,8 @@ export const zApprovalRequest = z.object({
     votes: z.array(zApprovalVote),
     created_at: zTimestamp,
     expires_at: zTimestamp,
-    resolved_at: zTimestamp.optional()
+    resolved_at: zTimestamp.optional(),
+    self_approval_refused: z.boolean().optional()
 });
 
 export const zApprovalRequestList = z.object({

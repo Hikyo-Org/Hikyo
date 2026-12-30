@@ -527,6 +527,20 @@ export function pendingConfigPreview(
   return draft.value;
 }
 
+/**
+ * The environment a combined publish was refused for because an approval policy
+ * covers it, so the next attempt sends it on its own. A reader who cannot read
+ * the policies learns coverage no other way. The wording is the server's
+ * `errMultiEnvFor`.
+ */
+export function publishCoveredRefusal(error: Error, environmentIds: readonly string[]): string | null {
+  if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
+    return null;
+  }
+  const environmentId = /^environment (\S+) is covered by an approval policy /.exec(error.detail)?.[1];
+  return environmentId !== undefined && environmentIds.includes(environmentId) ? environmentId : null;
+}
+
 export function matrixPublishValidation(
   error: Error,
   keys: readonly { readonly id: string; readonly name: string }[],

@@ -496,7 +496,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at']
+  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at','self_approval_refused']
     update:
       x-omitempty: false
       x-omitzero: true

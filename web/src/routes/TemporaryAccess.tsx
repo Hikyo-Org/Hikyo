@@ -679,7 +679,7 @@ function AccessRequestRow({
               : request.state === 'granted'
                 ? when(request.expires_at)
                 : request.state === 'expired'
-                  ? when(request.expires_at ?? request.resolved_at)
+                  ? when(request.expires_at ?? request.resolved_at ?? request.review_expires_at)
                   : when(request.resolved_at ?? request.expires_at)}
           </dd>
         </div>
