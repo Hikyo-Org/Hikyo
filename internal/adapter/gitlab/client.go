@@ -177,7 +177,7 @@ func ValidatePin(pin string) error {
 	}
 	raw, err := base64.StdEncoding.DecodeString(pin)
 	if err != nil || len(raw) != sha256.Size {
-		return errors.New("gitlab: spki_pin must be base64(sha256(SubjectPublicKeyInfo))")
+		return adapter.InputError("gitlab: spki_pin must be base64(sha256(SubjectPublicKeyInfo))")
 	}
 	return nil
 }
@@ -192,14 +192,14 @@ func TLSConfig(pin, caBundlePEM string) (*tls.Config, error) {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if caBundlePEM != "" {
 		if len(caBundlePEM) > caBundleCap {
-			return nil, errors.New("gitlab: ca_bundle exceeds 64 KiB")
+			return nil, adapter.InputError("gitlab: ca_bundle exceeds 64 KiB")
 		}
 		pool, err := x509.SystemCertPool()
 		if err != nil || pool == nil {
 			pool = x509.NewCertPool()
 		}
 		if !pool.AppendCertsFromPEM([]byte(caBundlePEM)) {
-			return nil, errors.New("gitlab: ca_bundle contains no PEM certificates")
+			return nil, adapter.InputError("gitlab: ca_bundle contains no PEM certificates")
 		}
 		config.RootCAs = pool
 	}
