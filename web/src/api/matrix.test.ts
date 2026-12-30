@@ -375,6 +375,21 @@ describe('publish validation mapping', () => {
     });
   });
 
+  it('does not take a shorter name that the longer one starts with', () => {
+    const error = new ApiError(
+      400,
+      'request failed with 400',
+      'key "LOG_LEVEL" is `forbidden_in` environment EU and resolves to west and resolves to set: publish is vetoed',
+    );
+
+    expect(
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], [
+        { id: 'env_dev', name: 'EU' },
+        { id: 'env_prod', name: 'EU and resolves to west' },
+      ])?.environmentId,
+    ).toBe('env_prod');
+  });
+
   it('maps a refusal that names the environment, spaces included', () => {
     const error = new ApiError(
       400,

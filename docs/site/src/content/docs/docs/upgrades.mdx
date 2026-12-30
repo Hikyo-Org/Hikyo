@@ -14,8 +14,10 @@ upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
 defaults to `false`. A release
 that relied on the old default loses the operator Deployment, its service
 account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
-syncing. Their Secrets stay, but deleting a `HikyoSecret` waits on its finalizer
-until an operator runs again. Add this to your values:
+syncing. Their Secrets stay until you delete the `HikyoSecret`: with the default
+`creationPolicy: Owner` Kubernetes then removes its Secret too, and with
+`Orphan` the deletion waits on the operator's finalizer until an operator runs
+again. Add this to your values:
 
 ```yaml
 operator:

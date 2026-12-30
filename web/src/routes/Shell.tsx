@@ -1030,7 +1030,8 @@ export function AccountEntry({
         setOpen(false);
       }
     };
-    // On the document: WebKit can leave focus on the body while the menu is open.
+    // On the document too: WebKit can leave focus on the body while the menu is
+    // open. A press inside the entry is handled there and never reaches here.
     const dismissEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -1049,6 +1050,16 @@ export function AccountEntry({
     <div
       className="account-entry"
       ref={entryRef}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !open) {
+          return;
+        }
+        // Stopped here, or a panel behind the menu also takes the same press.
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
       onBlur={(event) => {
         const next = event.relatedTarget;
         // No target: WebKit blurs a button it disables or clicks. Outside presses

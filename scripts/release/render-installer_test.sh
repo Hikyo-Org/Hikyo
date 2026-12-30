@@ -161,7 +161,12 @@ while [ "$#" -gt 0 ]; do
 done
 # The size question: a redirect hop first, as a release asset answers it.
 if [ "$head" = 1 ]; then
-	printf 'HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 43200000\r\n\r\n'
+	if [ "${INSTALLER_NO_SIZE:-}" = 1 ]; then
+		# A redirect body has a length, the final answer none.
+		printf 'HTTP/2 302\r\ncontent-length: 10000\r\n\r\nHTTP/2 200\r\n\r\n'
+	else
+		printf 'HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 43200000\r\n\r\n'
+	fi
 	exit 0
 fi
 printf '%s\n' "$url" >>"$INSTALLER_FIXTURE/downloads"
@@ -222,6 +227,13 @@ awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 
 	|| { printf 'installer fixture failed: executable was not published by rename\n' >&2; exit 1; }
 [ "$(ls -A "$install_dir")" = hikyo ] || { printf 'staged file left behind after install\n' >&2; exit 1; }
 printf 'installer fixture: downloads bounded; executable published by rename\n'
+
+INSTALLER_NO_SIZE=1 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: unknown size\n' >&2; exit 1; }
+grep -Fx "hikyo install: downloading $archive (0s elapsed)" "$fixture_dir/install-error" >/dev/null \
+	|| grep -E "^hikyo install: downloading $archive \([0-9]+s elapsed\)$" "$fixture_dir/install-error" >/dev/null \
+	|| { printf 'installer fixture failed: a size was guessed\n' >&2; exit 1; }
+unset INSTALLER_NO_SIZE
+rm -rf "$install_dir"
 
 # Our progress lines must not stop the install when the stderr pipe breaks.
 # The verifier is a stub here: real cosign also writes to stderr and dies if

@@ -544,9 +544,9 @@ export function matrixPublishValidation(
   const [, keyName, rest = ''] = match;
   const key = keys.find((candidate) => candidate.name === keyName);
   // The server names the environment for who may see it, and sends the id otherwise.
-  const environment = environments.find(
-    ({ id, name }) => rest.startsWith(`${id} and resolves to `) || rest.startsWith(`${name} and resolves to `),
-  );
+  // The whole suffix, so a name that itself holds "and resolves to" still matches alone.
+  const label = /^(.*) and resolves to (?:absent|set): publish is vetoed$/.exec(rest)?.[1];
+  const environment = environments.find(({ id, name }) => id === label || name === label);
   if (key === undefined || environment === undefined) {
     return null;
   }

@@ -54,6 +54,8 @@ Where it differs, this section replaces the older text below.
 (`MLDSAEnabled` false) until the relying-party matrix has been run
 ([amendment 6](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
 This replaces the recommendation above to confirm the five choices and enable.
+Of the five, the `sha256:` fingerprint spelling is accepted (amendment 1); the
+other four stay deferred.
 The matrix (G4) is the next step of #1133.
 
 ## The finding that shapes this PR

@@ -71,7 +71,8 @@ value or a key name. `hikyo_list_environments` names no keys and records `0`;
 written, the call is refused with `Hikyo operation refused` and the server logs
 `mcp read refused: its audit event was not written`. The event is in the
 `access` retention class (90 days by default). Query it with
-`hikyo audit query --org <org-id> --operation mcp.read`.
+`hikyo audit query --org <org-id> --operation mcp.read -o json`; the table
+output omits the tool, scope and key count.
 
 ## Enable the write surface
 

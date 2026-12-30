@@ -111,10 +111,11 @@ download() {
 # Display only: what the server says the file weighs, before any of it is
 # checked. Prints nothing when the server does not say.
 size_of() {
-	curl --globoff --head --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent \
+	curl --globoff --fail --head --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent \
 		--connect-timeout 15 --max-time 30 --max-filesize "$artifact_budget" "$1" 2>/dev/null |
-		awk 'tolower($1) == "content-length:" {n = $2 + 0}
-			END {if (n > 0) printf " (%d MB)", int((n + 999999) / 1000000)}' || :
+		awk 'tolower($1) ~ /^http\// {ok = $2 ~ /^2/; n = 0}
+			tolower($1) == "content-length:" {n = $2 + 0}
+			END {if (ok && n > 0) printf " (%d MB)", int((n + 999999) / 1000000)}' || :
 }
 
 progress 'downloading the release trust documents'

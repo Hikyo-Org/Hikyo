@@ -255,8 +255,9 @@ reads these amendments with the change that records them.
    other surfaces that share the date keep the DEC-05 rule.
 6. **ML-DSA private certificates stay off (#1133)** until the relying-party
    matrix has been run. Replaces the recommendation in the #1133 handoff to
-   confirm the five choices and enable on the Go and OpenSSL matrix. The five
-   choices stay deferred.
+   confirm the five choices and enable on the Go and OpenSSL matrix. The
+   `sha256:` fingerprint spelling, one of the five, is accepted by amendment 1;
+   the other four stay deferred.
 
 ## Proposed amendments to locked ADRs
 
