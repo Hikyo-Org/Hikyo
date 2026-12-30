@@ -455,7 +455,7 @@ export async function runOIDCCeremony(
     };
     const timeout = globalThis.setTimeout(() => {
       cleanup();
-      reject(new Error('identity provider reauthentication timed out'));
+      reject(new OIDCCeremonyError('The identity provider sign-in timed out. Try again.'));
     }, OIDC_TRANSACTION_LIFETIME_MS);
     options.signal?.addEventListener('abort', onAbort, { once: true });
     if (options.signal?.aborted) {
@@ -470,7 +470,7 @@ export async function runOIDCCeremony(
       if (message['ok']) {
         resolve();
       } else {
-        reject(new Error(typeof message['error'] === 'string' ? message['error'] : 'OIDC refused'));
+        reject(new OIDCCeremonyError(typeof message['error'] === 'string' ? message['error'] : 'OIDC refused'));
       }
     };
   });

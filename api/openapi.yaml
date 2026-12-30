@@ -6943,7 +6943,7 @@ paths:
         `404` as for a missing one, before any proof is verified. The surface
         confirms the list of open items with the operator before it sends the call.
 
-        A caller whose account has neither a password nor a confirmed authenticator
+        A caller whose account has no password, confirmed authenticator or passkey
         sends an empty `proof` after a fresh OIDC sign-in made for this incident: an
         `oidcStart` with purpose `reauth` and `environment_id` `incident:<id>`. The
         sign-in must carry an `auth_time` at most five minutes old, and this call
@@ -19996,7 +19996,7 @@ components:
         proof:
           type: string
           maxLength: 65536
-          description: Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+          description: Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, authenticator or passkey that signed in again at its OIDC provider for this incident.
         items_digest:
           type: string
           pattern: "^[0-9a-f]{64}$"

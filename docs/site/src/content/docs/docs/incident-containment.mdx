@@ -91,7 +91,7 @@ is all it does. With `--yes` it asks for an **account-security proof**: your
 authenticator code, or your password if you have no authenticator. A one-time
 code is spent by the call.
 
-An account with neither, signed in through an OIDC provider, resumes in the web
+An account with neither and no passkey, signed in through an OIDC provider, resumes in the web
 app: confirming the dialog opens the provider to sign in again, and that sign-in
 is spent by the one resume. The provider needs an assurance policy, must report
 `auth_time`, and the sign-in must be at most five minutes old. The CLI cannot do

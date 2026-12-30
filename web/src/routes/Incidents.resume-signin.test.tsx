@@ -55,7 +55,7 @@ it('signs in again and resumes without a proof', async () => {
       await settleTask();
       expect(calls).toHaveLength(1);
     });
-    expect(mocks.ceremony).toHaveBeenCalledWith('idp', 'incident:inc_1', { requirePopup: true });
+    expect(mocks.ceremony).toHaveBeenCalledWith('idp', 'incident:inc_1', expect.objectContaining({ requirePopup: true }));
     expect(calls).toEqual([await resumeBody('', [item])]);
   } finally {
     await view.unmount();

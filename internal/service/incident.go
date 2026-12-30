@@ -696,7 +696,7 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 const incidentReauthPrefix = "incident:"
 
 // consumeFederatedResumeProof spends a fresh OIDC sign-in as the resume proof
-// of an account with no password and no authenticator (#1590). completeReauth
+// of an account with no password, authenticator or passkey (#1590). completeReauth
 // checked auth_time and opened the window; only OIDC is accepted, not SAML.
 func (s *Auth) consumeFederatedResumeProof(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, incidentID string) error {
 	account, err := az.AccountByPrincipal(ctx, caller.Principal)
@@ -707,7 +707,7 @@ func (s *Auth) consumeFederatedResumeProof(ctx context.Context, az *authz.TxAuth
 	if err != nil {
 		return err
 	}
-	if local.password || local.totp {
+	if local.password || local.totp || local.passkey {
 		return ErrReauthProofRequired
 	}
 	w, err := az.ReauthWindowFor(ctx, caller.SessionID, incidentReauthPrefix+incidentID)

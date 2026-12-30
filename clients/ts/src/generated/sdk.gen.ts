@@ -2984,7 +2984,7 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * `404` as for a missing one, before any proof is verified. The surface
  * confirms the list of open items with the operator before it sends the call.
  *
- * A caller whose account has neither a password nor a confirmed authenticator
+ * A caller whose account has no password, confirmed authenticator or passkey
  * sends an empty `proof` after a fresh OIDC sign-in made for this incident: an
  * `oidcStart` with purpose `reauth` and `environment_id` `incident:<id>`. The
  * sign-in must carry an `auth_time` at most five minutes old, and this call

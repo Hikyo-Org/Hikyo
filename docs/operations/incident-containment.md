@@ -401,7 +401,7 @@ not exist: run `hikyo account factor step-up` and retry.
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
   replaces the list with the current one and asks you to confirm again. An account that has
-  neither a password nor an authenticator resumes in the web app after signing in again at
+  no password, authenticator or passkey resumes in the web app after signing in again at
   its OIDC provider (the provider needs an assurance policy and must report `auth_time`).
   From the CLI, or with a SAML or plain OAuth 2.0 sign-in, the server refuses with a `400`
   whose detail is `no_proof_credential`: hand the incident to another responder who has a

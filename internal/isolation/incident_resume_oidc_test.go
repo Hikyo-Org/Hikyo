@@ -39,9 +39,8 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		id := opened.Incident.ID
 
 		token := session.SessionToken
-		signIn := func(target string) {
+		signInAt := func(target string) {
 			t.Helper()
-			idp.AuthTime = time.Now()
 			start, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", target, token, "", true)
 			if err != nil {
 				t.Fatalf("reauth start: %v", err)
@@ -52,6 +51,11 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 				t.Fatalf("reauth callback: %v", err)
 			}
 			token = done.Login.SessionToken
+		}
+		signIn := func(target string) {
+			t.Helper()
+			idp.AuthTime = time.Now()
+			signInAt(target)
 		}
 		resume := func(digest *string) error {
 			_, err := incidents.Resume(ctx, service.Bearer(token), id, "", digest)
@@ -81,6 +85,32 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		signIn("incident:" + id)
 		execRaw(t, db, `UPDATE reauth_windows SET window_expires_at = '2000-01-01T00:00:00.000000Z' WHERE environment_id = 'incident:`+id+`'`)
 		refused("stale sign-in")
+
+		// An auth_time that is old or missing opens no window at all.
+		for label, at := range map[string]time.Time{"old auth_time": time.Now().Add(-6 * time.Minute), "no auth_time": {}} {
+			idp.AuthTime = at
+			start, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", "incident:"+id, token, "", true)
+			if err != nil {
+				t.Fatalf("reauth start: %v", err)
+			}
+			code, state := driveIdP(t, start.AuthURL+"&sub=responder")
+			if _, err := auth.OIDCCallback(ctx, "strict", code, state, "", "", "", token); !isUnauth(err) {
+				t.Fatalf("%s: callback = %v, want a refusal", label, err)
+			}
+			refused(label)
+		}
+		// The window ends five minutes after auth_time, not after the callback.
+		idp.AuthTime = time.Now().Add(-4 * time.Minute)
+		signInAt("incident:" + id)
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM reauth_windows WHERE environment_id = 'incident:`+id+`' AND window_expires_at < '`+time.Now().Add(2*time.Minute).UTC().Format(time.RFC3339)+`'`); n != 1 {
+			t.Fatalf("window is not anchored on auth_time")
+		}
+		// A passkey is a proof of its own kind: no sign-in stands in for it.
+		execRaw(t, db, `INSERT INTO webauthn_credentials (id, account_id, credential_id, public_key, aaguid, sign_count, transports, discoverable, backup_eligible, backup_state, label, credential_epoch, row_version, created_at) `+
+			`SELECT 'pk_resume', id, `+blobLit(db, []byte("cred-resume"))+`, `+blobLit(db, []byte("key"))+`, `+blobLit(db, []byte("aaguid"))+`, 0, '[]', TRUE, FALSE, FALSE, 'key', (SELECT MAX(credential_epoch) FROM sessions), 1, `+ts+` FROM accounts WHERE principal_id = '`+string(principal)+`'`)
+		signIn("incident:" + id)
+		refusedAs("account with a passkey", service.ErrReauthProofRequired)
+		execRaw(t, db, `DELETE FROM webauthn_credentials WHERE id = 'pk_resume'`)
 
 		signIn("incident:" + id)
 		wrong := "0000000000000000000000000000000000000000000000000000000000000000"

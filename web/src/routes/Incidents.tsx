@@ -145,7 +145,9 @@ function Ledger({ id }: { id: string }) {
   const [releasing, setReleasing] = useState<IncidentItem | null>(null);
   const [attesting, setAttesting] = useState<IncidentItem | null>(null);
   const [closing, setClosing] = useState(false);
-  const feedback = useFeedback((error) => incidentFailureText(error, closing ? 'close' : releasing === null ? 'resume' : 'release'));
+  const feedback = useFeedback((error) => (signInProvider !== null && releasing === null && !closing && error instanceof ApiError && error.detail === 'no_proof_credential'
+    ? 'Your sign-in for this incident no longer counts. Confirm again to sign in afresh.'
+    : incidentFailureText(error, closing ? 'close' : releasing === null ? 'resume' : 'release')));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
   const [proof, setProof] = useSensitiveState('');
@@ -153,27 +155,29 @@ function Ledger({ id }: { id: string }) {
   // is the resume proof (#1590). Release still needs one of the two.
   const oidcProvider = useSessionOIDCProvider();
   const inventory = useTotpStatus().data;
-  const signInProvider = !isAppMode() && inventory?.has_password === false && !inventory.confirmed && inventory.can_reauth_oidc
+  const signInProvider = !isAppMode() && inventory?.has_password === false && !inventory.confirmed && !inventory.has_passkey && inventory.can_reauth_oidc
     ? oidcProvider
     : null;
-  const [signingIn, setSigningIn] = useState(false);
+  // The running sign-in, so Cancel can end it.
+  const [signingIn, setSigningIn] = useState<AbortController | null>(null);
   const proofId = useId();
 
   const confirmResume = async (shown: readonly IncidentItem[]) => {
-    if (signInProvider === null && proof === '') return;
+    if (signingIn !== null || (signInProvider === null && proof === '')) return;
     const sent = signInProvider === null ? proof : '';
     setProof('');
     if (signInProvider !== null) {
       feedback.clear();
-      setSigningIn(true);
+      const cancel = new AbortController();
+      setSigningIn(cancel);
       try {
         // A full-page redirect would lose this dialog, so a popup is required.
-        await runOIDCCeremony(signInProvider.slug, `incident:${id}`, { requirePopup: true });
+        await runOIDCCeremony(signInProvider.slug, `incident:${id}`, { requirePopup: true, signal: cancel.signal });
       } catch (error) {
-        feedback.report(error);
+        if (!cancel.signal.aborted) feedback.report(error);
         return;
       } finally {
-        setSigningIn(false);
+        setSigningIn(null);
       }
     }
     actions.resume.mutate({ proof: sent, items: shown }, {
@@ -261,11 +265,11 @@ function Ledger({ id }: { id: string }) {
       {resuming === null ? null : (
         <ConsequencesDialog
           title="Resume these items?"
-          confirmLabel="Run open items"
+          confirmLabel={signingIn === null ? 'Run open items' : 'Signing in…'}
           busyLabel="Resuming…"
-          busy={actions.resume.isPending || signingIn}
+          busy={actions.resume.isPending}
           failure={feedback.failure}
-          onCancel={() => { setResuming(null); setProof(''); feedback.clear(); }}
+          onCancel={() => { signingIn?.abort(); setResuming(null); setProof(''); feedback.clear(); }}
           onConfirm={() => { void confirmResume(resuming); }}
         >
           <p>Resume runs each open item below through its owner function once. It contains the affected scope and cannot be undone.</p>

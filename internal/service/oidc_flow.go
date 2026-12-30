@@ -915,6 +915,15 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		hardCap := s.hardCap()
 		hardExpires := now.Add(hardCap)
 		windowExpires := now.Add(effWin)
+		// The resume proof is at most five minutes old when spent, not when the
+		// callback ran; the sign-in's events carry the incident as correlation.
+		correlation := ""
+		if incidentTarget {
+			correlation = strings.TrimPrefix(txn.EnvironmentID, incidentReauthPrefix)
+			if claims.AuthTime.Before(now) {
+				windowExpires = claims.AuthTime.Add(effWin)
+			}
+		}
 		if windowExpires.After(hardExpires) {
 			windowExpires = hardExpires
 		}
@@ -936,7 +945,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 				"amr": strings.Join(claims.AMR, ","), "provider_row_version": int(prov.RowVersion),
 			}},
 		} {
-			e, aerr := newAuditEvent(ctx, ev.typ, id.Principal, audit.Object{Type: "session", ID: id.SessionID}, audit.OutcomeSuccess, "", ev.payload)
+			e, aerr := newAuditEvent(ctx, ev.typ, id.Principal, audit.Object{Type: "session", ID: id.SessionID}, audit.OutcomeSuccess, correlation, ev.payload)
 			if aerr != nil {
 				return aerr
 			}

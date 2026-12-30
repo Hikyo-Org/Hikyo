@@ -1,6 +1,6 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
-> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](../governance-notices.md) closes and every objection is answered). Decided by the owner, 2026-12-30.** An account with no password and no authenticator may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
+> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](../governance-notices.md) closes, every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
@@ -571,15 +571,15 @@ Weakening amendment, decided by the owner, 2026-12-30. It replaces, for resume
 alone and for OIDC alone, the limitation above that an account with no local
 proof credential cannot resume and must hand the incident over.
 
-- **Who.** An account with no password and no confirmed authenticator, in a
-  session signed in through an OIDC provider that has an assurance policy.
+- **Who.** An account with no password, no confirmed authenticator and no
+  passkey, in a session signed in through an OIDC provider that has an assurance policy.
 - **Proof.** A new sign-in at that provider, started for the one incident
   (`prompt=login`, `max_age=0`). The callback refuses it unless `auth_time` is
   present and at most five minutes old, the identity is the account's own and the
   assurance policy and a possession factor are satisfied, as for any
   reauthentication window.
 - **Use.** It opens a single-decision window bound to the session and the
-  incident, live for five minutes. Resume spends it in the transaction that
+  incident, which ends five minutes after `auth_time` at the latest. Resume spends it in the transaction that
   compares `items_digest`; a conflict spends nothing. A second resume needs a new
   sign-in.
 - **Not accepted.** SAML, plain OAuth 2.0, a sign-in made for an environment or
@@ -593,9 +593,11 @@ proof credential cannot resume and must hand the incident over.
   from that responder's session. An identity provider that reports a false
   `auth_time` defeats the freshness check. Resume only runs containment already
   listed in the ledger.
-- **Review.** #1039 is open. No cross-model review was done: it did not run and
-  is not CLEAN. An independent same-provider review is recorded on the pull
-  request.
+- **Review.** #1039 is open. Author `claude-sonnet-5-6`. An independent review
+  by `claude-opus-5-6`, same provider with fresh context, classified the
+  amendment as weakening. No cross-model review was done: it did not run and is
+  not CLEAN. The [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
+  says nothing about incident resume and does not change.
 
 ### Slice 5: release and restore (O4 A)
 
