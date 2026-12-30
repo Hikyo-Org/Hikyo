@@ -72,24 +72,25 @@ func (a sqliteAudit) pageInstanceNewest(ctx context.Context, f AuditFilter, from
 
 func (a pgAudit) pageTenantNewest(ctx context.Context, chain domain.Scope, level domain.Level, f AuditFilter, from, to time.Time) ([]AuditEvent, error) {
 	fromArg, toArg := pgtype.Timestamptz{Time: from, Valid: true}, pgtype.Timestamptz{Time: to, Valid: true}
+	pageLimit := int32(f.Limit) //nolint:gosec // bounds() clamps Limit to AuditMaxPageSize
 	var rows []pggen.AuditTenantEvent
 	var err error
 	switch level {
 	case domain.LevelOrg:
 		rows, err = a.q.PageTenantAuditOrgNewest(ctx, pggen.PageTenantAuditOrgNewestParams{
 			ChainOrgID: string(chain.Org),
-			BeforeSeq:  f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: int32(f.Limit),
+			BeforeSeq:  f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: pageLimit,
 		})
 	case domain.LevelProject:
 		rows, err = a.q.PageTenantAuditProjectNewest(ctx, pggen.PageTenantAuditProjectNewestParams{
 			ChainOrgID: string(chain.Org), ChainProjectID: pgtype.Text{String: string(chain.Project), Valid: true},
-			BeforeSeq: f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: int32(f.Limit),
+			BeforeSeq: f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: pageLimit,
 		})
 	case domain.LevelEnv:
 		rows, err = a.q.PageTenantAuditEnvNewest(ctx, pggen.PageTenantAuditEnvNewestParams{
 			ChainOrgID: string(chain.Org), ChainProjectID: pgtype.Text{String: string(chain.Project), Valid: true},
 			ChainEnvID: pgtype.Text{String: string(chain.Env), Valid: true},
-			BeforeSeq:  f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: int32(f.Limit),
+			BeforeSeq:  f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: pageLimit,
 		})
 	default:
 		return nil, errors.New("store: tenant audit page with an empty chain")
@@ -102,8 +103,9 @@ func (a pgAudit) pageTenantNewest(ctx context.Context, chain domain.Scope, level
 
 func (a pgAudit) pageInstanceNewest(ctx context.Context, f AuditFilter, from, to time.Time) ([]AuditEvent, error) {
 	fromArg, toArg := pgtype.Timestamptz{Time: from, Valid: true}, pgtype.Timestamptz{Time: to, Valid: true}
+	pageLimit := int32(f.Limit) //nolint:gosec // bounds() clamps Limit to AuditMaxPageSize
 	rows, err := a.q.PageInstanceAuditNewest(ctx, pggen.PageInstanceAuditNewestParams{
-		BeforeSeq: f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: int32(f.Limit),
+		BeforeSeq: f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: pageLimit,
 	})
 	if err != nil {
 		return nil, err
