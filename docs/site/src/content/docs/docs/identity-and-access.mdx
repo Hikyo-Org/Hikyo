@@ -202,6 +202,12 @@ decide it; `-o json` prints the response body. Environment selectors match by
 name, so "all except prod" excepts every environment named `prod` in the
 projects the rule covers, including one created later.
 
+A member manager without See on a project is listed no environment names. In the
+rule editor they pick **Only…** and type the names, for people and for workload
+machines. The server applies the same bound as for picked names: a name outside
+what they manage is refused the same way whether or not an environment has it.
+Saving a rule over names they do manage binds the environments that have them.
+
 ## Human onboarding
 
 There are three ways to bring a person in, besides registration policy below:

@@ -167,6 +167,9 @@ func runChromeIdentityOrg(t *testing.T, db *store.DB) {
 	_, hidden := orgs.IdentityImage(ctx, service.LocalPrincipal(bob), orgA)
 	_, absent := orgs.IdentityImage(ctx, service.LocalPrincipal(bob), orgB)
 	assertUniformNotFound(t, hidden, absent)
+	// The tenant probe (#1863): another organisation answers like none at all.
+	_, missing := orgs.IdentityImage(ctx, service.LocalPrincipal(bob), "org_missing")
+	assertUniformNotFound(t, hidden, missing)
 	if _, err := orgs.IdentityImage(ctx, service.LocalPrincipal(nobody), orgA); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("stranger read the org image: %v", err)
 	}
