@@ -231,6 +231,10 @@ func TestRemovedMemberOpenSessionLosesTheOrg(t *testing.T) {
 func TestRemoveMemberYourselfEndsSessions(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		_, leaver := leaverFixture(t, db, "leaver-self")
+		// Without instance authority, which would cover org B by itself.
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`'`)
+		grantOrgCap(t, db, "g_self_mm", leaver, domain.CapManageMembers)
 		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(leaver), orgA, leaver); err != nil {
 			t.Fatal(err)
 		}

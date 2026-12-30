@@ -53,8 +53,9 @@ answer holds counts and the personal values left behind, by key, project and env
   access.
 - A pending email invitation is not cancelled. The server never tells an administrator whether an
   address matched an account, so linking the two here would disclose it.
-- Sessions are instance-wide. Removing yourself, or someone whose other organisations you all
-  administer, ends them, and developer credentials in other organisations stop working too. Otherwise
+- Sessions are instance-wide. They end when you remove yourself, when you manage members on the
+  instance, or when you administer every other organisation the person belongs to and they hold no
+  instance-wide grant. Then developer credentials in other organisations stop working too. Otherwise
   both stay. Grants in other organisations always stay.
 
 ## Decisions
