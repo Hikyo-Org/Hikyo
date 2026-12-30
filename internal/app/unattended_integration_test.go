@@ -392,28 +392,47 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if engine == store.EngineSQLite {
 				unattendedTargetFailsBeforeWritingAndSourceResumes(t, live, directory, identities, children, fixture, runChild)
 			}
-			// A migration that stops before its schema write leaves maintenance on.
-			// The restarted image must get past the maintenance page to resume it.
-			stopping := original
-			stopping.BinaryPath = filepath.Join(stateDir, "stopping-candidate")
-			script = []byte("#!/bin/sh\n[ \"$1\" = --upgrade-bundle-formats ] && echo '" + upgradebundle.PlatformIndexFormat + "' && exit 0\nexit 1\n")
-			if err := os.WriteFile(stopping.BinaryPath, script, 0700); err != nil {
-				t.Fatal(err)
+			// An interrupted upgrade leaves maintenance on. The restarted image must
+			// get past the maintenance page to resume it.
+			runCandidate := func(migrate string) error {
+				script := []byte("#!/bin/sh\n[ \"$1\" = --upgrade-bundle-formats ] && echo '" + upgradebundle.PlatformIndexFormat + "' && exit 0\n" + migrate + "\n")
+				candidate := original
+				candidate.BinaryPath, candidate.BinarySHA256 = filepath.Join(stateDir, "interrupted-candidate"), releaseidentity.Hash(script)
+				if err := os.WriteFile(candidate.BinaryPath, script, 0700); err != nil {
+					t.Fatal(err)
+				}
+				route.Executables[identities[1]], fixture.Releases[1] = candidate, candidate
+				defer func() { route.Executables[identities[1]], fixture.Releases[1] = original, original }()
+				return runChild(1)
 			}
-			stopping.BinarySHA256 = releaseidentity.Hash(script)
-			route.Executables[identities[1]] = stopping
-			fixture.Releases[1] = stopping
-			stopped := runChild(1)
-			route.Executables[identities[1]] = original
-			fixture.Releases[1] = original
-			if stopped == nil || !strings.Contains(stopped.Error(), "authenticated migration candidate failed") {
-				t.Fatalf("stopping candidate: %v", stopped)
+			interruptedAt := func(phase upgrade.Phase) {
+				t.Helper()
+				state, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN})
+				if err != nil || state.Pending.Phase != phase || !state.Maintenance {
+					t.Fatalf("interrupted upgrade, want %s: %+v %v", phase, state.Pending, err)
+				}
 			}
-			if interrupted, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || interrupted.Pending.Phase != upgrade.Prepared || !interrupted.Maintenance {
-				t.Fatalf("interrupted upgrade: %+v %v", interrupted.Pending, err)
+			if err := runCandidate("exit 1"); err == nil || !strings.Contains(err.Error(), "authenticated migration candidate failed") {
+				t.Fatalf("stopping candidate: %v", err)
 			}
+			interruptedAt(upgrade.Prepared)
 			if engine == store.EngineSQLite {
 				unattendedRestartNamesTheRecoverySteps(t, live, directory, runChild)
+			}
+			// The server is killed once the migration is complete, before its health check.
+			if err := runCandidate("'" + original.BinaryPath + "' \"$@\" && kill -9 $PPID"); err == nil {
+				t.Fatal("the killed server finished the upgrade")
+			}
+			interruptedAt(upgrade.SchemaApplied)
+			journalPath := filepath.Join(directory, "operation.json")
+			killed, err := readAutomaticJournal(journalPath)
+			if err != nil || killed.Phase != "write-intent" {
+				t.Fatalf("killed server's journal: %+v %v", killed, err)
+			}
+			// As if it was killed one step later, with the result recorded.
+			killed.Phase = "schema-applied"
+			if err := writeAutomaticJournal(journalPath, killed); err != nil {
+				t.Fatal(err)
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
