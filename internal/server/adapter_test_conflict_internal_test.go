@@ -32,6 +32,10 @@ func TestAdapterConnectionTestDeclaresItsConflicts(t *testing.T) {
 			t.Errorf("%s: status %d, want a declared 409", name, status)
 		}
 	}
+	malformed := errors.Join(domain.ErrInvalid, adapter.InputError("github-actions: classic PAT refused"))
+	if policy := wireErrorFor(malformed); policy.status != http.StatusBadRequest || deref(policy.body(malformed).Error.Detail) != "github-actions: classic PAT refused" {
+		t.Errorf("malformed credential: status %d detail %v, want 400 naming the reason", policy.status, policy.body(malformed).Error.Detail)
+	}
 	if got := wireErrorFor(adapter.ReceiverUnreachable(errors.New("dial 10.0.0.1"))).body(adapter.ReceiverUnreachable(errors.New("dial 10.0.0.1"))); got.Error.Detail == nil ||
 		*got.Error.Detail != "receiver unreachable or untrusted: it gave no valid answer" {
 		t.Errorf("detail = %v", got.Error.Detail)
