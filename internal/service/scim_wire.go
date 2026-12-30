@@ -336,7 +336,7 @@ func (s *SCIM) attachOrCreateAccount(
 	}
 	if err := az.CreateAccount(ctx, authz.Account{
 		ID: newAccountID, PrincipalID: domain.PrincipalID(principalID),
-		Username: handle, DisplayName: in.UserName, CreatedAt: now,
+		Username: handle, DisplayName: accountDisplayName(in), CreatedAt: now,
 	}); err != nil {
 		return "", "", err
 	}
@@ -367,6 +367,21 @@ func (s *SCIM) attachOrCreateAccount(
 		return "", "", err
 	}
 	return newAccountID, "create", nil
+}
+
+// accountDisplayName is the name a newly created account is shown as: the
+// identity provider's `displayName` when it sends a usable one, else `userName`.
+// It is set once. The account is instance-wide, so a later rename by one org's
+// provider does not follow.
+func accountDisplayName(in DesiredUser) string {
+	for name, value := range in.Attributes {
+		if s, ok := value.(string); ok && strings.EqualFold(name, "displayName") {
+			if s = strings.TrimSpace(s); s != "" && !hasDirectionControl(s) {
+				return s
+			}
+		}
+	}
+	return in.UserName
 }
 
 // isUniquenessRace reports whether an error is a uniqueness violation on the
@@ -615,7 +630,7 @@ func (s *SCIM) deprovision(
 	// — two identities the operator linked to one human — and releasing every
 	// origin the binding holds for the PRINCIPAL would take away access the
 	// identity provider is still asserting through the other resource.
-	keep, err := s.originsJustifiedElsewhere(ctx, r, c, user)
+	keep, activeElsewhere, err := s.originsJustifiedElsewhere(ctx, r, c, user)
 	if err != nil {
 		return nil, err
 	}
@@ -631,6 +646,15 @@ func (s *SCIM) deprovision(
 	}, now)
 	if err != nil {
 		return nil, err
+	}
+	// Manual grants survive, but delegation minted while the person was active
+	// does not: this org's developer credentials end for good. Sessions and
+	// other orgs' credentials are not this binding's to end.
+	if !activeElsewhere {
+		if err := revokeDeveloperScope(ctx, az, c.actor, principal,
+			domain.Scope{Org: domain.OrgID(c.binding.OrgID)}, "scim-deprovisioned", now); err != nil {
+			return nil, err
+		}
 	}
 	if outcome.ManualRemains {
 		ev, err := s.enterAttention(ctx, r, c, domain.AttentionManualGrantsRemain, user.ID, cause, now)
@@ -659,19 +683,20 @@ func (s *SCIM) deprovision(
 // the account's, and two resources can hold the same account.
 func (s *SCIM) originsJustifiedElsewhere(
 	ctx context.Context, r store.Repos, c scimContext, leaving store.SCIMUser,
-) (map[string]bool, error) {
+) (keep map[string]bool, active bool, err error) {
 	peers, err := r.SCIM().Users(ctx, c.proof, c.binding.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	keep := map[string]bool{}
+	keep = map[string]bool{}
 	for _, peer := range peers {
 		if peer.ID == leaving.ID || peer.AccountID != leaving.AccountID || !peer.Active {
 			continue
 		}
+		active = true
 		mappings, err := s.desiredMappings(ctx, r, c, peer.ID)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, m := range mappings {
 			if !m.Inert {
@@ -679,7 +704,7 @@ func (s *SCIM) originsJustifiedElsewhere(
 			}
 		}
 	}
-	return keep, nil
+	return keep, active, nil
 }
 
 // DeleteUser is the same release plus removal from the binding's directory,

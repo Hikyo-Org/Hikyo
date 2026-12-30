@@ -229,7 +229,7 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("scim mapping "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub != "list" {
-			fs.StringVar(&group, "group", "", "the server-minted SCIM group id this row maps")
+			fs.StringVar(&group, "group", "", "the group this row maps: the identity provider's group id, or the SCIM group id")
 			fs.BoolVar(&orgScope, "org-scope", false,
 				"address the whole org rather than a project or environment (the widest a binding can reach)")
 		}
@@ -266,6 +266,16 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	path := base + "/" + url.PathEscape(binding) + "/mappings"
+
+	if sub != "list" && !strings.HasPrefix(group, "scg_") {
+		var groups apigen.ScimDirectoryGroupList
+		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(binding)+"/groups", nil, &groups); err != nil {
+			return err
+		}
+		if group, err = scimGroupByExternalID(groups.Items, group); err != nil {
+			return err
+		}
+	}
 
 	if sub == "list" {
 		var list apigen.ScimMappingList
@@ -615,15 +625,40 @@ func scimDirectoryUserTable(items []apigen.ScimDirectoryUser) Table {
 	}
 }
 
+// scimGroupByExternalID turns the identity provider's own group id into the
+// server-minted id a mapping row stores. Never by display name, which is not
+// unique and can be renamed at the provider.
+func scimGroupByExternalID(groups []apigen.ScimDirectoryGroup, externalID string) (string, error) {
+	var found []string
+	for _, g := range groups {
+		if g.ExternalId != nil && *g.ExternalId == externalID {
+			found = append(found, string(g.Id))
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return "", failf(ExitRefused,
+			"no provisioned group has the identity provider id %q: list them with `hikyo scim group list`", externalID)
+	}
+	return "", failf(ExitRefused,
+		"the identity provider id %q names %s: use the SCIM group id", externalID, strings.Join(found, " and "))
+}
+
 func scimDirectoryGroupTable(items []apigen.ScimDirectoryGroup) Table {
 	rows := make([][]string, 0, len(items))
 	for _, g := range items {
+		externalID := "-"
+		if g.ExternalId != nil {
+			externalID = *g.ExternalId
+		}
 		rows = append(rows, []string{
-			string(g.Id), g.DisplayName, strconv.Itoa(g.MemberCount),
+			string(g.Id), g.DisplayName, externalID, strconv.Itoa(g.MemberCount),
 		})
 	}
 	return Table{
-		Columns: []string{"ID", "DISPLAY NAME", "MEMBERS"},
+		Columns: []string{"ID", "DISPLAY NAME", "IDP ID", "MEMBERS"},
 		Rows:    rows, JSON: apigen.ScimDirectoryGroupList{Items: items, Count: len(items)},
 	}
 }
