@@ -32,6 +32,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/updater"
@@ -573,6 +574,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// expired and bypassed — driven through the real publish gate, vote
 		// path, expiry sweep and a reauthenticated bypass.
 		runApprovalLifecycle(t, db)
+		runDiscardDraft(t, db)
 		// Temporary access (#152): the ten access.* types get a real emitter -
 		// policy change/read, requested, voted, granted, cancelled,
 		// invalidated, revoked, expired and bypassed - through the real
@@ -661,6 +663,12 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// The boot-time compatibility rollout authority record.
 		if err := service.RecordCompatRolloutAuthority(tctx(t), db, service.DeploymentIdentity{EnrollmentID: "enrollment", OwnerInstanceID: "instance"}); err != nil {
 			t.Fatal(err)
+		}
+		// A window read admitted by reveal-history alone, without `read` (#1540).
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_history_only', 'human', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_history_only', 'usr_history_only', 'reveal-history', 'org_a', NULL, NULL, `+ts+`)`)
+		if _, err := (&service.Reveal{DB: db, Auth: authService(t, db)}).Window(tctx(t), service.LocalPrincipal("usr_history_only"), scopeEnv(orgA, prjA1, envA1)); err != nil {
+			t.Fatalf("window read by a history-only principal: %v", err)
 		}
 		// Host-only instance-wide sign-out. Last on this datastore: it ends
 		// every session the lifecycles above still hold.
@@ -1626,9 +1634,10 @@ func newAuditActorFixtureOn(t *testing.T, engine string, open func(*testing.T, s
 		}
 		f.repos = store.PGTxRepos(owner, tok)
 		f.az = authz.NewTxAuthorizer(authn.NewPG(owner), tok)
-		f.exec = func(q string) error { _, err := owner.Exec(ctx, backing(q)); return err }
+		inOrg := rowsec.InOrg(ctx, "org") // the org of auditBulkEvent
+		f.exec = func(q string) error { _, err := owner.Exec(inOrg, backing(q)); return err }
 		f.queryRow = func(q string, args ...any) interface{ Scan(...any) error } {
-			return owner.QueryRow(ctx, backing(q), args...)
+			return owner.QueryRow(inOrg, backing(q), args...)
 		}
 		f.count = func() int64 {
 			var n int64

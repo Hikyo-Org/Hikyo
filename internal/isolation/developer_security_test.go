@@ -3,6 +3,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -368,6 +369,8 @@ func TestDeveloperConcurrentMintCannotExceedInstanceCap(t *testing.T) {
 		for _, suffix := range []string{"concurrent-one", "concurrent-two", "concurrent-three"} {
 			seedSecurityDeveloper(t, db, fixture.admin.token, envScope(envA1), suffix)
 		}
+		// The cap counts every project's.
+		execRaw(t, db, `UPDATE developer_credentials SET project_id = 'prj_elsewhere' WHERE id = 'dev_security_concurrent-one'`)
 		firstActor, request := prepareSecurityDeveloperMint(t, db, &fixture, username)
 		secondActor, secondRequest := prepareSecurityDeveloperMint(t, db, &fixture, username)
 		peer := approvalPeer(t, db)
@@ -518,6 +521,82 @@ func TestDeveloperZeroWindowRequiresPasskeyAtOpeningAndMint(t *testing.T) {
 		minted, err := credentials.Mint(t.Context(), service.Bearer(passkey.SessionToken), envScope(envA1), service.MintDeveloperCredentialRequest{Lifetime: time.Hour, ConsentCurrentAndFuture: true, KeyIDs: keys})
 		if err != nil || minted.Value == "" {
 			t.Fatalf("zero-window passkey ceremony failed to mint: %v", err)
+		}
+	})
+}
+
+// Listing, minting and revoking read the caller's or the project's delegations,
+// not the instance's: another person's row in another project that no decoder
+// can read reaches none of them (#2180). Only SQLite can hold such a row.
+func TestDeveloperCredentialsReadOnlyTheirOwnRows(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		if db.Engine() != store.EngineSQLite {
+			t.Skip("an undecodable timestamp needs SQLite's TEXT column")
+		}
+		const username = "developer-security-own-rows"
+		fixture := ceremonyFixture(t, db, username)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_own_rows', '`+string(fixture.admin.boot.PrincipalID)+`', 'manage-identities', 'org_a', `+ts+`)`)
+		insertDeveloperCredential(t, db, "devc_unreadable", "devp_unreadable", "usr_someone_else", "org_b", "prj_b1", "env_b1", "not-a-time")
+		actor, request := prepareSecurityDeveloperMint(t, db, &fixture, username)
+		svc := &service.DeveloperCredentials{DB: db, Auth: fixture.admin.auth}
+		minted, err := svc.Mint(t.Context(), actor, envScope(envA1), request)
+		if err != nil {
+			t.Fatalf("mint: %v", err)
+		}
+		project := scopeProject(orgA, prjA1)
+		for name, scope := range map[string]domain.Scope{"own": {}, "project": project} {
+			if rows, _, err := svc.List(t.Context(), actor, scope); err != nil || len(rows) != 1 {
+				t.Errorf("%s list = %d rows, %v, want the minted one", name, len(rows), err)
+			}
+		}
+		live := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='`+minted.Credential.ID+`' AND revoked_at IS NULL`)
+		}
+		// Each revoke acts on a live credential.
+		for name, scope := range map[string]domain.Scope{"own": {}, "project": project} {
+			execRaw(t, db, `UPDATE developer_credentials SET revoked_at = NULL WHERE id='`+minted.Credential.ID+`'`)
+			if err := svc.Revoke(t.Context(), actor, scope, minted.Credential.ID, false); err != nil || live() != 0 {
+				t.Errorf("%s revoke: %v, live = %d", name, err, live())
+			}
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_unreadable' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("another person's delegation changed")
+		}
+	})
+}
+
+// The narrowed reads return only the authority's or the project's rows, on both
+// engines.
+func TestDeveloperCredentialReadsAreNarrowed(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		for _, c := range []struct{ id, authority, org, project string }{
+			{"devc_mine", "usr_mine", "org_a", "prj_a1"},
+			{"devc_mine_elsewhere", "usr_mine", "org_b", "prj_b1"},
+			{"devc_colleague", "usr_colleague", "org_a", "prj_a1"},
+		} {
+			insertDeveloperCredential(t, db, c.id, "devp_"+c.id, c.authority, c.org, c.project, "env_x", "2099-01-01T00:00:00.000000Z")
+		}
+		for _, tc := range []struct {
+			authority domain.PrincipalID
+			scope     domain.Scope
+			want      []string
+		}{
+			{"usr_mine", domain.Scope{}, []string{"devc_mine", "devc_mine_elsewhere"}},
+			{"", scopeProject(orgA, prjA1), []string{"devc_colleague", "devc_mine"}},
+		} {
+			var got []string
+			err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				got = nil
+				rows, err := az.DeveloperCredentials(ctx, tc.authority, tc.scope)
+				for _, c := range rows {
+					got = append(got, c.ID)
+				}
+				return err
+			})
+			slices.Sort(got)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("authority %q scope %+v read %v, %v; want %v", tc.authority, tc.scope, got, err, tc.want)
+			}
 		}
 	})
 }

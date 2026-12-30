@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -147,7 +148,14 @@ func newFixture(t *testing.T) *fixture {
 		case path == "pulls/7":
 			result = map[string]any{"number": 7, "head": map[string]string{"sha": f.prHead}, "base": map[string]any{"ref": "main", "repo": repo}}
 		case path == fmt.Sprintf("actions/runs/%d/attempts/%d/jobs", f.r.ID, f.r.Attempt):
-			result = map[string]any{"jobs": f.jobs, "total_count": len(f.jobs)}
+			size, _ := strconv.Atoi(req.URL.Query().Get("per_page"))
+			page, _ := strconv.Atoi(req.URL.Query().Get("page"))
+			// As GitHub does for some reruns (#2158).
+			if size < 1 || size > 50 || page < 1 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			result = map[string]any{"jobs": f.jobs[min((page-1)*size, len(f.jobs)):min(page*size, len(f.jobs))], "total_count": len(f.jobs)}
 		default:
 			t.Errorf("unexpected request %s", req.URL)
 			http.Error(w, "not found", 404)
@@ -479,6 +487,20 @@ func TestCheckPaginationFindsExistingOnLaterPage(t *testing.T) {
 	}
 	if pages != 2 || len(f.writes) != 1 || f.writeMethods[0] != "PATCH" {
 		t.Fatal("existing paginated check not found")
+	}
+}
+
+func TestJobListIsReadInPagesOfFifty(t *testing.T) {
+	f := newFixture(t)
+	want := make([]job, 67)
+	for i := range want {
+		want[i] = f.jobs[0]
+		want[i].ID = int64(i + 1)
+	}
+	f.jobs = want
+	got, err := f.c.jobs(t.Context(), f.r)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("read %d of %d jobs: %v", len(got), len(want), err)
 	}
 }
 

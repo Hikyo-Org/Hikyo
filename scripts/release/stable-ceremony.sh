@@ -131,7 +131,7 @@ require_main_source() {
 	is_full_sha "$commit" || fail 'the draft names no full source commit'
 	git fetch origin main || fail 'cannot fetch origin/main'
 	git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit of the draft is not on main"
-	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit"
+	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit, or a check above did not accept this commit"
 	"$script_dir/require-release-run.sh" "$repository" "v$version" "$commit" || fail "the release run of v$version did not succeed"
 }
 draft_state() { # FILE
@@ -171,11 +171,10 @@ recovery_signer() {
 cd "$repo_root"
 # A stable version's staged desktop-v draft must verify before the recovery key
 # authorizes the release and before anything is public.
-desktop_gate() { # VERSION [authorized]
+desktop_gate() { # VERSION
 	channel=$("$script_dir/release-channel.sh" "v$1") || fail "cannot tell the release channel of v$1"
 	[ "$channel" = stable ] || return 0
-	advice="rerun the failed jobs; if their outputs are lost, delete the v$1 draft and use Re-run all jobs"
-	[ "${2:-}" != authorized ] || advice="rerun the failed jobs, but never delete the v$1 draft: it is authorized and counts as released"
+	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft: its image is already pushed, so it cannot be built again"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
 		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed ($advice); then retry"
 }
@@ -306,8 +305,9 @@ case "${1:-help}" in
 			printf '\nv%s was built from this commit on main:\n' "$version"
 			git log -1 --format='%H%n%cs %s' "$commit"
 			confirm "authorize v$version $reviewed"
-			# Reading takes time. The tag and the draft must still be the checked ones.
+			# Reading takes time. The tag, the draft and main must still be the checked ones.
 			require_main_source
+			[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'main moved during authorization; nothing was signed. Run git fetch origin main && git switch --detach origin/main, then this command again'
 			draft_state "$work/draft-after"
 			cmp -s "$work/draft-before" "$work/draft-after" || fail 'draft changed during authorization; nothing was signed'
 			recovery_signer
@@ -344,7 +344,7 @@ case "${1:-help}" in
 		clean_main
 		download_verify "$version"
 		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
-		desktop_gate "$version" authorized
+		desktop_gate "$version"
 		confirm "publish v$version $reviewed"
 		HIKYO_RELEASE_TRUST_STATE="$trust_state" "$script_dir/publish-stable-draft.sh" \
 			"$repository" "v$version" "$reviewed" release/trust

@@ -29,6 +29,10 @@ const checkName = "Merge queue validation"
 const sourcePath = ".github/workflows/ci-merge-group.yml"
 const actionsAppID = checksuites.AppID
 const maxPages = 10
+const checksPerPage = 100
+
+// GitHub answers HTTP 502 for some reruns' job lists at 100 per page (#2158).
+const jobsPerPage = 50
 
 func reportName(r run) string {
 	return fmt.Sprintf("%s (run %d, attempt %d)", checkName, r.ID, r.Attempt)
@@ -397,11 +401,11 @@ func (c client) existingAt(ctx context.Context, listing, head, name, external, d
 			Checks []check `json:"check_runs"`
 			Total  *int    `json:"total_count"`
 		}
-		path := fmt.Sprintf("%s?check_name=%s&filter=all&per_page=100&page=%d", listing, url.QueryEscape(name), page)
+		path := fmt.Sprintf("%s?check_name=%s&filter=all&per_page=%d&page=%d", listing, url.QueryEscape(name), checksPerPage, page)
 		if err := c.read(ctx, path, &result); err != nil {
 			return err
 		}
-		if result.Checks == nil || !validPage(result.Total, &total, seenCount, len(result.Checks)) {
+		if result.Checks == nil || !validPage(result.Total, &total, seenCount, len(result.Checks), checksPerPage) {
 			return errors.New("incomplete or inconsistent queue report pagination")
 		}
 		for _, candidate := range result.Checks {
@@ -438,11 +442,11 @@ func (c client) jobs(ctx context.Context, r run) ([]job, error) {
 			Jobs  []job `json:"jobs"`
 			Total *int  `json:"total_count"`
 		}
-		path := fmt.Sprintf("actions/runs/%d/attempts/%d/jobs?per_page=100&page=%d", r.ID, r.Attempt, page)
+		path := fmt.Sprintf("actions/runs/%d/attempts/%d/jobs?per_page=%d&page=%d", r.ID, r.Attempt, jobsPerPage, page)
 		if err := c.read(ctx, path, &result); err != nil {
 			return nil, err
 		}
-		if result.Jobs == nil || !validPage(result.Total, &total, len(jobs), len(result.Jobs)) {
+		if result.Jobs == nil || !validPage(result.Total, &total, len(jobs), len(result.Jobs), jobsPerPage) {
 			return nil, errors.New("incomplete or inconsistent job pagination")
 		}
 		for _, j := range result.Jobs {
@@ -459,14 +463,14 @@ func (c client) jobs(ctx context.Context, r run) ([]job, error) {
 	return nil, errors.New("job pagination limit reached")
 }
 
-func validPage(count *int, total *int, consumed, length int) bool {
-	if count == nil || *count < 0 || *count > maxPages*100 {
+func validPage(count *int, total *int, consumed, length, size int) bool {
+	if count == nil || *count < 0 || *count > maxPages*size {
 		return false
 	}
 	if *total == -1 {
 		*total = *count
 	}
-	return *count == *total && consumed <= *total && length == min(100, *total-consumed)
+	return *count == *total && consumed <= *total && length == min(size, *total-consumed)
 }
 
 func checkState(r run) (string, string, error) {

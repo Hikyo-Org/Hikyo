@@ -286,7 +286,7 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 }
 
 func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
-	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "restored", "retiring-only"} {
+	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "restored", "restored-suspended", "retiring-only"} {
 		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {
@@ -310,8 +310,15 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE"); err != nil {
 							return err
 						}
-					case "restored":
-						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET incarnation='stale'"); err != nil {
+					// No setting to add must not let the upgrade past the pending Apply.
+					case "suspended-current-version":
+						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE,migration_version=$1", runtimeconfig.MigrationVersion); err != nil {
+							return err
+						}
+					// A restore or an operator key rotation leaves the row on the old
+					// incarnation, whatever its suspended flag was (#1791).
+					case "restored", "restored-suspended":
+						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET incarnation='stale',suspended=$1", scenario == "restored-suspended"); err != nil {
 							return err
 						}
 					case "stale-generation":
@@ -335,13 +342,17 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					if !reflect.DeepEqual(beforePayload, retainedMigrationPayload(t, s)) {
 						return errors.New("migration rewrote existing ciphertext")
 					}
-					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || scenario == "suspended" || scenario == "restored" || scenario == "retiring-only"
+					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || strings.HasPrefix(scenario, "suspended") || scenario == "retiring-only"
 					if failure {
 						if !reflect.DeepEqual(beforeState, migrationStateCounts(t, s)) {
 							return errors.New("failed migration left partial writes")
 						}
 						if err == nil {
 							return errors.New("invalid migration accepted")
+						}
+						// This installation ran and could Apply, so an upgrade waits for it.
+						if strings.HasPrefix(scenario, "suspended") && !strings.Contains(err.Error(), "an upgrade needs its Apply first") {
+							return fmt.Errorf("suspended refusal: %w", err)
 						}
 						var count int
 						if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM snapshots").Scan(&count); err != nil {
@@ -415,7 +426,7 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 						return err
 					}
 					expectedSchema := 27
-					if scenario == "old-catalogue" {
+					if scenario == "old-catalogue" || scenario == "restored" || scenario == "restored-suspended" {
 						expectedSchema = 28
 					}
 					if scenario == "old-key-limit-catalogue" {
@@ -495,6 +506,17 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					}
 					if count != wantRevision {
 						return errors.New("retry duplicated snapshots")
+					}
+					if scenario == "restored" || scenario == "restored-suspended" {
+						// The fence is the started server's decision, never this step's.
+						var incarnation string
+						var suspended bool
+						if err := s.conn.QueryRowContext(ctx, "SELECT incarnation,suspended FROM self_config_binding").Scan(&incarnation, &suspended); err != nil {
+							return err
+						}
+						if incarnation != "stale" || suspended != (scenario == "restored-suspended") {
+							return fmt.Errorf("migration touched the restore fence: %s %t", incarnation, suspended)
+						}
 					}
 					if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM audit_instance_events WHERE type='self_config.migrated'").Scan(&audits); err != nil {
 						return err
@@ -605,4 +627,187 @@ func migrationStateCounts(t *testing.T, s *Session) []int64 {
 		out = append(out, n)
 	}
 	return out
+}
+
+const (
+	publishAhead    = "INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org','project','env',2,27,'operator','2026-09-20T00:00:00Z')"
+	unfinishedApply = "INSERT INTO self_config_jobs(id,idempotency_key,principal_id,snapshot_id,revision,schema_version,expected_generation,generation,status,created_at,updated_at) VALUES('job','job','operator','snapshot',1,1,1,1,'partial','2026-09-20T00:00:00Z','2026-09-20T00:00:00Z')"
+	suspend         = "UPDATE self_config_binding SET suspended=TRUE"
+	restore         = "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'"
+)
+
+// The early check on the healthy source and the late one after the schema
+// migration must give the same answer: an early refusal the late check would not
+// give blocks an upgrade that works, and a missing one costs a restore.
+// The cases of a scenario share one database, because migrating it is most of
+// the work: first every late answer, then every early one.
+func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
+	const awaiting, unfinished, suspended = "has a published revision awaiting Apply; on the source release, apply it, or publish and apply a revision that undoes it", "Apply is unfinished", "an upgrade needs its Apply first"
+	type stored struct {
+		name       string
+		statements []string
+		want       string
+	}
+	for scenario, cases := range map[string][]stored{
+		"old-tls-profile-catalogue": {
+			{"applied", nil, ""},
+			{"unapplied revision", []string{publishAhead}, awaiting},
+			{"unfinished Apply", []string{unfinishedApply}, unfinished},
+			{"suspended by its own server", []string{suspend}, suspended},
+			{"restored", []string{restore}, ""},
+			{"restored and unapplied", []string{restore, publishAhead}, awaiting},
+			{"current version, unapplied", []string{publishAhead, "UPDATE self_config_binding SET migration_version=6"}, ""},
+		},
+		"existing-strict-profile": {
+			{"old version, nothing to add", []string{publishAhead}, ""},
+			{"old version, Apply left open", []string{unfinishedApply}, ""},
+			{"missing value only", []string{publishAhead, "UPDATE snapshot_entries SET snapshot_id='ahead' WHERE key_name='HIKYO_TLS_PROFILE'"}, awaiting},
+		},
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			both(t, func(t *testing.T, cfg Config) {
+				err := WithLock(t.Context(), cfg, func(s *Session) error {
+					ctx := t.Context()
+					state, root, _ := seedConfigurationMigration(t, s, scenario)
+					clean := migrationStateCounts(t, s)
+					var version int64
+					if err := s.conn.QueryRowContext(ctx, "SELECT migration_version FROM self_config_binding").Scan(&version); err != nil {
+						return err
+					}
+					ask := func(when string, check func() error) error {
+						for _, tc := range cases {
+							for _, statement := range tc.statements {
+								if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+									return fmt.Errorf("%s: %w", tc.name, err)
+								}
+							}
+							before := migrationStateCounts(t, s)
+							err := check()
+							if (tc.want == "") != (err == nil) || tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+								t.Errorf("%s, %s: %v, want %q", tc.name, when, err, tc.want)
+							}
+							// Nothing was written yet, so nobody may be told to restore.
+							if when == "early" && err != nil && strings.Contains(err.Error(), "backup") {
+								t.Errorf("%s: early refusal gives late advice: %v", tc.name, err)
+							}
+							if !reflect.DeepEqual(before, migrationStateCounts(t, s)) {
+								t.Errorf("%s, %s: the check wrote something", tc.name, when)
+							}
+							for _, statement := range []string{
+								"UPDATE snapshot_entries SET snapshot_id='snapshot' WHERE snapshot_id='ahead'",
+								"DELETE FROM snapshots WHERE id='ahead'",
+								"DELETE FROM self_config_jobs",
+								fmt.Sprintf("UPDATE self_config_binding SET suspended=FALSE,incarnation=(SELECT incarnation FROM upgrade_control),migration_version=%d", version),
+							} {
+								if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+									return fmt.Errorf("undo %s: %w", tc.name, err)
+								}
+							}
+							// The counts do not cover what else a case may change.
+							var restored bool
+							if err := s.conn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM self_config_binding b JOIN upgrade_control c ON c.incarnation=b.incarnation WHERE NOT b.suspended)=1
+								AND NOT EXISTS (SELECT 1 FROM self_config_jobs) AND NOT EXISTS (SELECT 1 FROM snapshot_entries WHERE snapshot_id<>'snapshot')`).Scan(&restored); err != nil {
+								return err
+							}
+							if !restored || !reflect.DeepEqual(clean, migrationStateCounts(t, s)) {
+								return fmt.Errorf("%s left something for the next case", tc.name)
+							}
+						}
+						return nil
+					}
+					check := func(context.Context, *CandidateConfiguration, map[string]string) error { return nil }
+					rolledBack := errors.New("rolled back")
+					if err := ask("late", func() error {
+						// A started upgrade is not the early check's business, whatever is stored.
+						if err := s.CheckConfigurationApplied(ctx, state); err != nil {
+							t.Errorf("started upgrade: %v", err)
+						}
+						s.beforeCommit = func() error { return rolledBack }
+						defer func() { s.beforeCommit = nil }()
+						err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check)
+						if errors.Is(err, rolledBack) {
+							return nil
+						}
+						return err
+					}); err != nil {
+						return err
+					}
+					healthy, err := s.Advance(ctx, state, Healthy)
+					if err != nil {
+						return err
+					}
+					if healthy.Maintenance {
+						return errors.New("the fixture did not finish its route")
+					}
+					if err := ask("early", func() error { return s.CheckConfigurationApplied(ctx, healthy) }); err != nil {
+						return err
+					}
+					if after, err := s.Read(ctx); err != nil || !equalRecord(after, healthy) {
+						t.Errorf("the check changed the control state: %v", err)
+					}
+					// A configuration from before migration versions, then none at all.
+					for _, statements := range [][]string{
+						{"ALTER TABLE self_config_binding RENAME COLUMN migration_version TO other_version"},
+						{"ALTER TABLE self_config_binding RENAME COLUMN other_version TO migration_version", "DELETE FROM self_config_binding"},
+					} {
+						for _, statement := range statements {
+							if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+								return err
+							}
+						}
+						if err := s.CheckConfigurationApplied(ctx, healthy); err != nil {
+							t.Errorf("%s: %v", statements, err)
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+}
+
+// addsConfiguration answers from names alone what the real plan answers from
+// decrypted values, for every setting a release added and every older version.
+func TestAddsConfigurationMatchesThePlan(t *testing.T) {
+	complete := map[string]string{}
+	for _, migration := range runtimeconfig.Migrations() {
+		if migration.Default != nil {
+			complete[migration.Name] = *migration.Default
+		}
+	}
+	for version := int64(0); version <= runtimeconfig.MigrationVersion; version++ {
+		for _, missing := range append(runtimeconfig.Migrations(), runtimeconfig.Migration{}) {
+			for _, keyMissing := range []bool{false, true} {
+				projection, values := migrationCatalogue(t), map[string]string{}
+				for name, value := range complete {
+					if name != missing.Name {
+						values[name] = value
+					}
+				}
+				if keyMissing {
+					kept := projection.Catalogue[:0]
+					for _, key := range projection.Catalogue {
+						if key.Name != missing.Name {
+							kept = append(kept, key)
+						}
+					}
+					projection.Catalogue = kept
+				}
+				for name := range values {
+					projection.Fields = append(projection.Fields, crypto.ExistingProjectField{Name: name})
+				}
+				got, held := addsConfiguration(projection, version), len(values)
+				added, err := planConfigurationMigrations(projection, values, version)
+				if err != nil {
+					continue // refused late for another reason, which the early check leaves alone
+				}
+				if want := len(added) > 0 || len(values) > held; got != want {
+					t.Errorf("version %d without %q (key missing %t): %t, the plan says %t", version, missing.Name, keyMissing, got, want)
+				}
+			}
+		}
+	}
 }

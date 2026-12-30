@@ -368,6 +368,11 @@ func TestSystemCATrustCertificateLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		ios, stdout, stderr := composeIO(stateDir, workdir, "test-credential", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath})
+		// A fresh runner needs no `context create` first (#1822).
+		fresh, _, freshErr := composeIO(t.TempDir(), t.TempDir(), "test-credential", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath, "HIKYO_INSTANCE": server.URL, "HIKYO_ORG": "org_1", "HIKYO_PROJECT": "prj_1"})
+		if code := Run(t.Context(), fresh, []string{"env", "list", "--auth", "machine", "-o", "json"}); code != 0 {
+			t.Fatalf("fresh machine read: exit=%d stderr=%s", code, freshErr)
+		}
 		if code := Run(t.Context(), ios, []string{"context", "create", "ci-context", "--instance", "ci", "--tls-mode", "system-ca", "--org", "org_1", "--project", "prj_1"}); code != 0 {
 			t.Fatalf("provision context: exit=%d stderr=%s", code, stderr)
 		}

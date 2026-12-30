@@ -68,7 +68,7 @@ func TestHostileImportNamesAreEscapedOnSuccess(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	err := reportImport(IO{Stdout: &stdout, Stderr: &stderr}, plan,
-		"address=BAO_ADDR, token=BAO_TOKEN", "source.yaml", "", t.TempDir())
+		"address=BAO_ADDR, token=BAO_TOKEN", "source.yaml", "", t.TempDir(), Flags{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,4 +417,18 @@ func testManifest(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+func TestImportNextCommandKeepsTargeting(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	plan := &importer.Plan{Values: importer.ValuesFile{Environment: "env_prod"}}
+	outDir := t.TempDir()
+	err := reportImport(IO{Stdout: &stdout, Stderr: &stderr}, plan, "", "source.yaml",
+		filepath.Join(outDir, "values.yaml"), outDir, Flags{Context: "work", Project: "prj_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := " --context work --project prj_1 --env env_prod\n"; !strings.Contains(stderr.String(), want) {
+		t.Fatalf("next command lacks %q:\n%s", want, stderr.String())
+	}
 }

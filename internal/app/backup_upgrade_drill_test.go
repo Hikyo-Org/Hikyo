@@ -23,6 +23,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	bundlefixture "github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -116,6 +117,21 @@ func drillExec(t *testing.T, db *store.DB, query string, args ...any) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func drillCount(t *testing.T, db *store.DB, query string) int {
+	t.Helper()
+	var count int
+	var err error
+	if db.Engine() == store.EngineSQLite {
+		err = db.SQLiteRead().QueryRowContext(t.Context(), query).Scan(&count)
+	} else {
+		err = db.PG().QueryRow(t.Context(), query).Scan(&count)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return count
 }
 
 type upgradeDrillFixture struct {
@@ -364,7 +380,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 112, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112, 114 and 115, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -404,10 +420,16 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// 00105 (authority index on rotations, which goes with that table) and 00106
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
 	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
-	// rights) and 00112 (allowed networks) are on both engines.
+	// rights), 00112 (allowed networks), 00114 (principal delete indexes) and
+	// 00115 (remote connection kind) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
+	// 00113 (row-level security policies) is PostgreSQL-only.
+	if engine == releaseidentity.Postgres {
+		versions = append(versions, 113)
+	}
+	versions = append(versions, 114, 115)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114 and 115 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -430,6 +452,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		`SELECT COUNT(*) FROM auth_refusal_window WHERE window_start <> 0 OR state <> '{"counts":[0,0,0,0,0],"samples":[]}'`,
 		"SELECT COUNT(*) FROM audit_retention_policy",
 		"SELECT COUNT(*) FROM principals WHERE privacy_state <> 'active'",
+		"SELECT COUNT(*) FROM remotes WHERE connection_kind <> 'unknown'",
 		"SELECT COUNT(*) FROM self_config_binding",
 		"SELECT COUNT(*) FROM self_config_jobs",
 		"SELECT COUNT(*) FROM self_config_nodes",
@@ -553,6 +576,13 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00113: PostgreSQL only.
+	if db.Engine() == store.EnginePostgres {
+		for _, table := range rowsec.Tables {
+			drillExec(t, db, "DROP POLICY hikyo_org ON "+table)
+			drillExec(t, db, "ALTER TABLE "+table+" DISABLE ROW LEVEL SECURITY")
+		}
+	}
 	// Reverse 00112 after proving nothing is recorded.
 	drillExec(t, db, "DROP TABLE network_refusals")
 	drillExec(t, db, "ALTER TABLE service_accounts DROP COLUMN allowed_networks")
@@ -565,6 +595,11 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			drillExec(t, db, "ALTER FUNCTION "+name+"() SECURITY INVOKER RESET search_path")
 		}
 	}
+	// Reverse 00115.
+	drillExec(t, db, "ALTER TABLE remotes DROP COLUMN connection_kind")
+	// Reverse 00114: indexes only.
+	drillExec(t, db, "DROP INDEX adapter_outbox_authority")
+	drillExec(t, db, "DROP INDEX dynamic_leases_principal")
 	// Reverse 00110: indexes only. Those on rotation_runs and pki_certificates go
 	// with their tables.
 	drillExec(t, db, "DROP INDEX adapter_effects_open")
@@ -876,7 +911,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only

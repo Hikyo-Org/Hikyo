@@ -67,6 +67,20 @@ func (a *API) ApplyInstanceConfig(ctx context.Context, req apigen.ApplyInstanceC
 	return apigen.ApplyInstanceConfig202JSONResponse(wireSelfConfig(status)), nil
 }
 
+func (a *API) CancelInstanceConfigApply(ctx context.Context, req apigen.CancelInstanceConfigApplyRequestObject) (apigen.CancelInstanceConfigApplyResponseObject, error) {
+	if a.SelfConfig == nil {
+		return nil, domain.ErrNotFound
+	}
+	if req.Body == nil {
+		return nil, domain.ErrInvalid
+	}
+	status, err := a.SelfConfig.Cancel(ctx, service.Bearer(bearer(ctx)), req.Body.JobId)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CancelInstanceConfigApply200JSONResponse(wireSelfConfig(status)), nil
+}
+
 func (a *API) TestInstanceConfigMail(ctx context.Context, req apigen.TestInstanceConfigMailRequestObject) (apigen.TestInstanceConfigMailResponseObject, error) {
 	if a.SelfConfig == nil {
 		return nil, domain.ErrNotFound

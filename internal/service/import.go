@@ -140,6 +140,9 @@ const movedTokenRefusal = "the reviewed state moved before this import ran"
 // server mint more tokens than an import could ever plan.
 const MaxImportCandidates = 5000
 
+// maxNamedUndeclaredKeys bounds the names one undeclared-key refusal carries.
+const maxNamedUndeclaredKeys = 20
+
 // Occurrences is phase 1's read. Candidates are the key declarations the run
 // intends to propose; every one gets a token, declared or not.
 func (s *Values) Occurrences(ctx context.Context, actor Actor, scope domain.Scope, candidates []ImportCandidate) (ImportPresence, error) {
@@ -334,10 +337,6 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 		}
 	}
 
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueImport, scope)
-	if err != nil {
-		return ImportResult{}, err
-	}
 	// §179 fail-closed default: a bulk value fan-out with no named category.
 	// Authorized-then-acquired at entry (rate + concurrency), so an unauthorized
 	// caller cannot occupy the org's slots by guessing its id. The rate is
@@ -356,12 +355,16 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 	var result ImportResult
 	var published PublishedEnvironment
 	advanced := false
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		result = ImportResult{}
 		published = PublishedEnvironment{}
 		advanced = false
 		total := 0
 		caller, p, err := authorize(ctx, az, actor, authz.OpValueImport, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -385,9 +388,15 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 		}
 		if len(undeclared) > 0 {
 			slices.Sort(undeclared)
-			return fmt.Errorf("%w: %d key(s) are not declared in this project: %s — "+
-				"apply the definitions bundle first",
-				domain.ErrInvalid, len(undeclared), strings.Join(undeclared, ", "))
+			// The names are the caller's own, so the refusal carries them to the
+			// wire, bounded.
+			shown, more := undeclared, ""
+			if len(shown) > maxNamedUndeclaredKeys {
+				shown = shown[:maxNamedUndeclaredKeys]
+				more = fmt.Sprintf(" and %d more", len(undeclared)-len(shown))
+			}
+			return invalidDetail("%d key(s) are not declared in this project: %s%s; apply the definitions bundle first",
+				len(undeclared), strings.Join(shown, ", "), more)
 		}
 
 		if err := s.checkPrecondition(ctx, r, az, caller, p, scope, req, names); err != nil {

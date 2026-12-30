@@ -182,7 +182,7 @@ func runScanningDefinitionsApplySkew(t *testing.T, db *store.DB) {
 		t.Fatal("SS3.apply: a skew-refused apply stamped the plan applied")
 	}
 	// And no orphan project DEK: the skew re-scan runs in a read pre-flight BEFORE
-	// prepareSchemaPublish mints the key, so a refused apply on this raw-SQL-seeded
+	// the apply write can mint the key, so a refused apply on this raw-SQL-seeded
 	// project (which never minted a DEK) leaves zero. A refactor that moved the scan
 	// inside the write transaction would leak the separately-committed DEK row here.
 	if n := queryInt(t, db, "SELECT COUNT(*) FROM tier3_keys WHERE purpose = 'project' AND org_id = '"+string(orgA)+"' AND project_id = '"+string(skew.project)+"' AND state = 'active'"); n != 0 {

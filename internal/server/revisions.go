@@ -59,6 +59,15 @@ type PinService interface {
 	Release(ctx context.Context, actor service.Actor, scope domain.Scope, workloadPrincipalID domain.PrincipalID) (service.ReleasePinResult, error)
 }
 
+func (a *API) DiscardPendingDrafts(ctx context.Context, req apigen.DiscardPendingDraftsRequestObject) (apigen.DiscardPendingDraftsResponseObject, error) {
+	discarded, err := a.Values.Discard(ctx, service.Bearer(bearer(ctx)),
+		envScope(req.Org, req.Project, req.Environment), req.Body.VersionIds)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.DiscardPendingDrafts200JSONResponse(apigen.DiscardDraftsResult{VersionIds: discarded}), nil
+}
+
 func (a *API) PublishPendingChanges(ctx context.Context, req apigen.PublishPendingChangesRequestObject) (apigen.PublishPendingChangesResponseObject, error) {
 	previewToken := ""
 	if req.Body.PreviewToken != nil {
@@ -428,6 +437,9 @@ func (a *API) ExportValues(ctx context.Context, req apigen.ExportValuesRequestOb
 		if value.Revealed {
 			plain := value.Value
 			item.Value = &plain
+		}
+		if value.Deprecated {
+			item.Deprecated = &value.Deprecated
 		}
 		items = append(items, item)
 	}

@@ -965,20 +965,18 @@ func applyDeclarationScan(ctx context.Context, r store.Repos, p authz.Proof, az 
 }
 
 // scanSurface2Preflight reaches the Surface-2 verdict in a READ-only transaction
-// BEFORE the caller resolves a project sealer. sealerFor / prepareSchemaPublish
-// MINT the project DEK on first use — a wrapped-key row committed in the
-// keyring adapter's OWN transaction, outside the caller's write transaction — so
-// a scan that runs only inside that later write transaction leaves the minted
-// row behind when it blocks, violating ADR §7 (a Surface-2 refusal persists
+// BEFORE the caller's write transaction resolves a project sealer. That MINTS
+// the project DEK on first use, as a wrapped-key row committed in the keyring
+// adapter's OWN transaction (see mintAndRerun), so a scan that runs only inside
+// the write transaction leaves the minted row behind when it blocks, violating ADR §7 (a Surface-2 refusal persists
 // NOTHING but the finding_blocked events). This helper closes the gap for the
 // two ingresses that can first-mint the DEK (environment create, and key create
 // on a project whose DEK no value or key has yet minted): the mint is skipped
 // entirely when the scan blocks, because the caller returns before reaching the
 // sealer.
 //
-// It authorizes (op, scope) inside the read transaction — the same authorize
-// sealerFor performs before it mints — so the scan stays after-authorize and
-// opens no unauthorized-scan oracle. On refusal it CAPTURES the finding_blocked
+// It authorizes (op, scope) inside the read transaction, as the write does
+// before anything is minted, so the scan stays after-authorize and opens no unauthorized-scan oracle. On refusal it CAPTURES the finding_blocked
 // events via az.CaptureAudit; settleDenials flushes them in their own
 // transaction after the read rolls back (the read wrote nothing else), so the
 // block events land while nothing else persists, and it returns *scanRefusalErr.

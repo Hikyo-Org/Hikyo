@@ -7,6 +7,8 @@ settings. Docker and singleton Kubernetes deployment acceptance passed. The
 distinguishes the approved custody exception from completed runtime evidence.
 The [published docs entry](https://hikyo.app/docs/container-upgrades/) summarizes
 this runbook; [manual upgrades](manual-upgrades.md) remain the default.
+For a step-by-step homelab setup with a Caddy sidecar, see
+[Run Hikyo at home with Docker Compose](https://hikyo.app/docs/homelab-compose/).
 
 ## Enrollment and authority
 
@@ -40,6 +42,9 @@ file operations and execution of verified intermediate binaries. Generate the
 root key once (`openssl rand -hex 32` prints 64 hexadecimal characters), store it
 in a file readable only by UID 65532, and retain that file through every image
 change. Never regenerate it during restart.
+Keep a copy away from the database backups: without the root key, the values in
+the database and in every backup cannot be decrypted, and there is no recovery
+through Hikyo.
 
 Create a protected environment file naming existing paths and nonsecret
 deployment inputs:
@@ -60,6 +65,13 @@ your existing HTTPS reverse proxy for port 8080. Validate and start:
 docker compose --env-file /etc/hikyo/compose.env -f install/compose/server-unattended.yaml config --quiet
 docker compose --env-file /etc/hikyo/compose.env -f install/compose/server-unattended.yaml up -d
 ```
+
+Give the container at least 512 MiB of memory. With the default sign-in budget
+the server refuses to serve below 250 MiB; see
+[memory sizing](deployment-support.md#memory-sizing). The first start downloads
+and verifies the signed release of its own image before port 8080 or 8081
+answers. The log names each step. If a start is interrupted, the next one that
+downloads or unpacks a release removes the partial download.
 
 Watchtower or another external updater may replace the chosen image tag while
 retaining these mounts and settings. The runtime authenticates the actual new

@@ -33,6 +33,9 @@ const (
 	// ConditionUnreconciled reports a cluster-wide install seeing a CR in a
 	// namespace excluded from authority.
 	ConditionUnreconciled = "Unreconciled"
+	// ConditionTrustDegraded warns that the instance is authenticated by
+	// classical certificates, not an ML-DSA-65 chain. Delivery continues.
+	ConditionTrustDegraded = "TrustDegraded"
 )
 
 // Reasons — the closed set. Each maps to exactly one ADR-named state.
@@ -78,6 +81,9 @@ const (
 
 	// Unreconciled.
 	ReasonNamespaceNotBound = "NamespaceNotBound" // cluster-wide install, namespace excluded from authority
+
+	// TrustDegraded.
+	ReasonClassicalTrust = "ClassicalTrust"
 
 	// Ready summary.
 	ReasonReconciled = "Reconciled" // Ready=True: Synced and no refusal active

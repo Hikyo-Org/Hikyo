@@ -59,7 +59,9 @@ func TestVouchSyncWorkflowContract(t *testing.T) {
 	if workflow.Permissions["contents"] != "read" || len(workflow.Permissions) != 1 {
 		t.Errorf("top-level permissions: %v", workflow.Permissions)
 	}
-	if workflow.Concurrency.Group != "vouch-sync" || workflow.Concurrency.CancelInProgress {
+	// GitHub keeps one pending run per group. A label event's run in the shared group could
+	// replace the pending sync that a `vouched` label started, and then skip.
+	if workflow.Concurrency.Group != "${{ github.event_name == 'pull_request_target' && format('vouch-sync-relay-{0}', github.run_id) || 'vouch-sync' }}" || workflow.Concurrency.CancelInProgress {
 		t.Errorf("concurrency: %+v", workflow.Concurrency)
 	}
 	// Only the relay runs on pull_request_target (the App environment admits main

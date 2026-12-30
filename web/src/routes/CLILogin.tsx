@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { ApiError, parsed } from '../api/client.ts';
+import { ApiError, isThrottled, MAX_RETRY_AFTER_MS, parsed } from '../api/client.ts';
 import { useLogout } from '../api/session.ts';
 import { useSensitiveMutation } from '../api/sensitiveMutation.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
@@ -15,6 +15,17 @@ import { useCeremonyTask, type CeremonyTask } from './useCeremonyTask.ts';
 
 const USER_CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 const STATE = /^[A-Za-z0-9_-]{43}$/;
+
+/** A 429 says nothing about the request, so it must not read as an expired one. */
+function throttledText(error: ApiError, retrying = false): string {
+  const wait =
+    error.retryAfterMs === undefined
+      ? 'a moment'
+      : `${error.retryAfterMs < MAX_RETRY_AFTER_MS ? '' : 'at least '}${String(Math.ceil(error.retryAfterMs / 1_000))} s`;
+  return retrying
+    ? `Too many requests. Retrying automatically in ${wait}.`
+    : `Too many requests. Wait ${wait}, then try again.`;
+}
 
 /**
  * Browser consent for a separate session after any ordinary sign-in method. The
@@ -225,9 +236,27 @@ function CLILoginRequest() {
         </div>
       </main>
     );
+  // The query retries a 429 by itself, so `error` stays empty for up to a minute
+  // while `failureReason` already says why nothing is showing.
+  const loadThrottle =
+    transaction.data === undefined
+      ? [transaction.error, transaction.failureReason].find(isThrottled)
+      : undefined;
+  if (loadThrottle !== undefined)
+    return (
+      <main className="login">
+        <div className="login__card">
+          <h1 className="login__title">Too many requests</h1>
+          <Alert>{throttledText(loadThrottle, transaction.isFetching)}</Alert>
+          <Button type="button" disabled={transaction.isFetching} onClick={() => void transaction.refetch()}>
+            Try again
+          </Button>
+        </div>
+      </main>
+    );
   if (
-    transaction.isError ||
-    approve.isError ||
+    (transaction.isError && !isThrottled(transaction.error)) ||
+    (approve.isError && !isThrottled(approve.error)) ||
     (transaction.data !== undefined && (!validExpiry || transaction.data.reference !== reference))
   )
     return (
@@ -283,6 +312,7 @@ function CLILoginRequest() {
           That client will act as you until its session expires or is revoked. Your browser stays
           signed in.
         </p>
+        {isThrottled(approve.error) ? <Alert>{throttledText(approve.error)}</Alert> : null}
         <Button
           variant="primary"
           type="button"

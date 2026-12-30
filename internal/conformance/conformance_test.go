@@ -29,11 +29,17 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 	"github.com/jackc/pgx/v5"
 )
+
+// Fixtures connect as the table owner, which row-level security does not bind. A
+// statement that forgets its org would pass here and fail on a server with
+// HIKYO_DB_RUNTIME, so this package's tests treat it as an error.
+func init() { rowsec.Strict.Store(true) }
 
 // admin is the corpus's fixture principal: seeded at instance scope with
 // instance-config plus manage-members (org creation atomically grants its
@@ -200,6 +206,11 @@ func TestConformancePostgresRuntimeRole(t *testing.T) {
 	if err := upgrade.GrantRuntimeRole(t.Context(), gated, upgrade.RuntimeRole{DSN: dsn.String(), AccessDays: 90, SecurityDays: 365, AccessTypes: "[]"}); err != nil {
 		t.Fatal(err)
 	}
+	// The scenarios also read tables directly, without an org. Hikyo's own statements
+	// replace this default with the org they name, or fail when they name none.
+	query := dsn.Query()
+	query.Set("hikyo.mode", "bypass")
+	dsn.RawQuery = query.Encode()
 	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: dsn.String()}, admission)
 	if err != nil {
 		t.Fatal(err)

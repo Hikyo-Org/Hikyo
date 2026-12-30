@@ -392,7 +392,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if cfg.UpdaterSocket != "" {
 		return nil, fmt.Errorf("boot: HIKYO_UPDATER_SOCKET: %w", updater.ErrRemoteApplyDisabled)
 	}
-	applyMemoryLimit(cfg, log)
 	sc := storeConfig(cfg)
 
 	// Every resource acquired below has one temporary owner — this guard —
@@ -428,6 +427,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	db, kr, err := openKeyed(ctx, cfg, log, sc, resources, guard)
 	if err != nil {
 		if errors.Is(err, upgradegate.ErrRestoreRequired) || errors.Is(err, upgradegate.ErrNextBinary) {
+			log.Warn("upgrade refused; serving maintenance only", "err", err)
 			diagnostics.Printf(ctx, 1, "Preparing maintenance-only server for upgrade recovery")
 			// Maintenance binds its own operational address, which may be this one.
 			guard.cleanup()
@@ -478,6 +478,13 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	// ignored, so say so without echoing it (it may be invalid).
 	if env := schema.Normalize(bootstrap.ManagedInputs[config.TLSProfileKey]); env != "" && env != effective.TLSProfile {
 		log.Warn("HIKYO_TLS_PROFILE in the environment is ignored; the adopted managed value decides", "adopted_profile", effective.TLSProfile)
+	}
+	// Before adoption the environment does decide, so there is nothing to report.
+	// The report is advice: a failed read skips it and does not stop the boot.
+	if generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx); err != nil {
+		log.Warn("could not check for superseded startup inputs", "error", err)
+	} else if generation.Managed {
+		warnSupersededInputs(log, bootstrap.SupersededInputs(effective, ownerValues, nodeValues, configurationBundle.DeliveryValues()))
 	}
 	diagnostics.Printf(ctx, 2, "Validating HTTP API contract")
 	if err := resources.warmOpenAPI(); err != nil {
@@ -593,6 +600,16 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	return srv, nil
 }
 
+func warnSupersededInputs(log *slog.Logger, inputs []config.SupersededInput) {
+	for _, input := range inputs {
+		if input.Unreadable {
+			log.Warn("this startup file cannot be read and is ignored; managed configuration decides this setting", "input", input.Name)
+			continue
+		}
+		log.Warn("this startup input differs from the managed configuration and is ignored; change the setting in Hikyo configuration and apply it", "input", input.Name)
+	}
+}
+
 // serviceBudget keeps production policy fail-closed even when a caller builds
 // Config directly instead of going through config.Load. The development-only
 // off switch exists for the browser flow harness; budget behavior itself is
@@ -625,8 +642,12 @@ func AuthComponents(cfg *config.Config) (crypto.PasswordParams, *admission.Limit
 	if err := kdf.CheckFloor(); err != nil {
 		return crypto.PasswordParams{}, nil, err
 	}
+	budget, err := admissionBudget(cfg)
+	if err != nil {
+		return crypto.PasswordParams{}, nil, err
+	}
 	limiter, err := admission.New(admission.Config{
-		BudgetMiB:      cfg.AdmissionBudgetMiB,
+		BudgetMiB:      budget,
 		ArgonMemoryKiB: kdf.MemoryKiB,
 		PerIPPerMinute: cfg.DevAdmissionPerIPPerMinute,
 	})

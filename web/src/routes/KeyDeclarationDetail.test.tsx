@@ -107,6 +107,7 @@ const noImpact = { setEnvironmentIds: [], pendingEnvironmentIds: [] } as const;
 function render(
   impact: { setEnvironmentIds: readonly string[]; pendingEnvironmentIds: readonly string[] } = noImpact,
   impactReady = true,
+  canEditDeclaration = true,
 ) {
   return renderForm(
     <MemoryRouter initialEntries={['/orgs/org_a/projects/project_a/matrix/keys/key_a']}>
@@ -117,6 +118,7 @@ function render(
         impact={impact}
         impactReady={impactReady}
         openerRef={{ current: null }}
+        canEditDeclaration={canEditDeclaration}
       />
     </MemoryRouter>,
   );
@@ -190,6 +192,17 @@ describe('KeyDeclarationDetail', () => {
     expect(textOf(view.container)).toContain(
       'You do not have permission to edit declarations in this project.',
     );
+    await view.unmount();
+  });
+
+  it('offers no editor for a key the caller may not edit, whatever they hold elsewhere', async () => {
+    mocks.key.mockReturnValue({ isPending: false, isError: false, data: record });
+    dbMode();
+
+    const view = await render(noImpact, true, false);
+
+    expect(view.container.querySelector('form')).toBeNull();
+    expect(textOf(view.container)).toContain("You do not have permission to edit this key's declaration.");
     await view.unmount();
   });
 

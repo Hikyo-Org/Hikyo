@@ -858,6 +858,7 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 var supplyChainGoExecs = map[string][]string{
 	"scripts/ci/pr-gate/command.go:gateCommand":                                                                                  nil,
 	"scripts/ci/pr-gate/queue_dco_reuse_test.go:newAdmissionDCOFixture":                                                          nil,
+	"scripts/ci/pr-gate/dev_route_test.go:TestDevMainRoutesACallbackBeforeTheReserveCheck":                                       nil,
 	"scripts/ci/pr-gate/main_test.go:TestVouchPRMainRejectsEveryOtherRoleFlag":                                                   nil,
 	"scripts/ci/pr-gate/queue_dco_test.go:TestQueueDCOIsolatesEveryGitSubprocessFromAmbientConfiguration":                        nil,
 	"scripts/ci/pr-gate/queue_merge_test.go:TestQueueDCOCleanMergeHydratesFilteredObjectsWithoutCheckout":                        nil,
@@ -904,15 +905,16 @@ var supplyChainGoUnresolved = map[string]string{
 	"scripts/ci/pr-gate/dev_stack_test.go:TestMalformedStackDoesNotStallMainQueue \"live-pull-1245.json\"":                                                        "a file of the package's testdata directory, an input of every package the job runs",
 	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-pull-1245.json\"":                                                                                 "a file of the package's testdata directory, an input of every package the job runs",
 	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-run-42402392631-pull_requests.json\"":                                                             "a file of the package's testdata directory, an input of every package the job runs",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"README.md\"":                                                "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"SUPPORT.md\"":                                               "state a test writes into its own temporary directory, then reads back",
 	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"bin/gh\"":                                                   "state a test writes into its own temporary directory, then reads back",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate \"README.md\"":                                                           "a path the test writes into its own temporary repository, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate \"SUPPORT.md\"":                                                          "a path the test writes into its own temporary repository, then reads back",
 	"scripts/ci/source_security_gate_workflow_test.go:TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness \"source-artifact-attacks.json\"": "state a test writes into its own temporary directory, then reads back",
 	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \".github/workflows/release-publish.yml\"":                                    "release-publish.yml is asserted absent",
 	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \"release-publish.yml\"":                                                      "release-publish.yml is asserted absent",
 }
 
-// ci.yml's changes and ci-required steps run these three tools from the base commit.
+// ci.yml's changes and ci-required steps run these tools from the base commit. A narrowed race also
+// runs go-affected-packages.sh, whose fixture is in the shared input list.
 var supplyChainRequiredJobsStep = []string{"scripts/ci/check-required-jobs.sh", "scripts/ci/classify-changed-paths.sh", "scripts/ci/plan-merge-group.sh"}
 
 func goExecFixture(extra map[string]string) supplyChainRepo {

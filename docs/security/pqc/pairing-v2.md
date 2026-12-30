@@ -215,7 +215,7 @@ directory fetch whose answer lacks a valid response proof is recorded as
 - The remote's operational diagnostics report finding `pairing-protocol`: `warn`
   while live v1 connections remain, and `error` ("Degraded") from 2027-05-03, the
   earlier of the E-01 expiry and the DEC-05 limit (`pairing.V1DegradedFrom`). The
-  requesting side logs the warning but has no diagnostics finding.
+  requesting side reports `remote-pairing-protocol` for its own v1 entries.
 - A revoked v2 connection's sealed `Kp` is cleared in the revoking transaction.
   An expired connection, or one from an earlier credential epoch, has it cleared
   by the next pairing-state prune (invitation creation or a paired directory

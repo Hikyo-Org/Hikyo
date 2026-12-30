@@ -8,6 +8,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -102,6 +103,7 @@ func (q sqliteAdapterStoreQueries) manifestKeys(ctx context.Context, chain domai
 }
 
 func (q pgAdapterStoreQueries) manifestKeys(ctx context.Context, chain domain.Scope, keyIDs []string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.ListAdapterManifestKeys(ctx, pggen.ListAdapterManifestKeysParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), KeyIds: keyIDs})
 	if err != nil {
 		return nil, err
@@ -349,6 +351,7 @@ func (q pgAdapterStoreQueries) adapterTargetKeyIDs(ctx context.Context, chain do
 }
 
 func (q pgAdapterStoreQueries) adapterTargetKeys(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterTargetKey, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterTargetKeys(ctx, pggen.AdapterTargetKeysParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
@@ -543,6 +546,7 @@ func (q sqliteAdapterStoreQueries) insertConflict(ctx context.Context, chain dom
 }
 
 func (q pgAdapterStoreQueries) mapping(ctx context.Context, chain domain.Scope, targetID string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterMapping(ctx, pggen.AdapterMappingParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
@@ -553,6 +557,7 @@ func (q pgAdapterStoreQueries) mapping(ctx context.Context, chain domain.Scope, 
 }
 
 func (q pgAdapterStoreQueries) planManifest(ctx context.Context, chain domain.Scope, targetID string, envID string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterPlanManifest(ctx, pggen.AdapterPlanManifestParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), EnvironmentID: envID})
 	if err != nil {
 		return nil, err

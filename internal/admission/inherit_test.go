@@ -42,6 +42,13 @@ func TestInheritCountersKeepsAllAbuseStateAndNewConcurrency(t *testing.T) {
 	for range MetaPerIPPerMinute {
 		previous.AllowDiscovery("source")
 	}
+	for range PollPerIPPerMinute {
+		release, err := previous.EnterPoll(t.Context(), "source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+	}
 	for range IssuerRefreshPerMinute {
 		previous.AllowIssuerRefresh("issuer")
 	}
@@ -60,6 +67,9 @@ func TestInheritCountersKeepsAllAbuseStateAndNewConcurrency(t *testing.T) {
 	}
 	if _, err := next.Enter(t.Context(), "source"); !errors.Is(err, ErrOverloaded) {
 		t.Fatalf("IP allowance reset: %v", err)
+	}
+	if _, err := next.EnterPoll(t.Context(), "source"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll allowance reset: %v", err)
 	}
 	if next.AllowDiscovery("source") || next.AllowIssuerRefresh("issuer") {
 		t.Fatal("metadata or issuer allowance reset")

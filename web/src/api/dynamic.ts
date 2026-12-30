@@ -365,6 +365,10 @@ export function revokeCredentialRefusalText(error: unknown): string {
     401: commonRefusalText.unauthenticated,
     403: 'Revoking the credential needs manage-identities on this project.',
     404: 'That provider is no longer here: someone may have deleted it.',
+    409: (error) => withDetail(
+      'The credential was not revoked: cleanup still needs it. Set a new credential to replace it. Abandoning the cleanup is a CLI action, --abandon-cleanup.',
+      error,
+    ),
     429: commonRefusalText.requests,
   }, 'The credential could not be revoked.', (error) => `The credential could not be revoked (server error ${String(error.status)}).`);
 }

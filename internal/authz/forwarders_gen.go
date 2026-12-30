@@ -734,6 +734,13 @@ func (a *TxAuthorizer) HandOverContainedPrincipals(ctx context.Context, incident
 	return a.r.HandOverContainedPrincipals(ctx, incidentID, at)
 }
 
+// HeldSCIMOrigins returns which of the given scim origin subjects already hold
+// grants of the given principals inside one org: what a group sync may skip.
+// It locks all the given principals, as LockTargetPrincipal does for one.
+func (a *TxAuthorizer) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
+	return a.r.HeldSCIMOrigins(ctx, org, principals, subjects)
+}
+
 func (a *TxAuthorizer) HoldRestoredPKIIssuers(ctx context.Context) error {
 	return a.r.HoldRestoredPKIIssuers(ctx)
 }
@@ -1004,6 +1011,10 @@ func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Inciden
 	return a.r.OpenIncident(ctx, n)
 }
 
+func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
+	return a.r.OpenIncidentsHolding(ctx, org, objectKind, objectID)
+}
+
 // OpenReauthWindow opens a reauthentication window over one environment.
 func (a *TxAuthorizer) OpenReauthWindow(ctx context.Context, w NewReauthWindow) error {
 	return a.r.CreateReauthWindow(ctx, w)
@@ -1086,6 +1097,12 @@ func (a *TxAuthorizer) PrincipalHasPassword(ctx context.Context, p domain.Princi
 // containment alone, for the personal-value retention clock.
 func (a *TxAuthorizer) PrincipalPausedByContainment(ctx context.Context, p domain.PrincipalID) (bool, error) {
 	return a.r.PrincipalPausedByContainment(ctx, p)
+}
+
+// PrincipalsForAccounts resolves the principals behind a set of accounts,
+// keyed by account id. An account AccountByID would not find is absent.
+func (a *TxAuthorizer) PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error) {
+	return a.r.PrincipalsForAccounts(ctx, ids)
 }
 
 func (a *TxAuthorizer) PrivacyAccount(ctx context.Context, p string) (PrivacyAccountView, error) {
@@ -1238,6 +1255,10 @@ func (a *TxAuthorizer) RemoveTOTPForAccount(ctx context.Context, accountID strin
 // de-allowlisted and its sessions still authenticate.
 func (a *TxAuthorizer) RemoveWorkspaceOrigin(ctx context.Context, origin string) (bool, error) {
 	return a.r.RemoveWorkspaceOrigin(ctx, origin)
+}
+
+func (a *TxAuthorizer) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error) {
+	return a.r.ReopenCleanupAbandonedItem(ctx, incidentID, objectKind, objectID, newID, at)
 }
 
 // ReplacePasswordCredential compare-and-swaps an existing verifier. False

@@ -69,6 +69,15 @@ WHERE s.payload_present
 ORDER BY s.org_id, s.project_id, s.environment_id, s.revision
 LIMIT sqlc.arg(batch_limit);
 
+-- LockStorageForSnapshot takes the storage row of the snapshot's project before
+-- the sweep marks the snapshot: the mark's trigger needs that row, and an
+-- environment delete takes it before the snapshot. SQLite has one writer.
+-- hikyo:reason The retention sweep's instance authority marks snapshots of any org; this takes only the storage row of the snapshot it marks and returns nothing.
+-- hikyo:instance-scoped
+-- name: LockStorageForSnapshot :exec
+SELECT (add_project_storage(org_id, project_id, 0, 0)).snapshot_bytes
+FROM snapshots WHERE id = sqlc.arg(snapshot_id);
+
 -- MarkSnapshotCollected stamps the collection and drops the payload-class
 -- columns held on the header row itself. The parameter contract is payload:
 -- it is charged to the project storage quota beside the entries, every reader

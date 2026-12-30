@@ -27,6 +27,8 @@ export type ProtectedPublishTarget = {
    * place for the "prompt or not" decision to drift.
    */
   readonly purpose?: CeremonyPurpose;
+  /** The historical revision a restore or pin reads. */
+  readonly revision?: bigint;
 };
 
 /**
@@ -120,6 +122,7 @@ export function useProtectedPublishCeremony(
             purpose: target.purpose ?? 'publish',
             environmentId: target.environmentId,
             environmentName: target.environmentName,
+            ...(target.revision === undefined ? {} : { revision: target.revision }),
             keys,
             window,
           },
