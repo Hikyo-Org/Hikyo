@@ -681,20 +681,27 @@ rm "$logs/sig-fail"
 # Tests that skipped PostgreSQL say nothing about a run with it.
 (HIKYO_TEST_POSTGRES_DSN=postgres://fixture.invalid && export HIKYO_TEST_POSTGRES_DSN && push gt) || fail 'push with a DSN was refused'
 expect_runs 1 3
+(HIKYO_TEST_GITLAB_URL=https://fixture.invalid && export HIKYO_TEST_GITLAB_URL && push gt) || fail 'push with a provider URL was refused'
+expect_runs 1 4
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
-expect_runs 2 4
+expect_runs 2 5
 git update-ref refs/remotes/hikyo-upstream/main gt
 expect_ok gt2
-expect_runs 3 5
+expect_runs 3 6
 git update-ref refs/remotes/hikyo-upstream/main "$base"
 # An opt-out records nothing.
 git switch -q -c gt3 gt
 commit_change internal/x.go
 (HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
-expect_runs 3 5
+expect_runs 3 6
 expect_ok gt3
-expect_runs 4 6
+expect_runs 4 7
+# A pass that cannot be recorded does not refuse the push.
+rm -f "$gitdir/hikyo-go-passes"
+mkdir "$gitdir/hikyo-go-passes"
+expect_ok gt3
+rm -rf "$gitdir/hikyo-go-passes"
 keep_passes=
 git switch -q gt
 

@@ -94,7 +94,8 @@ once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
 	fi
 	shift 3
 	"$@" || return 1
-	record_pass "$pass_file" "$pass_key"
+	record_pass "$pass_file" "$pass_key" ||
+		printf 'pre-push: WARNING: %s passed but could not be recorded; the next push repeats it\n' "$pass_key" >&2
 }
 
 # Require the Storybook suite to have passed for exactly the pushed frontend bytes.
@@ -473,8 +474,10 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOTEST:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the affected Go tests for %s; CI still runs the full suites\n' "$local_ref" >&2
 		else
-			# A run without PostgreSQL skips tests, so it does not count for one with it.
-			once_per_commit "affected Go tests${HIKYO_TEST_POSTGRES_DSN:+ with PostgreSQL}" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
+			# HIKYO_TEST_* variables (a PostgreSQL DSN, a provider URL) enable tests that
+			# otherwise skip, so a pass counts only for the same set of them.
+			enabled=$(env | sed -n 's/^\(HIKYO_TEST_[A-Z0-9_]*\)=..*/ \1/p' | sort | tr -d '\n')
+			once_per_commit "affected Go tests$enabled" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
 		fi
 	fi
 
