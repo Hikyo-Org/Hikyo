@@ -499,6 +499,15 @@ func runAllowedNetworksRefusalSummaryBounds(t *testing.T, db *store.DB) {
 		t.Fatalf("no summary says its address list is cut off: %s", payloads)
 	}
 
+	// A window ahead of the clock (it stepped back) is not left to wait for it.
+	execRaw(t, db, `INSERT INTO network_refusals VALUES ('mcr_ahead', 'msa_gone', 'org_a', 'prj_a1', '', `+ts+`, 4102444800, 0, 2, '')`)
+	if err := rig.signals.SealNetworkRefusals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.network_refusals_summarized' AND object_id = 'mcr_ahead'"); got != 1 {
+		t.Fatalf("summaries of a window ahead of the clock = %d, want 1", got)
+	}
+
 	// A sweep that cannot run is unhealthy, whatever the other sweep says.
 	execRaw(t, db, "DROP TABLE network_refusals")
 	ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
