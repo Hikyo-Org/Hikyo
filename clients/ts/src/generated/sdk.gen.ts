@@ -2990,8 +2990,9 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * provider must have an assurance policy, or the start is refused. The sign-in
  * must carry an `auth_time` at most five minutes old, satisfy that policy and
  * include a recognized possession factor, or its callback is refused. This call
- * spends the sign-in. Without one the call is a `400` with the detail
- * `no_proof_credential` and spends nothing. SAML is not accepted.
+ * spends the sign-in and must arrive within those five minutes of `auth_time`;
+ * after that, sign in again. Without a live sign-in the call is a `400` with the
+ * detail `no_proof_credential` and spends nothing. SAML is not accepted.
  *
  */
 export const resumeIncident = <ThrowOnError extends boolean = false>(options: Options<ResumeIncidentData, ThrowOnError>): RequestResult<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError> => (options.client ?? client).post<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError>({
