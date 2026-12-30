@@ -2042,7 +2042,6 @@
         "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
-        "internal/store/upgrade/state.go:Incarnation.MarshalText",
         "internal/store/upgrade/storage.go:Session.Read",
         "internal/store/upgrade/storage.go:Session.Resume",
         "internal/store/upgrade/storage.go:equalRecord"
@@ -2165,7 +2164,6 @@
         "internal/store/upgrade/configuration_migrations.go:planConfigurationMigrationsWith",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
-        "internal/store/upgrade/state.go:Incarnation.MarshalText",
         "internal/store/upgrade/storage.go:Session.Read",
         "internal/store/upgrade/storage.go:Session.Resume",
         "internal/store/upgrade/storage.go:equalRecord"
