@@ -26,6 +26,58 @@ operator access to the protected instance project.
 
 ## Install the operator
 
+The chart does not install the operator unless you set
+`operator.enabled: true`.
+
+### What the operator may do
+
+In each namespace it watches, which is every namespace when
+`operator.namespaces` is empty, the operator's service account can:
+
+- `get`, `create`, `update` and `patch` **any Secret**, and `delete` with
+  `operator.nativeSecretTypes`. It cannot `list` or `watch` Secrets.
+- `get`, `list`, `watch` and `patch` Deployments, StatefulSets and DaemonSets,
+  unless `operator.triggerRollouts` is false.
+- `get` ServiceAccounts, create events, and manage `HikyoSecret` finalizers and
+  status.
+
+Cluster-wide it also reads `HikyoInstance` objects, the two Hikyo CRDs and, with
+`operator.statusReporting`, the `kube-system` Namespace. `serviceaccounts/token`
+is granted only per namespace, for the names in
+`operator.designatedServiceAccounts`. In the release namespace it holds a lease
+for leader election and its stamp-root Secret; to create that Secret it can
+`create` any Secret there. List the namespaces in `operator.namespaces` to keep
+the other Secret and workload rights out of the namespaces you did not list.
+
+Secret rights reach further than they read: in Kubernetes, whoever can `create`
+and `get` Secrets in a namespace can obtain a token for any ServiceAccount there,
+through a `kubernetes.io/service-account-token` Secret. The
+`serviceaccounts/token` restriction does not prevent that. Keep privileged
+ServiceAccounts out of watched namespaces and of the release namespace. The
+default empty `operator.namespaces` watches every namespace, `kube-system`
+included, so it can reach tokens as powerful as cluster-admin: list the
+namespaces.
+
+### Install the operator without a server
+
+To deliver Secrets from a Hikyo that runs elsewhere, install the operator alone:
+
+```yaml
+server:
+  enabled: false
+operator:
+  enabled: true
+  namespaces:
+    - payments
+```
+
+Set `image.digest` as for any install from a source checkout; a packaged release
+chart already pins it. No database, root key, origin or upgrade claim is needed,
+and the chart refuses server settings such as `ha.enabled` or `mcp.enabled`.
+Each `HikyoInstance` then points at your server.
+
+### Install the server and the operator
+
 For a **fresh server installation from a signed nightly chart**, start with the
 [singleton PostgreSQL runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/kubernetes-singleton.md)
 and [artifact/topology matrix](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/deployment-support.md).

@@ -416,6 +416,46 @@ start. Tolerates --reuse-values.
 {{- end -}}
 {{- end -}}
 
+{{/*
+hikyo.server.enabled is false only for an explicit server.enabled=false: values
+kept by --reuse-values from a chart without the key still install the server.
+*/}}
+{{- define "hikyo.server.enabled" -}}
+{{- if ne (toString (.Values.server | default dict).enabled) "false" -}}true{{- end -}}
+{{- end -}}
+
+{{/* An operator-only installation refuses what only a server would honour. */}}
+{{- define "hikyo.topology.validate" -}}
+{{- if not (include "hikyo.server.enabled" .) -}}
+  {{- if not (.Values.operator | default dict).enabled -}}
+    {{- fail "server.enabled=false needs operator.enabled=true: there is nothing else to install" -}}
+  {{- end -}}
+  {{- $policy := .Values.networkPolicy | default dict -}}
+  {{- $trust := .Values.releaseTrust | default dict -}}
+  {{- $settings := dict
+      "ha.enabled" (.Values.ha | default dict).enabled
+      "rollout.enabled" (.Values.rollout | default dict).enabled
+      "mcp.enabled" (.Values.mcp | default dict).enabled
+      "upgrade.unattended.enabled" ((.Values.upgrade | default dict).unattended | default dict).enabled
+      "database.storageMonitoring.enabled" ((.Values.database | default dict).storageMonitoring | default dict).enabled
+      "networkPolicy.ingress.restricted" ($policy.ingress | default dict).restricted
+      "networkPolicy.egress.restricted" ($policy.egress | default dict).restricted
+      "releaseTrust.mode" $trust.mode
+      "releaseTrust.approvedSHA256" $trust.approvedSHA256
+      "releaseTrust.pqRoot.sha256" ($trust.pqRoot | default dict).sha256
+      "releaseTrust.pqRoot.existingConfigMap" ($trust.pqRoot | default dict).existingConfigMap
+      "releaseTrust.pqEvidenceExistingConfigMap" $trust.pqEvidenceExistingConfigMap
+      "mcp.writeEnabled" (.Values.mcp | default dict).writeEnabled
+      "rollout.enrolled" (.Values.rollout | default dict).enrolled
+      "tls.existingSecret" (.Values.tls | default dict).existingSecret -}}
+  {{- range $name, $value := $settings -}}
+    {{- if $value -}}
+      {{- fail (printf "%s configures the server, which server.enabled=false does not install" $name) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "hikyo.operator.validate" -}}
 {{- if not (hasKey .Values "operator") -}}
   {{- fail "operator values are required" -}}

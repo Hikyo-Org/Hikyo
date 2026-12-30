@@ -12,6 +12,10 @@ cat >"$fixture_dir/verify.sh" <<'VERIFY'
 #!/bin/sh
 set -eu
 touch "$INSTALLER_FIXTURE/verified"
+while [ "$#" -gt 0 ]; do
+	[ "$1" != --artifact ] || printf '%s\n' "$2" >"$INSTALLER_FIXTURE/verified-artifact"
+	shift
+done
 [ "${INSTALLER_VERIFY_FAIL:-}" != 1 ]
 VERIFY
 
@@ -146,13 +150,20 @@ cat >"$fixture_dir/bin/curl" <<'EOF2'
 #!/bin/sh
 set -eu
 printf '%s\n' "$*" >>"$INSTALLER_FIXTURE/curl-args"
+head=0
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		--head) head=1; shift ;;
 		https://*) url=$1; shift ;;
 		-o) output=$2; shift 2 ;;
 		*) shift ;;
 	esac
 done
+# The size question: a redirect hop first, as a release asset answers it.
+if [ "$head" = 1 ]; then
+	printf 'HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 43200000\r\n\r\n'
+	exit 0
+fi
 printf '%s\n' "$url" >>"$INSTALLER_FIXTURE/downloads"
 case "$url" in
 	*/root.json) cp "$INSTALLER_FIXTURE/root.json" "$output" ;;
@@ -198,8 +209,8 @@ run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixtu
 [ "$("$install_dir/hikyo")" = fixture-hikyo ] || { printf 'installed executable is not the archive payload\n' >&2; exit 1; }
 [ "$(wc -l <"$fixture_dir/curl-args")" -gt 0 ]
 for line in 'downloading the release trust documents' 'downloading the release verifier' \
-	'downloading the release manifest' "downloading artifact 1 of 1: $archive" \
-	'verifying the release and its 1 artifacts' 'unpacking and installing the verified executable'; do
+	'downloading the release manifest' "downloading $archive (44 MB)" \
+	"verifying the release and $archive" 'unpacking and installing the verified executable'; do
 	grep -F "hikyo install: $line" "$fixture_dir/install-error" >/dev/null \
 		|| { printf 'installer fixture failed: missing progress line: %s\n' "$line" >&2; exit 1; }
 done
@@ -316,36 +327,24 @@ fi
 grep -F "download failed: https://github.com/Hikyo-Org/hikyo/releases/download/v1.0.0/$archive" \
 	"$fixture_dir/install-error" >/dev/null
 
-# The inventory is unverified when traversed; oversized or duplicate
-# inventories are refused before any listed artifact is requested.
-for inventory in \
-	'[range(65) | {name: "artifact-\(.)", kind: "sbom", sha256: "0"}]' \
-	'[{name: "artifact-0", kind: "sbom", sha256: "0"}, {name: "artifact-0", kind: "sbom", sha256: "0"}]' \
-	'[{kind: "sbom", sha256: "0"}]' \
-	'[]'; do
-	jq -nc "{artifacts: $inventory}" >"$fixture_dir/release-manifest.json"
-	if run_installer; then
-		printf 'installer fixture failed: bad artifact inventory accepted: %s\n' "$inventory" >&2; exit 1
-	fi
-	grep -F 'invalid or duplicate artifact inventory' "$fixture_dir/install-error" >/dev/null
-	if grep -F 'artifact-0' "$fixture_dir/downloads" >/dev/null; then
-		printf 'installer fixture failed: refused inventory was traversed\n' >&2; exit 1
-	fi
+# The installer fetches the host archive and the documents that authorize it,
+# whatever else the unverified manifest lists, and has the verifier check exactly
+# that archive.
+jq -nc '{artifacts:[{name:"other.tar.gz",kind:"binary",sha256:"0"},{name:"evil\u001b[2J",kind:"sbom",sha256:"0"}]}' \
+	>"$fixture_dir/release-manifest.json"
+run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: selected download\n' >&2; exit 1; }
+assets=$(grep -F '/releases/download/' "$fixture_dir/downloads" | sed 's|.*/||' | grep -v verifier | LC_ALL=C sort | tr '\n' ' ')
+expected=$(for name in "$archive" release-candidate.json upgrade-compatibility.json build-provenance.json; do
+	printf '%s\n%s.sigstore.json\n' "$name" "$name"
 done
-printf 'installer fixture: publish failures leave no staged file; oversized and duplicate inventories refused\n'
-
-# A file name from unverified metadata never writes control bytes to the
-# terminal, neither in a progress line nor in a refusal.
-for name in '"evil\u001b[2J\u009bx"' '"evil\u001b[2J/x"'; do
-	jq -nc "{artifacts: [{name: $name, kind: \"sbom\", sha256: \"0\"}]}" >"$fixture_dir/release-manifest.json"
-	if run_installer; then
-		printf 'installer fixture failed: hostile artifact name installed\n' >&2; exit 1
-	fi
-	grep -F 'evil2J' "$fixture_dir/install-error" >/dev/null
-	[ "$(LC_ALL=C tr -d '\012\040-\176' <"$fixture_dir/install-error" | wc -c)" -eq 0 ] \
-		|| { printf 'installer fixture failed: control bytes reached the terminal\n' >&2; exit 1; }
-done
-printf 'installer fixture: progress lines on stderr, free of control bytes\n'
+printf '%s\n' release-manifest.json release-manifest.sigstore.json metadata.json metadata.sigstore.json catalog.json catalog.sigstore.json)
+[ "$assets" = "$(printf '%s\n' "$expected" | LC_ALL=C sort | tr '\n' ' ')" ] \
+	|| { printf 'installer fixture failed: unexpected downloads: %s\n' "$assets" >&2; exit 1; }
+grep -Fx -- "$archive" "$fixture_dir/verified-artifact" >/dev/null \
+	|| { printf 'installer fixture failed: the installed archive was not the verified one\n' >&2; exit 1; }
+[ "$(LC_ALL=C tr -d '\012\040-\176' <"$fixture_dir/install-error" | wc -c)" -eq 0 ] \
+	|| { printf 'installer fixture failed: control bytes reached the terminal\n' >&2; exit 1; }
+printf 'installer fixture: only the host archive and its authorization documents are downloaded\n'
 
 # Strict release trust (DEC-14): only an operator-supplied manifest digest
 # installs, and it never moves the remembered release sequence backwards.
