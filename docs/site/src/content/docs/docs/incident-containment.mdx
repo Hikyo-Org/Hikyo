@@ -89,9 +89,14 @@ Resume runs each open item through its owner function once, and cannot be
 undone. It first lists the open items it will run; without `--yes` that listing
 is all it does. With `--yes` it asks for an **account-security proof**: your
 authenticator code, or your password if you have no authenticator. A one-time
-code is spent by the call. An account that signs in only through a linked
-identity has neither, and is refused with `no_proof_credential`: hand the
-incident to a responder who has one.
+code is spent by the call.
+
+An account with neither, signed in through an OIDC provider, resumes in the web
+app: confirming the dialog opens the provider to sign in again, and that sign-in
+is spent by the one resume. The provider needs an assurance policy, must report
+`auth_time`, and the sign-in must be at most five minutes old. The CLI cannot do
+this, and SAML or plain OAuth 2.0 sign-ins do not count: the server refuses with
+`no_proof_credential`, so hand the incident to a responder who has a proof.
 
 The call carries a digest of exactly the items that were listed. If another
 operator opens, adds or settles items in between, even keeping the same number,

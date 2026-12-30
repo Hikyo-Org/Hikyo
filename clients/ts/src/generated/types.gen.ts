@@ -6053,7 +6053,7 @@ export type OidcStartRequest = {
      */
     signup_org?: string;
     /**
-     * Required for reauth; the window scope. Refused (400) on any other purpose.
+     * Required for reauth; the window scope (`incident:<id>` to resume that incident). Refused (400) on any other purpose.
      */
     environment_id?: string;
     /**

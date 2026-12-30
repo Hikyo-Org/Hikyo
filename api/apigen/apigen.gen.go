@@ -9887,7 +9887,7 @@ type OidcStartRequest struct {
 	// Browser Redirect the callback to the SPA done page instead of returning JSON.
 	Browser *bool `json:"browser,omitzero"`
 
-	// EnvironmentId Required for reauth; the window scope. Refused (400) on any other purpose.
+	// EnvironmentId Required for reauth; the window scope (`incident:<id>` to resume that incident). Refused (400) on any other purpose.
 	EnvironmentId *string `json:"environment_id,omitzero"`
 
 	// Intent Valid only with purpose `login` (#604); absent = `sign-in`. It

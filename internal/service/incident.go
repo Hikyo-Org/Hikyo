@@ -658,8 +658,8 @@ const resumePage = 100
 
 // errResumeNoProofCredential is ErrNoProofCredential with a stable wire detail, so
 // the operator surface can tell a responder with neither a password nor a
-// confirmed authenticator (a federated-only account: it cannot resume and must hand
-// the incident to a responder who can, #1590) from any other refused request.
+// confirmed authenticator (a federated-only account: it needs a fresh OIDC sign-in
+// for this incident, or a responder who has a proof, #1590) from any other refusal.
 var errResumeNoProofCredential = &detailErr{err: ErrNoProofCredential, detail: "no_proof_credential"}
 
 // incidentProof checks the account-security proof an incident act that changes
