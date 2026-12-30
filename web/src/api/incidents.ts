@@ -182,6 +182,8 @@ export function incidentFailureText(error: unknown, action: 'resume' | 'release'
   if (error instanceof IncidentListTooLong) {
     return `${error.message} List them with the hikyo CLI: hikyo incident items ${error.incident} --open.`;
   }
+  // The identity-provider ceremony words its own refusals.
+  if (error instanceof Error && error.name === 'OIDCCeremonyError') return error.message;
   return statusText(
     error,
     {

@@ -875,9 +875,15 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		// The environment's effective window is resolved through the one seam,
 		// never the global s.ReauthWindow directly (A2), so a lowered environment
 		// is honoured on the OIDC path exactly as on the TOTP path.
-		effWin, e := s.effectiveReauthWindow(ctx, az, txn.EnvironmentID)
-		if e != nil {
-			return e
+		// An incident-resume target is not an environment: one decision, spent
+		// by that incident's resume (#1590).
+		incidentTarget := strings.HasPrefix(txn.EnvironmentID, incidentReauthPrefix)
+		effWin := oidcAuthTimeBound
+		if !incidentTarget {
+			var e error
+			if effWin, e = s.effectiveReauthWindow(ctx, az, txn.EnvironmentID); e != nil {
+				return e
+			}
 		}
 		if effWin <= 0 {
 			// A 0-window gate requires WebAuthn: OIDC cannot bind the enumerated
@@ -914,7 +920,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		}
 		if e := az.OpenReauthWindow(ctx, authz.NewReauthWindow{
 			ID: windowID, SessionID: id.SessionID, EnvironmentID: txn.EnvironmentID, CeremonyID: txn.ID,
-			FactorClass: "oidc", AuthenticatedAt: now, WindowExpiresAt: windowExpires,
+			FactorClass: "oidc", SingleDecision: incidentTarget, AuthenticatedAt: now, WindowExpiresAt: windowExpires,
 			HardExpiresAt: hardExpires, CredentialEpoch: epoch, CreatedAt: now,
 		}); e != nil {
 			return e
