@@ -67,6 +67,7 @@ func BackupUsage(w io.Writer) {
   hikyo backup keygen [--hybrid] [--output-file PATH | --dangerously-print]
   hikyo backup rewrap --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
                       (--recipient AGE-HYBRID-RECIPIENT)... --out DIR
+  hikyo backup custody-export --out FILE
   hikyo backup upgrade-export [--bundle DIR] --out DIR (--recipient AGE-RECIPIENT)... [--json]
   hikyo backup upgrade-drill --from ARCHIVE --receipt PATH --identity-file PATH
                       --root-key-file PATH (--target-sqlite PATH | --target-postgres-dsn-file PATH)
@@ -107,6 +108,14 @@ holds stays readable by the old identity, so rotate the secrets inside it. The
 new file has a new digest, carries no upgrade receipt, and is not managed by
 scheduled retention; delete it yourself when the original would have expired.
 
+custody-export packs what else a new host needs when this one is lost: the
+installation's operator pin and what it saw of release trust and revoked
+bridges, from HIKYO_UPGRADE_STATE_DIR. The file holds no secret, but a changed
+one is not detected: keep it where nobody else can write. Make a new one, and
+destroy the old one, after every upgrade, restore and operator key rotation, once
+the server runs again; until then the command refuses. The root key, the backup
+identity and the operator signing key are never in it: keep those yourself.
+
 upgrade-export and upgrade-drill are the pre-upgrade evidence pair that
 sudo hikyo upgrade runs against a verified release bundle: export writes the
 public ciphertext and its receipt, drill restores that archive into an empty
@@ -120,6 +129,7 @@ func RestoreUsage(w io.Writer) {
 
   hikyo restore run --from ARCHIVE
                     (--identity-file PATH | --passphrase-file PATH)
+                    [--custody FILE]
   hikyo restore status
   hikyo restore reconcile --principal ID
   hikyo restore drill --from ARCHIVE
@@ -136,6 +146,13 @@ run refuses anything that is not a complete archive for THIS engine, and it
 refuses it BEFORE touching the target: the container is decrypted in full and
 authenticated through to its final chunk first, so a truncated backup can
 never commit a prefix of itself.
+
+--custody is for a new host that replaces a lost one: a file from
+hikyo backup custody-export. Point HIKYO_UPGRADE_STATE_DIR at a new, empty
+directory with mode 0700. The bundle is refused before anything is written when
+it belongs to another installation, is older than the archive, or pins another
+operator key than HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY. On a host that still has
+its state directory, leave --custody out.
 
 A restore is a fail-closed security event. It advances the instance credential
 epoch in the same act that loads the data, which makes every restored
@@ -168,7 +185,7 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 ) error {
 	if len(args) == 0 {
 		BackupUsage(stderr)
-		return errors.New("usage: hikyo backup export | keygen | rewrap | upgrade-export | upgrade-drill")
+		return errors.New("usage: hikyo backup export | keygen | rewrap | custody-export | upgrade-export | upgrade-drill")
 	}
 	switch args[0] {
 	case "upgrade-export", "upgrade-drill":
@@ -181,6 +198,8 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 		return runBackupExport(ctx, cfg, log, args, stderr)
 	case "rewrap":
 		return runBackupRewrap(args, stderr)
+	case "custody-export":
+		return runCustodyExport(ctx, cfg, args, stderr)
 	case "keygen":
 		return runBackupKeygen(args, stderr, terminalSession, terminalError)
 	default:
@@ -461,6 +480,7 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	from := fs.String("from", "", "the age-encrypted archive to restore")
 	identityFile := fs.String("identity-file", "", "file holding the backup age identity")
 	passphraseFile := fs.String("passphrase-file", "", "file holding the container passphrase")
+	custodyFile := fs.String("custody", "", "custody bundle, on a new host that replaces a lost one")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -506,7 +526,7 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		return fmt.Errorf("rewind archive: %w", err)
 	}
 
-	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain); err != nil {
+	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain, *custodyFile, stderr); err != nil {
 		return err
 	}
 	if _, err := plain.Seek(0, io.SeekStart); err != nil {

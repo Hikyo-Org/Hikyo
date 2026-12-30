@@ -194,7 +194,9 @@ backup is not plaintext custody.
 Keep a separate persistent installation directory for
 `HIKYO_UPGRADE_STATE_DIR`. It contains the operator pin/rotation journal, not
 tenant data. Never populate it from a database backup or replace it when
-restoring an older database. Provision it mode 0700 for the runtime UID. Every
+restoring an older database. For a host that is lost, `hikyo backup custody-export`
+packs its public part and `hikyo restore run --custody` puts that in a new
+directory. Provision it mode 0700 for the runtime UID. Every
 HA replica and local operator command against the same database must use the
 same installation authority, with working shared locks and file/directory
 durability. An ephemeral volume or unrelated per-pod directory is unsuitable.
@@ -492,8 +494,43 @@ hikyo upgrade operator rotate --statement /operator/rotation.json \
 ```
 
 Break glass additionally requires `--local-break-glass --root-key-file PATH`
-and the new-key-signed break-glass statement. Private custody stays on that
-operator host. The durable journal coordinates the installation pin and database
+and the new-key-signed break-glass statement. It looks like this:
+
+```json
+{
+  "format": "operator-key-rotation/v1",
+  "mode": "local-break-glass",
+  "instance_id": "ins_0123456789abcdef0123456789abcdef",
+  "recovery_incarnation": "<64 characters>",
+  "restore_epoch": 2,
+  "max_known_credential_epoch": 2,
+  "next_epoch": 3,
+  "current_key_id": "<64 characters>",
+  "new_key_id": "<64 characters>",
+  "issued_at": "2026-12-30T12:00:00Z"
+}
+```
+
+Read the values in the database while the server is stopped:
+
+```sql
+SELECT c.instance_id, c.incarnation, c.restore_epoch, a.credential_epoch
+FROM upgrade_control c, auth_instance_state a;
+```
+
+- `recovery_incarnation` is the column `incarnation`.
+- `max_known_credential_epoch` is the highest of `credential_epoch` and the
+  `epoch_floor` in `operator-custody.json`, in `HIKYO_UPGRADE_STATE_DIR`.
+  `next_epoch` is one more.
+- A key ID is what `openssl pkey -pubin -in operator.pub -outform DER | sha256sum`
+  prints for that public key.
+- `issued_at` is the current time in UTC, in whole seconds.
+
+The mode is `prior-key` when the prior key signs. If `restore run` stopped with
+`predates durable operator epoch floor`, the data is already restored: rotate, and do
+not restore again. Private custody stays on that operator host.
+
+The durable journal coordinates the installation pin and database
 epoch transition across crashes. Rotation retains maintenance and invalidates
 pending proof. After success update the separately mounted `operator.pub` to the
 new public key and prepare fresh export/drill evidence before reactivation.

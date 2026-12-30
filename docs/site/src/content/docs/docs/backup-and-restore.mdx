@@ -29,24 +29,41 @@ keep the secrets apart from each other as described above:
 | --- | --- |
 | The archives from `hikyo backup export` | The data. `hikyo restore run` accepts only this kind of archive, never one from `hikyo backup upgrade-export`. |
 | The backup identity and the original root key | Opening an archive, and reading its values. |
-| **One** current copy of the `HIKYO_UPGRADE_STATE_DIR` directory, on another machine | It ties the installation to its operator key. Without it, `restore run` and the server refuse. |
+| **One** current custody bundle from `hikyo backup custody-export`, on another machine | It ties the installation to its operator key. Without it, or the original state directory, `restore run` and the server refuse. |
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-:::caution[Never keep or use an older state directory]
-The state directory also records which operator key is valid, which old
+Make the bundle on the server host, as the user the server runs as. The server
+may keep running:
+
+```bash
+hikyo backup custody-export --out /srv/backup/hikyo-custody.json
+```
+
+It packs the public part of the server's `HIKYO_UPGRADE_STATE_DIR` in one file and
+never replaces an existing one. The file holds no secret, but Hikyo cannot see
+whether someone changed it: keep it where nobody else can write, or compare the
+SHA-256 that both commands print. The root key, the backup identity and the
+operator keys are not in it: keep those yourself, as the table says.
+
+:::caution[Never keep or use an older custody bundle]
+The bundle also records which operator key is valid, which old
 credentials may never come back, and, unless you configured another directory for
-it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
-rotation**, and destroy the old one. An older copy forgets those decisions: it can
-make a rotated-out key valid again. If the server still has its state directory,
-always use that one and not a copy.
+it, which upgrade bridges were revoked. Make a new one after **every upgrade, every
+restore and every operator key rotation**, once the server runs again, and destroy
+the old one. Until then `custody-export` refuses. An older bundle
+forgets those decisions: it can make a rotated-out key valid again. Hikyo refuses a
+bundle from before an upgrade, restore or rotation that the archive knows about. It
+cannot see what happened after both were made, a bridge revoked between two
+upgrades, or the order after you restored an older archive. If the server still has
+its state directory, always use that one and not a bundle.
 :::
 
-With unattended container upgrades the directory also holds the operator's keys,
-encrypted with the root key. Protect the copy like a secret. A Linux host that uses
+With unattended container upgrades the state directory also holds the operator's
+keys, encrypted with the root key, in `unattended`. A Linux host that uses
 `sudo hikyo upgrade` keeps those keys elsewhere, by default in
-`/etc/hikyo/upgrade-keys`: keep a private copy of that directory too, never beside
-the root key.
+`/etc/hikyo/upgrade-keys`. Neither is in the bundle: keep a private copy of that
+directory too, never beside the root key.
 
 ## 1. Generate a backup identity
 
@@ -414,9 +431,32 @@ hikyo restore run \
 from `hikyo backup upgrade-export`, which only proves that an upgrade can be undone.
 
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
-Only when the host is lost, put your current copy there first, owned by the
-service user and with mode 0700. If it is missing, the command names
-`HIKYO_UPGRADE_STATE_DIR` and stops.
+If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
+
+**Only when the host is lost**, restore on a new host with your custody bundle:
+
+1. Install the release you ran, with its verified upgrade bundle, and configure it
+   as before. `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` names your own copy of the
+   operator's public key.
+2. Create an empty directory for `HIKYO_UPGRADE_STATE_DIR`, owned by the service
+   user and with mode 0700.
+3. Run the command above, as the service user, with
+   `--custody /srv/backup/hikyo-custody.json`.
+
+Hikyo refuses, before it writes anything, a bundle of another installation than the
+archive, a bundle that is older than the archive, a bundle that pins another
+operator key than yours, and a state directory that is not empty. If the restore
+stops later on, empty the target and the state directory, and run the same command
+again.
+
+**With unattended container upgrades**, `restore run` refuses an empty target, and the
+operator key exists only in the server's encrypted vault, where no command signs with
+it. Go on as a manual installation: leave `HIKYO_UPGRADE_UNATTENDED` unset from now
+on, use a copy of `unattended/operator.pub` from the state directory as the
+operator's public key, and restore as above. Then put your own operator key in its
+place with a
+[break-glass rotation](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation),
+which shows the statement to sign, and sign with that key in step 6.
 
 Hikyo authenticates the complete archive before touching the target. It refuses
 engine mismatches, unsupported schema versions, and non-empty targets.

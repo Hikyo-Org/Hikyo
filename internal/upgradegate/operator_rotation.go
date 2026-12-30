@@ -202,15 +202,24 @@ func InstallLegacyOperator(ctx context.Context, directory, instance string, publ
 // OperatorCustody is valid only inside WithInstalledOperator. It contains only
 // public authority; callers must authenticate the actual source independently.
 type OperatorCustody struct {
-	file   *operatorFile
-	active *bool
+	file      *operatorFile
+	directory string
+	active    *bool
 }
 
-func (c OperatorCustody) CheckSource(instance string, epoch int64) error {
+// CheckInstallation refuses the database or archive of another installation. It
+// leaves out the epoch floor: an archive from before an operator key rotation can
+// still be restored, and then needs a local rotation.
+func (c OperatorCustody) CheckInstallation(instance string) error {
 	if c.file == nil || c.active == nil || !*c.active {
 		return errors.New("operator custody operation expired")
 	}
-	if _, err := c.file.value.pin(instance); err != nil {
+	_, err := c.file.value.pin(instance)
+	return err
+}
+
+func (c OperatorCustody) CheckSource(instance string, epoch int64) error {
+	if err := c.CheckInstallation(instance); err != nil {
 		return err
 	}
 	if epoch < c.file.value.EpochFloor {
@@ -255,5 +264,5 @@ func WithInstalledOperatorOwnedBy(ctx context.Context, directory string, owner i
 	}
 	active := true
 	defer func() { active = false }()
-	return fn(OperatorCustody{file: f, active: &active})
+	return fn(OperatorCustody{file: f, directory: directory, active: &active})
 }
