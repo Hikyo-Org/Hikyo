@@ -125,21 +125,21 @@ func (m *reuseModel) newestSeed(victim *modelEntry) bool {
 }
 
 // prune applies the workflow's jq to the simulated listing.
-func (m *reuseModel) prune() { m.selectVictims("") }
+func (m *reuseModel) prune() { m.selectVictims("", "") }
 
 // headroom is the step a seed writer runs right before its save: the prune's jq with the lanes of what it
-// is about to save, which frees room for it as well.
-func (m *reuseModel) headroom(prefixes string) { m.selectVictims(prefixes) }
+// is about to save, which frees room for it as well, unless main holds every key of skip.
+func (m *reuseModel) headroom(prefixes, skip string) { m.selectVictims(prefixes, skip) }
 
-func (m *reuseModel) selectVictims(prefixes string) {
-	gone := m.victims(prefixes)
+func (m *reuseModel) selectVictims(prefixes, skip string) {
+	gone := m.victims(prefixes, skip)
 	for _, e := range m.entries {
 		if gone[e.ID] && e.seed != "" && m.newestSeed(e) {
 			m.seedLost = append(m.seedLost, fmt.Sprintf("%s %s deleted by the script at %s", e.seed, e.Key[len(e.Key)-60:len(e.Key)-50], m.now.Format("Mon 15:04")))
 		}
 	}
 	if prefixes != "" {
-		dead := m.victims("")
+		dead := m.victims("", "")
 		for _, e := range m.entries {
 			if gone[e.ID] && !dead[e.ID] {
 				m.freed = append(m.freed, e.Key[:min(len(e.Key), 60)])
@@ -161,7 +161,7 @@ func (m *reuseModel) selectVictims(prefixes string) {
 var victimMemo sync.Map
 
 // victims runs the script's jq over the simulated listing and returns the ids it would delete.
-func (m *reuseModel) victims(prefixes string) map[int]bool {
+func (m *reuseModel) victims(prefixes, skip string) map[int]bool {
 	page := make([]apiReuseEntry, 0, len(m.entries))
 	for _, e := range m.entries {
 		c := e.apiReuseEntry
@@ -175,12 +175,12 @@ func (m *reuseModel) victims(prefixes string) map[int]bool {
 	}
 	// The replays of one sweep share their history until the first save that differs, so most listings
 	// repeat: the selection is a pure function of the program, the clock, the arguments and the listing.
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s", m.program, m.now.Unix(), prefixes, raw))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s\x00%s\x00%s", m.program, m.now.Unix(), prefixes, skip, raw))
 	var out []byte
 	if memo, ok := victimMemo.Load(sum); ok {
 		out = memo.([]byte)
 	} else {
-		cmd := exec.CommandContext(context.Background(), "jq", "-s", "-r", "--argjson", "now", strconv.FormatInt(m.now.Unix(), 10), "--arg", "prefixes", prefixes, "--arg", "skip", "", "--argjson", "budget", "9750000000", m.program)
+		cmd := exec.CommandContext(context.Background(), "jq", "-s", "-r", "--argjson", "now", strconv.FormatInt(m.now.Unix(), 10), "--arg", "prefixes", prefixes, "--arg", "skip", skip, "--argjson", "budget", "9750000000", m.program)
 		cmd.Stdin = bytes.NewReader(raw)
 		var err error
 		if out, err = cmd.Output(); err != nil {
@@ -432,7 +432,7 @@ type plan struct {
 	// ciMainOffsets, instead of the Sunday cron's headroom 45 minutes ahead of one instant of saves.
 	requested bool
 	// pnpm: a pnpm lockfile changed together with go.sum, so the weekly run saves the two pnpm stores (0.41 GB)
-	// too, and the second step of ci-main-headroom.yml makes room for them (its skip key does not hit).
+	// too, and the pnpm step of ci-main-headroom.yml makes room for them (its skip keys do not hit).
 	// pnpmApart is the first design, mutation only: the go step does not count the pnpm stores, so each of the
 	// two steps sizes only its own save and together they leave the room short by the smaller one.
 	pnpm, pnpmApart bool
@@ -556,11 +556,14 @@ func (m *reuseModel) generation(prefix string) []*modelEntry {
 	return old
 }
 
+// nextKey is the key of an entry's next generation, saved after a go.mod, go.sum or lockfile change.
+func nextKey(e *modelEntry) string { return hash64.ReplaceAllString(e.Key, strings.Repeat("f", 64)) }
+
 // addNext saves the next generation of old (read before any headroom deleted them, as the writer's own
 // compile produced the new one regardless of what the cache still holds).
 func (m *reuseModel) addNext(old []*modelEntry, busy bool) {
 	for _, e := range old {
-		m.add(hash64.ReplaceAllString(e.Key, strings.Repeat("f", 64)), e.Ref, e.Size, "", busy)
+		m.add(nextKey(e), e.Ref, e.Size, "", busy)
 	}
 }
 
@@ -612,7 +615,7 @@ func rotationDay(t *testing.T, p plan, limit int64) *reuseModel {
 			if p.headroom && w.headroom != "" {
 				events = append(events, modelEvent{w.at.Add(-w.lead), func() {
 					read()
-					m.headroom(w.headroom)
+					m.headroom(w.headroom, "")
 				}})
 			}
 			events = append(events, modelEvent{w.at, func() {
@@ -665,15 +668,22 @@ func ciMainSaves(p plan, m *reuseModel, save time.Time, busy bool) []modelEvent 
 					generations[prefix] = m.generation(prefix)
 				}
 			}
-			// Two steps of ci-main-headroom.yml, one after the other.
-			if p.pnpmApart {
-				m.headroom(modelCIMainGoLanes)
-			} else {
-				m.headroom(modelCIMainGoLanes + " " + modelCIMainPnpmLanes)
-			}
+			// Two steps of ci-main-headroom.yml, one after the other. The go step's skip keys are those of the
+			// new generation, which this run's own writers may have saved before the listing.
 			if p.pnpm {
-				m.headroom(modelCIMainPnpmLanes)
+				m.headroom(modelCIMainPnpmLanes, "")
 			}
+			var skip []string
+			for _, prefix := range strings.Fields(modelCIMainSkipLanes) {
+				for _, e := range generations[prefix] {
+					skip = append(skip, nextKey(e))
+				}
+			}
+			lanes := modelCIMainGoLanes + " " + modelCIMainPnpmLanes
+			if p.pnpmApart {
+				lanes = modelCIMainGoLanes
+			}
+			m.headroom(lanes, strings.Join(skip, " "))
 		}})
 	}
 	if p.requested {
@@ -783,7 +793,7 @@ func monday(t *testing.T, p plan, limit int64) *reuseModel {
 	}
 	if p.headroom {
 		// The headroom job runs before the seed's compile, about 20 minutes before the save.
-		events = append(events, modelEvent{save.Add(-20 * time.Minute), func() { m.headroom("go-lintdriver-v2-") }})
+		events = append(events, modelEvent{save.Add(-20 * time.Minute), func() { m.headroom("go-lintdriver-v2-", "") }})
 	}
 	events = append(events, modelEvent{save, func() {
 		m.add("go-lintdriver-v2-Linux-X64-ubuntu26-"+strings.Repeat("a", 64)+"-2026-W49", "refs/heads/main", size, "", false)
@@ -1371,6 +1381,9 @@ const (
 	// ci-main-headroom.yml's two steps, and the lanes of ciMainSaves.
 	modelCIMainGoLanes   = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-"
 	modelCIMainPnpmLanes = "pnpm-store-v2-"
+	// The lanes whose exact keys must all exist on main before the go step frees nothing. Not go-fuzz-v2: its key
+	// carries the ISO week, so it misses every Sunday.
+	modelCIMainSkipLanes = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2-"
 )
 
 func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
@@ -1379,8 +1392,8 @@ func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
 	for file, want := range map[string][]string{
 		"ci-race-cache.yml": {modelRaceLanes},
 		"ci-lint-cache.yml": {modelLintLanes},
-		// The go step counts the pnpm stores too (see the step), the second sizes them by their own skip keys.
-		"ci-main-headroom.yml": {modelCIMainGoLanes + " " + modelCIMainPnpmLanes, modelCIMainPnpmLanes},
+		// The first step sizes the pnpm stores by their own skip keys, the go step counts them too (see the steps).
+		"ci-main-headroom.yml": {modelCIMainPnpmLanes, modelCIMainGoLanes + " " + modelCIMainPnpmLanes},
 	} {
 		workflow, _ := readWorkflowFile(t, file)
 		job, _ := workflow["jobs"].(map[string]any)["headroom"].(map[string]any)
@@ -1402,6 +1415,45 @@ func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
 		if !slices.Equal(calls, model) {
 			t.Fatalf("%s makes room per call for %q, the model for %q", file, calls, model)
 		}
+	}
+}
+
+// The go step of ci-main-headroom.yml frees nothing only when main holds the exact key of every lane a ci-main run
+// saves on a go.mod or go.sum change: a hit on one of them, as when go-test-v2 is saved before the listing or
+// go-k8s-e2e-v2 was evicted alone, says nothing about the others.
+func TestReuseModelGoStepNeedsEveryKey(t *testing.T) {
+	skipLanes := strings.Fields(modelCIMainSkipLanes)
+	keys := func(m *reuseModel) (keys []string) {
+		for _, lane := range skipLanes {
+			for _, e := range m.generation(lane) {
+				keys = append(keys, e.Key)
+			}
+		}
+		return keys
+	}
+	lanes := modelCIMainGoLanes + " " + modelCIMainPnpmLanes
+	for _, evicted := range append([]string{""}, skipLanes...) {
+		m, _, _ := newReuseModel(t, modelOpts{limit: 10 << 30})
+		skip := strings.Join(keys(m), " ")
+		m.entries = slices.DeleteFunc(m.entries, func(e *modelEntry) bool { return evicted != "" && strings.HasPrefix(e.Key, evicted) })
+		m.headroom(lanes, skip)
+		if (len(m.freed) == 0) != (evicted == "") {
+			t.Errorf("without main's %q entry the go step freed %d entries, want some only when a key is missing", evicted, len(m.freed))
+		}
+	}
+	// The pnpm step may delete an entry whose hit the go step would have trusted, so it runs first: the go step then
+	// sees the miss and makes room for the replacement as well.
+	m, _, _ := newReuseModel(t, modelOpts{limit: 10 << 30})
+	skip, test := strings.Join(keys(m), " "), m.generation("go-test-v2-")[0]
+	test.accessed = m.now.Add(-96 * time.Hour)
+	m.add("fill-v1-x", "refs/heads/main", 9_700_000_000-m.total(), "", true)
+	m.headroom(modelCIMainPnpmLanes, "")
+	if slices.Contains(m.entries, test) {
+		t.Fatal("the pnpm step no longer deletes the idle go-test-v2 entry; pick another scenario")
+	}
+	m.headroom(lanes, skip)
+	if total := m.total() + test.Size + 2*205e6; total > 9_750_000_000 {
+		t.Fatalf("the go-test-v2 entry the pnpm step deleted is saved again without room: %d bytes", total)
 	}
 }
 
@@ -1427,7 +1479,7 @@ func TestReuseModelAbsentLaneIsSized(t *testing.T) {
 			// The race entry is 0.7 GB: sized, it must make room (0.7 GB beyond the budget here); unsized, it makes none.
 			m.entries = append(m.entries, &modelEntry{apiReuseEntry: apiReuseEntry{ID: 1, Ref: "refs/heads/main", Key: "fill-v1-x", Size: 9_750_000_000 - m.total() + 100_000_000}, created: m.now.Add(-96 * time.Hour), accessed: m.now.Add(-96 * time.Hour)})
 			before := len(m.entries)
-			m.headroom(race)
+			m.headroom(race, "")
 			gone := before - len(m.entries)
 			if (scenario == "none") != (gone == 0) {
 				t.Fatalf("%s, race lane on %s: headroom deleted %d entries, want deletions only when the lane is sized", l.name, scenario, gone)

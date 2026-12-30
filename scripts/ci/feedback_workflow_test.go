@@ -139,7 +139,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	buildReaders, cliReaders := 0, 0
 	for _, step := range job.Steps {
 		if step.Name == feedbackCLIBudgetName {
-			cliBudget = step.ID == "cli-cache-budget" && step.If == feedbackCLIReaderCondition && !step.Continue && step.Run == feedbackCLIBudgetRun
+			cliBudget = step.ID == "cli-cache-budget" && step.If == feedbackCLIReaderCondition && !step.Continue && len(step.Env) == 0 && step.Run == feedbackCLIBudgetRun
 		}
 		if step.Name == "Select fast feedback domains" {
 			pinnedBase = step.ID == "plan" && step.If == "" && !step.Continue && strings.Contains(step.Run, "rev-parse HEAD^1") && strings.Contains(step.Run, `test "$(git -C ../feedback-tools rev-parse HEAD^2)" = "$FAST_FEEDBACK_HEAD"`) && strings.Contains(step.Run, `export FAST_FEEDBACK_BASE="$base"`) && strings.Contains(step.Run, `plan=$(bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --plan)`)
@@ -422,6 +422,9 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"CLI budget error is swallowed": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "continue-on-error", true)
+		},
+		"CLI budget overrides the deadline": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "env", map[string]any{"FAST_FEEDBACK_DEADLINE": "1"})
 		},
 		"restore without reserve": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, "Check budget before ShellCheck restore", "run", "true")
@@ -732,6 +735,9 @@ func TestFeedbackSeedWorkflowTrustAndBounds(t *testing.T) {
 					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
 					steps[4].(map[string]any)["env"] = map[string]any{"GOCACHE": "${{ runner.temp }}/feedback-bootstrap"}
 				},
+				"ABI step skipped": func(w map[string]any) {
+					seedStepByName(w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any), "Select runner cache ABI")["if"] = false
+				},
 				"reuse oversized archive": func(w map[string]any) {
 					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
 					delete(steps[3].(map[string]any)["with"].(map[string]any), "lookup-only")
@@ -807,6 +813,9 @@ func requireFeedbackSeedProfile(workflow map[string]any, compact bool) error {
 	setup := steps[1].(map[string]any)["with"].(map[string]any)
 	if setup["cache"] != false || setup["go-version-file"] != "source/go.mod" {
 		return fmt.Errorf("seed must select pinned Go without implicit caches")
+	}
+	if !reflect.DeepEqual(steps[2], runnerReuseABIStep) {
+		return fmt.Errorf("seed must always select the runner cache ABI")
 	}
 	lookup := steps[3].(map[string]any)
 	if lookup["uses"] != "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" || !reflect.DeepEqual(lookup["with"], map[string]any{
