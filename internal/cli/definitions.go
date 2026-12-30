@@ -258,7 +258,7 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		}
 		if len(findings) > 0 {
 			credentials = append(credentials, fmt.Sprintf("%s (%s)", e.Key, findings[0].RuleID))
-		} else if hint := importer.ClassificationHint(e.Key); hint != "" {
+		} else if hint := importer.ClassificationHint(e.Key); hint != "" && !carriesCredential(e.Value) {
 			settings = append(settings, fmt.Sprintf("%s (%s)", e.Key, hint))
 		}
 		bundle.Keys = append(bundle.Keys, definitions.Key{
@@ -301,6 +301,13 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		fmt.Fprintf(ios.Stderr, "scaffold: these names look like settings, consider config after checking the value: %s\n", strings.Join(settings, ", "))
 	}
 	return nil
+}
+
+// carriesCredential reports a URL with user info or a query, which the scanner's
+// token rules do not match and a name such as DATABASE_URL would call a setting.
+func carriesCredential(value string) bool {
+	u, err := url.Parse(schema.Normalize(value))
+	return err == nil && (u.User != nil || u.RawQuery != "")
 }
 
 func readDefinitionsBundle(path string) ([]byte, string, error) {
