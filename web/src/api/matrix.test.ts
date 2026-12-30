@@ -8,6 +8,7 @@ import {
   type MatrixEnvironmentQuery,
   matrixImpactReady,
   matrixPublishValidation,
+  publishCoveredRefusal,
   matrixMutationError,
   forgetRestorePreviews,
   pendingConfigPreview,
@@ -423,6 +424,24 @@ describe('publish validation mapping', () => {
     expect(matrixPublishValidation(new ApiError(409, 'stale'), keys, publishEnvironments)).toBeNull();
     expect(matrixPublishValidation(new Error('offline'), keys, publishEnvironments)).toBeNull();
     expect(matrixPublishValidation(new ApiError(400, 'bad request'), keys, publishEnvironments)).toBeNull();
+  });
+});
+
+describe('publishCoveredRefusal', () => {
+  const refusal = new ApiError(
+    400,
+    'bad request',
+    'environment env_prod is covered by an approval policy and must be published on its own; publish the other environments separately',
+  );
+
+  it('names the covered environment of the refused batch', () => {
+    expect(publishCoveredRefusal(refusal, ['env_dev', 'env_prod'])).toBe('env_prod');
+  });
+
+  it('ignores other refusals and environments it did not send', () => {
+    expect(publishCoveredRefusal(refusal, ['env_dev'])).toBeNull();
+    expect(publishCoveredRefusal(new ApiError(400, 'bad request'), ['env_prod'])).toBeNull();
+    expect(publishCoveredRefusal(new Error('offline'), ['env_prod'])).toBeNull();
   });
 });
 

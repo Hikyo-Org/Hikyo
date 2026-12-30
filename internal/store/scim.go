@@ -229,7 +229,6 @@ type SCIMReader interface {
 	UsersByID(ctx context.Context, p authz.Proof, bindingID string, ids []string) ([]SCIMUser, error)
 	UserByUserName(ctx context.Context, p authz.Proof, bindingID, folded string) (SCIMUser, error)
 	UserBySubject(ctx context.Context, p authz.Proof, bindingID, subject string) (SCIMUser, error)
-	UserByAccount(ctx context.Context, p authz.Proof, bindingID, accountID string) (SCIMUser, error)
 	Users(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMUser, error)
 	// PageUsers and PageGroups are the WIRE's reads: bounded in SQL, with a
 	// separate count, so resource materialization stays bounded independently
@@ -245,7 +244,6 @@ type SCIMReader interface {
 	// another binding in the same org: the proof binds the ORG, and the org is
 	// not the tenancy here — the binding is.
 	GroupMembers(ctx context.Context, p authz.Proof, bindingID, groupID string) ([]SCIMGroupMember, error)
-	MembershipsForUser(ctx context.Context, p authz.Proof, bindingID, userID string) ([]SCIMGroupMember, error)
 
 	Attention(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMAttentionRow, error)
 }
@@ -279,8 +277,15 @@ type NewSCIMCredential struct {
 	ExpiresAt       time.Time
 }
 
+// SCIMMembershipReader reads which groups an account's directory user is in.
+type SCIMMembershipReader interface {
+	UserByAccount(ctx context.Context, p authz.Proof, bindingID, accountID string) (SCIMUser, error)
+	MembershipsForUser(ctx context.Context, p authz.Proof, bindingID, userID string) ([]SCIMGroupMember, error)
+}
+
 // SCIMRepo is the full SCIM surface bound to one write transaction.
 type SCIMRepo interface {
+	SCIMMembershipReader
 	SCIMReader
 
 	// Credential administration. It lives HERE and not on the proof-free

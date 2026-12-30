@@ -3009,6 +3009,10 @@ export type ApprovalRequest = {
     created_at: Timestamp;
     expires_at: Timestamp;
     resolved_at?: Timestamp;
+    /**
+     * True in the list on the caller's own live request when its policy does not let them approve it.
+     */
+    self_approval_refused?: boolean;
 };
 
 export type ApprovalRequestList = {
