@@ -551,7 +551,9 @@ authenticator or an ML-DSA-65 passkey.
   (`hikyo account recovery begin`), set a password, sign in and enrol again.
 - **Lost every factor:** on the server host, run
   `hikyo admin reset-credential --principal ID --factors --output-file PATH`.
-  It removes the authenticator, every passkey and the recovery codes, advances
+  It removes the authenticator, every passkey, the recovery codes and the
+  password, so the old password stops working at once. Linked sign-in
+  identities are kept, so review them. It advances
   the account's credential generation, revokes its sessions and mints an
   establishment authority. The event is audited as break-glass. Personal values
   are deleted if the account no longer qualifies to hold them, as when you

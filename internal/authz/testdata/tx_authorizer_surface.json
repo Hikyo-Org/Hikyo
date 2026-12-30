@@ -303,6 +303,7 @@
   "RemotePairingCodeClaimed": "func(ctx context.Context, verifier []byte) (bool, error)",
   "RemotePairingInviteByCapability": "func(ctx context.Context, v []byte) (RemotePairingInvite, error)",
   "RemoveExternalIdentity": "func(ctx context.Context, id string) error",
+  "RemovePasswordCredential": "func(ctx context.Context, accountID string) error",
   "RemoveRecoveryCodes": "func(ctx context.Context, accountID string) error",
   "RemoveTOTPForAccount": "func(ctx context.Context, accountID string) error",
   "RemoveWorkspaceOrigin": "func(ctx context.Context, origin string) (bool, error)",

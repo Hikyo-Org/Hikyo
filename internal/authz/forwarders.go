@@ -620,6 +620,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteExternalIdentity
 	RemoveExternalIdentity(ctx context.Context, id string) error
 
+	// RemovePasswordCredential deletes an account's local password.
+	//hikyo:forward DeletePasswordCredentialForAccount
+	RemovePasswordCredential(ctx context.Context, accountID string) error
+
 	// RemoveRecoveryCodes deletes an account's recovery batch.
 	//hikyo:forward DeleteRecoveryCodesForAccount
 	RemoveRecoveryCodes(ctx context.Context, accountID string) error
