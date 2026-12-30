@@ -1217,7 +1217,7 @@ export type IncidentItemList = {
 
 export type IncidentResumeRequest = {
     /**
-     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, authenticator or passkey that signed in again at its OIDC provider for this incident.
+     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, confirmed authenticator or passkey that signed in again at its OIDC provider for this incident.
      */
     proof: string;
     /**

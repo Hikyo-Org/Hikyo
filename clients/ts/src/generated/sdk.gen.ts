@@ -2987,8 +2987,10 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * A caller whose account has no password, confirmed authenticator or passkey
  * sends an empty `proof` after a fresh OIDC sign-in made for this incident: an
  * `oidcStart` with purpose `reauth` and `environment_id` `incident:<id>`. The
- * sign-in must carry an `auth_time` at most five minutes old, and this call
- * spends it. Without one the call is a `400` with the detail
+ * provider must have an assurance policy, or the start is refused. The sign-in
+ * must carry an `auth_time` at most five minutes old, satisfy that policy and
+ * include a recognized possession factor, or its callback is refused. This call
+ * spends the sign-in. Without one the call is a `400` with the detail
  * `no_proof_credential` and spends nothing. SAML is not accepted.
  *
  */

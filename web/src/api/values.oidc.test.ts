@@ -97,7 +97,7 @@ describe('runOIDCCeremony', () => {
     const { pending } = await startedCeremony();
     TestBroadcastChannel.latest?.emit({ state: 'state-195', ok: false, error: 'unauthenticated' });
 
-    await expect(pending).rejects.toThrow('unauthenticated');
+    await expect(pending).rejects.toThrow('Your identity provider refused this reauthentication. Try again.');
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 

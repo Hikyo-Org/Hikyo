@@ -8858,7 +8858,7 @@ type IncidentResumeRequest struct {
 	// ItemsDigest The open items you listed and confirmed: the lowercase hex SHA-256 of their ids sorted bytewise and joined by a newline. The call is a 409, and spends no proof, when the incident's open items are not exactly this set. It runs only the items of the set it checked.
 	ItemsDigest string `json:"items_digest"`
 
-	// Proof Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, authenticator or passkey that signed in again at its OIDC provider for this incident.
+	// Proof Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, confirmed authenticator or passkey that signed in again at its OIDC provider for this incident.
 	Proof string `json:"proof"`
 }
 

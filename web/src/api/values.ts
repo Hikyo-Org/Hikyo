@@ -470,7 +470,8 @@ export async function runOIDCCeremony(
       if (message['ok']) {
         resolve();
       } else {
-        reject(new OIDCCeremonyError(typeof message['error'] === 'string' ? message['error'] : 'OIDC refused'));
+        // The message carries a wire code; the sentence is the one the return page shows.
+        reject(new OIDCCeremonyError('Your identity provider refused this reauthentication. Try again.'));
       }
     };
   });
