@@ -98,14 +98,14 @@ func ProjectVersionsIn(ctx context.Context, keys store.KeyReader, az *authz.TxAu
 	return keys.Tier3Versions(ctx, pf, crypto.PurposeProject, string(org), string(project))
 }
 
-func (s operations) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
+func (s operations) openableTier3(ctx context.Context, inUse bool) ([]crypto.WrappedKey, error) {
 	var out []crypto.WrappedKey
 	err := s.read(ctx, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		pf, err := authz.SystemAuthority(authz.SiteBoot, az.Token())
 		if err != nil {
 			return err
 		}
-		out, err = r.Keys().AllOpenableTier3(ctx, pf)
+		out, err = r.Keys().AllOpenableTier3(ctx, pf, inUse)
 		return err
 	})
 	return out, err
@@ -186,7 +186,15 @@ func (s *Store) Tier3Versions(ctx context.Context, p crypto.Purpose, orgID, proj
 }
 
 func (s *Store) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
-	return s.operations().AllOpenableTier3(ctx)
+	return s.operations().openableTier3(ctx, false)
+}
+
+// InUse is Store without the keys of projects that do not exist. Only a master
+// key rotation needs those.
+type InUse struct{ *Store }
+
+func (s InUse) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
+	return s.operations().openableTier3(ctx, true)
 }
 
 func (s *Store) CreateHierarchy(ctx context.Context, master crypto.WrappedKey, tier3 []crypto.WrappedKey) error {

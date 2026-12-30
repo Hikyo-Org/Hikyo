@@ -40,6 +40,7 @@
   "BindSessionToOAuth2Provider": "func(ctx context.Context, sessionID, providerID string) (bool, error)",
   "BindSessionToSAMLProvider": "func(ctx context.Context, sessionID, providerID string) (bool, error)",
   "BindingsForIssuer": "func(ctx context.Context, id string) (int64, error)",
+  "BreakGlassAuthority": "func(ctx context.Context) (Proof, error)",
   "CLILoginByCode": "func(ctx context.Context, verifier []byte) (CLILogin, error)",
   "CLILoginByState": "func(ctx context.Context, verifier []byte) (CLILogin, error)",
   "CLILoginByUserCode": "func(ctx context.Context, verifier []byte) (CLILogin, error)",

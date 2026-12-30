@@ -9,10 +9,12 @@ package isolation
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -210,7 +212,7 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 		if viaOperation && viaSite {
 			for _, site := range systemRegistered[op] {
 				allowed := (site == authz.SiteScheduler && sharedSchedulerOps[op]) ||
-					((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) ||
+					((site == authz.SiteEscrow || site == authz.SiteBoot || site == authz.SiteBreakGlass) && op == authz.StoreAuditInstanceInsert) ||
 					((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) ||
 					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs)
 				if !allowed {
@@ -287,8 +289,8 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		t.Errorf("system mint sites = %d entries, want exactly %d — amending the set reopens the tenant-isolation ADR", len(sites), len(want))
 	}
 	// Boot's set is the keyring surface the ADR names verbatim ("boot to its
-	// pragma/keyring checks") plus the one compat audit door (DEC-05); the other three sites stay empty until
-	// recovery mode and break-glass land (#54/#55). Both directions are
+	// pragma/keyring checks") plus the one compat audit door (DEC-05); break-glass carries only the clean up of
+	// unused project keys, and the other two sites stay empty until recovery mode lands (#54). Both directions are
 	// pinned, so widening any set fails the build.
 	wantBoot := map[authz.StoreOp]bool{
 		authz.StoreKeysActiveMasterWrappers:       true,
@@ -372,6 +374,11 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		authz.StoreTransitDestroyVersions:     true,
 		authz.StoreTransitDestroy:             true,
 	}
+	wantBreakGlass := map[authz.StoreOp]bool{
+		authz.StoreKeysCountProjectKeys:        true,
+		authz.StoreKeysDeleteUnusedProjectKeys: true,
+		authz.StoreAuditInstanceInsert:         true,
+	}
 	wantEscrow := map[authz.StoreOp]bool{
 		authz.StoreKeysActiveMasterWrappers: true, authz.StoreKeysAllOpenableTier3: true,
 		authz.StoreKeysAcquireHierarchyGeneration: true, authz.StoreEscrowVerificationWrite: true, authz.StoreAuditInstanceInsert: true,
@@ -405,6 +412,17 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 			for _, op := range ops {
 				if !wantEscrow[op] {
 					t.Errorf("escrow site gained %q", op)
+				}
+			}
+			continue
+		}
+		if site == authz.SiteBreakGlass {
+			if len(ops) != len(wantBreakGlass) {
+				t.Errorf("break-glass operation set = %v, want exactly the clean up of unused project keys", ops)
+			}
+			for _, op := range ops {
+				if !wantBreakGlass[op] {
+					t.Errorf("break-glass site gained %q", op)
 				}
 			}
 			continue
@@ -537,13 +555,46 @@ var selfConfigSeedDoors = map[authz.StoreOp]bool{
 	authz.StoreSelfConfigSeedInputs: true, authz.StoreSelfConfigHostSeedInputs: true, authz.StoreSelfConfigPutSeedInput: true,
 }
 
+// Break-glass authority has one caller, and only the host commands reach it.
+func TestInvariant11BreakGlassCallers(t *testing.T) {
+	want := map[string]string{
+		".BreakGlassAuthority(": "service/project_keys.go",
+		"service.ProjectKeys{":  "app/admin_project_keys.go",
+	}
+	found := map[string][]string{}
+	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for call := range want {
+			if strings.Contains(string(source), call) {
+				found[call] = append(found[call], strings.TrimPrefix(filepath.ToSlash(path), "../"))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for call, file := range want {
+		if !slices.Equal(found[call], []string{file}) {
+			t.Errorf("%s is used in %v, want only %s", call, found[call], file)
+		}
+	}
+}
+
 // A declared system site does not grant callers the generic minting path. The
 // seed resolver has no tenant address; runtime and recovery resolve their own.
-func TestInvariant11SelfConfigGenericMintingDenied(t *testing.T) {
-	for _, site := range []authz.SystemSite{authz.SiteSelfConfigSeed, authz.SiteSelfConfigRuntime, authz.SiteSelfConfigRecovery} {
+// Break-glass refuses network operations.
+func TestInvariant11GenericMintingDenied(t *testing.T) {
+	for _, site := range []authz.SystemSite{authz.SiteSelfConfigSeed, authz.SiteSelfConfigRuntime, authz.SiteSelfConfigRecovery, authz.SiteBreakGlass} {
 		t.Run(string(site), func(t *testing.T) {
 			if _, err := authz.SystemAuthority(site, authz.NewTxToken()); err == nil {
-				t.Fatal("generic system authority bypassed the closed self-configuration resolver")
+				t.Fatal("generic system authority bypassed the site's own resolver")
 			}
 		})
 	}

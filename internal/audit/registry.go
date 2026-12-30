@@ -582,6 +582,9 @@ const (
 	// wraps every tier-3 key and the old master is retired. Instance trail,
 	// payload the new master version only.
 	EventMasterKeyRotated EventType = "crypto.master_key_rotated"
+	// crypto.unused_project_keys_deleted records the local-host act that deletes
+	// the keys of projects that do not exist. Counts only, never key bytes.
+	EventUnusedProjectKeysDeleted EventType = "crypto.unused_project_keys_deleted"
 	// The three crypto.root_key_* events record the crash-safe root rotation
 	// protocol — prepare stores the dual wrapper at the new epoch, verify
 	// confirms the operator installed the new root at the primary source,
@@ -2141,6 +2144,17 @@ var registry = map[EventType]TypeSpec{
 		Trails:        map[Trail]bool{TrailInstance: true},
 		Schema: Schema{
 			"key_version": {Kind: KindInt, Required: true},
+		},
+	},
+	EventUnusedProjectKeysDeleted: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"projects":     {Kind: KindInt, Required: true},
+			"keys_in_use":  {Kind: KindInt, Required: true},
+			"keys_deleted": {Kind: KindInt, Required: true},
 		},
 	},
 	EventReencryptCompleted: {

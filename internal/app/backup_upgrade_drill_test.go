@@ -211,6 +211,8 @@ func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hiera
 			t.Fatal(err)
 		}
 		drillExec(t, db, `INSERT INTO value_entries (id,org_id,project_id,environment_id,key_id,ciphertext,updated_at,updated_by) VALUES ('val_drill','org_drill','prj_drill','env_drill','key_drill',$1,'2026-09-05T00:00:00Z','usr_drill')`, sealed)
+		// The drill checks the keys in use only.
+		drillExec(t, db, `INSERT INTO tier3_keys (id,purpose,org_id,project_id,version,master_key_version,state,blob,created_at) SELECT 'stray','project','org_gone','prj_gone',1,master_key_version,'active',blob,created_at FROM tier3_keys WHERE purpose='token' AND state='active'`)
 	}
 	for _, fn := range prepare {
 		fn(db)

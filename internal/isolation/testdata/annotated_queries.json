@@ -741,6 +741,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "59b19158bfb019ec9ca3dbcbf009e454be132b7bccb786c6ca4fd0acf80a3d6d",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
+  },
+  {
+    "engine": "postgres",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
@@ -828,6 +835,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "postgres",
@@ -1204,6 +1218,20 @@
   },
   {
     "engine": "postgres",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
+  },
+  {
+    "engine": "postgres",
     "name": "DeleteWebAuthnCredential",
     "annotation": "authn-resolution",
     "hash": "92093928e009648fe75728b93f7d6cd033a5b0683e47fee32f0fed97d21f88b4"
@@ -1564,7 +1592,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "85e40f0dbee140378d3219ca8244000b58b56e971c571ab4386c5af22f14832e"
+    "hash": "427dfe27a84c484343c25bcc3f885c3f4558b33fc78dcf7755b41481c2d85b4a"
   },
   {
     "engine": "postgres",
@@ -2778,6 +2806,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "0308d8267a22d19983c6ae560726fdaa94bbac3c700f9f996c8de58a4c3a9a02"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "67648908ab79a27022239a3fed333334b02aa7a5e681e74b39ea7baf23c5904c",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "postgres",
@@ -5066,6 +5101,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "cd54966d4dffd133d02883cd765da17f8e4df10f074d4c026b7db7682f1a14eb",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
@@ -5153,6 +5195,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "sqlite",
@@ -5529,6 +5578,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
+  },
+  {
+    "engine": "sqlite",
     "name": "DeleteWebAuthnCredential",
     "annotation": "authn-resolution",
     "hash": "443d5378182f8dd2f6f7612fa18d5b8fdaa5dc76e134182ff77f6bc8f089a0ab"
@@ -5889,7 +5952,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "4829668dff88b356032aebff4ac67804143bb78d286e858a114fddb602c10f55"
+    "hash": "5da4cfa6c5401cfdbcae83e3c0bae5b7148e788847587545b2d97d68cacfee61"
   },
   {
     "engine": "sqlite",
@@ -7103,6 +7166,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "8cafda722246f1dac5a7cf505a34933ff686e8b26da8305452bf53b9829cb378"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "5be7d3937cac19593bbe0d761bb641d0efb8d7abd049ddf5021e6bbce03a369a",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "sqlite",

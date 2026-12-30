@@ -1365,6 +1365,8 @@ const (
 	StoreKeysRootRotatePrepare             StoreOp = "keys.RootKeyRotatePrepare"
 	StoreKeysRootRotateFinalize            StoreOp = "keys.RootKeyRotateFinalize"
 	StoreKeysInsertScopeGeneration         StoreOp = "keys.InsertScopeGeneration"
+	StoreKeysCountProjectKeys              StoreOp = "keys.CountProjectKeys"
+	StoreKeysDeleteUnusedProjectKeys       StoreOp = "keys.DeleteUnusedProjectKeys"
 
 	// Secret-scanning dismissal rows (#74, secret-scanning ADR section 4). The
 	// "keep as config" sticky-dismissal surface. Insert/Exists ride the
@@ -1698,6 +1700,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreKeysActiveMasterWrappers:             true,
 	StoreKeysActiveTier3:                      true,
 	StoreKeysActiveTokenKeyForReceipt:         true,
+	StoreKeysCountProjectKeys:                 true,
 	StoreKeysTier3Versions:                    true,
 	StoreKeysAllOpenableTier3:                 true,
 	StoreKeysAssertActiveDEKVersion:           true,
@@ -6124,8 +6127,9 @@ const (
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
 // keyring checks") plus the one config_rollout.authority_compat audit
 // insert; migration's DDL runs below the store-method surface,
-// and recovery reconciliation and break-glass arrive with #54/#55 — for
-// those three an empty set is the fail-closed default.
+// and recovery reconciliation arrives with #54. For those two an empty set is
+// the fail-closed default. Break-glass carries only the clean up of unused
+// project keys; its other verbs write through the authorizer.
 var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteSelfConfigSeed:     {StoreSelfConfigSeedInputs: true, StoreSelfConfigHostSeedInputs: true, StoreSelfConfigPutSeedInput: true},
 	SiteSelfConfigRecovery: {StoreSelfConfigBinding: true, StoreSelfConfigJobs: true, StoreSelfConfigNodes: true, StoreSelfConfigRetained: true, StoreSelfConfigRecoverTarget: true, StoreSnapshotsAtRevision: true, StoreSnapshotsEntries: true, StoreSnapshotsParameterContract: true, StoreCatalogueList: true, StoreCatalogueRevisionGet: true, StoreAuditTenantInsert: true},
@@ -6134,7 +6138,8 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteBoot:               bootKeyringOps,
 	SiteMigration:          {},
 	SiteRecoveryReconcile:  {},
-	SiteBreakGlass:         {},
+	// `hikyo admin project-keys` (tenant-isolation amendment 2026-12-25).
+	SiteBreakGlass: {StoreKeysCountProjectKeys: true, StoreKeysDeleteUnusedProjectKeys: true, StoreAuditInstanceInsert: true},
 	SiteScheduler: {
 		StoreOpsDiagnosticsRead: true,
 		StoreRetentionEligible:  true, StoreRetentionMarkCollected: true,
@@ -6217,6 +6222,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},
+	SiteBreakGlass:         {audit.EventUnusedProjectKeysDeleted},
 	SiteScheduler: {
 		audit.EventAuditRetentionChanged, audit.EventAuditRetentionPruned,
 		audit.EventRetentionPayloadGC,

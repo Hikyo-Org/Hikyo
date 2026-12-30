@@ -108,7 +108,7 @@ type RetiringScope struct {
 // the sweep grants the scheduler no write access to any ciphertext table
 // (#75/#187, scheduler option A).
 func (s *Reencrypt) SweepRetiring(ctx context.Context) ([]RetiringScope, error) {
-	keys, err := (&keyring.Store{DB: s.DB}).AllOpenableTier3(ctx)
+	keys, err := keyring.InUse{Store: &keyring.Store{DB: s.DB}}.AllOpenableTier3(ctx)
 	if err != nil {
 		return nil, err
 	}
