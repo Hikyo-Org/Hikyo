@@ -8895,6 +8895,9 @@ type InstanceConfigApplyRequest struct {
 	ExpectedGeneration         int64  `json:"expected_generation"`
 	IdempotencyKey             string `json:"idempotency_key"`
 
+	// LookupOnly Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found.
+	LookupOnly *bool `json:"lookup_only,omitzero"`
+
 	// PlanDigest Exact prepared deployment plan authorized by this decision.
 	PlanDigest *string `json:"plan_digest,omitzero"`
 

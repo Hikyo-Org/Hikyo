@@ -720,7 +720,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only']
+  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only','lookup_only']
     update:
       x-omitempty: false
       x-omitzero: true

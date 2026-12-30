@@ -4940,6 +4940,10 @@ export type InstanceConfigApplyRequest = {
      * Prepare and return the exact plan for review without committing or consuming reauthentication.
      */
     prepare_only?: boolean;
+    /**
+     * Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found.
+     */
+    lookup_only?: boolean;
     revision: number;
     expected_generation: number;
     idempotency_key: string;

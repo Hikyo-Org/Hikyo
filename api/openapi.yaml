@@ -24993,6 +24993,7 @@ components:
         restore_deployment: {type: boolean, default: false, description: Restore the partial controlled deployment with exact rollout-restore MFA. The desired runtime revision remains fenced until a separate repair Apply.}
         plan_digest: {type: string, pattern: "^[a-f0-9]{64}$", description: Exact prepared deployment plan authorized by this decision.}
         prepare_only: {type: boolean, default: false, description: Prepare and return the exact plan for review without committing or consuming reauthentication.}
+        lookup_only: {type: boolean, default: false, description: "Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found."}
         revision: {type: integer, format: int64, minimum: 1}
         expected_generation: {type: integer, format: int64, minimum: 0}
         idempotency_key: {type: string, minLength: 1, maxLength: 128}

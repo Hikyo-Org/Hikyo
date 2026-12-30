@@ -54,12 +54,12 @@ func (a *API) ApplyInstanceConfig(ctx context.Context, req apigen.ApplyInstanceC
 	var status service.SelfConfigStatus
 	var err error
 	if req.Body.RestoreDeployment != nil && *req.Body.RestoreDeployment {
-		if req.Body.ConfirmRestoredCredentials || req.Body.PrepareOnly != nil && *req.Body.PrepareOnly {
+		if req.Body.ConfirmRestoredCredentials || req.Body.PrepareOnly != nil && *req.Body.PrepareOnly || req.Body.LookupOnly != nil && *req.Body.LookupOnly {
 			return nil, domain.ErrInvalid
 		}
 		status, err = a.SelfConfig.RestoreDeployment(ctx, service.Bearer(bearer(ctx)), service.SelfConfigDeploymentRestoreRequest{Revision: req.Body.Revision, ExpectedGeneration: req.Body.ExpectedGeneration, SchemaVersion: req.Body.SchemaVersion, PlanDigest: deref(req.Body.PlanDigest)})
 	} else {
-		status, err = a.SelfConfig.Apply(ctx, service.Bearer(bearer(ctx)), service.SelfConfigApplyRequest{Revision: req.Body.Revision, SchemaVersion: req.Body.SchemaVersion, ExpectedGeneration: req.Body.ExpectedGeneration, IdempotencyKey: req.Body.IdempotencyKey, ConfirmRestoredCredentials: req.Body.ConfirmRestoredCredentials, PrepareOnly: req.Body.PrepareOnly != nil && *req.Body.PrepareOnly, PlanDigest: deref(req.Body.PlanDigest)})
+		status, err = a.SelfConfig.Apply(ctx, service.Bearer(bearer(ctx)), service.SelfConfigApplyRequest{Revision: req.Body.Revision, SchemaVersion: req.Body.SchemaVersion, ExpectedGeneration: req.Body.ExpectedGeneration, IdempotencyKey: req.Body.IdempotencyKey, ConfirmRestoredCredentials: req.Body.ConfirmRestoredCredentials, PrepareOnly: req.Body.PrepareOnly != nil && *req.Body.PrepareOnly, PlanDigest: deref(req.Body.PlanDigest), LookupOnly: req.Body.LookupOnly != nil && *req.Body.LookupOnly})
 	}
 	if err != nil {
 		return nil, err

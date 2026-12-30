@@ -175,6 +175,14 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	runSelfConfig(t, s)
 	req := SelfConfigApplyRequest{Revision: 2, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, IdempotencyKey: "test-apply"}
+	// A lookup of a key that created nothing creates nothing (#2320).
+	lookup := req
+	lookup.LookupOnly = true
+	for range 2 {
+		if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("lookup of an unknown key = %v, want not found", err)
+		}
+	}
 	if _, err := s.Apply(t.Context(), actor, req); !errors.Is(err, ErrNoReauthWindow) {
 		t.Fatalf("got %v, want exact reauthentication requirement", err)
 	}
@@ -204,6 +212,15 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	if status.Generation != 2 || status.Job == nil || status.Job.State != "completed" {
 		t.Fatalf("idempotent retry changed activation: %+v", status)
+	}
+	// The lookup answers for the finished job, under the same matching rules.
+	found, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || found.Job == nil || found.Job.ID != status.Job.ID || found.Job.State != "completed" {
+		t.Fatalf("lookup of a finished apply = %+v, %v", found.Job, err)
+	}
+	lookup.Revision = 3
+	if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("lookup with another revision = %v, want conflict", err)
 	}
 }
 
