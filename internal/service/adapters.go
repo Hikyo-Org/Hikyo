@@ -1012,15 +1012,17 @@ func (s *Adapters) applyTargetUpdate(ctx context.Context, r store.Repos, az *aut
 var errDestinationShapeAccepted = errors.New("service: adapter destination shape accepted")
 
 // preflightTargetRouting asks the provider module about a changed destination
-// before the mutation commits. A nil rateCharged is a destination move: only
-// the shape is checked, every module does that before its first gate, and no
-// request is made.
+// before the mutation commits. A GitHub organization recipient change is
+// verified at the provider. A destination move (nil rateCharged) and every
+// other recipient change are only checked for shape: every module does that
+// before its first gate, so no request is made.
 func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, rateCharged *bool) error {
 	var current store.AdapterTarget
 	var record store.AdapterRecord
 	var ciphertext []byte
 	var sealer *crypto.ProjectSealer
 	move := rateCharged == nil
+	shapeOnly := move
 	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		// A record left by a discarded attempt would ask for provider work.
 		current, record, ciphertext, sealer = store.AdapterTarget{}, store.AdapterRecord{}, nil, nil
@@ -1036,8 +1038,11 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		if !move && current.Generation != request.ExpectedGeneration {
 			return adapter.ErrSuperseded
 		}
-		if !move && (current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization) || (current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs))) {
-			return nil
+		if !move {
+			if current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs) {
+				return nil
+			}
+			shapeOnly = current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization)
 		}
 		record, ciphertext, err = r.Adapters().Configuration(ctx, proof, current.AdapterID)
 		if err != nil {
@@ -1046,7 +1051,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		// Recipient verification is provider work even when the later ceremony
 		// refuses the mutation. Charge before any provider request, once across
 		// preflight and the transaction/provider-fence retry loops.
-		if !move {
+		if !shapeOnly {
 			if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
 				return err
 			}
@@ -1075,7 +1080,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 	}
 	defer lease.ReleaseContext(ctx)
 	destination := adapterDestination(request.Target)
-	if move {
+	if shapeOnly {
 		if destination.Scope == "" {
 			destination.Scope = current.DestinationScope
 		}
@@ -1086,7 +1091,13 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		if errors.Is(err, errDestinationShapeAccepted) {
 			return nil
 		}
-		return invalidInput(err)
+		// Before the gate only the shape can be refused. AWS does so with its
+		// own type, which invalidInput does not know.
+		var refused interface{ SafeDetail() string }
+		if errors.As(err, &refused) {
+			return errors.Join(domain.ErrInvalid, err)
+		}
+		return err
 	}
 	destination.NumericID = current.DestinationID
 	destination.RepositoryID = current.RepositoryID

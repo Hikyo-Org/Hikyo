@@ -20,11 +20,20 @@ func (shapeModule) TestConnection(ctx context.Context, r adapter.ConnectionReque
 	if r.Destination.Name == "impossible" {
 		return adapter.Connection{}, adapter.InputError("fixture: impossible destination")
 	}
+	// AWS refuses with its own type rather than adapter.InputError.
+	if r.Destination.Name == "unrouteable" {
+		return adapter.Connection{}, safeDetailError("fixture: unrouteable destination")
+	}
 	if err := r.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
 	}
 	return adapter.Connection{Version: "shape", DestinationID: 42}, nil
 }
+
+type safeDetailError string
+
+func (e safeDetailError) Error() string      { return string(e) }
+func (e safeDetailError) SafeDetail() string { return string(e) }
 
 // A move to a destination no provider could accept is refused before the old
 // route is scrubbed, and one already stored stops for attention (#2393).
@@ -63,8 +72,10 @@ func runAdapterMoveRefusesImpossibleDestination(t *testing.T, db *store.DB) {
 	}
 
 	before := state()
-	if _, err := move("impossible"); !errors.Is(err, domain.ErrInvalid) {
-		t.Fatalf("impossible move = %v, want ErrInvalid", err)
+	for _, name := range []string{"impossible", "unrouteable"} {
+		if _, err := move(name); !errors.Is(err, domain.ErrInvalid) {
+			t.Fatalf("%s move = %v, want ErrInvalid", name, err)
+		}
 	}
 	if got := state(); got != before {
 		t.Fatalf("refused move changed the route: %q, was %q", got, before)

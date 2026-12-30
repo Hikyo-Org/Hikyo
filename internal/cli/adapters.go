@@ -383,6 +383,14 @@ func splitAdapterKeys(raw string) []string {
 	return out
 }
 
+func moveEnvironmentIDs(move apigen.AdapterMove) []string {
+	environments := make([]string, 0, len(move.Targets))
+	for _, target := range move.Targets {
+		environments = append(environments, string(target.EnvironmentId))
+	}
+	return environments
+}
+
 func runAdapterCeremony(ctx context.Context, ios IO, client *Client, st *State, artifact AuthArtifact, base, adapterID, operation string, additional ...string) error {
 	session, err := requireHumanSession("adapter reauthentication", artifact)
 	if err != nil {
@@ -662,7 +670,7 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, teardownTable(out))
 	case "update":
 		if cancelMove {
-			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, adapterID, "adapter.configure"); err != nil {
+			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, "", "adapter.configure", moveEnvironmentIDs(selectedMove)...); err != nil {
 				return err
 			}
 			var out apigen.AdapterMove
@@ -672,7 +680,13 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 			return Render(ios.Stdout, f, adapterMoveTable(out))
 		}
 		if target == "" {
-			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, adapterID, "adapter.configure"); err != nil {
+			// The server asks for every active target's environment to start
+			// an origin move, and for the move's own to resume one.
+			ceremonyAdapter, ceremonyEnvs := adapterID, []string(nil)
+			if moveID != "" {
+				ceremonyAdapter, ceremonyEnvs = "", moveEnvironmentIDs(selectedMove)
+			}
+			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, ceremonyAdapter, "adapter.configure", ceremonyEnvs...); err != nil {
 				return err
 			}
 			if moveID != "" && string(selectedMove.Kind) != "origin" {
@@ -718,7 +732,8 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 		path := base + "/adapter-moves/" + url.PathEscape(moveID)
 		var body any = resumeAdapterTargetBody(target, input)
 		if moveID != "" {
-			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, adapterID, "adapter.configure"); err != nil {
+			// The moving target is not listed as active, so name its environment.
+			if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, adapterID, "adapter.configure", string(input.EnvironmentId)); err != nil {
 				return err
 			}
 		} else {

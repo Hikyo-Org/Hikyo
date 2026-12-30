@@ -130,6 +130,7 @@ func TestAdapterModulesNameDestinationRefusedByShape(t *testing.T) {
 		"cloudflare account":               {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.WorkersScript, Owner: "acme", Name: "app"}},
 		"cloudflare environment create":    {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.WorkersScript, Owner: account, Name: "app"}, create: true},
 		"cloudflare kind":                  {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.Repository, Owner: account, Name: "app"}},
+		"aws account":                      {provider: adapter.AWSSecretsManagerProvider, origin: "https://secretsmanager.eu-west-1.amazonaws.com", credential: `{"mode":"static","access_key_id":"AKIAHIKYOTEST0000001","secret_access_key":"fixture"}`, destination: adapter.Destination{Kind: adapter.PerKey, Owner: "12345678901"}},
 		"aws environment create":           {provider: adapter.AWSSecretsManagerProvider, origin: "https://secretsmanager.eu-west-1.amazonaws.com", credential: `{"mode":"static","access_key_id":"AKIAHIKYOTEST0000001","secret_access_key":"fixture"}`, destination: adapter.Destination{Kind: adapter.PerKey, Owner: "123456789012"}, create: true},
 	} {
 		lease, err := factory.Build(c.provider, adapter.Config{Origin: c.origin}, c.credential)
@@ -141,7 +142,11 @@ func TestAdapterModulesNameDestinationRefusedByShape(t *testing.T) {
 			return errors.New("fixture: gate closed")
 		}})
 		lease.Release()
-		var input adapter.InputError
+		// A move's shape check relies on this: a safe detail, before the gate.
+		var input interface {
+			error
+			SafeDetail() string
+		}
 		if !errors.As(err, &input) || input.SafeDetail() == "" || strings.Contains(err.Error(), c.credential) {
 			t.Errorf("%s: TestConnection() = %v, want a fixed input refusal", name, err)
 		}
