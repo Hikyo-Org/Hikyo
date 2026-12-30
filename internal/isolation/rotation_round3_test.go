@@ -389,9 +389,12 @@ func runRotationDeferredThenStartedIsNotOverdue(t *testing.T, db *store.DB) {
 	}
 	due := mustParseStamp(t, x.state(rot.ID).NextRunAt)
 	x.advance(due.Sub(x.now()) + store.RotationOverdueGrace + time.Minute)
-	d := store.DueRotation{ID: rot.ID, OrgID: string(orgA), ProjectID: string(prjA1), EnvironmentID: string(x.env)}
+	d := store.DueRotation{ID: rot.ID, OrgID: string(orgA), ProjectID: string(prjA1), EnvironmentID: string(x.env), Generation: 1}
 	if err := rt.DeferRotation(tctx(t), d, x.now().Add(time.Minute), x.now()); err != nil {
 		t.Fatalf("defer: %v", err)
+	}
+	if next := mustParseStamp(t, x.state(rot.ID).NextRunAt); !next.Equal(x.now().Add(time.Minute)) {
+		t.Fatalf("the deferral left the next run at %s", next)
 	}
 	if got := overdue(); got != 1 {
 		t.Fatalf("a deferred overdue rotation counted %d, want 1", got)

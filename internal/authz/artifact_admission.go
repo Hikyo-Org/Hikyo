@@ -24,6 +24,11 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	if err := operation.AdmitRequest(ctx, caller.SessionID); err != nil {
 		return err
 	}
+	if caller.SessionID == "" {
+		if err := operation.AdmitMachine(ctx, string(caller.Principal)); err != nil {
+			return err
+		}
+	}
 	op, ok := operation.FromContext(ctx)
 	if !ok {
 		if operation.IsNetwork(ctx) {

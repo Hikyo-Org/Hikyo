@@ -132,7 +132,8 @@ vi.mock('../api/matrix.ts', async (importActual) => {
     }),
     useCreateKey: () => ({ mutateAsync: mocks.create, isPending: false }),
     useInitializeMatrixValue: () => ({ mutateAsync: mocks.initialize, isPending: false }),
-    useCurrentDraftVersion: () => async () => 'pcv_opening',
+    // No draft until the opening value has written one.
+    useCurrentDraftVersion: () => async () => (mocks.initialize.mock.calls.length === 0 ? undefined : 'pcv_opening'),
     useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({ mutate: mocks.publish, isPending: false, isError: false, error: null }),

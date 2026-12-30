@@ -408,6 +408,20 @@ every release it prepares. Where it reads the settings depends on the kind:
   pinned; `compat` must be stated. Set the server's settings separately. When you
   run `enroll`, `run` or the install script by hand, pass the same variables
   through `sudo`.
+
+  Before each preparation the coordinator reads what the server's ECS task
+  definition or Deployment pod template declares for the same variables, and
+  refuses when it is weaker: compat under a strict server, no pin or another pin
+  under a pinned server, or an approved digest the server does not list. What
+  applies is compared, so a server that declares nothing runs as `compat`.
+  Root and evidence paths are each side's own and are not compared. A server
+  value from a secret, a ConfigMap, another reference, `envFrom` or containing `$`
+  cannot be compared and is refused; declare it literally on the server container.
+  Only the declaration is read: a setting that an admission webhook adds to
+  Pods, or one built into an image as `ENV`, counts as unset, so declare it too.
+  Every `run` logs the refusal; when there is an update to prepare, it also
+  appears in `status` and the published status, naming both sides and the change.
+  After you correct a setting, the next attempt can be up to 6 hours away.
 - In the cluster from the chart: the pod environment, set from the chart's
   `releaseTrust` values for the coordinator and the server alike. With `mode` unset,
   the posture is `compat` only when no `pqRoot` is pinned; a pinned root makes it
@@ -634,6 +648,10 @@ First state the coordinator's
 on a coordinator enrolled before this requirement: add the file and refresh the
 installed unit.
 
+The coordinator also compares that posture with what the server container
+declares and refuses when it is weaker or the pins differ; see
+[release trust for the coordinator](#release-trust-for-the-coordinator).
+
 Keep a separate protected kubeconfig with a fixed context, namespace and Deployment
 and staging Pod name in the configuration. Do not put that
 kubeconfig/token in the server container. This mode has no CronJob to follow and no
@@ -725,6 +743,10 @@ Before anything else, state the coordinator's
 `/etc/hikyo/security-maintenance.env`. Updates are refused without it, including
 on a coordinator enrolled before this requirement: add the file and refresh the
 installed unit.
+
+The coordinator also compares that posture with what the server container
+declares and refuses when it is weaker or the pins differ; see
+[release trust for the coordinator](#release-trust-for-the-coordinator).
 
 The [ECS configuration](../../install/security-maintenance/ecs.json.example)
 contains illustrative resource identifiers and a service-creation timestamp.

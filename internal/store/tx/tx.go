@@ -27,6 +27,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
 )
@@ -189,7 +190,7 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 		return err
 	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
-	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
+	err = fn(db.WithinTransaction(ctx, nil, sqtx), store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {
 		_ = sqtx.Rollback()
 	} else {
@@ -203,14 +204,14 @@ func writePostgresOnce(ctx context.Context, db *store.DB, tok *authz.TxToken, fn
 	if err != nil {
 		return err
 	}
-	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)
+	az, err := runPostgresTransaction(ctx, db, pgtx, tok, fn)
 	if az == nil {
 		return err
 	}
 	return settleDenials(ctx, db, az, err)
 }
 
-func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction, tok *authz.TxToken, fn WriteFn) (*authz.TxAuthorizer, error) {
+func runPostgresTransaction(ctx context.Context, db *store.DB, pgtx *store.PostgresTransaction, tok *authz.TxToken, fn WriteFn) (*authz.TxAuthorizer, error) {
 	defer pgtx.Rollback(ctx)
 	if err := store.GuardPGSingletonLease(ctx, pgtx); err != nil {
 		_ = pgtx.Rollback(ctx)
@@ -220,7 +221,7 @@ func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction
 		return nil, err
 	}
 	az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
-	err := fn(ctx, store.PGTxRepos(pgtx, tok), az)
+	err := fn(db.WithinTransaction(ctx, pgtx, nil), store.PGTxRepos(pgtx, tok), az)
 	if err != nil {
 		_ = pgtx.Rollback(ctx)
 	} else {
@@ -236,7 +237,7 @@ func writePostgresSerializedOnce(ctx context.Context, db *store.DB, key int32, f
 	}
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)
+	az, err := runPostgresTransaction(ctx, db, pgtx, tok, fn)
 	if az == nil {
 		return err
 	}
@@ -268,7 +269,7 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 			return err
 		}
 		az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
-		err = fn(ctx, store.PGTxReadRepos(pgtx, tok), az)
+		err = fn(db.WithinTransaction(ctx, pgtx, nil), store.PGTxReadRepos(pgtx, tok), az)
 		if err != nil {
 			_ = pgtx.Rollback(ctx)
 		} else {
@@ -289,7 +290,7 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 		return err
 	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
-	err = fn(ctx, store.SQLiteTxReadRepos(sqtx, tok), az)
+	err = fn(db.WithinTransaction(ctx, nil, sqtx), store.SQLiteTxReadRepos(sqtx, tok), az)
 	if err != nil {
 		_ = sqtx.Rollback()
 	} else {
@@ -349,6 +350,15 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 		return fmt.Errorf("tx: denial audit record not durable — refusing to answer (flush: %w; suppressed outcome: %v)", flushErr, attemptErr)
 	}
 	for _, denial := range denials {
+		// A machine caller pays for each row that refusing it access wrote. Other
+		// captured rows belong to a caller that passed authorization, whose
+		// operation has its own budget.
+		switch denial.Event.Type {
+		case audit.EventGrantDenied, audit.EventAuthArtifactClassRefused, audit.EventKeyRevealGateAttempt:
+			if denial.Event.Outcome != audit.OutcomeSuccess {
+				operation.ChargeRefusal(ctx)
+			}
+		}
 		if denial.Recorded != nil {
 			denial.Recorded()
 		}

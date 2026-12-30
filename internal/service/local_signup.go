@@ -306,7 +306,7 @@ func (s *Auth) VerifySignup(ctx context.Context, in SignupVerification) error {
 		return err
 	}
 	if in.OrgName != "" {
-		if err = checkName("org_name", in.OrgName); err != nil {
+		if err = checkNewName("org_name", in.OrgName); err != nil {
 			return err
 		}
 	}

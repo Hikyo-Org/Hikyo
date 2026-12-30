@@ -55,6 +55,9 @@ var (
 type Target struct {
 	Binding      crypto.TransitBinding
 	VersionRowID string
+	// Sealer is the project sealer software custody requires. The caller resolves
+	// it before it opens a transaction.
+	Sealer *crypto.ProjectSealer
 }
 
 // Version is what the datastore keeps for one key version. Exactly one of
