@@ -164,12 +164,14 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
 -- SelectExpiredApprovalRequests is one bounded installation-wide expiry batch.
 -- Each batch commits its own progress, without putting an unbounded backlog
 -- inside one transaction's deadline.
+-- An unresolved request is open or approved; the states let the batch use
+-- approval_requests_open instead of reading every resolved request. It has no
+-- order, which would favour the primary key once many requests are due.
 -- hikyo:instance-scoped
 -- name: SelectExpiredApprovalRequests :many
 SELECT id, org_id, project_id, environment_id, policy_id, requester_principal_id, expires_at
 FROM approval_requests
-WHERE resolved_at IS NULL AND expires_at < sqlc.arg(now)
-ORDER BY id
+WHERE state IN ('open', 'approved') AND resolved_at IS NULL AND expires_at < sqlc.arg(now)
 LIMIT 100;
 
 -- MarkApprovalRequestExpired resolves one request as expired, idempotent by the

@@ -699,6 +699,10 @@ func (s *Approvals) expireBatch(ctx context.Context) (int, error) {
 		if err != nil {
 			return 0, err
 		}
+		// A whole-table read would lock the requests of every org.
+		if err := az.PreferIndexes(ctx); err != nil {
+			return 0, err
+		}
 		due, err := r.Approvals().SelectExpired(ctx, p, now)
 		if err != nil {
 			return 0, err

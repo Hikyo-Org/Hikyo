@@ -4041,7 +4041,7 @@
     "engine": "postgres",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "896064f8657efa87226742640506e246641372ce1425156e3f7ac1e2ad3d5d13"
+    "hash": "c0cc5359c849b5af0da45c084ce5133ea3454ef7efe90a5524ce6ba72ddc309b"
   },
   {
     "engine": "postgres",
@@ -8324,7 +8324,7 @@
     "engine": "sqlite",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "40062b1fa416bebf73b53261fcbc18accb98220557ddf471cd5a59ddb410b727"
+    "hash": "fc42b9832c86dcd550ad82cba0aa71adc497040b455b714fd38968c9dfce19e2"
   },
   {
     "engine": "sqlite",

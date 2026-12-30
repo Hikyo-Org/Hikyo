@@ -818,8 +818,7 @@ func (q *Queries) MarkApprovalRequestExpired(ctx context.Context, arg MarkApprov
 const selectExpiredApprovalRequests = `-- name: SelectExpiredApprovalRequests :many
 SELECT id, org_id, project_id, environment_id, policy_id, requester_principal_id, expires_at
 FROM approval_requests
-WHERE resolved_at IS NULL AND expires_at < $1
-ORDER BY id
+WHERE state IN ('open', 'approved') AND resolved_at IS NULL AND expires_at < $1
 LIMIT 100
 `
 
@@ -836,6 +835,9 @@ type SelectExpiredApprovalRequestsRow struct {
 // SelectExpiredApprovalRequests is one bounded installation-wide expiry batch.
 // Each batch commits its own progress, without putting an unbounded backlog
 // inside one transaction's deadline.
+// An unresolved request is open or approved; the states let the batch use
+// approval_requests_open instead of reading every resolved request. It has no
+// order, which would favour the primary key once many requests are due.
 // hikyo:instance-scoped
 func (q *Queries) SelectExpiredApprovalRequests(ctx context.Context, now pgtype.Timestamptz) ([]SelectExpiredApprovalRequestsRow, error) {
 	rows, err := q.db.Query(ctx, selectExpiredApprovalRequests, now)
