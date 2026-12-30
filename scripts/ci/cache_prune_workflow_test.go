@@ -1206,6 +1206,13 @@ const headroomSparse = `/go.mod
 // triggeringPnpmHash is pnpmLockHash read from the data checkout of ci-main-headroom.yml (path triggering).
 const triggeringPnpmHash = "${{ hashFiles('triggering/.nvmrc', 'triggering/web/package.json', 'triggering/web/pnpm-lock.yaml', 'triggering/web/pnpm-workspace.yaml', 'triggering/clients/ts/package.json', 'triggering/clients/ts/pnpm-lock.yaml', 'triggering/clients/ts/pnpm-workspace.yaml') }}"
 
+// triggeringGoKeys are the keys ci.yml's jobs save on a go.mod or go.sum change, read from the same data checkout.
+const triggeringGoKeys = "go-mod-v2-${{ runner.os }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-lint-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-generated-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum') }}" +
+	" go-k8s-e2e-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum') }}-nodwarf"
+
 // headroomPickRun is the step of ci-main-headroom.yml that picks the commit the skip keys read: a workflow_run's
 // head_sha only when the compare API proves it an ancestor of github.sha, github.sha otherwise.
 const headroomPickRun = `set -euo pipefail
@@ -1337,22 +1344,22 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 			},
 			map[string]any{"name": "Select runner cache ABI", "id": "runner-cache-abi", "run": "./scripts/ci/export-runner-cache-abi.sh"},
 			map[string]any{
-				"name": "Make room in the Actions cache for the weekly writers",
-				"env": map[string]any{
-					"GH_TOKEN":          "${{ github.token }}",
-					"GH_REPO":           "${{ github.repository }}",
-					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves,
-					"HEADROOM_SKIP_KEY": "go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}",
-				},
-				"run": "./scripts/ci/cache-prune.sh",
-			},
-			map[string]any{
 				"name": "Make room in the Actions cache for the weekly pnpm stores",
 				"env": map[string]any{
 					"GH_TOKEN":          "${{ github.token }}",
 					"GH_REPO":           "${{ github.repository }}",
 					"HEADROOM_PREFIXES": "pnpm-store-v2-",
 					"HEADROOM_SKIP_KEY": "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash + " pnpm-store-v2-playwright-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash,
+				},
+				"run": "./scripts/ci/cache-prune.sh",
+			},
+			map[string]any{
+				"name": "Make room in the Actions cache for the weekly writers",
+				"env": map[string]any{
+					"GH_TOKEN":          "${{ github.token }}",
+					"GH_REPO":           "${{ github.repository }}",
+					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves,
+					"HEADROOM_SKIP_KEY": triggeringGoKeys,
 				},
 				"run": "./scripts/ci/cache-prune.sh",
 			},
@@ -1365,7 +1372,7 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 	// The pinned checkout action carries its version comment, which yaml drops; compare the rest exactly.
 	steps, ok := got["steps"].([]any)
 	if !ok || len(steps) != 6 {
-		return fmt.Errorf("headroom is the main checkout, the pick, the data checkout, the ABI, the go lanes' script and the pnpm lane's")
+		return fmt.Errorf("headroom is the main checkout, the pick, the data checkout, the ABI, the pnpm lane's script and the go lanes'")
 	}
 	data, _ := steps[2].(map[string]any)["with"].(map[string]any)
 	if data["persist-credentials"] != false || data["sparse-checkout"] != headroomSparse || data["sparse-checkout-cone-mode"] != false || data["path"] != headroomDataPath {
@@ -1402,6 +1409,20 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 	}
 	if !reflect.DeepEqual(ciMain["permissions"], map[string]any{"actions": "read", "contents": "read"}) {
 		t.Fatal("ci-main.yml grants read only")
+	}
+	// The go step's skip keys are the ones ci.yml looks up, with the hashed files read from the data checkout.
+	ciRaw, _ := read("ci.yml")
+	quoted := regexp.MustCompile(`'([^']+)'`)
+	saved := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^ +key: (go-(?:mod|test|lint|generated|k8s-e2e)-v2-.*)$`).FindAllStringSubmatch(string(ciRaw), -1) {
+		saved[quoted.ReplaceAllString(m[1], "'"+headroomDataPath+"/$1'")] = true
+	}
+	skipped := map[string]bool{}
+	for _, key := range strings.Split(triggeringGoKeys, " go-") {
+		skipped["go-"+strings.TrimPrefix(key, "go-")] = true
+	}
+	if !reflect.DeepEqual(saved, skipped) {
+		t.Fatalf("ci.yml saves the go lanes under %v, the headroom skips on %v", saved, skipped)
 	}
 	job := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["headroom"].(map[string]any) }
 	step := func(w map[string]any, i int) map[string]any { return job(w)["steps"].([]any)[i].(map[string]any) }
@@ -1466,28 +1487,36 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		"data checkout in cone mode":       func(w map[string]any) { step(w, 2)["with"].(map[string]any)["sparse-checkout-cone-mode"] = true },
 		"data checkout over the workspace": func(w map[string]any) { delete(step(w, 2)["with"].(map[string]any), "path") },
 		"checkout keeps credential":        func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
-		"runs every week":                  func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"runs every week":                  func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
 		"another lane": func(w map[string]any) {
-			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" + unsizedSaves
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" + unsizedSaves
 		},
-		"another script": func(w map[string]any) { step(w, 4)["run"] = "./scripts/ci/cache-prune.sh && true" },
+		"another script": func(w map[string]any) { step(w, 5)["run"] = "./scripts/ci/cache-prune.sh && true" },
 		"k8s-e2e lane dropped": func(w map[string]any) {
-			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves
 		},
 		"go step ignores the pnpm stores": func(w map[string]any) {
-			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-" + unsizedSaves
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-" + unsizedSaves
 		},
 		"go step reserves nothing for unsized saves": func(w map[string]any) {
-			env := step(w, 4)["env"].(map[string]any)
+			env := step(w, 5)["env"].(map[string]any)
 			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
 		},
-		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
-		"pnpm runs every week": func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"go lanes dropped":     func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
+		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = slices.Delete(job(w)["steps"].([]any), 4, 5) },
+		"pnpm runs every week": func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
 		"pnpm skip ignores the locks": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"]
+			step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"]
 		},
 		"pnpm skip on the host store only": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash
+			step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash
+		},
+		"go skip on the test key only": func(w map[string]any) {
+			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "go-" + strings.Split(triggeringGoKeys, " go-")[1]
+		},
+		"pnpm step after the go step": func(w map[string]any) {
+			steps := job(w)["steps"].([]any)
+			steps[4], steps[5] = steps[5], steps[4]
 		},
 		"repository code": func(w map[string]any) {
 			job(w)["steps"] = append(job(w)["steps"].([]any), map[string]any{"run": "go run ./scripts/ci/prepare-lint-cache"})
