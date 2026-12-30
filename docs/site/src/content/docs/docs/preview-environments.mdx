@@ -167,7 +167,8 @@ registry and TLS Secret types.
 
 On pull-request close, remove the application deployment and its Kubernetes
 Secrets, then delete the recorded Hikyo environment. A preview holds values, so
-`env delete` requires `--confirm` with the environment's name:
+`env delete` requires `--confirm` with the environment's name. An existing
+teardown script adds `--confirm <environment-name>` to its `env delete` line:
 
 ```bash
 hikyo env delete "$preview_id" --confirm "pr-${PR_NUMBER}"
