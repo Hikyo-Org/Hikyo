@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
@@ -164,7 +165,7 @@ func (i *Installer) pruneOtherBundles(ctx context.Context, keep string) error {
 		return nil
 	}
 	return i.pruneNightlyEntries(ctx, func(name string) bool {
-		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep)
+		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep) && !slices.Contains(i.retainedBundles, name)
 	})
 }
 

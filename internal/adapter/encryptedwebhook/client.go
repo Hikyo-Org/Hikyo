@@ -89,9 +89,9 @@ type ClientConfig struct {
 	AllowedCIDRs     []netip.Prefix
 	Timeout          time.Duration
 	MaxResponseBytes int64
-	// RootCAs replaces the system roots for test and emulator wiring (as in
-	// the awssm client). Endpoint.ClientConfig never sets it, so the operator
-	// registry cannot widen trust: production always uses the system roots.
+	// RootCAs replaces the system roots for this one receiver, when the
+	// instance admin gave the target a CA bundle. Tests set it as well. The
+	// certificate must still name the host.
 	RootCAs *x509.CertPool
 }
 

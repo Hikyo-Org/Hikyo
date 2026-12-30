@@ -119,7 +119,7 @@ func (a PreparationAdmission) GuardPostgres(ctx context.Context, tx pgx.Tx) erro
 	if _, err := tx.Exec(ctx, joinFenceLateSQL); err != nil {
 		return err
 	}
-	current, err := readAdmissionState(ctx, tx)
+	current, _, err := readAdmissionState(ctx, tx)
 	if err != nil {
 		return err
 	}

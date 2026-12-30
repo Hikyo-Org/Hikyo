@@ -11,7 +11,7 @@ import (
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: ci-auto-retry post|toggle|rerun|requeue")
+		fmt.Fprintln(os.Stderr, "usage: ci-auto-retry post|toggle|locate|rerun|requeue")
 		os.Exit(2)
 	}
 	if err := autoretry.Control(os.Args[1]); err != nil {

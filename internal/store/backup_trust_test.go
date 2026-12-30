@@ -8,13 +8,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 // The rows below are upgrade_control as 1.0.0 and 1.1.0 lay it out.
-func TestArchivedReleaseTrust(t *testing.T) {
+func TestReadArchivedInstallation(t *testing.T) {
 	t.Parallel()
 	root := strings.Repeat("a", 64)
-	row := strings.Join([]string{"1", "1", `{"a":"\\t"}`, root, "ins_1", "production", "{}"}, "\t") + "\n"
+	row := strings.Join([]string{"1", "1", `{"a":"\\t"}`, root, "ins_1", "production", "{}", "m", "s", "7", "i", "4", "0"}, "\t") + "\n"
 	for name, c := range map[string]struct {
 		tables []string
 		row    string
@@ -27,6 +29,8 @@ func TestArchivedReleaseTrust(t *testing.T) {
 		"unreadable row":     {[]string{"upgrade_control"}, "1\t1\n", false, true},
 		"not a release root": {[]string{"upgrade_control"}, strings.Replace(row, root, "x", 1), false, true},
 		"escaped tab":        {[]string{"upgrade_control"}, strings.Replace(row, "ins_1\tproduction", "ins\\\tproduction\tlocal-development", 1), false, true},
+		"not an epoch":       {[]string{"upgrade_control"}, strings.Replace(row, "\t7\t", "\tx\t", 1), false, true},
+		"not a generation":   {[]string{"upgrade_control"}, strings.Replace(row, "\t4\t", "\tx\t", 1), false, true},
 		"second row":         {[]string{"upgrade_control"}, row + row, false, true},
 		// Listed twice, the table's member is written twice.
 		"repeated member": {[]string{"upgrade_control", "upgrade_control"}, "", false, true},
@@ -52,12 +56,12 @@ func TestArchivedReleaseTrust(t *testing.T) {
 		if err := w.Close(); err != nil {
 			t.Fatal(err)
 		}
-		got, domain, found, err := ArchivedReleaseTrust(t.Context(), &archive, filepath.Join(t.TempDir(), "unused"))
+		got, found, err := ReadArchivedInstallation(t.Context(), &archive, filepath.Join(t.TempDir(), "unused"))
 		if found != c.found || (err != nil) != c.fails {
 			t.Errorf("%s: found=%t err=%v", name, found, err)
 		}
-		if c.found && (string(got) != root || string(domain) != "production") {
-			t.Errorf("%s: read %q %q", name, got, domain)
+		if c.found && got != (ArchivedInstallation{ReleaseRoot: releaseidentity.Digest(root), TrustDomain: "production", InstanceID: "ins_1", RestoreEpoch: 7, Generation: 4}) {
+			t.Errorf("%s: read %+v", name, got)
 		}
 	}
 }

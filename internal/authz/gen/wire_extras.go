@@ -113,6 +113,7 @@ var reviewedWireExtras = wireExtras{
 		// The incident ledger (#1039). Each route dispatches at runtime between the
 		// org-scoped and instance-scoped incident operations by the incident's owning
 		// org, resolved inside the handler's transaction, so no single operation is named.
+		"http:GET /api/v1/incidents":                                 {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident list selects OpIncidentOrg with an org and OpIncidentInstance without one; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents":                                {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:GET /api/v1/incidents/{incident}":                      {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:GET /api/v1/incidents/{incident}/items":                {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},

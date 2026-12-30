@@ -1805,12 +1805,12 @@ func scenarioRequiredInVeto(t *testing.T, db *store.DB) {
 	if !strings.Contains(err.Error(), "MUST_EXIST") {
 		t.Fatalf("the veto does not name the key: %v", err)
 	}
-	if !strings.Contains(err.Error(), string(dev.Env)) {
+	if !strings.Contains(err.Error(), "environment dev and") {
 		t.Fatalf("the veto does not name the environment: %v", err)
 	}
 	// The refusal carries both to the wire as a caller-safe detail. Key names
-	// are schema and environment ids are the caller's own request, so naming
-	// them discloses nothing.
+	// are schema, and the environment is named only to a caller who may list
+	// it, so naming them discloses nothing.
 	var sd interface{ SafeDetail() string }
 	if !errors.As(err, &sd) || !strings.Contains(sd.SafeDetail(), "MUST_EXIST") {
 		t.Fatalf("the veto does not expose the key as a safe detail: %v", err)

@@ -489,6 +489,7 @@ var pinnedContractSurface = map[string]bool{
 	// Incident containment ledger (#1039): this instance's own incident rows only;
 	// no route fetches or forwards anything.
 	"POST /api/v1/incidents":                                                                   true,
+	"GET /api/v1/incidents":                                                                    true,
 	"GET /api/v1/incidents/{incident}":                                                         true,
 	"GET /api/v1/incidents/{incident}/items":                                                   true,
 	"POST /api/v1/incidents/{incident}/resume":                                                 true,

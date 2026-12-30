@@ -186,6 +186,38 @@ func (r *Resolver) IncidentByID(ctx context.Context, id string) (Incident, error
 	return pgIncident(row), nil
 }
 
+// ListOpenIncidentsOfOrg pages the open incidents owned by org in id order.
+// With an empty org they are those no org owns and those whose org is gone,
+// which instance authority reads by id too.
+func (r *Resolver) ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error) {
+	if limit < 1 || limit > domain.MaxIncidentPage {
+		return nil, fmt.Errorf("authn: incident page limit %d: %w", limit, domain.ErrInvalid)
+	}
+	var out []Incident
+	if r.sq != nil {
+		rows, err := r.sq.ListOpenIncidentsOfOrg(ctx, sqlitegen.ListOpenIncidentsOfOrgParams{OrgID: string(org), AfterID: afterID, RowLimit: int64(limit)})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			inc, err := sqliteIncident(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, inc)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListOpenIncidentsOfOrg(ctx, pggen.ListOpenIncidentsOfOrgParams{OrgID: string(org), AfterID: afterID, RowLimit: int32(limit)})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, pgIncident(row))
+	}
+	return out, nil
+}
+
 // CloseIncident compare-and-sets an open incident to a closed status. It reports
 // false when the version moved or the incident is no longer open.
 func (r *Resolver) CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error) {

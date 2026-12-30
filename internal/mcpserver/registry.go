@@ -40,9 +40,10 @@ var ErrRateLimited = errors.New("mcpserver: rate limited")
 type AuditDisposition string
 
 const (
-	// AuditDispositionNone is the phase-1 read disposition: the mapped
-	// operation is a tenant-class audited-none pure read.
-	AuditDispositionNone AuditDisposition = "audited:none"
+	// AuditDispositionRead is the read-tool disposition: the mapped operation is
+	// a tenant-class audited-none pure read, and the transport records one
+	// mcp.read event before it returns a successful page (#1825).
+	AuditDispositionRead AuditDisposition = "audited:mcp.read"
 	// AuditDispositionEvents is the write-surface disposition (mcp-write ADR
 	// § 3): the mapped operation emits audit events on every call, so the trail
 	// is the operation's own and the transport adds only origin=mcp.
@@ -181,8 +182,8 @@ func registerWithOptions[In, Out any](registry *Registry, spec ToolSpec, schemaO
 	}
 	switch class {
 	case ToolClassRead:
-		if spec.AuditDisposition != AuditDispositionNone {
-			return fmt.Errorf("mcpserver: read tool %q must declare the audited-none disposition", spec.Name)
+		if spec.AuditDisposition != AuditDispositionRead {
+			return fmt.Errorf("mcpserver: read tool %q must declare the mcp.read disposition", spec.Name)
 		}
 	case ToolClassWriteSurface:
 		if spec.AuditDisposition != AuditDispositionEvents {
