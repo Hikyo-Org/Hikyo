@@ -3,6 +3,7 @@ import {
   closeIncidentOp,
   getIncidentOp,
   listIncidentItemsOp,
+  listOpenIncidentsOp,
   openIncidentOp,
   releaseIncidentPrincipalOp,
   resumeIncidentOp,
@@ -11,7 +12,7 @@ import { zIncident, zIncidentItem, zIncidentItemList, zIncidentResumeResult } fr
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { ok, parsed } from './client.ts';
+import { ApiError, ok, parsed } from './client.ts';
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { commonRefusalText, statusText } from './statusText.ts';
 
@@ -58,6 +59,30 @@ export function useIncident(id: string): UseQueryResult<Incident> {
     queryKey: incidentKey(id),
     queryFn: () => parsed(getIncidentOp, { path: { incident: id } }),
     enabled: id !== '',
+  });
+}
+
+const openKey = (org: string) => ['open-incidents', org] as const;
+
+/**
+ * The open incidents the caller may work: the organisation's, and the instance's
+ * own. The server answers a list the caller may not read as not found, which
+ * shows as nothing to list.
+ */
+export function useOpenIncidents(org: string) {
+  return useQuery({
+    queryKey: openKey(org),
+    queryFn: async (): Promise<readonly Incident[]> => {
+      const read = async (query: { org?: string }) => {
+        try {
+          return (await parsed(listOpenIncidentsOp, { query: { ...query, limit: ITEM_PAGE } })).items;
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 404) return [];
+          throw error;
+        }
+      };
+      return [...(await read({ org })), ...(await read({}))];
+    },
   });
 }
 
@@ -116,6 +141,7 @@ export function useOpenIncident() {
       Promise.all([
         queries.invalidateQueries({ queryKey: incidentKey(incident.id) }),
         queries.invalidateQueries({ queryKey: itemsKey(incident.id) }),
+        queries.invalidateQueries({ queryKey: ['open-incidents'] }),
       ]),
   });
 }
@@ -138,6 +164,7 @@ export function useIncidentActions(id: string) {
     Promise.all([
       queries.invalidateQueries({ queryKey: incidentKey(id) }),
       queries.invalidateQueries({ queryKey: itemsKey(id) }),
+      queries.invalidateQueries({ queryKey: ['open-incidents'] }),
     ]);
   return {
     // The proof is the operator's TOTP code or password: it is held as sensitive

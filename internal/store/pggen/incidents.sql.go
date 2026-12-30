@@ -394,6 +394,53 @@ func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOp
 	return items, nil
 }
 
+const listOpenIncidentsOfOrg = `-- name: ListOpenIncidentsOfOrg :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE status = 'open' AND org_id = $1 AND id > $2
+ORDER BY id
+LIMIT $3
+`
+
+type ListOpenIncidentsOfOrgParams struct {
+	OrgID    string
+	AfterID  string
+	RowLimit int32
+}
+
+// hikyo:reason The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit.
+// hikyo:authn-resolution
+func (q *Queries) ListOpenIncidentsOfOrg(ctx context.Context, arg ListOpenIncidentsOfOrgParams) ([]Incident, error) {
+	rows, err := q.db.Query(ctx, listOpenIncidentsOfOrg, arg.OrgID, arg.AfterID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Incident
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.OrgID,
+			&i.Status,
+			&i.OpenedBy,
+			&i.OpenedAt,
+			&i.ClosedBy,
+			&i.ClosedAt,
+			&i.RowVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
 UPDATE incident_items SET id = CASE WHEN outcome = 'attested' THEN CAST($1 AS TEXT) ELSE substr(id, 1, 28) || substr(CAST($1 AS TEXT), 29) END, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = $2
 WHERE incident_id = $3 AND owner_function = 'cleanup.abandoned' AND object_kind = $4 AND object_id = $5

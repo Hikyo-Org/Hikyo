@@ -925,6 +925,7 @@ export const zIncident = z.object({
 });
 
 export const zIncidentItem = z.object({
+    object_name: z.string().optional(),
     id: zId,
     owner_function: z.string().max(128),
     object_kind: z.string().max(64),
@@ -945,6 +946,11 @@ export const zIncidentItem = z.object({
     attested_by: zId.optional(),
     attested_at: zTimestamp.optional(),
     updated_at: zTimestamp
+});
+
+export const zIncidentList = z.object({
+    items: z.array(zIncident),
+    next_after: z.string().optional()
 });
 
 export const zIncidentItemList = z.object({
@@ -7809,6 +7815,17 @@ export const zResetCredentialPath = z.object({
  * A session-less credential-establishment authority, returned once.
  */
 export const zResetCredentialResponse = zCredentialResetResult;
+
+export const zListOpenIncidentsQuery = z.object({
+    org: zId.optional(),
+    limit: z.int().gte(1).lte(500).optional().default(100),
+    after: z.string().max(128).optional()
+});
+
+/**
+ * Incident page.
+ */
+export const zListOpenIncidentsResponse = zIncidentList;
 
 export const zOpenIncidentBody = zIncidentOpenRequest;
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -25,16 +26,18 @@ const incidentBase = api.PathPrefix + "/incidents"
 // runIncident executes the incident verbs. Usage, authentication, HTTP and
 // rendering errors are returned to the CLI.
 func runIncident(ctx context.Context, ios IO, args []string) error {
-	sub, rest, err := subverb("incident", args, "open", "show", "items", "resume", "release", "attest", "close")
+	sub, rest, err := subverb("incident", args, "list", "open", "show", "items", "resume", "release", "attest", "close")
 	if err != nil {
 		return err
 	}
 	var format, scope, account, adapter, after string
-	var openOnly, withResiduals, yes bool
+	var openOnly, withResiduals, yes, instanceWide bool
 	var limit int
 	st, flags, err := parseCommon("incident "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		switch sub {
+		case "list":
+			fs.BoolVar(&instanceWide, "instance-wide", false, "the open incidents no organisation owns, in place of one organisation's")
 		case "open":
 			fs.StringVar(&scope, "scope", "", "what to open the incident on: account, org, project or adapter")
 			fs.StringVar(&account, "account", "", "the account principal, for --scope account")
@@ -61,6 +64,13 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 	// Syntax before authentication.
 	var body any
 	switch sub {
+	case "list":
+		if err := flags.checkNoPositionals("incident list"); err != nil {
+			return err
+		}
+		if instanceWide && flags.Org != "" {
+			return failf(ExitUsage, "incident list takes --org or --instance-wide, not both")
+		}
 	case "open":
 		if err := flags.checkNoPositionals("incident open"); err != nil {
 			return err
@@ -93,21 +103,36 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 	// Every scope but an account incident addresses tenant dimensions (an adapter
 	// incident names its org and project too); rebuild its body from IDs once
 	// authenticated.
-	tenantScope := sub == "open" && scope != "account"
+	tenantScope := sub == "open" && scope != "account" || sub == "list" && !instanceWide
 	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, !tenantScope)
 	if err != nil {
 		return err
 	}
-	if tenantScope {
+	listOrg := ""
+	if sub == "list" && !instanceWide {
+		if listOrg, err = resolved.Require(DimOrg); err != nil {
+			return err
+		}
+	}
+	if tenantScope && sub == "open" {
 		if body, err = incidentOpenBody(scope, account, adapter, resolved); err != nil {
 			return err
 		}
 	}
 	id := url.PathEscape(flags.positional())
 	switch sub {
+	case "list":
+		all, err := incidentList(ctx, client, listOrg)
+		if err != nil {
+			return err
+		}
+		return Render(ios.Stdout, f, incidentListTable(all))
 	case "open":
 		var out apigen.Incident
 		if err := client.Do(ctx, http.MethodPost, incidentBase, body, &out); err != nil {
+			if scope == "account" {
+				return accountIncidentRefusal(err)
+			}
 			return err
 		}
 		return Render(ios.Stdout, f, incidentTable(out))
@@ -138,6 +163,12 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		}
 		if err := Render(ios.Stdout, f, incidentItemTable(out)); err != nil {
 			return err
+		}
+		for _, it := range out.Items {
+			if it.ObjectKind == "delivered_plaintext" {
+				_, _ = fmt.Fprint(ios.Stderr, deliveredPlaintextSteps)
+				break
+			}
 		}
 		if out.NextAfter != nil {
 			_, _ = fmt.Fprintf(ios.Stderr, "more items may follow; continue with --after %s\n", *out.NextAfter)
@@ -317,6 +348,58 @@ func incidentOpenItems(ctx context.Context, client *Client, id, targeting string
 	return nil, failf(ExitRefused, "more than %d open items: list them with `hikyo incident items %s --open%s`, attest or resolve some, then resume", len(all), id, targeting)
 }
 
+// deliveredPlaintextSteps is the guidance for the item nothing here can
+// revoke. docs/operations/incident-containment.md says it in full.
+const deliveredPlaintextSteps = `delivered_plaintext: nothing recalls a value already delivered. Rotate it:
+  1. List what was readable: the keys of every environment in scope (hikyo values list) and the deliveries and reveals (hikyo audit query).
+  2. Issue a new value at the system that accepts it, and revoke the old one there.
+  3. Store it (hikyo values set KEY --stdin, then hikyo values publish), or run a scheduled rotation (hikyo rotation run-now).
+  4. Restart the consumers so they fetch it.
+`
+
+// incidentListPages bounds one listing of open incidents.
+const incidentListPages = 20
+
+func incidentList(ctx context.Context, client *Client, org string) (apigen.IncidentList, error) {
+	all := apigen.IncidentList{Items: []apigen.Incident{}}
+	query := url.Values{"limit": {"500"}}
+	if org != "" {
+		query.Set("org", org)
+	}
+	for range incidentListPages {
+		var out apigen.IncidentList
+		if err := client.Do(ctx, http.MethodGet, incidentBase+"?"+query.Encode(), nil, &out); err != nil {
+			return all, err
+		}
+		all.Items = append(all.Items, out.Items...)
+		if out.NextAfter == nil || len(out.Items) == 0 {
+			return all, nil
+		}
+		query.Set("after", *out.NextAfter)
+	}
+	return all, failf(ExitRefused, "more than %d open incidents; close some first", len(all.Items))
+}
+
+func incidentListTable(list apigen.IncidentList) Table {
+	rows := make([][]string, 0, len(list.Items))
+	for _, i := range list.Items {
+		open := i.Counts.Pending + i.Counts.Unknown + i.Counts.Blocked
+		rows = append(rows, []string{i.Id, i.ScopeKind + ":" + i.ScopeId, i.OpenedAt.UTC().Format("2006-01-02T15:04:05Z"), i.OpenedBy, strconv.Itoa(int(open))})
+	}
+	return Table{Columns: []string{"ID", "SCOPE", "OPENED", "OPENED BY", "OPEN ITEMS"}, Rows: rows, JSON: list}
+}
+
+// accountIncidentRefusal explains the one answer an account incident gives for
+// an unknown account and for missing authority. It is the same text for both,
+// so it says nothing about which accounts exist.
+func accountIncidentRefusal(err error) error {
+	var refused *Error
+	if !errors.As(err, &refused) || refused.Code != ExitNotFound {
+		return err
+	}
+	return failf(ExitNotFound, "%s; an account incident answers this both for an unknown account and when you lack credential-reset where the account holds access (its organisation, or the instance when it spans several)", refused.Error())
+}
+
 func incidentTable(i apigen.Incident) Table {
 	c := i.Counts
 	closed := "-"
@@ -357,9 +440,13 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 		if it.Attestable {
 			attestable = "yes"
 		}
-		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
+		name := "-"
+		if it.ObjectName != nil {
+			name = *it.ObjectName
+		}
+		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, name, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
 	}
-	return Table{Columns: []string{"ID", "OBJECT", "STATE", "REASON", "ROTATION", "OWNER", "ATTESTABLE"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "OBJECT", "NAME", "STATE", "REASON", "ROTATION", "OWNER", "ATTESTABLE"}, Rows: rows, JSON: list}
 }
 
 // incidentAttestAck is attest's -o json output.

@@ -19,6 +19,15 @@ ON CONFLICT DO NOTHING;
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
 FROM incidents WHERE id = sqlc.arg(id);
 
+-- hikyo:reason The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsOfOrg :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE status = 'open' AND org_id = sqlc.arg(org_id) AND id > sqlc.arg(after_id)
+ORDER BY id
+LIMIT sqlc.arg(row_limit);
+
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution
 -- name: GetOpenIncidentForScope :one

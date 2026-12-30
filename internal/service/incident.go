@@ -107,6 +107,8 @@ type Incidents struct {
 	Adapters *Adapters
 	Dynamic  *Dynamic
 	SCIM     *SCIM
+	// Identities names service account items for a caller who may list them.
+	Identities *Identities
 	// Auth verifies the fresh account-security proof Resume requires and spends a
 	// one-time code.
 	Auth *Auth
@@ -566,6 +568,9 @@ type IncidentItemView struct {
 	// Held is true on an account containment item while this incident still holds
 	// the account: a release clears it and leaves the done item as history.
 	Held bool
+	// ObjectName is what a tenant listing the caller may read calls the object,
+	// empty where none names it.
+	ObjectName string
 }
 
 // ItemViews pages one incident's items like Items and adds each rotation item's
@@ -574,6 +579,7 @@ type IncidentItemView struct {
 func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID string, limit int, openOnly bool) ([]IncidentItemView, error) {
 	now := s.now()
 	var out []IncidentItemView
+	var sources []incidentNameSource
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil {
@@ -603,9 +609,13 @@ func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID stri
 			}
 			out = append(out, v)
 		}
-		return nil
+		sources, err = wantedNames(ctx, az, caller, out)
+		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, s.nameItems(ctx, actor, sources, out)
 }
 
 // rotationRead is the authority to read rotations in one scope, decided once per

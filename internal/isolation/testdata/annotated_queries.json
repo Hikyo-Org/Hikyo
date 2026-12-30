@@ -2502,6 +2502,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListOpenIncidentsOfOrg",
+    "annotation": "authn-resolution",
+    "hash": "ab4cc8d44f3e0bc9544281825bfc8c7de67775f730630211ddf728f7a63e2def",
+    "reason": "The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit."
+  },
+  {
+    "engine": "postgres",
     "name": "ListOrgIDs",
     "annotation": "instance-scoped",
     "hash": "a7e3d1b63df6431c0e23223ffe3d6bc460fd9f86d1f326eb96f77e6e82911426",
@@ -6803,6 +6810,13 @@
     "annotation": "authn-resolution",
     "hash": "f301b30b21b3ec01437b87fefd6640a39043ab85b277045479a6ff49b80ecebb",
     "reason": "A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListOpenIncidentsOfOrg",
+    "annotation": "authn-resolution",
+    "hash": "ab4cc8d44f3e0bc9544281825bfc8c7de67775f730630211ddf728f7a63e2def",
+    "reason": "The incident list reads one owning org's open incidents, or the instance's own with an empty org, after the operation authorized credential-reset there, bounded by the limit."
   },
   {
     "engine": "sqlite",

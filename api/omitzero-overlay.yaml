@@ -36,6 +36,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/incidents']['get']['parameters'][0,1,2]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/incidents/{incident}/items']['get']['parameters'][0,1,2]
     update:
       x-omitempty: false
@@ -264,7 +268,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['IncidentItem']['properties']['reason','held','object_state','attested_by','attested_at']
+  - target: $['components']['schemas']['IncidentItem']['properties']['object_name','reason','held','object_state','attested_by','attested_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentList']['properties']['next_after']
     update:
       x-omitempty: false
       x-omitzero: true
