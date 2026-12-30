@@ -7364,7 +7364,7 @@ export type AuditEvent = {
 
 export type AuditPage = {
     /**
-     * The events on this page that matched the filter, in seq order.
+     * The events on this page that matched the filter, in the requested seq order.
      */
     items: Array<AuditEvent>;
     /**
@@ -8130,8 +8130,8 @@ export type AuditActor = string;
  * (exact): events whose object is the key, events whose payload records
  * its id, and delivery events that record its name. By name, an event
  * that records no name (a denial on the key, for example) is not found,
- * so the id is the fuller search. A delivery recorded by an older server
- * carries the name only, so filtering by id does not find it.
+ * so the id is the fuller search. A delivery or a restore recorded by an
+ * older server carries the name only, so filtering by id does not find it.
  *
  */
 export type AuditKey = string;
@@ -35096,8 +35096,8 @@ export type QueryOrgAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35255,8 +35255,8 @@ export type ExportOrgAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35438,8 +35438,8 @@ export type QueryProjectAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35601,8 +35601,8 @@ export type ExportProjectAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35788,8 +35788,8 @@ export type QueryEnvAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35955,8 +35955,8 @@ export type ExportEnvAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -36129,8 +36129,8 @@ export type QueryInstanceAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -36283,8 +36283,8 @@ export type ExportInstanceAuditData = {
          * (exact): events whose object is the key, events whose payload records
          * its id, and delivery events that record its name. By name, an event
          * that records no name (a denial on the key, for example) is not found,
-         * so the id is the fuller search. A delivery recorded by an older server
-         * carries the name only, so filtering by id does not find it.
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;

@@ -2040,6 +2040,7 @@ var registry = map[EventType]TypeSpec{
 		"revision":  {Kind: KindInt, Required: true},
 		"key_count": {Kind: KindInt, Required: true},
 		"key":       {Kind: KindString},
+		"key_id":    {Kind: KindString},
 	}),
 	EventPinCreated:    hierarchyEvent(pinMutationSchema),
 	EventPinReassigned: hierarchyEvent(pinMutationSchema),

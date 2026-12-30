@@ -6080,7 +6080,7 @@ type AuditPage struct {
 	// empty for a sparse filter.
 	Exhausted bool `json:"exhausted"`
 
-	// Items The events on this page that matched the filter, in seq order.
+	// Items The events on this page that matched the filter, in the requested seq order.
 	Items []AuditEvent `json:"items"`
 
 	// NextAfterSeq The seq of the last row SCANNED. Pass it as `after_seq` to resume;
@@ -14319,8 +14319,8 @@ type QueryInstanceAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14385,8 +14385,8 @@ type ExportInstanceAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14484,8 +14484,8 @@ type QueryOrgAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14550,8 +14550,8 @@ type ExportOrgAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14669,8 +14669,8 @@ type QueryProjectAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14735,8 +14735,8 @@ type ExportProjectAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14871,8 +14871,8 @@ type QueryEnvAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14937,8 +14937,8 @@ type ExportEnvAuditParams struct {
 	// (exact): events whose object is the key, events whose payload records
 	// its id, and delivery events that record its name. By name, an event
 	// that records no name (a denial on the key, for example) is not found,
-	// so the id is the fuller search. A delivery recorded by an older server
-	// carries the name only, so filtering by id does not find it.
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream

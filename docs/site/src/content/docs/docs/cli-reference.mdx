@@ -691,8 +691,8 @@ Filters are `--from` and `--to` (RFC3339), `--actor` (principal ID),
 wildcards as the API), `--correlation-id`, `--key`, and repeatable `--outcome`.
 `--key` takes a key id or name and finds the key's own events and the deliveries
 of it. By name it misses events that record no name, such as a denial on the
-key, so the id is the fuller search; only a delivery recorded by an older server
-carries the name alone. `audit
+key, so the id is the fuller search; a delivery or a restore recorded by an
+older server carries the name alone. `audit
 query --newest-first` pages from the latest event back; `--after-seq` then
 continues with older events. An export is always in trail order. Actor names
 show the person behind a developer credential. Query
