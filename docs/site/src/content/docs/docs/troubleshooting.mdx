@@ -13,6 +13,7 @@ log entry, and binary version before changing configuration.
 | --- | --- | --- |
 | `HIKYO_DB` | Production has no valid datastore. | Set an explicit SQLite path or PostgreSQL DSN. |
 | `unsupported PostgreSQL server version` | The PostgreSQL server is older than 18. | Use PostgreSQL 18 or later; see the [PostgreSQL boundary](/docs/self-hosting/#postgresql-boundary). |
+| `must be able to run pg_control_system()` | Someone removed PostgreSQL's default right to run this function, which Hikyo uses to recognise its own database server. | Run `GRANT EXECUTE ON FUNCTION pg_control_system() TO` the Hikyo role, in the Hikyo database. |
 | root key | Source is missing, ambiguous, malformed, or too widely readable. | Configure one 64-hex key source; set file mode `0600`. |
 | release claims, upgrade bundle or installation custody | Production release evidence or persistent operator custody is missing or incompatible. | Install the verified signed executable and provision the public bundle, operator pin and independent installation state through the [upgrade runbook](/docs/upgrades/#manual-upgrade-inputs). |
 | trusted proxy CIDRs | Plaintext listener is non-loopback without a proxy boundary. | Bind loopback or name the actual proxy CIDRs. |
@@ -44,6 +45,19 @@ The Helm chart passes `--operational-listen=0.0.0.0:8081`. If boot outlasts `HIK
 setting `HIKYO_BOOT_DEADLINE=0` disables the deadline, so elapsed boot time
 never causes that restart. Otherwise inspect database reachability, TLS
 verification, credentials, locks, and schema state.
+
+`this is not the database that was admitted at the start` means that the
+PostgreSQL connection now reaches another database than the one this process
+started on: a clone, a restored copy, or a database on a new server. Check that
+the DSN and any connection pooler point at the database you intend to use, then
+restart every Hikyo process. The start checks the database in full. One that
+`hikyo restore run` filled also needs
+[new evidence](/docs/backup-and-restore/#6-prove-the-restore-and-start-the-server),
+and a copy that `pg_dump` made is refused with
+`candidate schema differs from signed target`: see
+[High availability](/docs/high-availability/).
+A failover to a promoted physical standby keeps the same identity and needs no
+restart.
 
 ## Public URL fails, local probes work
 

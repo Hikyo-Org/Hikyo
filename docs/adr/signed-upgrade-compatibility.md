@@ -222,6 +222,15 @@ Loss of coordination, observation or proof leaves maintenance enabled.
 > - A standby is still refused. Previously the write-mode transaction failed there; now the check asks `pg_is_in_recovery()`.
 > - Limit: maintenance run by a binary from before this change does not wait for transactions of a newer runtime. New transactions are still refused, but ones already open can commit after it. Route checks refuse an older binary as an upgrade target. What remains is `hikyo upgrade operator rotate` from an old binary, and a signed nightly-to-stable bridge to a release built from older code. Both need the server stopped first.
 
+> **Database binding amendment (decided by the owner, 2026-12-30, [#2072](https://github.com/Hikyo-Org/Hikyo/issues/2072); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It adds a refusal and removes none, so it does not weaken this record. An independent adversarial review ran on 2026-12-30, in a separate session, by the model that also wrote the change (`claude-opus-5-6`). [GOVERNANCE.md](../../GOVERNANCE.md#amendment-procedure) also asks to reopen the originating ticket and for a cross-model review. Neither had happened when this was written. The cross-model review has not run and is not CLEAN.
+>
+> SQLite is unchanged: its admission already binds the path and the file.
+>
+> - On PostgreSQL, boot admission also records which database it checked: the database OID and the system identifier of the server (`pg_control_system()`). Every transaction of a running server compares both, in the statement that already reads the control row. Backup preparation and recovery compare the whole control row, without these two. A `CREATE DATABASE ... TEMPLATE` clone or a restored copy repeats the installation identity, the schema and the generation, but not these two, and is refused.
+> - The binding lives in the memory of the process and is never stored. Every start checks the database it finds in full and binds to that one, so an existing installation, a `TEMPLATE` clone and a database that `pg_upgrade` moved need a restart and nothing else. A `pg_dump` copy numbers its columns differently, so the start refuses it on its schema, as it did before. After `hikyo restore run` the start also needs new evidence, as before. There is no migration.
+> - Limit: a byte copy of a whole server (`pg_basebackup`, a disk snapshot) repeats both values. A promoted standby is such a copy and must keep working. Two running copies of one server are therefore not told apart by this check. The live source proof of a rollout still tells them apart, because it takes locks that only the same running server can see.
+> - The database role must be able to run `pg_control_system()`, which PostgreSQL grants to every role by default. A start without that right is refused, and the message names the function.
+
 The structural fence is one upgrade-control row. Each process is admitted with
 an exact release identity and generation at boot. Every domain transaction,
 including reads which can acquire a write path, holds a shared row lock and
