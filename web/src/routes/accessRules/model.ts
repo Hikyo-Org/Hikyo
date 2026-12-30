@@ -570,6 +570,14 @@ export const newRule = (member: string): Rule => ({ id: '', member, perms: ['rea
 export const hasWhere = (rule: Pick<Rule, 'projects' | 'envs' | 'keys'>) =>
   (rule.projects === '*' || rule.projects.length > 0) && (rule.envs.mode === 'all' || rule.envs.items.length > 0 || (rule.envs.names?.length ?? 0) > 0) && (rule.keys.mode === 'all' || rule.keys.items.length > 0);
 
+/** Why a typed environment name cannot be sent: the server's name grammar, or undefined when it can. */
+export function envNameRefusal(name: string): string | undefined {
+  if (name !== name.trim()) return 'A name has no leading or trailing spaces.';
+  if (/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(name)) return 'A name has no control or text direction characters.';
+  if (new TextEncoder().encode(name).length > 128) return 'A name is at most 128 bytes.';
+  return undefined;
+}
+
 export const setMode = <T>(axis: Axis<T>, mode: Axis<T>['mode']): Axis<T> => (axis.mode === mode ? axis : { mode, items: [] });
 
 /** Are all of these items on the axis (left out under "All, except...", included under "Only...")? */
