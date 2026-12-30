@@ -691,10 +691,13 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 						return err
 					}
 					if !consumed {
+						// Refused outside the closure, so the failure row commits.
+						cause, refused := "second-factor-changed", sessionRefusedUnauthenticated
 						if s.totpStepConsumed(ctx, az, account.ID, factor.ID, step) {
-							return totpStepAlreadyUsed()
+							cause, refused = "second-factor-replayed", sessionRefusedCodeReplayed
 						}
-						return domain.ErrUnauthenticated
+						attempt.refused = refused
+						return s.failLogin(ctx, az, now, account.ID, true, artifact, cause)
 					}
 					attempt.result, err = s.mintSession(ctx, az, account, artifact, []string{"password", "totp"}, "", now)
 					return err

@@ -415,12 +415,19 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		if status, raw := login(admin.password, ""); status != 400 || !strings.Contains(raw, api.CLILoginCodeRequiredDetail[:40]) {
 			t.Fatalf("no code: %d %s", status, raw)
 		}
+		failures := func() int64 {
+			return queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure'")
+		}
 		clock = clock.Add(30 * time.Second)
 		code := totpCode(t, uri, clock)
 		if status, _ := login("incorrect password", withCode(code)); status != 401 {
 			t.Fatalf("wrong password with a right code = %d", status)
 		}
+		before := failures()
 		status, raw := login(admin.password, withCode(code))
+		if failures() != before {
+			t.Fatal("a sign-in carrying its code recorded a failure")
+		}
 		var minted apigen.LoginResult
 		if status != 200 || json.Unmarshal([]byte(raw), &minted) != nil || minted.SessionToken == nil {
 			t.Fatalf("right code: %d %s", status, raw)
@@ -429,8 +436,12 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		if err != nil || !slices.Equal(id.Assurance.Factors, []string{"password", "totp"}) || id.Artifact != service.ArtifactCLI {
 			t.Fatalf("assurance = %v %v: %v", id.Assurance.Factors, id.Artifact, err)
 		}
+		before = failures()
 		if status, _ := login(admin.password, withCode(code)); status != 409 {
 			t.Fatalf("replayed code = %d, want 409", status)
+		}
+		if failures() != before+1 {
+			t.Fatal("a replayed code left no failure row")
 		}
 		if status, raw := login(admin.password, withCode(code)+`,"artifact":"browser"`); status != 400 {
 			t.Fatalf("browser with a code = %d %s", status, raw)

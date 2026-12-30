@@ -59,6 +59,7 @@ const (
 	sessionRefusedOverloaded
 	sessionRefusedCLIFactorRequired
 	sessionRefusedCLIPasskeyRequired
+	sessionRefusedCodeReplayed
 )
 
 // err turns a committed refusal into the error returned to the caller. A
@@ -79,6 +80,8 @@ func (r sessionRefusal) err() error {
 		return cliLoginFactorRequired{detail: api.CLILoginCodeRequiredDetail}
 	case sessionRefusedCLIPasskeyRequired:
 		return cliLoginFactorRequired{detail: cliLoginPasskeyDetail}
+	case sessionRefusedCodeReplayed:
+		return totpStepAlreadyUsed()
 	default:
 		return fmt.Errorf("%w: unknown committed session refusal", domain.ErrInvalid)
 	}
