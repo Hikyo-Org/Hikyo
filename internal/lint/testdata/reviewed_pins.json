@@ -188,7 +188,7 @@
       }
     },
     "PruneInstanceAuditRetention": {
-      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00113, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00116, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
       "sql_hash": {
         "postgres": "d63385628f0cd57ee11d3a2127dfb33501dab1d4e78aab8c47d5025670033025",
         "sqlite": "78dd1314f726a998040fa39f4fa39e57eacd7c01f94790c6f272b40411170aad"
@@ -199,7 +199,7 @@
       }
     },
     "PruneTenantAuditRetention": {
-      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00113, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00116, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
       "sql_hash": {
         "postgres": "daa7c2b713ddcb9d8bce06b01e96a0fcb878a70d1220fa7d9be57050433df583",
         "sqlite": "f2f0bba4adc6b22c1de0c5ade3cae177f30a9fb53389ed67f65f3df4769e9c39"
