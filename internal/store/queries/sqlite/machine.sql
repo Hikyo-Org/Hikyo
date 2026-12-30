@@ -233,6 +233,29 @@ WHERE c.principal_id = sqlc.arg(principal_id)
     WHERE sa.org_id = sqlc.arg(org_id) AND sa.project_id = sqlc.arg(project_id)
       AND sa.principal_id = sqlc.arg(principal_id));
 
+-- Rows that can name a service account whose reference to its principal does not
+-- cascade. Drafts are confined to the org: row-level security needs one.
+-- hikyo:reason Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+-- hikyo:authn-resolution
+-- name: CountServiceAccountRetainedRecords :one
+SELECT COUNT(*) FROM (
+  SELECT l.id FROM dynamic_leases AS l WHERE l.principal_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT c.id FROM pending_changes AS c WHERE c.org_id = sqlc.arg(org_id) AND c.owner_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT d.id FROM definitions_plans AS d WHERE d.created_by = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT a.id FROM approval_requests AS a WHERE a.requester_principal_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT b.principal_id FROM approval_policy_bypassers AS b WHERE b.principal_id = sqlc.arg(principal_id)
+) AS retained;
+
+-- Separate from the count above: a schema before 66 has no access policies.
+-- hikyo:reason Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+-- hikyo:authn-resolution
+-- name: CountServiceAccountAccessBypasses :one
+SELECT COUNT(*) FROM access_policy_bypassers WHERE principal_id = sqlc.arg(principal_id);
+
 -- Incident enumeration of the created-by relation: the service accounts one
 -- principal created, in id order and bounded by the limit, narrowed to one org
 -- when the incident is org-bounded.

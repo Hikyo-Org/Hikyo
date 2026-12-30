@@ -3577,6 +3577,10 @@ export const createServiceAccount = <ThrowOnError extends boolean = false>(optio
  * deprovision a compromised workload would be a self-inflicted
  * incident-response delay.
  *
+ * Refused with 409, changing nothing, while a certificate, dynamic lease,
+ * draft, definition plan or approval request still names the account, or a
+ * policy lists it as a bypasser. Revoking its credentials works separately.
+ *
  */
 export const deleteServiceAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteServiceAccountData, ThrowOnError>): RequestResult<DeleteServiceAccountResponses, DeleteServiceAccountErrors, ThrowOnError> => (options.client ?? client).delete<DeleteServiceAccountResponses, DeleteServiceAccountErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

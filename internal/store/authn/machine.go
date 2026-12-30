@@ -17,6 +17,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -356,7 +357,8 @@ func (r *Resolver) ServiceAccountsIn(ctx context.Context, scope domain.Scope) ([
 // DeleteServiceAccountAggregate deprovisions one service account in a fixed
 // order inside the caller's transaction:
 //
-//  1. resolve its audit facts and lock its principal against mint/grant writers;
+//  1. resolve its audit facts and lock its principal against mint/grant writers,
+//     then refuse if a retained record still names it;
 //  2. revoke, then remove, every credential;
 //  3. remove pin generations, rules, grant origins, and grants;
 //  4. remove the service-account identity, then its principal.
@@ -395,6 +397,32 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 			return ServiceAccountDeletion{}, domain.ErrPKICertificateRetention
 		}
 
+	}
+
+	// Checked before the first write, so a refusal leaves the account as it was.
+	var retained int64
+	if r.sq != nil {
+		retained, err = r.sq.CountServiceAccountRetainedRecords(ctx, sqlitegen.CountServiceAccountRetainedRecordsParams{
+			PrincipalID: string(sa.PrincipalID), OrgID: string(in.Scope.Org),
+		})
+	} else {
+		retained, err = r.pg.CountServiceAccountRetainedRecords(rowsec.InOrg(ctx, in.Scope.Org), pggen.CountServiceAccountRetainedRecordsParams{
+			PrincipalID: string(sa.PrincipalID), OrgID: string(in.Scope.Org),
+		})
+	}
+	// Schemas before 66 have no access policies.
+	if err == nil && retained == 0 && !r.historicalRecoveryBeforeAccess {
+		if r.sq != nil {
+			retained, err = r.sq.CountServiceAccountAccessBypasses(ctx, string(sa.PrincipalID))
+		} else {
+			retained, err = r.pg.CountServiceAccountAccessBypasses(ctx, string(sa.PrincipalID))
+		}
+	}
+	if err != nil {
+		return ServiceAccountDeletion{}, err
+	}
+	if retained != 0 {
+		return ServiceAccountDeletion{}, domain.ErrServiceAccountRetention
 	}
 
 	result := ServiceAccountDeletion{Account: sa}
@@ -469,12 +497,19 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 		})
 		if err == nil {
 			result.PrincipalsDeleted, err = r.pg.DeletePrincipal(ctx, string(sa.PrincipalID))
-			// Keep the FK as a backstop for a concurrent historical-reference
-			// writer. Only this named PKI constraint has the retention meaning;
-			// unrelated integrity failures must retain their original error.
+			// Keep the FKs as a backstop for a concurrent writer. Only these named
+			// constraints have the retention meaning; unrelated integrity failures
+			// must retain their original error.
 			var fk *pgconn.PgError
-			if errors.As(err, &fk) && fk.Code == "23503" && fk.TableName == "pki_certificates" && fk.ConstraintName == "pki_certificates_principal_id_fkey" {
-				err = domain.ErrPKICertificateRetention
+			if errors.As(err, &fk) && fk.Code == "23503" {
+				switch fk.ConstraintName {
+				case "pki_certificates_principal_id_fkey":
+					err = domain.ErrPKICertificateRetention
+				case "dynamic_leases_principal_id_fkey", "pending_changes_owner_id_fkey",
+					"definitions_plans_created_by_fkey", "approval_requests_requester_principal_id_fkey",
+					"approval_policy_bypassers_principal_id_fkey", "access_policy_bypassers_principal_id_fkey":
+					err = domain.ErrServiceAccountRetention
+				}
 			}
 		}
 	}

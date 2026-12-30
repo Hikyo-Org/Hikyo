@@ -818,9 +818,23 @@
   },
   {
     "engine": "postgres",
+    "name": "CountServiceAccountAccessBypasses",
+    "annotation": "authn-resolution",
+    "hash": "00f607c7b8c273de44897609d0cbb80faaa34c4dc6a6cabf50556f050a180cca",
+    "reason": "Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
+  },
+  {
+    "engine": "postgres",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountServiceAccountRetainedRecords",
+    "annotation": "authn-resolution",
+    "hash": "d6f12739e9fa37029f7f217fa47af527531573f5f3a5fe483e2661ed23b74c21",
+    "reason": "Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
   },
   {
     "engine": "postgres",
@@ -5122,9 +5136,23 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountServiceAccountAccessBypasses",
+    "annotation": "authn-resolution",
+    "hash": "00f607c7b8c273de44897609d0cbb80faaa34c4dc6a6cabf50556f050a180cca",
+    "reason": "Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountServiceAccountRetainedRecords",
+    "annotation": "authn-resolution",
+    "hash": "d6f12739e9fa37029f7f217fa47af527531573f5f3a5fe483e2661ed23b74c21",
+    "reason": "Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
   },
   {
     "engine": "sqlite",

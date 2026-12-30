@@ -87202,6 +87202,20 @@ func (response DeleteServiceAccount404JSONResponse) VisitDeleteServiceAccountRes
 	return err
 }
 
+type DeleteServiceAccount409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteServiceAccount409JSONResponse) VisitDeleteServiceAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteServiceAccount429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response DeleteServiceAccount429JSONResponse) VisitDeleteServiceAccountResponse(w http.ResponseWriter) error {

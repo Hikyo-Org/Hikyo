@@ -8376,6 +8376,10 @@ paths:
         Plain `manage-identities`, no disclosure gate — requiring `reveal` to
         deprovision a compromised workload would be a self-inflicted
         incident-response delay.
+
+        Refused with 409, changing nothing, while a certificate, dynamic lease,
+        draft, definition plan or approval request still names the account, or a
+        policy lists it as a bypasser. Revoking its credentials works separately.
       x-hikyo-class: tenant
       x-hikyo-operation: identity.service-account-delete
       x-hikyo-formula: [manage-identities@project]
@@ -8392,6 +8396,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
