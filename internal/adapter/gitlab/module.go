@@ -49,17 +49,17 @@ func validateDestination(d adapter.Destination) error {
 	switch d.Kind {
 	case adapter.Repository:
 		if d.Owner == "" || d.Name == "" {
-			return errors.New("gitlab: project destination requires namespace and project path")
+			return adapter.InputError("gitlab: project destination requires namespace and project path")
 		}
 	case adapter.Organization:
 		if d.Owner == "" || d.Name != "" {
-			return errors.New("gitlab: group destination requires only the group full path")
+			return adapter.InputError("gitlab: group destination requires only the group full path")
 		}
 	default:
-		return errors.New("gitlab: destination must be a project (repository) or group (organization)")
+		return adapter.InputError("gitlab: destination must be a project (repository) or group (organization)")
 	}
 	if d.Environment != "" || d.Visibility != "" || len(d.SelectedRepositoryIDs) != 0 || d.RepositoryID != 0 {
-		return errors.New("gitlab: destination does not take GitHub routing fields")
+		return adapter.InputError("gitlab: destination does not take GitHub routing fields")
 	}
 	return ValidateScope(d.Scope)
 }
@@ -67,7 +67,7 @@ func validateDestination(d adapter.Destination) error {
 // ValidateScope checks a GitLab environment_scope value.
 func ValidateScope(scope string) error {
 	if scope == "" || len(scope) > 255 || strings.ContainsAny(scope, "\r\n\x00") || strings.TrimSpace(scope) != scope {
-		return errors.New("gitlab: environment scope must be 1-255 characters without surrounding whitespace (use * for every environment)")
+		return adapter.InputError("gitlab: environment scope must be 1-255 characters without surrounding whitespace (use * for every environment)")
 	}
 	return nil
 }

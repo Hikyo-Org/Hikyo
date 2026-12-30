@@ -44,8 +44,14 @@ hikyo scim user list <binding-id> --org <org-id>
 hikyo scim group list <binding-id> --org <org-id>
 ```
 
-Use the server-minted SCIM group ID from this view when defining a mapping. Do
-not substitute a display name.
+A mapping names a group by the identity provider's own group ID (the `IDP ID`
+column, SCIM `externalId`) or by the server-minted SCIM group ID. A display name
+is not accepted. A provider that sends no `externalId` for groups needs the SCIM
+group ID.
+
+A new account is shown under the user's `displayName`, or `userName` when the
+provider sends no display name. A later rename at the provider updates the SCIM
+resource, not the account name.
 
 ## 4. Map a group to a role
 
@@ -54,7 +60,7 @@ Project scope is explicit:
 ```bash
 hikyo scim mapping add <binding-id> \
   --org <org-id> \
-  --group <scim-group-id> \
+  --group <idp-group-id> \
   --template <role-template> \
   --project <project-id> \
   --env <environment-id>
@@ -65,6 +71,34 @@ that widest scope. `--org-scope` and project or environment flags conflict.
 
 Adding or updating a mapping applies its grants and reports affected members.
 Removing a row releases grants created from that mapping in the same transaction.
+
+## What deactivating a user does
+
+`active: false` and DELETE act on this organisation only:
+
+- Grants that this binding created are released at once. Two are kept: a grant
+  that another active SCIM user of the same account in this binding still
+  justifies, and the organisation's last `manage-members` grant, which the
+  binding flags instead.
+- The person's developer credentials for this organisation are revoked and stay
+  revoked after reactivation. If another active SCIM user in the same binding
+  belongs to the same account, only credentials that no longer have access are
+  revoked. An active user in a second binding does not count.
+- Grants made by hand **stay**, and the binding flags them. The person can still
+  sign in, use those grants and create new developer credentials.
+- SCIM does not end sign-in sessions, and it does not touch access in other
+  organisations.
+
+A user that the provider creates as already inactive, for an account that
+exists, is treated the same way.
+
+To end the remaining access, remove the member:
+`hikyo access member remove --principal <id> --org <org-id>`. That also ends
+their sessions. It is refused while a SCIM binding or the last-manager rule
+holds one of their grants: first deactivate every SCIM user of that account, in
+every binding, or give another person `manage-members`.
+
+Reactivation recreates grants from the current group memberships and mappings.
 
 ## Identity providers without hybrid TLS
 

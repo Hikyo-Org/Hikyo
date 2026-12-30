@@ -129,7 +129,7 @@ var caches = map[string]Cache{
 		// Every read reauthenticates the bundle and native archive against the
 		// running build and the database's durable trust floor; descriptor
 		// paths and hashes never independently authorize executable bytes.
-		KeyConstructor: "internal/app.cachedUnattendedImage: installation StateDirectory/unattended/image.json; exact embedded release claim",
+		KeyConstructor: "internal/app.cachedUnattendedImage: installation StateDirectory/unattended/image.json, or the target of its unfinished operation.json; exact embedded release claim",
 		ProofGatedAt:   "not tenant proof-gated: public signed release assets; RunUnattendedUpgrade holds installation exclusion, VerifyCachedRelease reauthenticates archives, and the database gate controls migration/admission",
 	},
 	"crypto.dek-lru": {

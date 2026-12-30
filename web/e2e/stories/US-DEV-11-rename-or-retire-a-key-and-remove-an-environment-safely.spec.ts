@@ -14,7 +14,7 @@ let seed: StorySeed;
 let home: CliHome;
 let developer: Developer;
 let target: Project;
-// Each known-gap criterion's setup runs in beforeAll, so it reaches its assertion alone.
+// Each CLI criterion's setup runs in beforeAll, so it reaches its assertion alone.
 let exported: CliResult;
 let renamed: CliResult;
 let envDeleted: CliResult;
@@ -93,14 +93,16 @@ criterion('US-DEV-11/AC7', async ({ page }) => {
 });
 
 criterion('US-DEV-11/AC1', async () => {
-  expect(said(exported), 'known gap #1805: deprecation is shown where values are delivered').toMatch(/deprecat/i);
+  expect(said(exported), 'deprecation is shown where values are delivered').toMatch(/deprecat/i);
 });
 
 criterion('US-DEV-11/AC2', async () => {
-  expect(said(renamed), 'known gap #1805: rename names the consumers and adapter targets that read the old name').toMatch(/consumer|adapter|referenc/i);
+  // Named targets are covered by the CLI test TestKeyRenameListsTargets.
+  expect(renamed.code, said(renamed)).toBe(0);
+  expect(said(renamed), 'rename says which adapter and operator targets read the old name; this story has none').toMatch(/no adapter target holding this key/i);
 });
 
 criterion('US-DEV-11/AC5', async () => {
   // Refused without a typed confirmation, and the refusal says what would be lost.
-  expect(envDeleted.code === 0 ? 'deleted with no confirmation' : said(envDeleted), 'known gap #1805').toMatch(/confirm[\s\S]*(values|history)|(values|history)[\s\S]*confirm/i);
+  expect(envDeleted.code === 0 ? 'deleted with no confirmation' : said(envDeleted), 'the refusal names what would be lost').toMatch(/confirm[\s\S]*(values|history)|(values|history)[\s\S]*confirm/i);
 });

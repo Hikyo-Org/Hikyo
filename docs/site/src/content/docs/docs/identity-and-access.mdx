@@ -439,6 +439,10 @@ holds the 200 most recently finished, and the web app and CLI say when older
 ones are left out. The audit trail keeps their events for as long as audit
 retention does.
 
+Emergency access goes ahead of waiting requests. If many people file at once,
+an ordinary request that waits too long is refused with "too many requests";
+try again.
+
 A named bypasser can take the policy's capabilities without a quorum:
 
 ```bash

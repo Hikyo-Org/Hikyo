@@ -58,6 +58,8 @@ type Installer struct {
 	executablePath func() (string, error)
 	config         Config
 	stageNightlies bool
+	// retainedBundles are bundles that a start may still need. See RetainBundle.
+	retainedBundles []string
 	// Each upgrade run builds its own Installer. Within that run, trust
 	// metadata is fetched once from the rate-limited raw host and reverified
 	// on every use.
@@ -80,6 +82,14 @@ func NewInstaller(config Config) (*Installer, error) {
 
 func newInstaller(client *http.Client, executablePath func() (string, error)) *Installer {
 	return &Installer{client: client, executablePath: executablePath, stageNightlies: StagesNightlies()}
+}
+
+// RetainBundle keeps a bundle while bundles for another release are assembled:
+// the one of the release that still runs the installation, which starts from it
+// again when the other one refuses to upgrade, and the one that an unfinished
+// upgrade resumes from.
+func (i *Installer) RetainBundle(directory string) {
+	i.retainedBundles = append(i.retainedBundles, filepath.Base(directory))
 }
 
 // Apply replaces the resolved current executable with the selected release.

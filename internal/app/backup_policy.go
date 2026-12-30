@@ -98,9 +98,9 @@ func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Confi
 
 // requireUnattendedCustodyMatchesPolicy is the check the container coordinator
 // runs before it writes anything for an export run: no journal, scratch or
-// fence. A refusal therefore leaves the source as it was. The previous image
-// still cannot start when this one downloaded its own release, because that is
-// recorded first (#2245). It reads the source's stored managed configuration
+// fence. A refusal therefore leaves the source as it was, and the previous image
+// starts again (see installedUnattendedImage). It also asks for an Apply that the
+// export would miss. It reads the source's stored managed configuration
 // read-only and resolves it the way the server does; the gate repeats the
 // comparison under its own check before it fences.
 func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
@@ -113,6 +113,9 @@ func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Conf
 			return err // before the source, a journal or a backup is written
 		}
 		return requireCustodyMatchesBackupPolicy(effective.BackupRecipients, custodyRecipient)
+	}
+	if err := upgradegate.CheckSourceApplied(ctx, database); err != nil {
+		return err
 	}
 	checked, err := upgradegate.CheckSourceConfiguration(ctx, database, root, check)
 	if err != nil {

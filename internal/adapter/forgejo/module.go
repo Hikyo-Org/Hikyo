@@ -25,6 +25,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	if m.API == nil {
 		return adapter.Connection{}, errors.New("forgejo: API is not configured")
 	}
+	if _, err := destinationPath(req.Destination); err != nil {
+		return adapter.Connection{}, err
+	}
 	if req.Gate == nil {
 		return adapter.Connection{}, adapter.ErrUnauthorized
 	}

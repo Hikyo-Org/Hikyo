@@ -690,7 +690,7 @@ func scenarioValueClone(t *testing.T, db *store.DB) {
 	if !errors.Is(err, domain.ErrInvalid) {
 		t.Fatalf("declaring a `mode: all` required secret no environment can satisfy was accepted: %v", err)
 	}
-	if !strings.Contains(err.Error(), "NEVER_SET_TOKEN") || !strings.Contains(err.Error(), string(source.Env)) {
+	if !strings.Contains(err.Error(), "NEVER_SET_TOKEN") || !strings.Contains(err.Error(), "environment source and") {
 		t.Fatalf("the veto names neither the key nor the environment: %v", err)
 	}
 	// The veto exposes both as a caller-safe detail, which is what carries them

@@ -590,8 +590,8 @@ func TestPKILifecycle(t *testing.T) {
 		if err := svc.DeleteProfile(ctx, op, "workload"); err != nil {
 			t.Fatalf("delete profile: %v", err)
 		}
-		if list, err := svc.ListCertificates(ctx, human, env); err != nil || len(list) == 0 {
-			t.Fatalf("list certificates: %v %d", err, len(list))
+		if list, err := svc.ListCertificates(ctx, human, env, "", 500); err != nil || len(list.Items) == 0 {
+			t.Fatalf("list certificates: %v %d", err, len(list.Items))
 		}
 	})
 }

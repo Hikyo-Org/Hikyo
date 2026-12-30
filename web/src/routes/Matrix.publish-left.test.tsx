@@ -7,6 +7,7 @@ import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { Matrix } from './Matrix.tsx';
 import { matrixProjectFixture } from '../testkit/matrixProject.ts';
 import { clearNotification, ToastViewport } from '../app/notifications.tsx';
+import { ApiError } from '../api/client.ts';
 import type { MatrixEnvironmentRow, ScanFinding } from '../api/matrix.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -72,10 +73,17 @@ const withDrafts = vi.hoisted(() => <P extends {
   return project;
 });
 
+/** What the policy read returns and how a publish batch is answered. */
+const publishing = vi.hoisted(() => ({
+  policies: [{ enabled: true, environment_id: 'env_b' }],
+  // By default the first batch is never answered: the second is still to be sent.
+  send: (_input: { readonly environmentIds: readonly string[] }): Promise<unknown> => new Promise(() => undefined),
+}));
+
 // The second environment takes approval, so it publishes in a batch of its own.
 vi.mock('../api/approvals.ts', async (importActual) => {
   const actual = await importActual<typeof import('../api/approvals.ts')>();
-  return { ...actual, useApprovalPolicies: () => ({ data: { items: [{ enabled: true, environment_id: 'env_b' }] }, isError: false }) };
+  return { ...actual, useApprovalPolicies: () => ({ data: { items: publishing.policies }, isError: false }) };
 });
 
 vi.mock('./MatrixPublishSheet.tsx', () => ({
@@ -163,8 +171,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
     useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: saving.on }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({
-      // The first batch is never answered: the second is still to be sent.
-      mutateAsync: () => new Promise(() => undefined),
+      mutateAsync: (input: { readonly environmentIds: readonly string[] }) => publishing.send(input),
       mutate: vi.fn(),
       isPending: false,
       isError: false,
@@ -221,5 +228,41 @@ it.each([
   await press('Publish both');
   await press('Other project');
   for (const fact of says) expect(document.querySelector('.toast')?.textContent).toContain(fact);
+  await view.unmount();
+});
+
+it('splits a publish refused for a covered environment, until that one publishes directly', async () => {
+  saving.on = false;
+  const sent: (readonly string[])[] = [];
+  const revision = (ids: readonly string[]) => ({ environments: ids.map((id) => ({ environment_id: id, revision: 2n })) });
+  let answer = (ids: readonly string[]): Promise<unknown> =>
+    Promise.reject(new ApiError(400, 'bad request', `environment ${ids[1] ?? ''} is covered by an approval policy and must be published on its own`));
+  publishing.policies = [];
+  publishing.send = ({ environmentIds }) => {
+    sent.push(environmentIds);
+    return answer(environmentIds);
+  };
+  const view = await renderForm(
+    <MemoryRouter initialEntries={['/orgs/org_a/projects/project_a/matrix']}>
+      <Routes>
+        <Route path="/orgs/:org/projects/:project/matrix" element={<Matrix />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const press = async (name: string) => {
+    const button = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim().endsWith(name) === true);
+    if (button === undefined) throw new Error(`button ${name} is missing`);
+    await act(async () => button.click());
+    await settleTask();
+  };
+  await press('Publish drafts');
+  await press('Publish both');
+  // The first environment files a request, so its draft stays; the second publishes.
+  answer = (ids) => Promise.resolve(ids[0] === 'env_a' ? { environment_id: 'env_a' } : revision(ids));
+  await press('Publish both');
+  answer = () => new Promise(() => undefined);
+  await press('Publish drafts');
+  await press('Publish both');
+  expect(sent).toEqual([['env_a', 'env_b'], ['env_a'], ['env_b'], ['env_a', 'env_b']]);
   await view.unmount();
 });
