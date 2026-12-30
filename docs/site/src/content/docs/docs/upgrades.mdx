@@ -7,6 +7,26 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Helm chart operator default upgrade notes
+
+**Operator action if you run the Kubernetes operator from the chart, before you
+upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
+defaults to `false`. A release
+that relied on the old default loses the operator Deployment, its service
+account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
+syncing. Their Secrets stay, but deleting a `HikyoSecret` waits on its finalizer
+until an operator runs again. Add this to your values:
+
+```yaml
+operator:
+  enabled: true
+```
+
+`helm upgrade --reuse-values` keeps your earlier `true`;
+`--reset-then-reuse-values` takes the new default and removes the operator
+unless your values set `true`. See
+[what the operator may do](/docs/kubernetes-operator/#what-the-operator-may-do).
+
 ## PostgreSQL row-level security upgrade notes
 
 These apply only to PostgreSQL. The upgrade adds row-level security to

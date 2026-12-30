@@ -39,6 +39,16 @@ func TestMCPRouteIsExactAndFeatureGated(t *testing.T) {
 	if rec.Code != http.StatusNotFound || rec.Body.String() == "SPA" {
 		t.Fatalf("disabled /mcp = %d %q", rec.Code, rec.Body.String())
 	}
+	// A switched-off endpoint answers a client like any unknown path, token or not.
+	for _, path := range []string{"/mcp", "/mcp/codex"} {
+		rec = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, path, nil)
+		req.Header.Set("Authorization", "Bearer any")
+		disabled.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("disabled %s = %d", path, rec.Code)
+		}
+	}
 }
 
 func TestWorkspaceCORSNeverDecoratesMCP(t *testing.T) {

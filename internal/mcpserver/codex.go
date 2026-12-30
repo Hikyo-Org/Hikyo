@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -164,7 +165,9 @@ func (h *handler) serveCodexLifecycle(w http.ResponseWriter, r *http.Request, en
 			writeRPCError(w, http.StatusBadRequest, envelope.ID, -32602, "initialize requires protocolVersion, clientInfo and capabilities", nil)
 			return
 		}
-		if version != CodexProtocolVersion {
+		// MCP negotiation: a newer client is answered with the version served
+		// here and decides itself whether to continue. Older ones are refused.
+		if _, err := time.Parse(time.DateOnly, version); err != nil || version < CodexProtocolVersion {
 			codexVersionError(w, envelope.ID)
 			return
 		}
