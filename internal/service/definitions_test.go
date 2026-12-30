@@ -125,3 +125,14 @@ func TestDefinitionsRevisionPinsSeparateTopologyFromValueDrift(t *testing.T) {
 		t.Fatalf("first stable changed revision = %q, %v; want env_a, true", id, changed)
 	}
 }
+
+func TestPlanRefusesUnreviewedNewKeys(t *testing.T) {
+	reviewed := definitions.Key{Name: "DONE", Description: "the database password"}
+	if err := refuseUnreviewedKeys([]definitions.Key{reviewed}); err != nil {
+		t.Fatalf("reviewed key refused: %v", err)
+	}
+	err := refuseUnreviewedKeys([]definitions.Key{reviewed, {Name: "NEW_ONE", Description: definitions.UnreviewedMarker + " later"}})
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(safeDetail(t, err), "NEW_ONE") || strings.Contains(safeDetail(t, err), "DONE") {
+		t.Fatalf("err = %v", err)
+	}
+}

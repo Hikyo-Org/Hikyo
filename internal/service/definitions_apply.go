@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -115,6 +116,9 @@ func (s *Definitions) Plan(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			return err
 		}
+		if err := refuseUnreviewedKeys(res.KeyCreates); err != nil {
+			return err
+		}
 		keyLimit, err := projectKeyLimit(ctx, r.Projects(), p, s.DefaultKeysPerProject, s.MaxKeysPerProject)
 		if err != nil {
 			return err
@@ -146,6 +150,29 @@ func (s *Definitions) Plan(ctx context.Context, actor Actor, scope domain.Scope,
 		return err
 	})
 	return view, err
+}
+
+// refuseUnreviewedKeys refuses new keys that still carry the scaffold's marker,
+// so a classification nobody looked at cannot be applied. Only creations are
+// checked: a project that stored the marker earlier keeps planning.
+func refuseUnreviewedKeys(creates []definitions.Key) error {
+	var names []string
+	for _, key := range creates {
+		if strings.Contains(key.Description, definitions.UnreviewedMarker) {
+			names = append(names, key.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	const listed = 20
+	more := ""
+	if len(names) > listed {
+		more = fmt.Sprintf(" and %d more", len(names)-listed)
+		names = names[:listed]
+	}
+	return definitionInvalid("new keys are not reviewed: %s%s. Set each classification, remove %q from the description, then plan again",
+		strings.Join(names, ", "), more, definitions.UnreviewedMarker)
 }
 
 func validateFinalDefinitions(cur definitions.CurrentState, res definitions.Resolution, keyLimit int) error {
