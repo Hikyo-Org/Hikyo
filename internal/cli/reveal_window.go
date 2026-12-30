@@ -60,8 +60,8 @@ func forbidden(err error) bool {
 // that may have to precede it: the purpose and the keys per environment.
 type disclosure struct {
 	// purpose is a non-adapter service.ReauthPurpose on the wire, or one of the
-	// CLI-only purposes "" (a machine rule change) and "grant" (a machine reveal
-	// grant), which never reach a browser handoff.
+	// CLI-only purposes "" (a machine rule change) and "grant" (a grant that
+	// widens a machine), which never reach a browser handoff.
 	purpose string
 	// keys resolves the enumerated unit for one environment: the ids of the
 	// secret keys the act will open there. It is consulted only when a
@@ -315,7 +315,7 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 				env, why, remedy, or(", or "))
 		}
 		if d.purpose == "grant" {
-			// A machine reveal grant (`access grant`) has no CLI handoff: its
+			// A grant that widens a machine (`access grant`) has no CLI handoff: its
 			// ceremony runs in the browser.
 			if chosen {
 				return failf(ExitAuth, "a grant that widens a machine in %s has no CLI browser handoff, and %s, "+

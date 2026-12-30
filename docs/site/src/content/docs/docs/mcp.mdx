@@ -181,6 +181,9 @@ hikyo access grant add \
   --env <environment-id>
 ```
 
+Granting a machine `read` needs a [reauthentication](/docs/machine-identities/#create-and-grant):
+where the window is 0, grant in the browser.
+
 ```bash
 hikyo sa create --org <org-id> --project <project-id> \
   --name mcp-read-prod --kind automation

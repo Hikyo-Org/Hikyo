@@ -470,6 +470,10 @@ roots. Check existing bundles for private keys or other blocks before upgrading.
 Create a workload service account in Hikyo, grant its required scope, then mint
 the bearer credential with the shipped CLI verb:
 
+Granting a machine `read` needs a
+[reauthentication](/docs/machine-identities/#create-and-grant): where the window
+is 0, grant in the browser.
+
 ```bash
 hikyo sa create --name payments-api --kind workload
 hikyo access grant add \

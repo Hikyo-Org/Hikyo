@@ -35,6 +35,9 @@ plus `report-delivery-status` so it can report what it applied. Then bind it. Th
 `config`; secret keys additionally require the project machine-reveal opt-in
 and an environment `reveal` grant:
 
+Granting a machine `read` needs a [reauthentication](/docs/machine-identities/#create-and-grant):
+where the window is 0, grant in the browser.
+
 ```sh
 hikyo sa create --name web-host-files --kind workload
 hikyo access grant add --principal <mch_...> --capability read --env prod
