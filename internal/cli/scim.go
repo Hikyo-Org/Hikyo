@@ -295,7 +295,7 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 			"hikyo scim mapping %s: name the scope this row grants at — --project (and optionally --env), or --org-scope for the whole organisation", sub)
 	}
 
-	if !strings.HasPrefix(group, "scg_") {
+	if !isImmutableID("scg_", group) {
 		var groups apigen.ScimDirectoryGroupList
 		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(binding)+"/directory/groups", nil, &groups); err != nil {
 			return err

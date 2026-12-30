@@ -47,6 +47,19 @@ func TestAccessFilingGates(t *testing.T) {
 			}
 		}
 
+		// An ordinary filing that already waits behind one emergency still
+		// lets a second one pass.
+		firstEmergency, err := gates.queueEmergency(ctx, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file("ordinary", func() (func(), error) { return gates.queue(ctx, env) })
+		file("emergency", func() (func(), error) { return gates.queueEmergency(ctx, env) })
+		firstEmergency()
+		if first, second := <-order, <-order; first != "emergency" || second != "ordinary" {
+			t.Fatalf("after the first emergency = %s, %s, want emergency, ordinary", first, second)
+		}
+
 		stuck, err := gates.queue(ctx, env)
 		if err != nil {
 			t.Fatal(err)

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
@@ -31,6 +32,8 @@ func accessFilingLock(env domain.EnvID) string { return "hikyo:access-filing:" +
 type accessFilingGate struct {
 	turn, slot chan struct{}
 	users      int
+	// urgent counts emergency filings waiting for slot.
+	urgent atomic.Int32
 }
 
 // accessFilingGates holds one gate per environment with a filing in flight. A
@@ -70,13 +73,20 @@ func (g *accessFilingGates) queue(ctx context.Context, env domain.EnvID) (func()
 	var err error
 	select {
 	case gate.turn <- struct{}{}:
-		select {
-		case gate.slot <- struct{}{}:
-			return func() { <-gate.slot; <-gate.turn; leave() }, nil
-		case <-timeout.C:
-			err = admission.ErrOverloaded
-		case <-ctx.Done():
-			err = ctx.Err()
+		for err == nil {
+			select {
+			case gate.slot <- struct{}{}:
+				if gate.urgent.Load() == 0 {
+					return func() { <-gate.slot; <-gate.turn; leave() }, nil
+				}
+				// This one was already waiting when the emergency arrived;
+				// the receive hands the slot to it.
+				<-gate.slot
+			case <-timeout.C:
+				err = admission.ErrOverloaded
+			case <-ctx.Done():
+				err = ctx.Err()
+			}
 		}
 		<-gate.turn
 	case <-timeout.C:
@@ -94,6 +104,8 @@ func (g *accessFilingGates) queueEmergency(ctx context.Context, env domain.EnvID
 	gate, leave := g.enter(env)
 	timeout := time.NewTimer(accessEmergencyWait)
 	defer timeout.Stop()
+	gate.urgent.Add(1)
+	defer gate.urgent.Add(-1)
 	select {
 	case gate.slot <- struct{}{}:
 		return func() { <-gate.slot; leave() }, nil

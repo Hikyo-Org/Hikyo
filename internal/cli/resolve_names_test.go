@@ -172,7 +172,7 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch listKey(r) {
 	case "/api/v1/orgs/" + nameOrgID + "/scim-bindings/bnd_1/directory/groups":
-		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"scg_from_idp","external_id":"g","display_name":"G","member_count":0,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}`)
+		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"scg_from_idp","external_id":"scg_finance","display_name":"G","member_count":0,"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}]}`)
 	case "/api/v1/me/orgs":
 		s.lists["orgs"]++
 		_, _ = io.WriteString(w, `{"count":1,"items":[{"id":"`+nameOrgID+`","name":"acme"}]}`)
@@ -399,7 +399,7 @@ func TestSCIMMappingAddResolvesIdentityProviderGroupID(t *testing.T) {
 	server := newNameServer(t)
 	ios, _, stderr := definitionsTestIO(t, server)
 	writePin(t, ios.Workdir, `{"org":"`+nameOrgID+`"}`)
-	if code := cli.Run(t.Context(), ios, []string{"scim", "mapping", "add", "bnd_1", "--group", "g",
+	if code := cli.Run(t.Context(), ios, []string{"scim", "mapping", "add", "bnd_1", "--group", "scg_finance",
 		"--template", "viewer", "--org-scope", "--instance", "local"}); code != 0 {
 		t.Fatalf("exit=%d: %s", code, stderr)
 	}
