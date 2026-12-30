@@ -24,6 +24,8 @@ import (
 // TestSCIMOperationsCarryTheirFormula pins the two formulas the ADR fixes, in
 // both directions: every WIRE operation is `scim-provision` at org scope and
 // every ADMINISTRATION operation is `manage-members` at org scope EXACTLY.
+// Creating a binding alone also takes `instance-config`: it names an
+// instance-wide provider (ADR amendment 2026-12-23).
 //
 // The org-scope-exactly half is the one worth a test of its own. A mapping row
 // causes grants its author need not hold, and unheld-capability granting is an
@@ -44,6 +46,13 @@ func TestSCIMOperationsCarryTheirFormula(t *testing.T) {
 		name := string(op)
 		if !strings.HasPrefix(name, "scim-") {
 			continue
+		}
+		if op == authz.OpSCIMBindingCreate {
+			if want := (authz.Atom{Cap: domain.CapInstanceConfig, At: domain.LevelNone}); len(formula) != 2 || formula[0] != want {
+				t.Errorf("%s: formula = %v, want %v before the administration atom", name, formula, want)
+				continue
+			}
+			formula = formula[1:]
 		}
 		if len(formula) != 1 {
 			t.Errorf("%s: a SCIM operation must carry exactly one atom, got %v", name, formula)

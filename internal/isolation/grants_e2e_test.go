@@ -735,7 +735,7 @@ func runGrantLifecycle(t *testing.T, db *store.DB) {
 	// Member invitation (#568): member.invited on the org trail and the
 	// authority mint with issuer `invitation` on the instance trail.
 	if _, err := g.InviteMember(ctx, service.LocalPrincipal(orgAdmin), service.InviteSpec{
-		Scope: orgAScope, Username: "audited-invitee", Template: domain.TemplateViewer, Delivery: "response",
+		Scope: orgAScope, DisplayName: "audited-invitee", Template: domain.TemplateViewer, Delivery: "response",
 	}); err != nil {
 		t.Fatalf("member.invited: %v", err)
 	}

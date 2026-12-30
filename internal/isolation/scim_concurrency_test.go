@@ -50,7 +50,7 @@ func runSCIMBindingUniquenessRace(t *testing.T, db *store.DB) {
 		go func(i int) {
 			defer done.Done()
 			<-start
-			_, errs[i] = s.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), orgA, in)
+			_, errs[i] = s.CreateBinding(t.Context(), service.LocalPrincipal(root), orgA, in)
 		}(i)
 	}
 	close(start)

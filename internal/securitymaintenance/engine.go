@@ -215,6 +215,35 @@ func (s *Status) noteUndone(restoreErr error) {
 	s.noteFailure(s.Operation.Target.Identity, s.LastAttempt, stopped, cause)
 }
 
+// causeMarker opens every RetryCause that was redacted before it was cut. It is
+// a control character (record separator), which no error message of an earlier
+// version starts with. A field of its own would stop an earlier binary, as after
+// a native rollback, from reading the state.
+const causeMarker = "\x1e"
+
+// publishableCause is the recorded cause. One without the marker is never
+// copied: an earlier version cut it first, which can leave half a credential
+// that the status redaction no longer matches.
+func (s Status) publishableCause() string {
+	cause, marked := strings.CutPrefix(s.RetryCause, causeMarker)
+	switch {
+	case marked:
+		return "last failure: " + cause
+	case cause != "":
+		return "the last attempt failed; the coordinator log of that run has the details"
+	}
+	return ""
+}
+
+// bounded cuts failure text for the status. Text that must be cut is redacted
+// first: a credential split by the cut no longer matches when it is published.
+func bounded(text string, max int) string {
+	if len(text) > max {
+		return securitystatus.Detail(text, max)
+	}
+	return strings.ToValidUTF8(text, "")
+}
+
 func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, disruptive bool, cause error) {
 	if s.RetryTarget == nil || *s.RetryTarget != target {
 		s.clearRetry()
@@ -224,7 +253,7 @@ func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, dis
 		s.RetryDisruptive++
 	}
 	if cause != nil {
-		s.RetryCause = strings.ToValidUTF8(cause.Error()[:min(len(cause.Error()), maxDetailBytes/2)], "")
+		s.RetryCause = causeMarker + bounded(cause.Error(), maxDetailBytes/2)
 	}
 	delay := retryCap
 	if s.RetryAttempts < 8 && retryBase<<s.RetryAttempts < retryCap {
@@ -296,7 +325,8 @@ func (e *Engine) Enroll(ctx context.Context) (Status, error) {
 		state.Enrollment = &Enrollment{Instance: observed.Instance, Incarnation: observed.Incarnation, RestoreEpoch: observed.RestoreEpoch, ConsentedAt: e.now()}
 		policy := e.Policy
 		state.Policy = &policy
-		state.Running, state.Phase, state.Reason = &observed, "enrolled", ""
+		// A stored detail from an earlier version may have been cut before redaction.
+		state.Running, state.Phase, state.Reason, state.Detail = &observed, "enrolled", "", ""
 		result = state
 		return e.Store.Save(state)
 	})
@@ -404,7 +434,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 				} else if state.Detail != "" {
 					detail = state.Detail
 				}
-				state.Detail = strings.ToValidUTF8(detail[:min(len(detail), maxDetailBytes)], "")
+				state.Detail = bounded(detail, maxDetailBytes)
 			}
 			return errors.Join(cause, e.Store.Save(state))
 		}
@@ -594,15 +624,26 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			// No window, urgency or backoff reopens this: the same target has already
 			// interrupted the service repeatedly, so only a person or a new target may.
 			state.Action = reconcileAction(string(target.Identity.ManifestSHA256))
-			detail := fmt.Sprintf("automatic attempts at %s stopped after %d failures that reached the running service; last failure: %s", target.Identity.Version, state.RetryDisruptive, state.RetryCause)
-			state.Detail = strings.ToValidUTF8(detail[:min(len(detail), maxDetailBytes)], "")
+			detail := fmt.Sprintf("automatic attempts at %s stopped after %d failures that reached the running service", target.Identity.Version, state.RetryDisruptive)
+			if cause := state.publishableCause(); cause != "" {
+				detail += "; " + cause
+			}
+			state.Detail = bounded(detail, maxDetailBytes)
 			return saveFailure("blocked", "retry_exhausted", nil)
 		}
 		state.Phase, state.Reason = "applicable", ""
+		// A check attempts nothing, so it keeps saying why the last attempt failed.
+		if !apply && state.Detail == "" {
+			state.Detail = state.publishableCause()
+		}
 		if err := e.Store.Save(state); err != nil || !apply {
 			return err
 		}
 		if state.RetryTarget != nil && state.LastAttempt.Before(state.RetryAfter) {
+			// The published status must still say what is being retried.
+			if state.Detail == "" {
+				state.Detail = state.publishableCause()
+			}
 			return saveFailure("blocked", "retry_backoff", nil)
 		}
 		prepared, err := e.Driver.Prepare(ctx, target)

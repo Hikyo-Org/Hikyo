@@ -776,7 +776,7 @@ The operator uses this closed reason set:
 | `Synced=True` | `Delivered` | Full delivery was written. |
 | `Synced=True` | `Current` | The conditional cursor was current; nothing was written. |
 | `Synced=False` | `FetchFailed` | Network error, 5xx, 429, TokenRequest, or federation failure; retain and retry. |
-| `Synced=False` | `Unauthenticated` | The server answered 401: the credential was rejected. The condition message names the remedy for the credential mode (mint a new credential and update the bootstrap Secret, or check the federation issuer); retain and retry. |
+| `Synced=False` | `Unauthenticated` | The server answered 401: the credential was rejected. The condition message names the remedy for the credential mode (mint a new credential and update the bootstrap Secret, or check the federation issuer); retain and retry. With federation, also check that the `HikyoSecret` names the project that holds the binding. |
 | `Synced=False` | `TrustFailed` | The server certificate failed TLS verification. Check the `HikyoInstance` `spec.caBundle`; retain and retry. |
 | `Synced=False` | `NotMaterialized` | No published revision exists; retain or remain empty and retry. |
 | `Designation=False` | `SecretNotDesignated` | Bootstrap Secret lacks the required designation. |

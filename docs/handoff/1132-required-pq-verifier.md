@@ -61,8 +61,8 @@ says no shipping path calls the verifiers, this one supersedes it.
 - Not done:
   - (a) Resolved by #1886 (#1665): the chart's `releaseTrust` values configure
     the server and the coordinator.
-  - (b) The coordinator does not compare its posture with the server container's
-    own settings on ECS or Kubernetes (#1666).
+  - (b) Resolved by #2356 (#1666): an ECS or host-run Kubernetes coordinator
+    refuses when it is weaker than what the server's workload declares.
   - (c) `sudo hikyo upgrade` writes no installed-release mark (#1667).
   - (d) `install.sh`, self-update and the PQ floor do not serialize their writes
     (#1668).

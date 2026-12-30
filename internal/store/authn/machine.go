@@ -493,23 +493,33 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 // CreateMachineCredential persists one mint.
 func (r *Resolver) CreateMachineCredential(ctx context.Context, c NewMachineCredential) error {
 	if r.sq != nil {
-		return bindingConstraint(r.sq.InsertMachineCredential(ctx, sqlitegen.InsertMachineCredentialParams{
+		params := sqlitegen.InsertMachineCredentialParams{
 			ID: c.ID, ServiceAccountID: c.ServiceAccountID, Kind: string(c.Kind),
 			Verifier: c.Verifier, PrefixHint: nullString(c.PrefixHint), Lifetime: string(c.Lifetime),
 			ExpiresAt: nullTimeString(c.ExpiresAt), CredentialEpoch: c.CredentialEpoch,
 			CreatedAt: encodeTime(c.CreatedAt), CreatedBy: string(c.CreatedBy),
 			IssuerID: nullString(c.Binding.IssuerID), Subject: nullString(c.Binding.Subject),
 			Audience: nullString(c.Binding.Audience), RequiredClaims: nullString(c.Binding.RequiredClaimsJSON),
-		}))
+		}
+		if r.historicalRecoveryBeforeBindingScope {
+			return bindingConstraint(r.sq.RecoveryInsertMachineCredentialBeforeBindingScope(ctx,
+				sqlitegen.RecoveryInsertMachineCredentialBeforeBindingScopeParams(params)))
+		}
+		return bindingConstraint(r.sq.InsertMachineCredential(ctx, params))
 	}
-	return bindingConstraint(r.pg.InsertMachineCredential(ctx, pggen.InsertMachineCredentialParams{
+	params := pggen.InsertMachineCredentialParams{
 		ID: c.ID, ServiceAccountID: c.ServiceAccountID, Kind: string(c.Kind),
 		Verifier: c.Verifier, PrefixHint: pgText(c.PrefixHint), Lifetime: string(c.Lifetime),
 		ExpiresAt: nullPGTime(c.ExpiresAt), CredentialEpoch: c.CredentialEpoch,
 		CreatedAt: pgTimestamp(c.CreatedAt), CreatedBy: string(c.CreatedBy),
 		IssuerID: pgText(c.Binding.IssuerID), Subject: pgText(c.Binding.Subject),
 		Audience: pgText(c.Binding.Audience), RequiredClaims: pgText(c.Binding.RequiredClaimsJSON),
-	}))
+	}
+	if r.historicalRecoveryBeforeBindingScope {
+		return bindingConstraint(r.pg.RecoveryInsertMachineCredentialBeforeBindingScope(ctx,
+			pggen.RecoveryInsertMachineCredentialBeforeBindingScopeParams(params)))
+	}
+	return bindingConstraint(r.pg.InsertMachineCredential(ctx, params))
 }
 
 // The decoy row and verifier the MISS paths do their work against.

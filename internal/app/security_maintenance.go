@@ -364,7 +364,7 @@ func RunSecurityMaintenance(ctx context.Context, args []string, out io.Writer) e
 	follower := newCoordinatorFollower(c, deploymentDriverOf(engine.Driver))
 	for {
 		if action == "run" {
-			reportReleaseTrust(c)
+			reportReleaseTrust(ctx, c, deploymentDriverOf(engine.Driver))
 		}
 		state, runErr := engine.RunOnce(ctx, action == "run")
 		deploymentDriverOf(engine.Driver).PublishStatus(ctx, c.StatusFile)

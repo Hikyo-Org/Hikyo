@@ -12,12 +12,20 @@ import (
 )
 
 const auditPrunedSince = `-- name: AuditPrunedSince :one
-SELECT EXISTS (SELECT 1 FROM audit_instance_events WHERE type = 'retention.audit_pruned' AND recorded_at >= $1)
+SELECT EXISTS (SELECT 1 FROM audit_instance_events WHERE type = 'retention.audit_pruned' AND recorded_at >= $1
+  AND COALESCE(object_id, 'instance') IN ('instance', CAST($2 AS TEXT)))
 `
 
+type AuditPrunedSinceParams struct {
+	SinceTime pgtype.Timestamptz
+	Trail     string
+}
+
+// A receipt names the trail it pruned: an organization id, or
+// 'instance_trail'. 'instance' is what earlier releases wrote for every trail.
 // hikyo:instance-scoped
-func (q *Queries) AuditPrunedSince(ctx context.Context, sinceTime pgtype.Timestamptz) (bool, error) {
-	row := q.db.QueryRow(ctx, auditPrunedSince, sinceTime)
+func (q *Queries) AuditPrunedSince(ctx context.Context, arg AuditPrunedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, auditPrunedSince, arg.SinceTime, arg.Trail)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -40,14 +48,123 @@ func (q *Queries) GetAuditRetentionPolicy(ctx context.Context) (GetAuditRetentio
 	return i, err
 }
 
+const listExpiredInstanceAuditUnits = `-- name: ListExpiredInstanceAuditUnits :many
+SELECT CAST(COALESCE(audit_instance_events.correlation_id, audit_instance_events.id) AS TEXT) AS unit, audit_instance_events.recorded_at, audit_instance_events.id FROM audit_instance_events
+WHERE audit_instance_events.recorded_at < CASE WHEN audit_instance_events.type IN (SELECT jsonb_array_elements_text($1::text::jsonb)) THEN $2::timestamptz ELSE $3::timestamptz END
+  AND audit_instance_events.recorded_at < $2::timestamptz
+  AND audit_instance_events.recorded_at >= $4::timestamptz
+  AND (audit_instance_events.recorded_at > $4::timestamptz OR audit_instance_events.id > $5)
+ORDER BY audit_instance_events.recorded_at, audit_instance_events.id LIMIT 500
+`
+
+type ListExpiredInstanceAuditUnitsParams struct {
+	AccessTypes        string
+	AccessCutoffTime   pgtype.Timestamptz
+	SecurityCutoffTime pgtype.Timestamptz
+	AfterTime          pgtype.Timestamptz
+	AfterID            string
+}
+
+type ListExpiredInstanceAuditUnitsRow struct {
+	Unit       string
+	RecordedAt pgtype.Timestamptz
+	ID         string
+}
+
+// hikyo:reason the scheduled retention sweep walks the expired rows of the instance trail for the whole instance
+// hikyo:instance-scoped
+func (q *Queries) ListExpiredInstanceAuditUnits(ctx context.Context, arg ListExpiredInstanceAuditUnitsParams) ([]ListExpiredInstanceAuditUnitsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredInstanceAuditUnits,
+		arg.AccessTypes,
+		arg.AccessCutoffTime,
+		arg.SecurityCutoffTime,
+		arg.AfterTime,
+		arg.AfterID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiredInstanceAuditUnitsRow
+	for rows.Next() {
+		var i ListExpiredInstanceAuditUnitsRow
+		if err := rows.Scan(&i.Unit, &i.RecordedAt, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredTenantAuditUnits = `-- name: ListExpiredTenantAuditUnits :many
+SELECT audit_tenant_events.org_id, CAST(COALESCE(audit_tenant_events.correlation_id, audit_tenant_events.id) AS TEXT) AS unit, audit_tenant_events.recorded_at, audit_tenant_events.id FROM audit_tenant_events
+WHERE audit_tenant_events.recorded_at < CASE WHEN audit_tenant_events.type IN (SELECT jsonb_array_elements_text($1::text::jsonb)) THEN $2::timestamptz ELSE $3::timestamptz END
+  AND audit_tenant_events.recorded_at < $2::timestamptz
+  AND audit_tenant_events.recorded_at >= $4::timestamptz
+  AND (audit_tenant_events.recorded_at > $4::timestamptz OR audit_tenant_events.id > $5)
+ORDER BY audit_tenant_events.recorded_at, audit_tenant_events.id LIMIT 500
+`
+
+type ListExpiredTenantAuditUnitsParams struct {
+	AccessTypes        string
+	AccessCutoffTime   pgtype.Timestamptz
+	SecurityCutoffTime pgtype.Timestamptz
+	AfterTime          pgtype.Timestamptz
+	AfterID            string
+}
+
+type ListExpiredTenantAuditUnitsRow struct {
+	OrgID      string
+	Unit       string
+	RecordedAt pgtype.Timestamptz
+	ID         string
+}
+
+// hikyo:reason the scheduled retention sweep walks the expired rows of the tenant trail for the whole instance
+// hikyo:instance-scoped
+func (q *Queries) ListExpiredTenantAuditUnits(ctx context.Context, arg ListExpiredTenantAuditUnitsParams) ([]ListExpiredTenantAuditUnitsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredTenantAuditUnits,
+		arg.AccessTypes,
+		arg.AccessCutoffTime,
+		arg.SecurityCutoffTime,
+		arg.AfterTime,
+		arg.AfterID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListExpiredTenantAuditUnitsRow
+	for rows.Next() {
+		var i ListExpiredTenantAuditUnitsRow
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.Unit,
+			&i.RecordedAt,
+			&i.ID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneInstanceAuditRetention = `-- name: PruneInstanceAuditRetention :many
-SELECT type, recorded_at FROM prune_instance_audit($1::text, $2::timestamptz, $3::timestamptz)
+SELECT type, recorded_at FROM prune_instance_audit($1::text, $2::timestamptz, $3::timestamptz, $4::text)
 `
 
 type PruneInstanceAuditRetentionParams struct {
 	AccessTypes        string
 	AccessCutoffTime   pgtype.Timestamptz
 	SecurityCutoffTime pgtype.Timestamptz
+	Unit               string
 }
 
 type PruneInstanceAuditRetentionRow struct {
@@ -57,7 +174,12 @@ type PruneInstanceAuditRetentionRow struct {
 
 // hikyo:instance-scoped
 func (q *Queries) PruneInstanceAuditRetention(ctx context.Context, arg PruneInstanceAuditRetentionParams) ([]PruneInstanceAuditRetentionRow, error) {
-	rows, err := q.db.Query(ctx, pruneInstanceAuditRetention, arg.AccessTypes, arg.AccessCutoffTime, arg.SecurityCutoffTime)
+	rows, err := q.db.Query(ctx, pruneInstanceAuditRetention,
+		arg.AccessTypes,
+		arg.AccessCutoffTime,
+		arg.SecurityCutoffTime,
+		arg.Unit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -77,13 +199,15 @@ func (q *Queries) PruneInstanceAuditRetention(ctx context.Context, arg PruneInst
 }
 
 const pruneTenantAuditRetention = `-- name: PruneTenantAuditRetention :many
-SELECT type, recorded_at FROM prune_tenant_audit($1::text, $2::timestamptz, $3::timestamptz)
+SELECT type, recorded_at FROM prune_tenant_audit($1::text, $2::timestamptz, $3::timestamptz, $4::text, $5::text)
 `
 
 type PruneTenantAuditRetentionParams struct {
 	AccessTypes        string
 	AccessCutoffTime   pgtype.Timestamptz
 	SecurityCutoffTime pgtype.Timestamptz
+	OrgID              string
+	Unit               string
 }
 
 type PruneTenantAuditRetentionRow struct {
@@ -93,7 +217,13 @@ type PruneTenantAuditRetentionRow struct {
 
 // hikyo:instance-scoped
 func (q *Queries) PruneTenantAuditRetention(ctx context.Context, arg PruneTenantAuditRetentionParams) ([]PruneTenantAuditRetentionRow, error) {
-	rows, err := q.db.Query(ctx, pruneTenantAuditRetention, arg.AccessTypes, arg.AccessCutoffTime, arg.SecurityCutoffTime)
+	rows, err := q.db.Query(ctx, pruneTenantAuditRetention,
+		arg.AccessTypes,
+		arg.AccessCutoffTime,
+		arg.SecurityCutoffTime,
+		arg.OrgID,
+		arg.Unit,
+	)
 	if err != nil {
 		return nil, err
 	}

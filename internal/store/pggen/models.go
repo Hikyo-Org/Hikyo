@@ -917,6 +917,8 @@ type MachineCredential struct {
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
 	LastUsedIp       string
+	OrgID            string
+	ProjectID        string
 }
 
 type MasterKey struct {

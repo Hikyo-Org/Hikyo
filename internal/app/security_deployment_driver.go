@@ -34,6 +34,9 @@ type securityDeploymentDriver struct {
 	timeout    time.Duration
 	// trust is read for each preparation, so a changed pin applies at once.
 	trust func() (releasetrust.ReleaseTrustSettings, error)
+	// serverTrust reads what the server workload declares. It is set where the
+	// coordinator keeps its own settings (ECS and host-run Kubernetes).
+	serverTrust func(context.Context) (releasetrust.ReleaseTrustSettings, error)
 }
 
 type securityDeploymentExecutor interface {
@@ -47,11 +50,23 @@ func newSecurityDeploymentDriver(c securitydeployment.Config, cache string, trus
 	if err != nil {
 		return nil, err
 	}
+	return bindSecurityDeploymentDriver(c, executor, cache, trust), nil
+}
+
+// bindSecurityDeploymentDriver connects an executor to the installation's settings.
+func bindSecurityDeploymentDriver(c securitydeployment.Config, executor *securitydeployment.Executor, cache string, trust func() (releasetrust.ReleaseTrustSettings, error)) *securityDeploymentDriver {
 	timeout := time.Duration(c.TimeoutSeconds) * time.Second
 	if timeout == 0 {
 		timeout = securitydeployment.DefaultTimeout
 	}
-	return &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
+	driver := &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}
+	// The ECS and host-run Kubernetes coordinators keep their own settings. The
+	// in-cluster one gets them from the chart with the server's, and Compose reads
+	// the server's own file.
+	if c.Kind == securitydeployment.ECS || c.Kind == securitydeployment.Kubernetes && c.Kubernetes.Kubeconfig != "" {
+		driver.serverTrust = executor.ServerReleaseTrust
+	}
+	return driver
 }
 
 func maintenanceObservation(o securitydeployment.Observation) securitymaintenance.Observation {
@@ -211,8 +226,25 @@ func signedSecurityImage(release releasetrust.VerifiedRelease, target securityma
 	return errors.New("security image digest is absent from independently signed release inventory")
 }
 
-func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+// releaseTrust is the coordinator's posture, refused when the server's is stronger.
+func (d *securityDeploymentDriver) releaseTrust(ctx context.Context) (releasetrust.ReleaseTrustSettings, error) {
+	var none releasetrust.ReleaseTrustSettings
 	trust, err := d.trust()
+	if err != nil || d.serverTrust == nil {
+		return trust, err
+	}
+	server, err := d.serverTrust(ctx)
+	if err == nil {
+		err = trust.NotWeakerThan(server)
+	}
+	if err != nil {
+		return none, fmt.Errorf("release trust: %w", err)
+	}
+	return trust, nil
+}
+
+func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	trust, err := d.releaseTrust(ctx)
 	if err != nil {
 		return preparedSecurityRelease{}, err
 	}
@@ -289,6 +321,13 @@ func (d *securityDeploymentDriver) applyAuthorizedDeployment(ctx context.Context
 	}
 	if staged.RouteSHA256 != d.routes[target.Identity] || staged.StagedTarget != target.Identity || !samePreparedSecuritySource(maintenanceObservation(staged), d.sources[target.Identity]) {
 		return errors.Join(securitymaintenance.ErrNotStarted, errors.New("security route authorization changed after policy evaluation"))
+	}
+	// The download and staging take long enough for the server's settings to
+	// change. A later change fails the executor's own unchanged-source check.
+	if d.serverTrust != nil {
+		if _, err := d.releaseTrust(ctx); err != nil {
+			return errors.Join(securitymaintenance.ErrNotStarted, err)
+		}
 	}
 	request.EligibilityUntil = target.EligibilityUntil
 	request.BeforeMutation = target.BeforeMutation

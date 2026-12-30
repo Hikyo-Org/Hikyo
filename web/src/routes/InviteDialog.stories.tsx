@@ -28,9 +28,9 @@ type Story = StoryObj<typeof meta>;
 export const OrgScope: Story = {
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole('heading', { name: /invite a member to acme/i })).toBeVisible();
-    const username = canvas.getByLabelText('Username');
-    await userEvent.type(username, 'new-operator');
-    await expect(username).toHaveValue('new-operator');
+    const name = canvas.getByLabelText('Display name');
+    await userEvent.type(name, 'New Operator');
+    await expect(name).toHaveValue('New Operator');
     await expect(canvas.getByRole('button', { name: /^invite$/i })).toBeEnabled();
   },
 };
