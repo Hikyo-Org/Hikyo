@@ -97,9 +97,9 @@ hikyo login http://localhost:8080 --local --as admin \
   --socket "$PWD/.hikyo-runtime/hikyo.sock"
 ```
 
-This terminal login works until you enrol a second factor. After that, and
-whenever a command you run ends your session, sign in again with
-`hikyo login http://localhost:8080 --device`.
+Once you enrol an authenticator, the same command also asks for its code. With
+only a passkey, sign in with `hikyo login http://localhost:8080 --device`. Sign in
+again whenever a command you run ends your session.
 
 Then continue with [Getting started](https://hikyo.app/docs/getting-started/) and
 [Your first project](https://hikyo.app/docs/first-project/).

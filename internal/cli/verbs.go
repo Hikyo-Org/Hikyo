@@ -251,7 +251,7 @@ authentication:
   hikyo login <instance-url> --local --as USER|EMAIL [--name REF] [--socket PATH] [--tls-mode pq-ca|spki|system-ca] [--ca-file PEM]
       [--tls-profile strict|compat] [--trust-file PATH]
                                                  terminal-native local login
-      Use browser login (default) or --device for enrolled TOTP or passkeys.
+      Asks for an authenticator code when enrolled; passkeys need --device.
   hikyo logout [--instance REF]                    revoke the stored session
   hikyo whoami [--instance REF] [-o table|json]    describe the stored session
 
