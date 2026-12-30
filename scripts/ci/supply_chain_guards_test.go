@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -78,6 +79,25 @@ func supplyChainExpandDirs(r supplyChainRepo, inputs map[string]string) map[stri
 		}
 	}
 	return out
+}
+
+// supplyChainListExcess returns the directory entries, other than the extras and the pinned tools
+// (read by a name built at run time), that cover a tracked file no derived input is: such an entry
+// runs the fixtures for changes they do not read. Go files are the test domain's business.
+func supplyChainListExcess(entries []string, r supplyChainRepo, inputs map[string]string) []string {
+	var excess []string
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry, "/") || entry == supplyChainPinDir || slices.Contains(supplyChainListExtras, entry) {
+			continue
+		}
+		for _, f := range supplyChainFilesOf(r, strings.TrimSuffix(entry, "/")) {
+			if _, ok := inputs[f]; !ok && !supplyChainGoDomain(f) {
+				excess = append(excess, fmt.Sprintf("entry %s covers %s, which no fixture reads: list narrower paths", entry, f))
+				break
+			}
+		}
+	}
+	return excess
 }
 
 func readSupplyChainList(t *testing.T, root string) []string {
@@ -158,6 +178,9 @@ func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
 			t.Errorf("entry %s covers no derived input: drop it, or find why the derivation no longer reaches it", entry)
 		}
 	}
+	for _, excess := range supplyChainListExcess(entries, repo, inputs) {
+		t.Error(excess)
+	}
 	// An entry for a path that no longer exists silently selects nothing.
 	seen := map[string]bool{}
 	for _, entry := range entries {
@@ -202,19 +225,29 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 	}
 }
 
-// supplyChainCheckerRef is a reference to $checker: bare, braced, quoted or not.
-var supplyChainCheckerRef = regexp.MustCompile(`"?\$(?:checker\b|\{checker\})"?`)
+// supplyChainCheckerRef is a reference to $checker (bare, braced, quoted or not) or to the script itself.
+var supplyChainCheckerRef = regexp.MustCompile(`"?(?:\$(?:checker\b|\{checker\})|[^\s"']*check-parity-issues\.sh)"?`)
 
-// supplyChainParityCallErrors returns how many $checker calls (any spelling) the parity fixture makes and the
+// supplyChainQuotedOrComment matches a quoted part, an escape or a trailing comment of a shell line. An
+// unclosed quote runs to the end, so a # in a multi-line string cuts nothing.
+var supplyChainQuotedOrComment = regexp.MustCompile(`"(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|\\.|(?:^|\s)#.*`)
+
+// supplyChainParityCallErrors returns how many checker calls (any spelling) the parity fixture makes and the
 // calls whose registry argument may be empty: `${1:-...}` treats an empty argument as unset, so such
 // a call reads the real api/parity.yaml. An argument is provably non-empty only when it is quoted and
 // has a literal path part ("$tmp/own.yaml"); a bare variable is refused, since proving every
 // binding of it non-empty needs a shell parser.
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
 	for _, l := range lines {
-		if strings.HasPrefix(strings.TrimSpace(l), "checker=") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "checker=") {
 			continue
 		}
+		l = supplyChainQuotedOrComment.ReplaceAllStringFunc(l, func(part string) string {
+			if strings.HasPrefix(strings.TrimSpace(part), "#") {
+				return ""
+			}
+			return part
+		})
 		for _, loc := range supplyChainCheckerRef.FindAllStringIndex(l, -1) {
 			calls++
 			if m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:]); m == nil || !supplyChainHasLiteralPath(m[1]) {
@@ -481,6 +514,14 @@ func TestSupplyChainGuardsFailIndependently(t *testing.T) {
 			if !mentions(misses, want) {
 				t.Fatalf("removing chart/hikyo/ left %s unflagged: %v", want, misses)
 			}
+		}
+	})
+	t.Run("directory entry covering unrelated files", func(t *testing.T) {
+		if excess := supplyChainListExcess(entries, repo, inputs); len(excess) != 0 {
+			t.Fatalf("the unmodified list must pass: %v", excess)
+		}
+		if excess := supplyChainListExcess(append([]string{"api/"}, entries...), repo, inputs); len(excess) != 1 || !mentions(excess, "api/") {
+			t.Fatalf("api/ covers files no fixture reads and was accepted: %v", excess)
 		}
 	})
 	t.Run("directory entry removed from the list", func(t *testing.T) {
@@ -1031,6 +1072,11 @@ func TestSupplyChainDirMentionForms(t *testing.T) {
 		`go build -o "$work/h" ./cmd/hikyo`:         true,
 		`cp -R ./cmd/hikyo "$work"`:                 false,
 		`go build ./cmd/hikyo && cp -R ./cmd/hikyo`: false, // the copy is a command of its own
+		`"$GO_BIN" -C "$root" run -p 2 ./cmd/hikyo`: true,
+		`"${GO_BIN:-go}" run ./cmd/hikyo`:           true,
+		`run(["go", "test", "-v", "./cmd/hikyo"])`:  true,
+		`grep -R go ./cmd/hikyo`:                    false, // go is the pattern
+		`grep -R "go build" ./cmd/hikyo`:            false,
 	} {
 		if got := repo.goDirMention(line, "cmd/hikyo", "cmd/hikyo", goAt(line)); got != want {
 			t.Errorf("%q: Go domain=%t, want %t", line, got, want)
@@ -1072,13 +1118,15 @@ func TestSupplyChainParityCallGuardRejectsAnEmptyRegistry(t *testing.T) {
 	if _, bad := supplyChainParityCallErrors(real); len(bad) != 0 {
 		t.Fatalf("the real fixture must pass: %v", bad)
 	}
-	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`, `$checker ""`, `"${checker}" ""`, `${checker} ''`, `$checker`} {
+	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`, `$checker ""`, `"${checker}" ""`, `${checker} ''`, `$checker`, `"$script_dir/check-parity-issues.sh"`, `./scripts/ci/check-parity-issues.sh ""`, `"$script_dir"/check-parity-issues.sh "$registry"`, `echo "a # b"; "$checker" ""`, `echo "a # "; "$checker" "" # c`} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), call)); len(bad) != 1 {
 			t.Errorf("a call %s reaching the real registry was accepted: %v", call, bad)
 		}
 	}
-	if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), `"$checker" "$tmp/own.yaml"`)); len(bad) != 0 {
-		t.Errorf("a call with its own registry was refused: %v", bad)
+	for _, line := range []string{`"$checker" "$tmp/own.yaml"`, `"$checker" "$tmp/own.yaml" # check-parity-issues.sh uses a fixture registry`, `"$script_dir/check-parity-issues.sh" "$tmp/own.yaml"`, `	# check-parity-issues.sh reads the real registry`} {
+		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), line)); len(bad) != 0 {
+			t.Errorf("%s was refused: %v", line, bad)
+		}
 	}
 }
 
@@ -1099,6 +1147,11 @@ func TestSupplyChainDirMentionExemptsOnlyItsOwnOccurrence(t *testing.T) {
 		"string test then a read":     {`[ "$x" = y ] && cat docs/site`, "docs/site"},
 		"string test, quoted operand": {`[ "$*" = 'run docs/site' ] && cat docs/site`, "docs/site"},
 		"quoted expectation then cat": {`require_line "$s" 'docs/site'; cat docs/site`, "docs/site"},
+		"mkdir of a substitution":     {`mkdir -p "$tmp/$(find docs/site -type d | head -n 1)"`, "docs/site"},
+		"mkdir of backticks":          {"mkdir -p `ls docs/site`", "docs/site"},
+		"mkdir of an escaped quote":   {`mkdir -p "$tmp/a\""; ls docs/site`, "docs/site"},
+		"mkdir of a bare escape":      {`mkdir -p a\"; ls docs/site`, "docs/site"},
+		"string test, substitution":   {`[ "$x" = "$(ls docs/site)" ]`, "docs/site"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			names, err := repo.dirNames("tools/run.sh", tc.line+"\n")
@@ -1184,6 +1237,8 @@ func TestSupplyChainRunScanFindsWrappedAndGoRuns(t *testing.T) {
 		"subshell close":   "\n(cd web &&\n./scripts/ci/build-spa.sh)\n",
 		"printf to sh":     "\nprintf '%s\\n' \"./scripts/ci/build-spa.sh\" | sh\n",
 		"echo substituted": "\n\"$(echo ./scripts/ci/build-spa.sh)\"\n",
+		"alias default":    "\nspa=./scripts/ci/build-spa.sh\n\"${spa:-:}\"\n",
+		"alias after text": "\nspa=./scripts/ci/build-spa.sh\ngrep -q x \"$spa\" && \"${spa:-:}\"\n",
 	}
 	for name, probe := range shell {
 		t.Run("shell "+name, func(t *testing.T) {

@@ -151,7 +151,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	buildReaders, cliReaders := 0, 0
 	for _, step := range job.Steps {
 		if step.Name == feedbackCLIBudgetName {
-			cliBudget = step.ID == "cli-cache-budget" && step.If == feedbackCLIReaderCondition && !step.Continue && step.Run == feedbackCLIBudgetRun
+			cliBudget = step.ID == "cli-cache-budget" && step.If == feedbackCLIReaderCondition && !step.Continue && len(step.Env) == 0 && step.Run == feedbackCLIBudgetRun
 		}
 		if step.Name == "Select fast feedback domains" {
 			pinnedBase = step.ID == "plan" && step.If == "" && !step.Continue && strings.Contains(step.Run, "rev-parse HEAD^1") && strings.Contains(step.Run, `test "$(git -C ../feedback-tools rev-parse HEAD^2)" = "$FAST_FEEDBACK_HEAD"`) && strings.Contains(step.Run, `export FAST_FEEDBACK_BASE="$base"`) && strings.Contains(step.Run, `plan=$(bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --plan)`)
@@ -434,6 +434,9 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"CLI budget error is swallowed": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "continue-on-error", true)
+		},
+		"CLI budget overrides the deadline": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, feedbackCLIBudgetName, "env", map[string]any{"FAST_FEEDBACK_DEADLINE": "1"})
 		},
 		"restore without reserve": func(j map[string]any) {
 			mutateFeedbackNamedStep(j, "Check budget before ShellCheck restore", "run", "true")

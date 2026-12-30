@@ -64,12 +64,13 @@ jobs:
           # <kbd> look like code too. Code becomes "." so no keyword reaches past it.
           # Raw HTML may nest code, so the innermost elements go first; an opener left
           # without its closer masks the rest. Only a bare #N counts: owner/repo#N and
-          # URLs never follow the keyword directly.
+          # URLs never follow the keyword directly. Links are masked too, because a linked
+          # #N can name an issue of another repository.
           html=$(gh api markdown -f mode=markdown -f text="$PR_BODY")
           numbers=$(jq -rRs '
-            def mask: gsub("<(pre|code|tt|samp|kbd)[\\s>](?:(?!<(?:pre|code|tt|samp|kbd)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
+            def mask: gsub("<(pre|code|tt|samp|kbd|a)[\\s>](?:(?!<(?:pre|code|tt|samp|kbd|a)[\\s>])[\\s\\S])*?</\\1>"; ".") as $m
               | if $m != . then $m | mask
-                elif test("<(?:pre|code|tt|samp|kbd)[\\s>]") then sub("<(?:pre|code|tt|samp|kbd)[\\s>][\\s\\S]*"; ".")
+                elif test("<(?:pre|code|tt|samp|kbd|a)[\\s>]") then sub("<(?:pre|code|tt|samp|kbd|a)[\\s>][\\s\\S]*"; ".")
                 else . end;
             mask
             | gsub("<[^>]*>"; "")
