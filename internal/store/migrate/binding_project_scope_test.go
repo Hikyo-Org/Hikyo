@@ -1,6 +1,7 @@
 package migrate
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -8,23 +9,34 @@ import (
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
-// 00115 scopes a binding's uniqueness to its project. On SQLite that rebuilds
+// 00117 scopes a binding's uniqueness to its project. On SQLite that rebuilds
 // machine_credentials, so the proof is that every existing credential keeps
 // every column, takes its service account's project, and that the new index and
 // foreign key hold.
 func TestBindingProjectScopeMigrationSQLite(t *testing.T) {
 	gatefixture.SkipSQLiteUnderRace(t)
-	testBindingProjectScopeMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "binding.db")})
+	for _, from := range bindingScopeSources {
+		t.Run(fmt.Sprint(from), func(t *testing.T) {
+			testBindingProjectScopeMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "binding.db")}, from)
+		})
+	}
 }
 
 func TestBindingProjectScopeMigrationPostgres(t *testing.T) {
-	testBindingProjectScopeMigration(t, postgresTestConfig(t, "binding_project_scope"))
+	for _, from := range bindingScopeSources {
+		t.Run(fmt.Sprint(from), func(t *testing.T) {
+			testBindingProjectScopeMigration(t, postgresTestConfig(t, fmt.Sprintf("binding_project_scope_%d", from)), from)
+		})
+	}
 }
 
-func testBindingProjectScopeMigration(t *testing.T, cfg store.Config) {
+// bindingScopeSources are the schema 1.1.0 shipped and the last one before 00117.
+var bindingScopeSources = []int64{87, 115}
+
+func testBindingProjectScopeMigration(t *testing.T, cfg store.Config, from int64) {
 	t.Helper()
 	ctx := t.Context()
-	if err := RunUpTo(ctx, cfg, 114); err != nil {
+	if err := RunUpTo(ctx, cfg, from); err != nil {
 		t.Fatal(err)
 	}
 	db := migrationFixtureSQL(t, cfg)
@@ -48,6 +60,11 @@ func testBindingProjectScopeMigration(t *testing.T, cfg store.Config) {
 			t.Errorf("%s: %d rows, want %d", what, n, want)
 		}
 	}
+	// 00112 added the last-used address.
+	ipColumn, ipValue, ip := "", "", ""
+	if from >= 112 {
+		ipColumn, ipValue, ip = ",last_used_ip", ",'192.0.2.7'", "192.0.2.7"
+	}
 	for _, statement := range []string{
 		`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_1','one',TRUE,'{}',` + at + `),('org_2','two',TRUE,'{}',` + at + `)`,
 		`INSERT INTO projects (id,org_id,name,created_at) VALUES ('prj_1','org_1','one',` + at + `),('prj_2','org_2','two',` + at + `)`,
@@ -55,8 +72,8 @@ func testBindingProjectScopeMigration(t *testing.T, cfg store.Config) {
 		`INSERT INTO service_accounts (id,principal_id,org_id,project_id,name,kind,created_at,created_by) VALUES
 			('sa_1','mch_1','org_1','prj_1','one','workload',` + at + `,'usr'),('sa_2','mch_2','org_2','prj_2','two','workload',` + at + `,'usr')`,
 		`INSERT INTO federation_issuers (id,issuer,issuer_type,jwks_mode,refused_audiences,created_at,created_by) VALUES ('iss_1','https://issuer.example','kubernetes','discovery','x',` + at + `,'usr')`,
-		`INSERT INTO machine_credentials (id,service_account_id,kind,verifier,prefix_hint,lifetime,expires_at,credential_epoch,created_at,created_by,last_used_at,last_used_ip)
-			VALUES ('mcr_token','sa_2','hikyo-token',` + verifier + `,'hk','finite','2026-02-01T00:00:00Z',3,` + at + `,'usr','2026-01-02T00:00:00Z','192.0.2.7')`,
+		`INSERT INTO machine_credentials (id,service_account_id,kind,verifier,prefix_hint,lifetime,expires_at,credential_epoch,created_at,created_by,last_used_at` + ipColumn + `)
+			VALUES ('mcr_token','sa_2','hikyo-token',` + verifier + `,'hk','finite','2026-02-01T00:00:00Z',3,` + at + `,'usr','2026-01-02T00:00:00Z'` + ipValue + `)`,
 		`INSERT INTO machine_credentials (id,service_account_id,kind,lifetime,credential_epoch,created_at,created_by,revoked_at,issuer_id,subject,audience,required_claims,reactivated_at)
 			VALUES ('mcr_old','sa_1','oidc-federation','indefinite',3,` + at + `,'usr','2026-01-03T00:00:00Z','iss_1','sub','aud','{"a":"1"}',NULL),
 			       ('mcr_live','sa_1','oidc-federation','indefinite',3,` + at + `,'usr',NULL,'iss_1','sub','aud','{"a":"2"}','2026-01-04T00:00:00Z')`,
@@ -64,7 +81,7 @@ func testBindingProjectScopeMigration(t *testing.T, cfg store.Config) {
 		exec(statement)
 	}
 	const second = `INSERT INTO machine_credentials (id,service_account_id,kind,lifetime,credential_epoch,created_at,created_by,issuer_id,subject,audience,required_claims,org_id,project_id) VALUES `
-	refused("before 00115, the pair in a second project",
+	refused("before 00117, the pair in a second project",
 		`INSERT INTO machine_credentials (id,service_account_id,kind,lifetime,credential_epoch,created_at,created_by,issuer_id,subject,audience,required_claims)
 			VALUES ('mcr_second','sa_2','oidc-federation','indefinite',3,`+at+`,'usr','iss_1','sub','aud','{}')`)
 
@@ -75,7 +92,7 @@ func testBindingProjectScopeMigration(t *testing.T, cfg store.Config) {
 	count(3, "credentials kept", `SELECT COUNT(*) FROM machine_credentials`)
 	count(1, "bearer credential unchanged", `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_token' AND service_account_id='sa_2' AND org_id='org_2' AND project_id='prj_2'
 		AND kind='hikyo-token' AND verifier=`+verifier+` AND prefix_hint='hk' AND lifetime='finite' AND expires_at='2026-02-01T00:00:00Z' AND credential_epoch=3
-		AND created_at=`+at+` AND created_by='usr' AND revoked_at IS NULL AND last_used_at='2026-01-02T00:00:00Z' AND last_used_ip='192.0.2.7' AND issuer_id IS NULL`)
+		AND created_at=`+at+` AND created_by='usr' AND revoked_at IS NULL AND last_used_at='2026-01-02T00:00:00Z' AND last_used_ip='`+ip+`' AND issuer_id IS NULL`)
 	count(1, "live binding unchanged", `SELECT COUNT(*) FROM machine_credentials WHERE id='mcr_live' AND org_id='org_1' AND project_id='prj_1' AND verifier IS NULL
 		AND lifetime='indefinite' AND expires_at IS NULL AND revoked_at IS NULL AND issuer_id='iss_1' AND subject='sub' AND audience='aud'
 		AND required_claims='{"a":"2"}' AND reactivated_at='2026-01-04T00:00:00Z' AND last_used_ip=''`)

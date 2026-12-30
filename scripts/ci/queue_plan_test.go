@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -39,20 +41,34 @@ func (f *docsQueueFixture) write(t *testing.T, path, content string) {
 	}
 }
 
-func newDocsQueueFixture(t *testing.T, paths []string) *docsQueueFixture {
+func (f *docsQueueFixture) remove(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(f.dir, path)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// newQueueRepository holds the queue base's real CI tools, not yet committed.
+func newQueueRepository(t *testing.T) *docsQueueFixture {
 	t.Helper()
 	f := &docsQueueFixture{dir: t.TempDir()}
 	f.git(t, "init", "-q")
 	f.git(t, "config", "user.name", "Fixture")
 	f.git(t, "config", "user.email", "fixture@example.test")
 	f.git(t, "config", "commit.gpgsign", "false")
-	for _, path := range []string{"classify-changed-paths.sh", "ci-job-registry.json", "check-required-jobs.sh", "plan-merge-group.sh"} {
+	for _, path := range []string{"classify-changed-paths.sh", "ci-job-registry.json", "check-required-jobs.sh", "plan-merge-group.sh", "go-affected-packages.sh"} {
 		data, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci", path))
 		if err != nil {
 			t.Fatal(err)
 		}
 		f.write(t, "scripts/ci/"+path, string(data))
 	}
+	return f
+}
+
+func newDocsQueueFixture(t *testing.T, paths []string) *docsQueueFixture {
+	t.Helper()
+	f := newQueueRepository(t)
 	f.write(t, "docs/old.md", "base\n")
 	f.write(t, "internal/example/value.go", "package example\n")
 	f.git(t, "add", ".")
@@ -406,5 +422,387 @@ func TestPromotionQueueGateRecomputesTheBasePlan(t *testing.T) {
 				t.Fatalf("accept=%v, got %v: %s", tt.accept, err, out)
 			}
 		})
+	}
+}
+
+// newAffectedFixture is a merge group on a Go module: a product package, a script
+// package with an importer, and a script package a product test imports. The base's
+// history ends in one product change followed by the given number of CI-only ones.
+func newAffectedFixture(t *testing.T, ciOnly int, changes map[string]string) *docsQueueFixture {
+	t.Helper()
+	f := newQueueRepository(t)
+	source := func(name, imports string) string {
+		if imports != "" {
+			imports = "import _ \"example.test/hikyo/" + imports + "\"\n"
+		}
+		return "package " + name + "\n" + imports
+	}
+	test := func(name string) string {
+		return "package " + name + "\nimport \"testing\"\nfunc TestOne(t *testing.T) {}\n"
+	}
+	commit := func(message string, files map[string]string) {
+		for path, content := range files {
+			f.write(t, path, content)
+		}
+		f.git(t, "add", ".")
+		f.git(t, "commit", "-qm", message)
+	}
+	commit("root", map[string]string{
+		"go.mod":                        "module example.test/hikyo\ngo 1.27\n",
+		"internal/product/product.go":   source("product", ""),
+		"internal/guard/guard.go":       source("guard", "scripts/ci/guarded"),
+		"internal/guard/guard_test.go":  test("guard"),
+		"scripts/ci/guarded/guarded.go": source("guarded", ""),
+		"scripts/ci/tool/tool.go":       source("tool", ""),
+		"scripts/ci/tool/tool_test.go":  test("tool"),
+		"scripts/ci/user/user.go":       source("user", "scripts/ci/tool"),
+		"scripts/ci/user/user_test.go":  test("user"),
+		"scripts/ci/other/other.go":     source("other", ""),
+		"scripts/ci/other/x_test.go":    test("other"),
+	})
+	commit("product change", map[string]string{"internal/product/more.go": source("product", "")})
+	for index := range ciOnly {
+		commit("ci change", map[string]string{".github/workflows/nightly.yml": strings.Repeat("#\n", index+1)})
+	}
+	f.base = f.git(t, "rev-parse", "HEAD")
+	f.metadata = map[string]any{
+		"number": 7, "state": "open", "labels": []any{},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"full_name": "Hikyo-Org/Hikyo"}},
+		"head": map[string]any{"ref": "hotfix/ci", "repo": map[string]any{"id": 8}},
+		"user": map[string]any{"id": 10, "login": "contributor", "type": "User"},
+	}
+	// The stub answers from files, so a missing one is an API error.
+	f.write(t, "bin/gh", `#!/bin/sh
+set -eu
+test "$1" = api
+echo "$2" >>calls
+case "$2" in
+repos/Hikyo-Org/Hikyo/pulls/7) file=$QUEUE_FIXTURE_METADATA ;;
+"repos/Hikyo-Org/Hikyo/actions/workflows/ci-merge-group.yml/runs?head_sha=$BASE_SHA&event=merge_group&per_page=1") file=runs.json ;;
+"repos/Hikyo-Org/Hikyo/actions/runs/41/jobs?per_page=50") file=jobs.json ;;
+"repos/Hikyo-Org/Hikyo/actions/workflows/ci-main.yml/runs?head_sha=$BASE_SHA&status=completed&per_page=1") file=ci-main.json ;;
+*) echo "unexpected read $2" >&2; exit 1 ;;
+esac
+# A file flaky makes the first read of the base's runs fail, after GitHub's error body.
+if [ "$file" = runs.json ] && rm flaky 2>/dev/null; then echo '{"message":"Bad Gateway"}'; exit 1; fi
+filter=.
+while [ "$#" -gt 0 ]; do [ "$1" != --jq ] || filter=$2; shift; done
+jq -r "$filter" "$file"
+`)
+	f.write(t, "runs.json", `{"workflow_runs":[{"id":41,"conclusion":"success"}]}`)
+	f.write(t, "ci-main.json", `{"workflow_runs":[]}`)
+	f.write(t, "jobs.json", `{"jobs":[{"name":"validation / changes","conclusion":"success"},{"name":"validation / test_core","conclusion":"success"}]}`)
+	f.propose(t, changes)
+	return f
+}
+
+// propose replaces the merge group's one pull request with these file changes.
+func (f *docsQueueFixture) propose(t *testing.T, changes map[string]string) {
+	t.Helper()
+	f.git(t, "checkout", "-q", "--detach", f.base)
+	for path, content := range changes {
+		f.write(t, path, content)
+		f.git(t, "add", "--", path)
+	}
+	f.git(t, "commit", "-qm", "change")
+	f.head = f.git(t, "rev-parse", "HEAD")
+	f.git(t, "checkout", "-q", "--detach", f.base)
+	f.git(t, "merge", "-q", "--no-ff", "-m", "candidate", f.head)
+	f.candidate = f.git(t, "rev-parse", "HEAD")
+	f.metadata["head"].(map[string]any)["sha"] = f.head
+}
+
+// narrowedPlanReads is what one plan of a narrowed merge group reads from the API, before
+// retries: one read for each call to gh, and one more because a queue run has over 50 jobs.
+const narrowedPlanReads = 6
+
+type queueDecision struct {
+	Mode         string          `json:"mode"`
+	Plan         map[string]bool `json:"plan"`
+	RacePackages []string        `json:"race_packages"`
+}
+
+func (f *docsQueueFixture) plan(t *testing.T) queueDecision {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(repositoryRoot(t), "scripts/ci/plan-merge-group.sh"))
+	cmd.Dir, cmd.Env = f.dir, f.env(t)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("plan: %v %s", err, stderr.String())
+	}
+	var decision queueDecision
+	if err := json.Unmarshal(out, &decision); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return decision
+}
+
+// Cut 8 of docs/adr/ci-coverage-cuts.md: only a change that reaches nothing but
+// scripts/ packages narrows race, and only race. Every doubt keeps the full plan.
+func TestAffectedQueuePlanNarrowsOnlyChangesToScripts(t *testing.T) {
+	const module = "example.test/hikyo/"
+	tool := map[string]string{"scripts/ci/tool/tool.go": "package tool\n\nconst Changed = 1\n"}
+	type scenario struct {
+		changes map[string]string
+		ciOnly  int
+		mutate  func(*testing.T, *docsQueueFixture)
+		race    []string // nil: the full plan
+	}
+	cases := map[string]scenario{
+		"script package and its importer": {changes: tool, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}},
+		"workflow only":                   {changes: map[string]string{".github/workflows/nightly.yml": "x\n"}, race: []string{}},
+		"script, workflow and docs": {changes: map[string]string{"scripts/ci/other/other.go": "package other\n\n", ".github/VOUCHED.td": "x\n", "docs/adr/a.md": "x\n", "README.md": "x\n"},
+			race: []string{module + "scripts/ci/other"}},
+		"four narrowed runs before it": {changes: tool, ciOnly: 4, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}},
+		"five narrowed runs before it": {changes: tool, ciOnly: 5},
+		"product package":              {changes: map[string]string{"internal/product/product.go": "package product\n\n"}},
+		"script a product test needs":  {changes: map[string]string{"scripts/ci/guarded/guarded.go": "package guarded\n\n"}},
+		"package that does not load":   {changes: map[string]string{"scripts/ci/tool/tool.go": "package tool\nimport _ \"example.test/hikyo/internal/none\"\n"}, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}},
+		"release head": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.metadata["head"].(map[string]any)["ref"] = "release/nightly-1"
+		}},
+		"force full": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.metadata["labels"] = []any{map[string]any{"name": "ci:full"}}
+		}},
+		"bot":                      {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.metadata["user"].(map[string]any)["type"] = "Bot" }},
+		"selector error":           {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.shadow(t, "go", `"list -test "*) exit 1 ;;`) }},
+		"base without a green run": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.write(t, "runs.json", `{"workflow_runs":[]}`) }},
+		"base whose newest run is red": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "runs.json", `{"workflow_runs":[{"id":41,"conclusion":"failure"},{"id":41,"conclusion":"success"}]}`)
+		}},
+		"base whose newest run is unfinished": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "runs.json", `{"workflow_runs":[{"id":41,"conclusion":null}]}`)
+		}},
+		"base that ran only docs": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "jobs.json", `{"jobs":[{"name":"validation / docs","conclusion":"success"},{"name":"validation / test_core","conclusion":"skipped"}]}`)
+		}},
+		"base that is a narrowed promotion": {changes: tool, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "jobs.json", `{"jobs":[{"name":"validation / race shard (0)","conclusion":"success"},{"name":"validation / test_core","conclusion":"skipped"}]}`)
+		}},
+		// The planner reads this change once for the docs rule and once for this one.
+		"change unreadable": {changes: map[string]string{"web/src/page.tsx": "x\n"}, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.shadow(t, "git", `*" -z $BASE_SHA $SOURCE_REVISION") if [ -e read ]; then exit 128; fi; : >read ;;`)
+		}},
+		"history unreadable": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.shadow(t, "git", `*" -z "*"^1 "*) exit 128 ;;`) }},
+		"base with a red ci-main run": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "ci-main.json", `{"workflow_runs":[{"conclusion":"failure"}]}`)
+		}},
+		"base with a green ci-main run": {changes: tool, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}, mutate: func(t *testing.T, f *docsQueueFixture) {
+			f.write(t, "ci-main.json", `{"workflow_runs":[{"conclusion":"success"}]}`)
+		}},
+		"one failed read":         {changes: tool, race: []string{module + "scripts/ci/tool", module + "scripts/ci/user"}, mutate: func(t *testing.T, f *docsQueueFixture) { f.write(t, "flaky", "") }},
+		"base runs unreadable":    {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.remove(t, "runs.json") }},
+		"base ci-main unreadable": {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.remove(t, "ci-main.json") }},
+		"base jobs unreadable":    {changes: tool, mutate: func(t *testing.T, f *docsQueueFixture) { f.remove(t, "jobs.json") }},
+	}
+	// Anything that decides what runs or how it is proved, and any build input.
+	resolver, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/source-proof/resolve.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := regexp.MustCompile(`(?s)var policyPaths = \[\]string\{(.*?)\n\}`).FindSubmatch(resolver)
+	if policy == nil {
+		t.Fatal("source proof lost its policy paths")
+	}
+	forced := []string{".github/workflows/ci-merge-group.yml", ".github/workflows/ci-main.yml", "scripts/ci/go-affected-packages.sh", "scripts/ci/source-proof/inventory.go",
+		"scripts/ci/analysis-shards-go/main_test.go", "scripts/ci/go-tool-modules.txt", "scripts/mcp/package.json", "docs/site/pnpm-lock.yaml", "docs/site/pnpm-workspace.yaml", "go.sum", "go.work", "vendor/modules.txt", "chart/hikyo/values.yaml", "web/src/page.tsx", "Dockerfile"}
+	for _, path := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(policy[1], -1) {
+		forced = append(forced, string(path[1]))
+	}
+	forced = append(append(forced, raceShardScripts(t)...), "go.mod")
+	t.Run("paths", func(t *testing.T) {
+		t.Parallel()
+		f := newAffectedFixture(t, 0, tool)
+		if got := f.plan(t); got.Mode != "affected" {
+			t.Fatalf("the shared fixture must narrow, got %+v", got)
+		}
+		for _, path := range forced {
+			f.propose(t, map[string]string{path: "\n// changed\n", "scripts/ci/tool/tool.go": tool["scripts/ci/tool/tool.go"]})
+			if got := f.plan(t); got.Mode != "full" || len(got.RacePackages) != 0 || !got.Plan["race"] {
+				t.Errorf("changed %s: got %+v, want the full plan", path, got)
+			}
+		}
+	})
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newAffectedFixture(t, tt.ciOnly, tt.changes)
+			if tt.mutate != nil {
+				tt.mutate(t, f)
+			}
+			got := f.plan(t)
+			want := queueDecision{Mode: "full", Plan: map[string]bool{}, RacePackages: []string{}}
+			for domain := range got.Plan {
+				want.Plan[domain] = true
+			}
+			if tt.race != nil {
+				want.Mode, want.RacePackages, want.Plan["race"] = "affected", tt.race, false
+			}
+			if len(got.Plan) != 16 || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %+v\nwant %+v", got, want)
+			}
+			if name == "script package and its importer" {
+				calls, err := os.ReadFile(filepath.Join(f.dir, "calls"))
+				if err != nil || strings.Count(string(calls), "\n") != narrowedPlanReads-1 {
+					t.Fatalf("a narrowed plan calls the API other than %d times: update narrowedPlanReads and docs/development/ci.md: %v\n%s", narrowedPlanReads-1, err, calls)
+				}
+			}
+		})
+	}
+}
+
+// shadow puts a program before the real one that first runs this case branch.
+func (f *docsQueueFixture) shadow(t *testing.T, program, branch string) {
+	t.Helper()
+	path, err := exec.LookPath(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, "bin/"+program, "#!/bin/sh\ncase \"$*\" in\n"+branch+"\nesac\nexec "+path+" \"$@\"\n")
+}
+
+// raceShardScripts are the scripts/ files race_shard's steps name, and the scripts
+// that those name, beside them or by their path from the repository root. They set up the race of product code, so changing one
+// is not CI-only.
+func raceShardScripts(t *testing.T) []string {
+	t.Helper()
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
+	var pending, scripts []string
+	for _, step := range workflow.Jobs["race_shard"].Steps {
+		if strings.HasPrefix(step.Uses, "./") {
+			t.Fatalf("race_shard uses %s; follow that action's scripts here too", step.Uses)
+		}
+		for _, path := range regexp.MustCompile(`\bscripts/[\w./-]*\w`).FindAllString(step.Run, -1) {
+			info, err := os.Stat(filepath.Join(repositoryRoot(t), path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.IsDir() {
+				scripts = append(scripts, path+"/added.txt") // a Go program
+				continue
+			}
+			pending = append(pending, path)
+		}
+	}
+	for len(pending) > 0 {
+		path := pending[0]
+		pending = pending[1:]
+		source, err := os.ReadFile(filepath.Join(repositoryRoot(t), path))
+		if err != nil || slices.Contains(scripts, path) {
+			continue // only mentioned, or known
+		}
+		scripts = append(scripts, path)
+		for _, name := range regexp.MustCompile(`[\w./-]*\w\.(sh|py)\b`).FindAllString(string(source), -1) {
+			pending = append(pending, filepath.Join(filepath.Dir(path), filepath.Base(name)))
+			if _, below, found := strings.Cut(name, "scripts/"); found {
+				pending = append(pending, "scripts/"+below)
+			}
+		}
+	}
+	for _, want := range []string{"scripts/ci/start-ci-postgres.sh", "scripts/ci/docker-bounded.sh", "scripts/ci/export-runner-cache-abi.sh"} {
+		if !slices.Contains(scripts, want) {
+			t.Fatalf("race_shard no longer runs %s; found %q", want, scripts)
+		}
+	}
+	return scripts
+}
+
+// The gate repeats the decision with the base's tools, and compares the raced
+// packages as well as the domains.
+func TestAffectedQueueGateRepeatsTheRacedPackages(t *testing.T) {
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
+	classify, gate := validationStep(t, workflow, "changes", "Classify changed paths"), validationStep(t, workflow, "ci-required", "Require every validation job")
+	f := newAffectedFixture(t, 0, map[string]string{"scripts/ci/tool/tool.go": "package tool\n\nconst Changed = 1\n"})
+	for _, name := range []string{"plan-merge-group.sh", "classify-changed-paths.sh", "check-required-jobs.sh", "go-affected-packages.sh"} {
+		f.write(t, "scripts/ci/"+name, "#!/bin/sh\necho candidate-tool-executed >&2\nexit 91\n")
+	}
+	run := func(script string, extra ...string) ([]byte, error) {
+		cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", script)
+		cmd.Dir, cmd.Env = f.dir, append(f.env(t), extra...)
+		return cmd.CombinedOutput()
+	}
+	if out, err := run(classify); err != nil {
+		t.Fatalf("classify: %v %s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(f.dir, "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		key, value, _ := strings.Cut(line, "=")
+		outputs[key] = value
+	}
+	const raced = `["example.test/hikyo/scripts/ci/tool","example.test/hikyo/scripts/ci/user"]`
+	if outputs["race_packages"] != raced {
+		t.Fatalf("workflow published race_packages %q", outputs["race_packages"])
+	}
+	plan := map[string]bool{}
+	if err := json.Unmarshal([]byte(outputs["plan"]), &plan); err != nil {
+		t.Fatal(err)
+	}
+	encode := func(value any) string {
+		t.Helper()
+		data, err := json.Marshal(value, jsonwire.Stable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	needs := func(event string, plan map[string]bool) string {
+		data, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/ci-job-registry.json"))
+		var rules registry
+		if err != nil || json.Unmarshal(data, &rules) != nil {
+			t.Fatal("read registry")
+		}
+		results := map[string]map[string]string{}
+		for name, rule := range rules.Jobs {
+			if directGate(rule.RequiredGate) {
+				results[name] = map[string]string{"result": expectedResult(rule, event, plan)}
+			}
+		}
+		return encode(results)
+	}
+	full := map[string]bool{}
+	for domain := range plan {
+		full[domain] = true
+	}
+	// Results of a run in which every job ran, or every job but the race shards.
+	all, unraced := needs("merge_group_affected", full), needs("merge_group_affected", plan)
+	for _, tt := range []struct {
+		name, race, needs string
+		plan              map[string]bool
+		label, ok         bool
+	}{
+		{name: "same decision", race: raced, plan: plan, needs: all, ok: true},
+		{name: "race shards skipped", race: raced, plan: plan, needs: unraced},
+		{name: "full run", plan: full, needs: all, ok: true},
+		{name: "a package fell out", race: `["example.test/hikyo/scripts/ci/tool"]`, plan: plan, needs: all},
+		{name: "list lost", plan: plan, needs: unraced},
+		{name: "full plan that raced a part", race: raced, plan: full, needs: all},
+		{name: "ci:full added", race: raced, plan: plan, needs: all, label: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f.metadata["labels"] = []any{}
+			if tt.label {
+				f.metadata["labels"] = []any{map[string]any{"name": "ci:full"}}
+			}
+			out, err := run(gate, "PLAN_JSON="+encode(tt.plan), "RACE_PACKAGES="+tt.race, "NEEDS_JSON="+tt.needs)
+			if (err == nil) != tt.ok || strings.Contains(string(out), "candidate-tool-executed") {
+				t.Fatalf("accepted=%v, want %v: %s", err == nil, tt.ok, out)
+			}
+		})
+	}
+	for _, step := range workflow.Jobs["ci-required"].Steps {
+		if step.Name == "Require every validation job" && step.Env["RACE_PACKAGES"] != "${{ needs.changes.outputs.race_packages }}" {
+			t.Fatal("the gate does not get the raced packages")
+		}
+	}
+	f.metadata["labels"] = []any{}
+	f.propose(t, map[string]string{".github/workflows/nightly.yml": "x\n"})
+	if out, err := run(gate, "PLAN_JSON="+encode(plan), "RACE_PACKAGES=", "NEEDS_JSON="+unraced); err != nil {
+		t.Fatalf("refused a change that reaches no package: %v %s", err, out)
 	}
 }

@@ -19,14 +19,14 @@ import (
 
 // Vocabulary is the vocabulary version this server advertises (ADR D10). The
 // server keeps accepting every version in Vocabularies.
-const Vocabulary = 1
+const Vocabulary = 2
 
 // Capability is the `/meta` protocol capability token. The vocabulary version
 // follows the slash, one token per accepted version.
 const Capability = "delivery-target-report"
 
 // Vocabularies returns every vocabulary version this server accepts.
-func Vocabularies() []int { return []int{1} }
+func Vocabularies() []int { return []int{1, 2} }
 
 // CapabilityTokens returns the `/meta` tokens this server advertises.
 func CapabilityTokens() []string {
@@ -95,7 +95,19 @@ var vocabularyV1 = map[string][]string{
 	"Unreconciled":     {"NamespaceNotBound"},
 }
 
-var vocabularies = map[int]map[string][]string{1: vocabularyV1}
+// MaxConditions bounds one report. The contract froze it at vocabulary 1's
+// size in v1.1.0. Vocabulary 2 fits: the operator reports only with an acquired
+// credential, and acquiring one clears Designation.
+const MaxConditions = 10
+
+// vocabularyV2 adds TrustDegraded to vocabulary 1.
+var vocabularyV2 = func() map[string][]string {
+	v := maps.Clone(vocabularyV1)
+	v["TrustDegraded"] = []string{"ClassicalTrust"}
+	return v
+}()
+
+var vocabularies = map[int]map[string][]string{1: vocabularyV1, 2: vocabularyV2}
 
 // ConditionTypes returns the condition types of vocabulary v, sorted, or nil
 // for a version this server does not accept.
@@ -286,8 +298,8 @@ func CheckShape(r Report) error {
 		return fmt.Errorf("%w: reporter.integration is not a known integration", ErrShape)
 	case !IsSemVer(r.ReporterVersion):
 		return fmt.Errorf("%w: reporter.version is not a SemVer 2.0 version", ErrShape)
-	case len(r.Conditions) > len(vocabularyV1):
-		return fmt.Errorf("%w: conditions carries more entries than any vocabulary defines", ErrShape)
+	case len(r.Conditions) > MaxConditions:
+		return fmt.Errorf("%w: conditions carries more than %d entries", ErrShape, MaxConditions)
 	}
 	for i, c := range r.Conditions {
 		if c.ObservedGeneration < 0 || c.ObservedGeneration > r.Generation {

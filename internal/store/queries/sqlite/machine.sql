@@ -347,7 +347,7 @@ FROM service_accounts
 WHERE org_id = ? AND project_id = ? AND id = ?;
 
 -- The upgrade drill's mint in a source schema older than project-scoped
--- bindings (before migration 115): the scratch has no org or project column.
+-- bindings (before migration 117): the scratch has no org or project column.
 -- hikyo:reason The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database.
 -- hikyo:authn-resolution
 -- name: RecoveryInsertMachineCredentialBeforeBindingScope :exec

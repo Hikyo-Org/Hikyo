@@ -47,12 +47,12 @@ func incidentItemServer(t *testing.T, n int) *Client {
 func TestIncidentOpenItemsListsALedgerOfExactlyTheCap(t *testing.T) {
 	t.Parallel()
 	most := incidentOpenItemPages * 500
-	items, err := incidentOpenItems(t.Context(), incidentItemServer(t, most), "inc_one")
+	items, err := incidentOpenItems(t.Context(), incidentItemServer(t, most), "inc_one", "")
 	if err != nil || len(items) != most {
 		t.Fatalf("a ledger of exactly %d open items: got %d, %v", most, len(items), err)
 	}
-	_, err = incidentOpenItems(t.Context(), incidentItemServer(t, most+1), "inc_one")
-	if err == nil || !strings.Contains(err.Error(), "hikyo incident items inc_one --open") {
+	_, err = incidentOpenItems(t.Context(), incidentItemServer(t, most+1), "inc_one", " --context work")
+	if err == nil || !strings.Contains(err.Error(), "hikyo incident items inc_one --open --context work") {
 		t.Fatalf("a ledger of %d open items: %v; want a refusal naming the incident", most+1, err)
 	}
 }

@@ -315,7 +315,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return resp.StatusCode, errors.New("gitlab: provider response could not be read")
+		return resp.StatusCode, fmt.Errorf("gitlab: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return resp.StatusCode, errors.New("gitlab: provider response exceeded 1 MiB")
@@ -494,3 +494,6 @@ func (c *Client) DeleteVariable(ctx context.Context, d adapter.Destination, key,
 	_, err = c.do(ctx, operationRegistry["delete-variable"], path+"/variables/"+url.PathEscape(key)+scopeFilter(scope), nil, nil)
 	return err
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

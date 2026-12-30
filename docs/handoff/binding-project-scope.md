@@ -10,7 +10,7 @@ An external identity can be bound once in each project. A federated token resolv
 
 | What | Where |
 | --- | --- |
-| Schema: org and project on `machine_credentials`, composite foreign key, unique index | migration `00115` on both engines |
+| Schema: org and project on `machine_credentials`, composite foreign key, unique index | migration `00117` on both engines |
 | Lookup | `FederatedBindingByIdentity`, `internal/authz/federation.go` |
 | The scope handed to the lookup | `authorize` and `authorizeKey` in `internal/service/service.go` |
 | Refusal event with the claimed scope | `RecordBindingRefusal` in `internal/service/federation.go` |

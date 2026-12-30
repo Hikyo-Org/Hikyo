@@ -114,7 +114,10 @@ export function InvitationAccept() {
     body = <>
       <Alert tone="done">You joined {org} as {templateLabel(template)}.</Alert>
       {signedOut ? <>
-        <p>Accepting ended all your sessions, so sign in again to continue.</p>
+        <p>
+          Your access changed, so all your sessions ended and your developer credentials stopped
+          working: sign in again to continue. If you use developer credentials, create new ones.
+        </p>
         <Link className="btn btn--primary" to={login}>Sign in</Link>
       </> : <Link className="btn btn--primary" to={surfaceById('projects').path}>Go to projects</Link>}
     </>;
@@ -150,8 +153,8 @@ export function InvitationAccept() {
         <dd>{formatWhen(preview.expires_at)}</dd>
       </dl>
       <Alert tone="warn">
-        If accepting adds access, you will be signed out on every device and your developer
-        credentials will stop working until you create new ones. If this becomes your only
+        If accepting adds access, your access changes: you will be signed out on every device and
+        your developer credentials will stop working until you create new ones. If this becomes your only
         organisation, its administrators can reset your sign-in.
       </Alert>
       {accepting.isError ? <Alert>{acceptanceFailureText(accepting.error)}</Alert> : null}

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { onlineManager } from '@tanstack/react-query';
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -47,5 +48,21 @@ describe('useRestoreRevision', () => {
       ['revisions', 'org_a', 'project_a', 'environment_a'],
       ['revision-pins', 'org_a', 'project_a', 'environment_a'],
     ]);
+  });
+});
+
+describe('a history write started offline', () => {
+  it('runs at once for the environment it was started on', async () => {
+    onlineManager.setOnline(false);
+    const paths: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      paths.push(new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname);
+      return Promise.reject(new TypeError('offline'));
+    }));
+    const { container } = await renderForm(<RestoreHarness />);
+    await act(async () => container.querySelector('button')?.click());
+    await settle();
+    expect(paths).toEqual([expect.stringContaining('/environments/environment_a/')]);
+    onlineManager.setOnline(true);
   });
 });

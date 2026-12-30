@@ -176,7 +176,7 @@ export class ApiError extends Error {
  * understand", the conflation #452 exists to end. Everything the client cannot
  * trust that is NOT this class is a contract violation.
  */
-class TransportError extends Error {
+export class TransportError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'TransportError';
@@ -188,7 +188,7 @@ export function isThrottled(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 429;
 }
 
-const MAX_RETRY_AFTER_MS = 30_000;
+export const MAX_RETRY_AFTER_MS = 30_000;
 
 export function retryAfterMilliseconds(response: Response): number | undefined {
   const value = response.headers.get('Retry-After');

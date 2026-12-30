@@ -1736,6 +1736,24 @@ export const zInvitationResult = z.object({
     expires_at: zTimestamp
 });
 
+export const zPersonalValueLocation = z.object({
+    project_id: zId,
+    project_name: z.string(),
+    environment_id: zId,
+    environment_name: z.string(),
+    key_id: zId,
+    key_name: z.string(),
+    updated_at: zTimestamp
+});
+
+export const zMemberRemoval = z.object({
+    grants: z.int().gte(0),
+    rules: z.int().gte(0),
+    temporary_access: z.int().gte(0),
+    developer_credentials: z.int().gte(0),
+    personal_values: z.array(zPersonalValueLocation)
+});
+
 export const zCredentialResetResult = z.object({
     authority: z.string(),
     expires_at: zTimestamp
@@ -1935,6 +1953,18 @@ export const zProjectList = z.object({
     count: z.int().gte(0)
 });
 
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
+});
+
 export const zRevisionPinRequest = z.object({
     workload_principal_id: zId,
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -1986,6 +2016,14 @@ export const zRevisionPinReleaseResult = z.object({
 export const zRevisionPinList = z.object({
     items: z.array(zRevisionPin),
     count: z.int().gte(0)
+});
+
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
 });
 
 /**
@@ -2224,7 +2262,9 @@ export const zAccessRequest = z.object({
 
 export const zAccessQueue = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequest)
+    items: z.array(zAccessRequest),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 export const zRevisionDiffRequest = z.object({
@@ -3060,6 +3100,10 @@ export const zInstanceConfigApplyRequest = z.object({
     confirm_restored_credentials: z.boolean()
 });
 
+export const zInstanceConfigCancelRequest = z.object({
+    job_id: z.string().min(1).max(128)
+});
+
 export const zInstanceConfigMailTestRequest = z.object({
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     expected_generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -3329,7 +3373,8 @@ export const zGrant = z.object({
 
 export const zGrantList = z.object({
     items: z.array(zGrant),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    can_reset_credential: z.boolean().optional()
 });
 
 export const zGrantResult = z.object({
@@ -3578,6 +3623,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 
@@ -3702,6 +3748,7 @@ export const zEnvironmentSignals = z.object({
 });
 
 export const zExportedValue = z.object({
+    deprecated: z.boolean().optional(),
     name: zKeyName,
     classification: zKeyClassification,
     revealed: z.boolean(),
@@ -3725,12 +3772,15 @@ export const zExportedValues = z.object({
  *
  */
 export const zValueCell = z.object({
+    deprecated: z.boolean().optional(),
     key_id: zId,
     name: zKeyName,
     classification: zKeyClassification,
     set: z.boolean(),
     revealed: z.boolean(),
     value: z.string().optional(),
+    can_edit: z.boolean().optional(),
+    can_edit_declaration: z.boolean().optional(),
     updated_at: zTimestamp.optional(),
     updated_by: z.string().optional(),
     updated_by_name: z.string().min(1).optional()
@@ -3802,6 +3852,7 @@ export const zValueDiff = z.object({
  *
  */
 export const zDeliveredKey = z.object({
+    deprecated: z.boolean().optional(),
     snapshot_receipt: z.string().min(1).max(4096).optional(),
     key_id: zId,
     name: z.string().max(256),
@@ -4013,7 +4064,8 @@ export const zError = z.object({
         message: z.string(),
         detail: z.string().nullish(),
         widening: zWideningRefusal.optional(),
-        findings: z.array(zScanFinding).optional()
+        findings: z.array(zScanFinding).optional(),
+        partial_copy: zCopyValuesResult.optional()
     })
 });
 
@@ -4956,6 +5008,7 @@ export const zRemote = z.object({
     spki_pin: z.string().max(64),
     created_at: zTimestamp,
     created_by: z.string().max(64),
+    connection_kind: z.string().max(32),
     state: z.enum([
         'ok',
         'unreachable',
@@ -5603,7 +5656,9 @@ export const zAccessRequestWritable = z.object({
 
 export const zAccessQueueWritable = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequestWritable)
+    items: z.array(zAccessRequestWritable),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 /**
@@ -5703,6 +5758,11 @@ export const zCredentialId = zId;
  * Member access rule identifier.
  */
 export const zRuleId = zId;
+
+/**
+ * The principal being removed.
+ */
+export const zMemberPrincipal = zId;
 
 /**
  * The principal whose grant is being revoked.
@@ -6746,6 +6806,16 @@ export const zCreateOrgGrantPath = z.object({
  * The grant mutation result, including an idempotent repeat.
  */
 export const zCreateOrgGrantResponse = zGrantResult;
+
+export const zRemoveOrgMemberPath = z.object({
+    org: zId,
+    principal: zId
+});
+
+/**
+ * What was revoked, and the personal values left behind.
+ */
+export const zRemoveOrgMemberResponse = zMemberRemoval;
 
 export const zListOrgRulesPath = z.object({
     org: zId
@@ -8174,6 +8244,13 @@ export const zApplyInstanceConfigBody = zInstanceConfigApplyRequest;
  */
 export const zApplyInstanceConfigResponse = zInstanceConfigStatus;
 
+export const zCancelInstanceConfigApplyBody = zInstanceConfigCancelRequest;
+
+/**
+ * Owner-local result. No configuration values are disclosed.
+ */
+export const zCancelInstanceConfigApplyResponse = zInstanceConfigStatus;
+
 export const zTestInstanceConfigMailBody = zInstanceConfigMailTestRequest;
 
 /**
@@ -9174,6 +9251,19 @@ export const zListPendingDraftsPath = z.object({
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
 
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
+
 export const zRollbackRevisionBody = zRollbackRequest;
 
 export const zRollbackRevisionPath = z.object({
@@ -9723,6 +9813,10 @@ export const zRevokeAdapterCredentialPath = z.object({
     adapter: zId
 });
 
+export const zRevokeAdapterCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
+});
+
 /**
  * Credential revoked. No job was enqueued.
  */
@@ -9999,6 +10093,10 @@ export const zRevokeDynamicProviderCredentialPath = z.object({
     org: zId,
     project: zId,
     provider: zId
+});
+
+export const zRevokeDynamicProviderCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
 });
 
 /**

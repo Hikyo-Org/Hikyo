@@ -69,3 +69,8 @@ func (a *TxAuthorizer) CallerHoldsApprovalKeys(ctx context.Context, caller Ident
 	}
 	return true, nil
 }
+
+// PreferIndexes precedes a write's own reads of approvals, for one that takes
+// no project lock (see authn.Resolver.PreferIndexes). Authorization that a
+// grant allows reads no approval table, so it has not turned scans off.
+func (a *TxAuthorizer) PreferIndexes(ctx context.Context) error { return a.r.PreferIndexes(ctx) }

@@ -14,6 +14,7 @@ const base: Remote = {
   name: 'peer-one',
   url: 'https://peer-one.example',
   spki_pin: 'sha256:AAAABBBBCCCCDDDDEEEEFFFF',
+  connection_kind: 'static',
   created_at: '2026-07-01T09:00:00Z',
   created_by: 'operator@hikyo.example',
   state: 'ok',

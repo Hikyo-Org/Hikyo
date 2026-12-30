@@ -172,8 +172,11 @@ const (
 	// ceremony modal's shape before it holds any disclosure, and the answer is
 	// project settings plus the caller's own session state, never material.
 	OpRevealWindowRead Operation = "reveal.window_read"
-	OpValueSet         Operation = "value.set"
-	OpValueClear       Operation = "value.clear"
+	// The same read for a holder of reveal or reveal-history without read (#1540).
+	OpRevealWindowReadReveal  Operation = "reveal.window_read_reveal"
+	OpRevealWindowReadHistory Operation = "reveal.window_read_history"
+	OpValueSet                Operation = "value.set"
+	OpValueClear              Operation = "value.clear"
 	// The copy pair. Both are reached by copy-to, bulk-apply AND
 	// clone-at-creation: one authorization story for every server-side
 	// duplication of stored material, which is exactly what the flat model's
@@ -224,6 +227,7 @@ const (
 
 	// Drafts, publishing and revisions (#51, revision-model ADR).
 	OpValueStage       Operation = "value.stage"
+	OpValueDiscard     Operation = "value.discard"
 	OpValuePendingList Operation = "value.pending-list"
 	// `value.validate` evaluates a proposed change without staging it
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
@@ -424,6 +428,14 @@ const (
 	// per depth exactly as grant.create does; each route names one.
 	OpMemberInviteOrg      Operation = "member.invite-org"
 	OpMemberInviteInstance Operation = "member.invite-instance"
+	// Removing a member from an org in one transaction (#1832). Project and
+	// environment grants, rules and temporary access are released under their own
+	// revoke operations, so removal needs no less authority than doing each by
+	// hand. The second operation closes the leaver's open access requests, which
+	// hold no authority yet: member management at the project is enough, or a
+	// request filed where the remover cannot read would block the removal.
+	OpMemberRemoveOrg           Operation = "member.remove-org"
+	OpMemberCancelAccessRequest Operation = "member.cancel-access-request"
 	// Email invitation of an existing account (#1207). Send, list and revoke
 	// are manage-members at the org; accept re-authorizes the INVITER at the
 	// org with the same formula the template operation carries, so the
@@ -1393,6 +1405,7 @@ const (
 	StorePersonalReportKeyChanges StoreOp = "personalreport.KeyChanges"
 	StorePersonalReportEvidence   StoreOp = "personalreport.Evidence"
 	StorePersonalReportMemberSeen StoreOp = "personalreport.MemberSeen"
+	StorePersonalReportHeldInOrg  StoreOp = "personalreport.HeldInOrg"
 	// The retention sweep (scheduler): an installation-wide metadata page, then
 	// tenant-scoped suspend/resume and expiry deletes per row.
 	StorePersonalValuesRetentionList   StoreOp = "personalvalues.RetentionPage"
@@ -1449,6 +1462,7 @@ const (
 	StoreAccessRequestInsert      StoreOp = "access.InsertRequest"
 	StoreAccessRequestGet         StoreOp = "access.GetRequest"
 	StoreAccessRequestList        StoreOp = "access.ListRequests"
+	StoreAccessRequestActiveInOrg StoreOp = "access.ActiveRequestsInOrg"
 	StoreAccessRequestGrant       StoreOp = "access.GrantRequest"
 	StoreAccessRequestResolve     StoreOp = "access.ResolveRequest"
 	StoreAccessRequestSelectDue   StoreOp = "access.SelectDue"
@@ -1477,6 +1491,7 @@ const (
 	StoreRemotesRename    StoreOp = "remotes.Rename"
 	StoreRemotesDelete    StoreOp = "remotes.Delete"
 	StoreRemotesSealed    StoreOp = "remotes.SealedCredential"
+	StoreRemotesKind      StoreOp = "remotes.RecordConnectionKind"
 
 	StoreRemoteSnapshotsList  StoreOp = "remotes.Snapshots"
 	StoreRemoteSnapshotsGet   StoreOp = "remotes.Snapshot"
@@ -1581,6 +1596,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StorePersonalReportKeyChanges:       true,
 	StorePersonalReportEvidence:         true,
 	StorePersonalReportMemberSeen:       true,
+	StorePersonalReportHeldInOrg:        true,
 	StoreOrgsList:                       true,
 	StoreOrgsListIDs:                    true,
 	StoreOrgsCount:                      true,
@@ -1753,18 +1769,19 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreSCIMUserByAccount:           true,
 	StoreSCIMMembershipsForUser:      true,
 	// Approval-mediated temporary access (#152): the read-only doors.
-	StoreAccessPolicyGet:        true,
-	StoreAccessPolicyList:       true,
-	StoreAccessPolicyCovering:   true,
-	StoreAccessApproverList:     true,
-	StoreAccessBypasserList:     true,
-	StoreAccessBypasserGet:      true,
-	StoreAccessRequestGet:       true,
-	StoreAccessRequestList:      true,
-	StoreAccessVoteGet:          true,
-	StoreAccessVoteList:         true,
-	StoreAccessRequestSelectDue: true,
-	StoreAccessRequestCounts:    true,
+	StoreAccessPolicyGet:          true,
+	StoreAccessPolicyList:         true,
+	StoreAccessPolicyCovering:     true,
+	StoreAccessApproverList:       true,
+	StoreAccessBypasserList:       true,
+	StoreAccessBypasserGet:        true,
+	StoreAccessRequestGet:         true,
+	StoreAccessRequestList:        true,
+	StoreAccessRequestActiveInOrg: true,
+	StoreAccessVoteGet:            true,
+	StoreAccessVoteList:           true,
+	StoreAccessRequestSelectDue:   true,
+	StoreAccessRequestCounts:      true,
 }
 
 // bootKeyringOps is boot's closed operation set: the keyring surface the
@@ -3226,6 +3243,25 @@ var operationTable = map[Operation]opSpec{
 	// its formula is bare `read`, which is exactly the audited-none permit
 	// rule's shape — and recording "someone looked at whether they would be
 	// prompted" would bury the disclosures themselves in noise.
+	//
+	// The two rows after it admit a holder of reveal or reveal-history who holds
+	// no read: a history-only machine widening still needs their ceremony (#1540).
+	// The audit-model ADR allows audited-none only to a `read` formula, so their
+	// window read is recorded.
+	OpRevealWindowReadReveal: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapReveal, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
+	OpRevealWindowReadHistory: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRevealHistory, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
 	OpRevealWindowRead: {
 		class:       ClassTenant,
 		level:       domain.LevelEnv,
@@ -3275,7 +3311,9 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3444,7 +3482,9 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
-			StorePendingStage: true, StoreAuditTenantInsert: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true,
+			StorePendingStage:          true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
 			// scanner runs (#74, ADR section 7 warn transaction): the sticky-match
@@ -3457,6 +3497,20 @@ var operationTable = map[Operation]opSpec{
 		},
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+	},
+	// `value.discard` removes the caller's own pending drafts. It is `edit`,
+	// like the stage it undoes, and it moves no published state.
+	OpValueDiscard: {
+		class:   ClassTenant,
+		level:   domain.LevelEnv,
+		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{
+			StoreProjectsLock: true, StoreCatalogueList: true,
+			StorePendingListForOwnerInEnvironment: true, StorePendingDiscard: true,
+			StoreAuditTenantInsert: true,
+		},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
@@ -4566,6 +4620,22 @@ var operationTable = map[Operation]opSpec{
 			audit.EventGrantCreated, audit.EventGrantModified,
 		}, grantCureEvents...),
 	},
+	OpMemberRemoveOrg: {
+		class:   ClassTenant,
+		level:   domain.LevelOrg,
+		formula: Formula{{Cap: domain.CapManageMembers, At: domain.LevelOrg}},
+		storeOps: map[StoreOp]bool{
+			StoreAccessRequestActiveInOrg: true, StorePersonalReportHeldInOrg: true, StoreAuditTenantInsert: true,
+		},
+		events: []audit.EventType{audit.EventGrantRevoked, audit.EventDeveloperCredentialRevoked},
+	},
+	OpMemberCancelAccessRequest: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAccessRequestResolve: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAccessCancelled},
+	},
 	OpMemberInviteInstance: {
 		class:    ClassInstance,
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelNone}},
@@ -5349,6 +5419,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreRemotesList:          true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsList:  true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,
@@ -5363,6 +5434,7 @@ var operationTable = map[Operation]opSpec{
 			StoreRemotesGet:           true,
 			StoreRemotesGetByName:     true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsGet:   true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,
@@ -5466,8 +5538,8 @@ var operationTable = map[Operation]opSpec{
 	OpAdapterCredentialRevoke: {
 		class: ClassTenant, level: domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageAdapters, At: domain.LevelProject}},
-		storeOps: map[StoreOp]bool{StoreAdaptersRevokeCredential: true, StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventAdapterCredentialRevoke},
+		storeOps: map[StoreOp]bool{StoreAdaptersConfiguration: true, StoreAdaptersRevokeCredential: true, StoreAdaptersListScrubs: true, StoreAdaptersListOpenMoves: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAdapterCredentialRevoke, audit.EventIncidentItemOutcome},
 	},
 	OpAdapterAdopt: {
 		class: ClassTenant, level: domain.LevelProject, postGrantForbidden: true,
@@ -5594,9 +5666,9 @@ var operationTable = map[Operation]opSpec{
 	OpDynamicProviderCredentialRevoke: {
 		class: ClassTenant, level: domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
-		storeOps: map[StoreOp]bool{StoreDynamicProvidersGet: true, StoreDynamicProvidersRevokeCredential: true, StoreRotationsPauseForProvider: true, StoreAuditTenantInsert: true},
+		storeOps: map[StoreOp]bool{StoreDynamicProvidersGet: true, StoreDynamicProvidersRevokeCredential: true, StoreDynamicLeasesActiveIDsForProvider: true, StoreRotationsProviderLiveRuns: true, StoreRotationsPauseForProvider: true, StoreAuditTenantInsert: true},
 		// A rotation minting from the provider is paused with it (#148).
-		events: []audit.EventType{audit.EventDynamicProviderCredentialRevoke, audit.EventRotationConfigured},
+		events: []audit.EventType{audit.EventDynamicProviderCredentialRevoke, audit.EventRotationConfigured, audit.EventIncidentItemOutcome},
 	},
 	OpDynamicProviderDelete: {
 		class: ClassTenant, level: domain.LevelProject,

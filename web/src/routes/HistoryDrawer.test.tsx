@@ -410,7 +410,7 @@ describe('HistoryDrawer restore sheet', () => {
       await act(async () => buttonNamed(view.container, 'Stage the restore from r4').click());
       expect(mocks.ceremonyRun.mock.calls[0]?.[0]).toEqual([{
         environmentId: 'env_a', environmentName: 'production',
-        keys: [{ id: 'key_secret', name: 'TOKEN' }], purpose: 'restore',
+        keys: [{ id: 'key_secret', name: 'TOKEN' }], purpose: 'restore', revision: 4n,
       }]);
       expect(mocks.restoreMutate).not.toHaveBeenCalled();
     } finally { await view.unmount(); }

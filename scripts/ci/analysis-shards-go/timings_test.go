@@ -424,3 +424,50 @@ func TestCheckRaceTimingsExcludesThePausedWaitOfACutOffTarget(t *testing.T) {
 		})
 	}
 }
+
+// A cancelled stream holds no time after its last event, so a target still running
+// there, or an unweighed whole package, may have run far longer than it shows. The
+// check must say the timing is incomplete, never that it is within the limit (#1758).
+func TestCheckRaceTimingsReportsIncompleteCoverageForACutOffInvocation(t *testing.T) {
+	for name, stream := range map[string]string{
+		"cont last": timingEvent(0, "run", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(0, "pause", "internal/app", "TestFixtureUntimedParallel", 0) +
+			timingEvent(400*time.Second, "cont", "internal/app", "TestFixtureUntimedParallel", 0),
+		"run last":      timingEvent(400*time.Second, "run", "internal/app", "TestFixtureUntimedSlowTarget", 0),
+		"whole package": timingEvent(0, "start", "internal/fixtureonly", "", 0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeTimings(t, dir, "invocation.cancel", stream, 0, false)
+			output, err := checkTimings(dir)
+			if err == nil || !strings.Contains(err.Error(), "incomplete timing coverage") {
+				t.Fatalf("a cut-off invocation must not pass as within the limit, got %q, %v", output, err)
+			}
+		})
+	}
+}
+
+// go test prints no event for a target cut off by a panic or os.Exit, but the
+// package's closing event still says when it ended.
+func TestCheckRaceTimingsTimesATargetTheClosedPackageLeftOpen(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "run", "internal/app", "TestFixtureUntimedExit", 0) +
+		timingEvent(time.Second, "fail", "internal/app", "", 1)
+	writeTimings(t, dir, "invocation.exit", stream, 1, true)
+	if _, err := checkTimings(dir); err != nil {
+		t.Fatalf("a closed stream is completely timed, got %v", err)
+	}
+}
+
+// A target over the limit must not hide the one still running at the cutoff.
+func TestCheckRaceTimingsNamesBothTheSlowAndTheCutOffTarget(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "run", "internal/app", "TestFixtureUntimedSlowTarget", 0) +
+		timingEvent(70*time.Second, "pass", "internal/app", "TestFixtureUntimedSlowTarget", 70) +
+		timingEvent(70*time.Second, "run", "internal/app", "TestFixtureUntimedSilent", 0)
+	writeTimings(t, dir, "invocation.cancel", stream, 0, false)
+	_, err := checkTimings(dir)
+	if err == nil || !strings.Contains(err.Error(), "TestFixtureUntimedSlowTarget") || !strings.Contains(err.Error(), "cut off while running: TestFixtureUntimedSilent") {
+		t.Fatalf("both targets must be reported, got %v", err)
+	}
+}

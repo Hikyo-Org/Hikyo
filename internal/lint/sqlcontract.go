@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type apiField struct {
@@ -169,6 +171,7 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 		if err != nil {
 			return nil, fmt.Errorf("parse generated API %s: %w", path, err)
 		}
+		spellAnyAsInterface(file)
 		files = append(files, file)
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
@@ -179,6 +182,10 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 			case token.TYPE:
 				for _, spec := range gen.Specs {
 					typeSpec := spec.(*ast.TypeSpec)
+					// A package type of that name would make the rewrite above wrong.
+					if typeSpec.Name.Name == "any" {
+						return nil, fmt.Errorf("generated API %s redeclares any", dir)
+					}
 					if st, ok := typeSpec.Type.(*ast.StructType); ok {
 						structs[typeSpec.Name.Name] = fieldsFromStruct(st)
 					}
@@ -234,6 +241,23 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 		}
 	}
 	return out, nil
+}
+
+// spellAnyAsInterface rewrites the predeclared alias any to interface{} where it
+// is a type, so sqlc's two spellings give one contract. A value named any stays.
+func spellAnyAsInterface(file *ast.File) {
+	astutil.Apply(file, func(cursor *astutil.Cursor) bool {
+		ident, ok := cursor.Node().(*ast.Ident)
+		if !ok || ident.Name != "any" {
+			return true
+		}
+		_, inMap := cursor.Parent().(*ast.MapType)
+		if name := cursor.Name(); name == "Type" || name == "Elt" || inMap {
+			pos := ident.Pos()
+			cursor.Replace(&ast.InterfaceType{Interface: pos, Methods: &ast.FieldList{Opening: pos, Closing: pos}})
+		}
+		return true
+	}, nil)
 }
 
 func fieldsFromStruct(st *ast.StructType) []apiField {

@@ -128,6 +128,13 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		}
 		delete(strategy, "max-parallel")
 	}
+	// Cut 8 of docs/adr/ci-coverage-cuts.md: a merge group that plans no full race
+	// still races the packages its change can affect.
+	const narrowedRace = "${{ fromJSON(needs.changes.outputs.plan).race || needs.changes.outputs.race_packages != '' }}"
+	if workflow.Jobs["race_shard"]["if"] != narrowedRace {
+		return fmt.Errorf("race_shard must run for the full race plan and for the affected packages")
+	}
+	workflow.Jobs["race_shard"]["if"] = "${{ fromJSON(needs.changes.outputs.plan).race }}"
 	if err := normalizeDevRaceDispatch(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
@@ -330,8 +337,20 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"uses": "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
 			"with": map[string]any{"go-version-file": "go.mod", "cache": false},
 		},
+		// Cut 8: the repeated plan also runs `go list` for the package selector. The job
+		// name ends at the space, so one job can require two steps.
+		"ci-required modules": {
+			"name": "Restore the Go module cache for the queue planner", "if": "github.event_name == 'merge_group'",
+			"uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+			"with": map[string]any{
+				"path":         "~/go/pkg/mod/cache/download",
+				"key":          "go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}",
+				"restore-keys": "go-mod-v2-${{ runner.os }}-",
+			},
+		},
 	}
-	for jobName, expected := range additions {
+	for key, expected := range additions {
+		jobName, _, _ := strings.Cut(key, " ")
 		steps, ok := workflow.Jobs[jobName]["steps"].([]any)
 		if !ok {
 			return fmt.Errorf("%s lost mandatory additive validation", jobName)
@@ -1014,6 +1033,12 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 					return
 				}
 			}
+		},
+		"skip the narrowed race": func(j map[string]map[string]any) {
+			j["race_shard"]["if"] = "${{ fromJSON(needs.changes.outputs.plan).race }}"
+		},
+		"race only the narrowed list": func(j map[string]map[string]any) {
+			j["race_shard"]["if"] = "${{ needs.changes.outputs.race_packages != '' }}"
 		},
 		"cap race beyond dev runs":    func(j map[string]map[string]any) { j["race_shard"]["strategy"].(map[string]any)["max-parallel"] = 7 },
 		"skip feedback fixtures":      func(j map[string]map[string]any) { mutateFeedbackFixtureStep(j, "if", "false") },

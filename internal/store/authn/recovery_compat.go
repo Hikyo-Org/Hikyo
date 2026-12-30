@@ -34,7 +34,7 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
 	r.historicalRecoveryBeforeNetworks = version < 112
-	r.historicalRecoveryBeforeBindingScope = version < 115
+	r.historicalRecoveryBeforeBindingScope = version < 117
 	return r
 }
 
@@ -53,7 +53,7 @@ func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
 	r.historicalRecoveryBeforeNetworks = version < 112
-	r.historicalRecoveryBeforeBindingScope = version < 115
+	r.historicalRecoveryBeforeBindingScope = version < 117
 	return r
 }
 func (r *Resolver) recoveryGrantsBeforePrivacy(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {

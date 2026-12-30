@@ -159,11 +159,33 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err != nil {
 		return empty, err
 	}
-	// Read the dev half first: the checks below then cover the time it takes.
-	var dev selectedRun
-	narrowed := narrowedPromotion(selected, jobs)
-	if narrowed {
-		if dev, err = r.promotedSource(ctx, selected); err != nil {
+	// Read the other runs first: the checks below then cover the time it takes.
+	var dev, race selectedRun
+	var bases []selectedRun
+	last, lastJobs := selected, jobs
+	if narrowedRace(selected, jobs) {
+		// A tag names one commit for good, so its proof must not need the runs of others.
+		if opt.FullRace {
+			return empty, errors.New("this commit's own run raced only some packages")
+		}
+		if bases, lastJobs, err = r.racedBase(ctx, selected); err != nil {
+			return empty, fmt.Errorf("narrowed race: %w", err)
+		}
+		race = bases[len(bases)-1]
+		last = race
+	}
+	if narrowedPromotion(last, lastJobs) {
+		if dev, err = r.promotedSource(ctx, last); err != nil {
+			return empty, fmt.Errorf("narrowed promotion: %w", err)
+		}
+	}
+	for _, base := range bases {
+		if err := r.reselect(ctx, "main", base.run.HeadSHA, base); err != nil {
+			return empty, fmt.Errorf("narrowed race: base %s: %w", base.run.HeadSHA, err)
+		}
+	}
+	if dev.run.ID != 0 {
+		if err := r.reselect(ctx, "dev", dev.run.HeadSHA, dev); err != nil {
 			return empty, fmt.Errorf("narrowed promotion: %w", err)
 		}
 	}
@@ -181,7 +203,7 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err := validateJobs(selected, finalJobs); err != nil {
 		return empty, err
 	}
-	if narrowedPromotion(selected, finalJobs) != narrowed {
+	if narrowedPromotion(selected, finalJobs) != narrowedPromotion(selected, jobs) || narrowedRace(selected, finalJobs) != narrowedRace(selected, jobs) {
 		return empty, errors.New("selected full-validation jobs changed during verification")
 	}
 	finalMain, err := r.branch(ctx, "main")
@@ -207,7 +229,53 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		RunID: selected.run.ID, RunAttempt: selected.run.Attempt, WorkflowID: selected.run.WorkflowID,
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
 		DevCommit: dev.run.HeadSHA, DevRunID: dev.run.ID, DevRunAttempt: dev.run.Attempt,
+		RaceCommit: race.run.HeadSHA, RaceRunID: race.run.ID, RaceRunAttempt: race.run.Attempt,
 	}, nil
+}
+
+// queueBase is the main commit a merge group was built on: its first parent.
+func queueBase(selected selectedRun) string {
+	return selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+}
+
+// maxNarrowedRuns bounds the narrowed queue runs between a commit and the run that
+// raced everything. plan-merge-group.sh plans no longer chain.
+const maxNarrowedRuns = 5
+
+// racedBase follows a narrowed queue run back to the run that raced every package,
+// and returns the runs of its bases with that one, and its jobs, last
+// (docs/adr/ci-coverage-cuts.md, cut 8). Each run on the way raced what its own
+// change could affect, so together they cover the landed commit. All of them must
+// still be green under the definitions the landed commit uses, and must have chosen
+// the packages with approved main's selector.
+func (r *resolver) racedBase(ctx context.Context, selected selectedRun) (bases []selectedRun, last []job, err error) {
+	approved, err := r.file(ctx, packageSelector, r.authority)
+	if err != nil {
+		return nil, nil, err
+	}
+	for range maxNarrowedRuns {
+		used, err := r.file(ctx, packageSelector, queueBase(selected))
+		if err != nil {
+			return nil, nil, err
+		}
+		if !bytes.Equal(approved, used) {
+			return nil, nil, fmt.Errorf("package selector differs from approved main: %s", packageSelector)
+		}
+		base, err := r.selectMain(ctx, queueBase(selected))
+		if err != nil {
+			return nil, nil, fmt.Errorf("base %s: %w", queueBase(selected), err)
+		}
+		_, jobs, err := r.verify(ctx, base)
+		if err != nil {
+			return nil, nil, fmt.Errorf("base %s: %w", queueBase(selected), err)
+		}
+		bases = append(bases, base)
+		if !narrowedRace(base, jobs) {
+			return bases, jobs, nil
+		}
+		selected = base
+	}
+	return nil, nil, errors.New("too many narrowed queue runs since the last complete race")
 }
 
 // reselect resolves the same exact commit again, not the moving dev tip or a new
@@ -224,8 +292,10 @@ func (r *resolver) reselect(ctx context.Context, mode, commit string, selected s
 		final, err = r.selectMain(ctx, commit)
 	}
 	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
+	// A macOS run that began to work or failed meanwhile keeps its name.
 	var read readError
-	if errors.As(err, &read) {
+	var refusal macOSRefusal
+	if errors.As(err, &read) || errors.As(err, &refusal) {
 		return err
 	}
 	if err != nil || !reflect.DeepEqual(selected, final) {
@@ -240,7 +310,7 @@ func (r *resolver) reselect(ctx context.Context, mode, commit string, selected s
 // both runs must have used the base's definitions, whatever authority was asked.
 func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (selectedRun, error) {
 	var none selectedRun
-	base := selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+	base := queueBase(selected)
 	landed, err := r.commit(ctx, selected.run.HeadSHA)
 	if err != nil {
 		return none, err
@@ -265,9 +335,6 @@ func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (se
 		return none, err
 	}
 	if _, _, err := queue.verify(ctx, dev); err != nil {
-		return none, err
-	}
-	if err := r.reselect(ctx, "dev", promoted.SHA, dev); err != nil {
 		return none, err
 	}
 	return dev, nil
@@ -496,13 +563,26 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		found = append(found, runs...)
 	}
 	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
+	if len(found) == 0 {
+		return selectedRun{}, macOSRefusal("there is no macOS run of this commit from the last year; dispatch one and wait for it to pass")
+	}
 	candidates := selectedRuns(found, p, w)
 	// An outdated list can show a run from before its rerun, and rank it below a pass.
 	for _, candidate := range candidates {
 		if err := r.unchanged(ctx, candidate); err != nil {
-			return selectedRun{}, err
+			var read readError
+			if errors.As(err, &read) {
+				return selectedRun{}, err
+			}
+			return selectedRun{}, macOSRefusal(fmt.Sprintf("macOS run %d changed while it was being read; repeat this after a minute", candidate.run.ID))
+		}
+		if candidate.run.Status != "completed" {
+			if _, _, err := r.macOSJobs(ctx, candidate.run, candidate.run.Attempt); err != nil {
+				return selectedRun{}, err
+			}
 		}
 	}
+	all := slices.Clone(candidates)
 	chosen, err := latest(candidates)
 	for err == nil && chosen.run.Event == "schedule" && (chosen.run.Status != "completed" || chosen.run.Conclusion != "success") {
 		var undecided bool
@@ -510,6 +590,9 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 			break
 		}
 		candidates = slices.DeleteFunc(candidates, func(current selectedRun) bool { return current.run.ID == chosen.run.ID })
+		if len(candidates) == 0 {
+			return selectedRun{}, macOSRefusal(fmt.Sprintf("macOS run %d of this commit has not tested it and there is no other; wait until it has passed if it still waits for a Mac, otherwise dispatch a new run and wait for it to pass", chosen.run.ID))
+		}
 		chosen, err = latest(candidates)
 	}
 	if err != nil {
@@ -519,23 +602,89 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	if err := r.ancestor(ctx, chosen.run.HeadSHA, r.mainHead); err != nil {
 		return chosen, err
 	}
-	return r.liveRun(ctx, chosen)
+	if chosen.run.Status != "completed" {
+		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and is not finished; wait for it to pass", chosen.run.ID))
+	}
+	if chosen.run.Conclusion != "success" {
+		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and did not pass; if its test job got no Mac, re-run its failed jobs, otherwise find the cause: release a newer commit if it is in the commit, or dispatch a new run and wait for it to pass", chosen.run.ID))
+	}
+	if chosen, err = r.liveRun(ctx, chosen); err != nil {
+		return chosen, err
+	}
+	return chosen, r.refuseFailed(ctx, all, chosen)
+}
+
+// macOSRefusal names the macOS run that stands against a release and says what helps.
+type macOSRefusal string
+
+func (reason macOSRefusal) Error() string { return string(reason) }
+
+// macOSJobs reads one attempt of a macOS run and whether that attempt is over. It refuses while
+// the tests run, whenever the run started: nothing may be signed or published just before a
+// verdict. An unknown state counts as working.
+func (r *resolver) macOSJobs(ctx context.Context, listed run, attempt int64) ([]job, bool, error) {
+	finished := attempt < listed.Attempt || listed.Status == "completed"
+	listed.Attempt = attempt
+	jobs, err := r.jobs(ctx, listed)
+	if err == nil && !finished && slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "scan" && current.Status != "completed" && !waitsForRunner(current)
+	}) {
+		err = macOSRefusal(fmt.Sprintf("macOS run %d is testing this commit; wait until it is finished, then start this step again", listed.ID))
+	}
+	return jobs, finished, err
+}
+
+// refuseFailed refuses a pass unless every failure of the same commit's macOS tests ended before
+// the pass did. Runs are ranked by their start, so one that waited long for its Mac can fail
+// after a pass that ranks above it. The scan's own end counts: other jobs can end much later.
+func (r *resolver) refuseFailed(ctx context.Context, candidates []selectedRun, pass selectedRun) error {
+	jobs, err := r.jobs(ctx, pass.run)
+	if err != nil {
+		return err
+	}
+	var passed time.Time
+	for _, current := range jobs {
+		if current.Name == "scan" {
+			passed, _ = time.Parse(time.RFC3339Nano, current.CompletedAt) // zero: every failure counts
+		}
+	}
+	for _, candidate := range candidates {
+		for attempt := int64(1); attempt <= candidate.run.Attempt; attempt++ {
+			jobs, finished, err := r.macOSJobs(ctx, candidate.run, attempt)
+			if err != nil {
+				return err
+			}
+			if len(jobs) == 0 { // GitHub lists none for a run that another one held back
+				continue
+			}
+			scans := slices.DeleteFunc(slices.Clone(jobs), func(current job) bool { return current.Name != "scan" })
+			if len(scans) == 1 && scanHarmless(candidate, scans[0], jobs, finished) {
+				continue
+			}
+			var ended time.Time
+			if len(scans) == 1 {
+				ended, _ = time.Parse(time.RFC3339Nano, scans[0].CompletedAt)
+			}
+			if ended.IsZero() {
+				return macOSRefusal(fmt.Sprintf("macOS run %d did not pass and does not say when, so no new run can outrank it; release a newer commit", candidate.run.ID))
+			}
+			if !ended.Before(passed) {
+				return macOSRefusal(fmt.Sprintf("the tests of macOS run %d did not pass, and not clearly before run %d passed; find the cause: release a newer commit if it is in the commit, or dispatch a new run and wait for it to pass", candidate.run.ID, pass.run.ID))
+			}
+		}
+	}
+	return nil
 }
 
 // undecided reads every attempt of a daily macOS run: a rerun that got no runner must not hide
 // an earlier attempt that failed.
 func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
 	for attempt := int64(1); attempt <= selected.run.Attempt; attempt++ {
-		current := selected.run
-		current.Attempt = attempt
-		jobs, err := r.jobs(ctx, current)
+		jobs, finished, err := r.macOSJobs(ctx, selected.run, attempt)
 		if err != nil {
 			return false, err
 		}
-		if slices.ContainsFunc(jobs, func(current job) bool { return current.Name == "scan" && current.Status == "in_progress" }) {
-			return false, fmt.Errorf("daily macOS run %d is testing this commit; wait until it is finished, then start this step again", selected.run.ID)
-		}
-		if !scanUndecided(selected, jobs, attempt < selected.run.Attempt || selected.run.Status == "completed") {
+		if !scanUndecided(selected, jobs, finished) {
 			return false, nil
 		}
 	}
@@ -696,6 +845,17 @@ var policyPaths = []string{
 	"scripts/ci/test-core-packages.sh", "scripts/release/prepare-image-root.sh",
 }
 
+// definitionDiffers is the path of a definition that is not main's approved one.
+type definitionDiffers string
+
+func (path definitionDiffers) Error() string {
+	return "source validation definition differs from approved main: " + string(path)
+}
+
+// packageSelector chooses what a narrowed race runs. It is not in policyPaths because
+// no dev push uses it; racedBase compares it instead.
+const packageSelector = "scripts/ci/go-affected-packages.sh"
+
 func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []job, error) {
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
 		return "", nil, err
@@ -705,6 +865,10 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []
 		paths = nil // a macOS run executes nothing of the validation graph
 	}
 	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
+	var differs definitionDiffers
+	if selected.producer.Tested != "" && errors.As(err, &differs) {
+		return "", nil, macOSRefusal(fmt.Sprintf("macOS run %d does not prove main's current tests, because %s changed; dispatch a new run and wait for it to pass", selected.run.ID, string(differs)))
+	}
 	if err != nil {
 		return "", nil, err
 	}
@@ -737,7 +901,7 @@ func (r *resolver) configuration(ctx context.Context, commit, workflowPath strin
 			return "", err
 		}
 		if !bytes.Equal(approved, actual) {
-			return "", fmt.Errorf("source validation definition differs from approved main: %s", path)
+			return "", definitionDiffers(path)
 		}
 		if path == "scripts/ci/ci-job-registry.json" {
 			if err := validateRegistry(actual); err != nil {

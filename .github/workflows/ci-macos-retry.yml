@@ -1,0 +1,78 @@
+# Reruns a run whose macOS job never got a runner. GitHub cancels such a job after about 15
+# minutes and fails its run, although no test ran (docs/development/ci.md, "Missing Macs").
+# Attempts 1 and 2 use GitHub's free Macs. The paid fallback is attempt 3 and sits in the runs-on
+# of the three test workflows. nightly-release holds the Apple signing key, so it stays on GitHub
+# and gets six attempts. A run in which every macOS job got a Mac is never rerun here.
+# Runs no repository code and checks nothing out. A pull request can start a run under one of
+# these names, but a rerun only repeats that run with its own permissions, a few times at most.
+name: ci-macos-retry
+
+on:
+  workflow_run:
+    workflows: [ci-advisory, macos-scan, nightly-desktop, nightly-release]
+    types: [completed]
+  # A run started with the workflow token (macos-scan on dev, a manual nightly) sends no
+  # workflow_run, and a callback near the API reserve defers. This picks both up.
+  schedule:
+    - cron: '47 */2 * * *'
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Rerun the failed jobs when a Mac was missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          # The last 502 requests of the shared window are for merge-group jobs; a sweep needs up to 20.
+          left=$(gh api rate_limit --jq '[.resources | .core, .graphql | .remaining] | min - 502')
+          if ((left < 20)); then
+            echo '::error::Deferred: too close to the API reserve for merge groups. The schedule retries all but ci-advisory.'
+            exit 1
+          fi
+          ids=$RUN_ID
+          if [ -z "$ids" ]; then
+            # The two daily scans that report-macos-scan-status.sh tracks, not a person's.
+            for runs in 'macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D' 'macos-scan.yml/runs?branch=main&event=schedule' 'nightly-desktop.yml/runs?branch=main' 'nightly.yml/runs?branch=main'; do
+              ids+=" $(gh api "repos/$GH_REPO/actions/workflows/$runs&per_page=1" --jq '.workflow_runs[0].id // empty')"
+            done
+          fi
+          for id in $ids; do
+            run=$(gh api "repos/$GH_REPO/actions/runs/$id")
+            if ! jq -e '.status == "completed" and .conclusion == "failure" and
+              .run_attempt < (if .path | startswith(".github/workflows/nightly.yml") then 6 else 3 end)' <<<"$run" >/dev/null; then
+              echo "Run $id needs no rerun."
+              continue
+            fi
+            # The same facts as never_ran in scripts/release/apple_notary_state.py.
+            missing=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" --jq '
+              [.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and .steps == []
+                and any(.labels[]; startswith("macos-")))] | length')
+            if [ "$missing" = 0 ]; then
+              echo "Every macOS job of run $id got a runner."
+              continue
+            fi
+            # An old run must not cancel or displace a newer one in its concurrency group. The name
+            # separates macos-scan runs of different commits, the repository forks sharing a branch name.
+            # shortcut: a run that starts between this check and the rerun can still lose its place; run it again by hand.
+            newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$(jq -r .workflow_id <<<"$run")/runs" \
+              -f branch="$(jq -r .head_branch <<<"$run")" -F per_page=100 |
+              jq --argjson run "$run" '[.workflow_runs[] | select(.name == $run.name and .head_repository.id == $run.head_repository.id)][0].id')
+            if [ "$newest" != "$id" ]; then
+              echo "Run $id is superseded by $newest."
+              continue
+            fi
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null
+            echo "::notice::Rerunning run $id: $missing macOS job(s) never got a runner."
+          done

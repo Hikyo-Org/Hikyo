@@ -86,6 +86,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/adapter_timestamp_migration_test.go": true,
 	"internal/store/migrate/migrate.go":                          true,
 	"internal/store/migrate/pre_freeze_migration_test.go":        true,
+	"internal/store/migrate/principal_delete_indexes_test.go":    true, // migration-fixture handle reads plans to prove the 00114 principal delete indexes, both engines
 	"internal/store/migrate/saml_migration_test.go":              true,
 	"internal/store/migrate/upgrade_test.go":                     true,
 	"internal/store/pool_test.go":                                true,
@@ -184,6 +185,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
+	"internal/isolation/member_remove_generated_scope_test.go":           true, // binds the generated member-removal reads to the raw pools to prove they stay inside their org
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
@@ -233,7 +235,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/adapter_custody_repairs_test.go":             true, // migration-fixture handle seeds and checks rows before and after the custody repair migration, both engines
 	"internal/store/migrate/audit_scope_indexes_test.go":                 true, // migration-fixture handle checks the audit scope indexes after migration, both engines
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
-	"internal/store/migrate/binding_project_scope_test.go":               true, // migration-fixture handle seeds credentials to prove the 00115 rebuild and backfill, both engines
+	"internal/store/migrate/binding_project_scope_test.go":               true, // migration-fixture handle seeds credentials to prove the 00117 rebuild and backfill, both engines
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
 	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines

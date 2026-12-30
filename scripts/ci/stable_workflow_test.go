@@ -92,7 +92,7 @@ func TestStableSigningAndPublicationStaySeparate(t *testing.T) {
 		}
 	}
 	if source == nil || !strings.Contains(source.Run, "./scripts/ci/source-proof") ||
-		!strings.Contains(source.Run, `--mode main --commit "$GITHUB_SHA" --authority-commit "$GITHUB_SHA"`) ||
+		!strings.Contains(source.Run, `--mode main --commit "$GITHUB_SHA" --authority-commit "$GITHUB_SHA" --full-race`) ||
 		strings.Contains(source.Run, "./scripts/release/test-source.sh") {
 		t.Fatal("release source must revalidate complete exact-source proof without another ordinary source test pass")
 	}

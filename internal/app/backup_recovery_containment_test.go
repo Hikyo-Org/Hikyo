@@ -29,6 +29,8 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 		// repeat their project: the drill must mint its trial credential there too.
 		{112, true},
 		{113, true},
+		{114, true},
+		{115, true},
 	} {
 		for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 			if tc.version == 113 && engine == store.EngineSQLite {
