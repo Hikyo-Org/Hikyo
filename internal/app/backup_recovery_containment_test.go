@@ -40,6 +40,7 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 				continue
 			}
 			t.Run(fmt.Sprintf("%s/%d", engine, tc.version), func(t *testing.T) {
+				t.Parallel() // every case owns its databases and files
 				seed := func(t *testing.T, exec func(string, ...any), _ *crypto.Keyring) {
 					t.Helper()
 					exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_drill','Drill',TRUE,'{}',$1)`, at)
