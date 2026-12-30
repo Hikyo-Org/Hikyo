@@ -787,14 +787,13 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 		}
 
 		// --- Response sizes: the list returns up to 500 rows, each with its PEMs (P3) -------------------
-		// The CLI reads at most 8 MiB of a response (internal/cli/client.go), so the
-		// per-row size decides how many ML-DSA rows `cert list` can show. Measured here,
-		// registered in the handoff; no bound was changed.
+		// The CLI reads at most 8 MiB of a response (internal/cli/client.go), so it
+		// asks for pages of 100; this logs what a row costs.
 		page, err := svc.ListCertificates(ctx, human, env, "", 500)
-		rows := page.Items
 		if err != nil {
 			t.Fatal(err)
 		}
+		rows := page.Items
 		var pqRow, classicalRow int
 		for _, row := range rows {
 			size := len(row.CertificatePEM) + len(row.ChainPEM)

@@ -70,12 +70,15 @@ func pkiProfileTable(list apigen.PkiProfileList) Table {
 // followCertificatePages reads a certificate list to its end: get reads one
 // page and returns its next_after.
 func followCertificatePages(base string, get func(path string) (*string, error)) error {
-	for path := base; ; {
-		next, err := get(path)
+	// Small pages: rows carry their chains, ML-DSA ones tens of kilobytes, and
+	// a response is read up to a fixed size.
+	query := url.Values{"limit": {"100"}}
+	for {
+		next, err := get(base + "?" + query.Encode())
 		if err != nil || next == nil {
 			return err
 		}
-		path = base + "?" + url.Values{"after": {*next}}.Encode()
+		query.Set("after", *next)
 	}
 }
 
@@ -636,7 +639,10 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return nil, err
 			}
 			if out.Certificates == nil {
-				out = apigen.CertificateList{Certificates: []apigen.Certificate{}, HistoryTruncated: page.HistoryTruncated}
+				out.Certificates = []apigen.Certificate{}
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
 			}
 			out.Certificates = append(out.Certificates, page.Certificates...)
 			return page.NextAfter, nil
@@ -644,7 +650,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
-		// Later pages hold newer rows than the first page's ended ones.
+		// The last page's ended rows may be newer than earlier pages' valid ones.
 		slices.SortStableFunc(out.Certificates, func(a, b apigen.Certificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
 		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, certificateTable(out))

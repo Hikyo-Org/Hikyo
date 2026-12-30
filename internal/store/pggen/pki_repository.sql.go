@@ -867,7 +867,7 @@ func (q *Queries) PKIListBindings(ctx context.Context, profileID string) ([]PKIL
 }
 
 const pKIListCertificateTies = `-- name: PKIListCertificateTies :many
-SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state IN ('issuing','issued','renewed','unknown') AND not_after>$4 AND created_at=$5 AND id<$6 ORDER BY id DESC LIMIT CAST($7 AS BIGINT)
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state NOT IN ('revoked','failed','expired') AND not_after>$4 AND created_at=$5 AND id<$6 ORDER BY id DESC LIMIT CAST($7 AS BIGINT)
 `
 
 type PKIListCertificateTiesParams struct {
@@ -964,7 +964,7 @@ func (q *Queries) PKIListCertificateTies(ctx context.Context, arg PKIListCertifi
 }
 
 const pKIListCertificates = `-- name: PKIListCertificates :many
-SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state IN ('issuing','issued','renewed','unknown') AND not_after>$4 AND created_at<$5 ORDER BY created_at DESC, id DESC LIMIT CAST($6 AS BIGINT)
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state NOT IN ('revoked','failed','expired') AND not_after>$4 AND created_at<$5 ORDER BY created_at DESC, id DESC LIMIT CAST($6 AS BIGINT)
 `
 
 type PKIListCertificatesParams struct {
@@ -1061,7 +1061,7 @@ func (q *Queries) PKIListCertificates(ctx context.Context, arg PKIListCertificat
 }
 
 const pKIListEndedCertificates = `-- name: PKIListEndedCertificates :many
-SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state IN ('revoked','failed','expired') ORDER BY CASE WHEN revoked_at IS NOT NULL THEN revoked_at WHEN state='failed' THEN updated_at ELSE not_after END DESC, id DESC LIMIT CAST($4 AS BIGINT)
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state IN ('revoked','failed') ORDER BY CASE WHEN revoked_at IS NOT NULL THEN revoked_at WHEN state='failed' THEN updated_at ELSE not_after END DESC, id DESC LIMIT CAST($4 AS BIGINT)
 `
 
 type PKIListEndedCertificatesParams struct {
@@ -1239,7 +1239,7 @@ func (q *Queries) PKIListIssuers(ctx context.Context) ([]PKIListIssuersRow, erro
 }
 
 const pKIListLapsedCertificates = `-- name: PKIListLapsedCertificates :many
-SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state IN ('issuing','issued','renewed','unknown') AND not_after<=$4 ORDER BY not_after DESC, id DESC LIMIT CAST($5 AS BIGINT)
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=$1 AND project_id=$2 AND environment_id=$3 AND state NOT IN ('revoked','failed') AND not_after<=$4 ORDER BY not_after DESC, id DESC LIMIT CAST($5 AS BIGINT)
 `
 
 type PKIListLapsedCertificatesParams struct {

@@ -515,14 +515,13 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			return err
 		}
 		out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
-		first := true
 		err := followCertificatePages(base, func(path string) (*string, error) {
 			var page apigen.SSHCertificateList
 			if err := target.client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
 				return nil, err
 			}
-			if first {
-				out.HistoryTruncated, first = page.HistoryTruncated, false
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
 			}
 			out.Items = append(out.Items, page.Items...)
 			return page.NextAfter, nil

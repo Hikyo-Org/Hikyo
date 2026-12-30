@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
@@ -27,10 +28,11 @@ type CertificatePageRequest struct {
 }
 
 // CertificatePage is one page, newest created first. The pages hold every valid
-// certificate; the first also holds the most recently ended ones.
+// certificate; the last also holds the most recently ended ones, or they follow
+// on a page of their own.
 type CertificatePage[T any] struct {
 	Items []T
-	// NextAfter is set when more valid certificates follow.
+	// NextAfter is set when more certificates follow.
 	NextAfter string
 	// HistoryTruncated says older ended certificates were left out.
 	HistoryTruncated bool
@@ -49,50 +51,59 @@ type certificateReads[T any] struct {
 	endedAt       func(T) time.Time
 }
 
+// historyCursor asks for the ended certificates on their own page, when they do
+// not fit after the last valid ones.
+const historyCursor = "ended"
+
 func readCertificatePage[T any](req CertificatePageRequest, reads certificateReads[T]) (CertificatePage[T], error) {
 	var page CertificatePage[T]
-	var history []T
-	if req.After == "" {
-		marked, err := reads.ended(FinishedHistoryLimit + 1)
-		if err != nil {
-			return page, err
-		}
-		lapsed, err := reads.lapsed(FinishedHistoryLimit + 1)
-		if err != nil {
-			return page, err
-		}
-		history = append(marked, lapsed...)
-		slices.SortStableFunc(history, func(a, b T) int { return reads.endedAt(b).Compare(reads.endedAt(a)) })
-		history, page.HistoryTruncated = TrimFinishedHistory(history)
-	}
-	limit := min(max(req.Limit, 1), CertificatePageLimit-len(history))
-
 	var valid []T
-	var err error
-	at := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
-	if req.After != "" {
-		var id string
-		if at, id, err = parseCertificateCursor(req.After); err != nil {
-			return page, err
+	// Valid certificates come first, so a client that reads only the first page
+	// loses none of them to ended ones.
+	if req.After != historyCursor {
+		var err error
+		limit := min(max(req.Limit, 1), CertificatePageLimit)
+		at := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		if req.After != "" {
+			var id string
+			if at, id, err = parseCertificateCursor(req.After); err != nil {
+				return page, err
+			}
+			if valid, err = reads.ties(at, id, limit+1); err != nil {
+				return page, err
+			}
 		}
-		if valid, err = reads.ties(at, id, limit+1); err != nil {
-			return page, err
+		if len(valid) <= limit {
+			older, err := reads.older(at, limit+1-len(valid))
+			if err != nil {
+				return page, err
+			}
+			valid = append(valid, older...)
 		}
-	}
-	if len(valid) <= limit {
-		older, err := reads.older(at, limit+1-len(valid))
-		if err != nil {
-			return page, err
+		if len(valid) > limit {
+			page.Items = valid[:limit]
+			created, id := reads.key(valid[limit-1])
+			page.NextAfter = strconv.FormatInt(created.UnixMicro(), 10) + "." + id
+			return page, nil
 		}
-		valid = append(valid, older...)
-	}
-	if len(valid) > limit {
-		valid = valid[:limit]
-		created, id := reads.key(valid[limit-1])
-		page.NextAfter = strconv.FormatInt(created.UnixMicro(), 10) + "." + id
 	}
 
-	page.Items = append(valid, history...)
+	marked, err := reads.ended(FinishedHistoryLimit + 1)
+	if err != nil {
+		return page, err
+	}
+	lapsed, err := reads.lapsed(FinishedHistoryLimit + 1)
+	if err != nil {
+		return page, err
+	}
+	history := append(marked, lapsed...)
+	slices.SortStableFunc(history, func(a, b T) int { return reads.endedAt(b).Compare(reads.endedAt(a)) })
+	history, truncated := TrimFinishedHistory(history)
+	if len(valid)+len(history) > CertificatePageLimit {
+		page.Items, page.NextAfter = valid, historyCursor
+		return page, nil
+	}
+	page.Items, page.HistoryTruncated = append(valid, history...), truncated
 	slices.SortStableFunc(page.Items, func(a, b T) int {
 		aAt, aID := reads.key(a)
 		bAt, bID := reads.key(b)
@@ -104,7 +115,7 @@ func readCertificatePage[T any](req CertificatePageRequest, reads certificateRea
 func parseCertificateCursor(after string) (time.Time, string, error) {
 	micros, id, ok := strings.Cut(after, ".")
 	n, err := strconv.ParseInt(micros, 10, 64)
-	if !ok || err != nil || n < 0 || id == "" {
+	if !ok || err != nil || n < 0 || id == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
 		return time.Time{}, "", fmt.Errorf("%w: unrecognized certificate page cursor", domain.ErrInvalid)
 	}
 	return time.UnixMicro(n).UTC(), id, nil

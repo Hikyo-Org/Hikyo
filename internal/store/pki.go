@@ -547,9 +547,7 @@ func (r pkiQueries) GetCertificate(ctx context.Context, p authz.Proof, id string
 	return r.db.pkiStoreQueries().pkiGetCertificate(ctx, chain, id)
 }
 
-// ListCertificates returns at most 500 rows in the proof's environment, ordered
-// by creation time and ID descending. Proof, database, and timestamp errors
-// are propagated.
+// ListCertificates returns one page of the environment's certificates.
 func (r pkiQueries) ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[PKICertificate], error) {
 	chain, err := authz.Verify(p, authz.StorePKICertificatesList, r.tok)
 	if err != nil {

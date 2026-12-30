@@ -125,7 +125,9 @@ apart:
 | `untrusted` | Its signing key was retired, or its CA deleted. | Refuse it once they refresh the trust bundle. |
 
 `hikyo ssh-cert list` and the web app show every certificate that has not
-expired or been revoked, plus the 200 that ended most recently.
+expired or been revoked, plus the 200 that ended most recently. Both say so
+when older ended ones are left out. The API returns the list in pages of at most
+500.
 
 Revocation happens when:
 

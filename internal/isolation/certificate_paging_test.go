@@ -47,18 +47,25 @@ func seededCertificates(now time.Time) []seededCertificate {
 	return out
 }
 
+// Ended rows finish when they were revoked or expired, so of the 250 the 100
+// lapsed and the newest 100 revoked are kept.
+const (
+	seededKept    = "seed_revoked_0149"
+	seededDropped = "seed_revoked_0000"
+)
+
 // checkCertificatePages reads every page at limit and checks what they hold.
 func checkCertificatePages(t *testing.T, limit int, read func(after string, limit int) (ids []string, next string, truncated bool)) {
 	t.Helper()
 	seen := map[string]int{}
-	after, pages := "", 0
+	after, pages, cut := "", 0, 0
 	for {
 		ids, next, truncated := read(after, limit)
 		if len(ids) > service.CertificatePageLimit {
 			t.Fatalf("limit %d: a page of %d certificates", limit, len(ids))
 		}
-		if truncated != (after == "") {
-			t.Fatalf("limit %d page %d: history_truncated = %t", limit, pages, truncated)
+		if truncated {
+			cut++
 		}
 		for _, id := range ids {
 			seen[id]++
@@ -68,6 +75,9 @@ func checkCertificatePages(t *testing.T, limit int, read func(after string, limi
 			break
 		}
 		after = next
+	}
+	if cut != 1 || seen[seededKept] != 1 || seen[seededDropped] != 0 {
+		t.Fatalf("limit %d: history_truncated on %d pages, kept %d, dropped %d", limit, cut, seen[seededKept], seen[seededDropped])
 	}
 	valid, ended := 0, 0
 	for _, row := range seededCertificates(time.Now()) {
@@ -108,8 +118,12 @@ func TestCertificateListPagesEveryValidCertificate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, row := range seededCertificates(now) {
-			state, revokedAt, reason := "'issued'", "NULL", "NULL"
+		for i, row := range seededCertificates(now) {
+			live := []string{"'issued'", "'renewed'", "'unknown'", "'issuing'"}
+			state, revokedAt, reason := live[i%len(live)], "NULL", "NULL"
+			if row.validUntil.Before(now) && i%2 == 0 {
+				state = "'expired'"
+			}
 			if row.revoked {
 				state, revokedAt, reason = "'revoked'", pkiStamp(db, row.created), "'unspecified'"
 			}
@@ -129,8 +143,21 @@ SELECT '`+row.id+`',org_id,project_id,environment_id,profile_id,profile_name,iss
 				return ids, page.NextAfter, page.HistoryTruncated
 			})
 		}
-		if _, err := svc.ListCertificates(ctx, human, env, "not-a-cursor", 10); !errors.Is(err, domain.ErrInvalid) {
-			t.Fatalf("bad cursor = %v", err)
+		// An old client reads one page: it holds 500 valid rows, no ended one
+		// taking a place.
+		first, err := svc.ListCertificates(ctx, human, env, "", service.CertificatePageLimit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range first.Items {
+			if item.State == "revoked" || item.NotAfter.Before(now) {
+				t.Fatalf("first page of more valid rows than it holds lists an ended one: %s", item.ID)
+			}
+		}
+		for _, bad := range []string{"not-a-cursor", "1.\x00"} {
+			if _, err := svc.ListCertificates(ctx, human, env, bad, 10); !errors.Is(err, domain.ErrInvalid) {
+				t.Fatalf("bad cursor %q = %v", bad, err)
+			}
 		}
 	})
 }

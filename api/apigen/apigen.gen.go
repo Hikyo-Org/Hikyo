@@ -6448,10 +6448,10 @@ type CertificateIssueResult struct {
 type CertificateList struct {
 	Certificates []Certificate `json:"certificates"`
 
-	// HistoryTruncated True on the first page when older ended certificates exist that no page lists.
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
 	HistoryTruncated *bool `json:"history_truncated,omitzero"`
 
-	// NextAfter Set when more valid certificates follow: pass it as `after`.
+	// NextAfter Set when more certificates follow: pass it as `after`.
 	NextAfter *string `json:"next_after,omitzero"`
 }
 
@@ -11975,11 +11975,11 @@ type SSHCertificateIssue struct {
 
 // SSHCertificateList defines model for SSHCertificateList.
 type SSHCertificateList struct {
-	// HistoryTruncated True on the first page when older ended certificates exist that no page lists.
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
 	HistoryTruncated *bool            `json:"history_truncated,omitzero"`
 	Items            []SSHCertificate `json:"items"`
 
-	// NextAfter Set when more valid certificates follow: pass it as `after`.
+	// NextAfter Set when more certificates follow: pass it as `after`.
 	NextAfter *string `json:"next_after,omitzero"`
 }
 

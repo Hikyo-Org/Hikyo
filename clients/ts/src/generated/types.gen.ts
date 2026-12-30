@@ -394,11 +394,11 @@ export type Certificate = {
 export type CertificateList = {
     certificates: Array<Certificate>;
     /**
-     * Set when more valid certificates follow: pass it as `after`.
+     * Set when more certificates follow: pass it as `after`.
      */
     next_after?: string;
     /**
-     * True on the first page when older ended certificates exist that no page lists.
+     * True on the page with the ended certificates when older ones exist that no page lists.
      */
     history_truncated?: boolean;
 };
@@ -1436,11 +1436,11 @@ export type SshCertificate = {
 export type SshCertificateList = {
     items: Array<SshCertificate>;
     /**
-     * Set when more valid certificates follow: pass it as `after`.
+     * Set when more certificates follow: pass it as `after`.
      */
     next_after?: string;
     /**
-     * True on the first page when older ended certificates exist that no page lists.
+     * True on the page with the ended certificates when older ones exist that no page lists.
      */
     history_truncated?: boolean;
 };
@@ -42156,7 +42156,7 @@ export type ListSshCertificatesError = ListSshCertificatesErrors[keyof ListSshCe
 
 export type ListSshCertificatesResponses = {
     /**
-     * One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
      */
     200: SshCertificateList;
 };
@@ -44010,7 +44010,7 @@ export type ListCertificatesError = ListCertificatesErrors[keyof ListCertificate
 
 export type ListCertificatesResponses = {
     /**
-     * One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
      */
     200: CertificateList;
 };

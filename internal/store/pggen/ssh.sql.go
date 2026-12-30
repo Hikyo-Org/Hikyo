@@ -724,7 +724,7 @@ func (q *Queries) SSHListCAs(ctx context.Context, arg SSHListCAsParams) ([]SSHLi
 const sSHListCertificateTies = `-- name: SSHListCertificateTies :many
 SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
 JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
-JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state IN ('issued') AND c.valid_before>$4 AND c.created_at=$5 AND c.id<$6 ORDER BY c.id DESC LIMIT CAST($7 AS BIGINT)
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state NOT IN ('revoked') AND c.valid_before>$4 AND c.created_at=$5 AND c.id<$6 ORDER BY c.id DESC LIMIT CAST($7 AS BIGINT)
 `
 
 type SSHListCertificateTiesParams struct {
@@ -815,7 +815,7 @@ func (q *Queries) SSHListCertificateTies(ctx context.Context, arg SSHListCertifi
 const sSHListCertificates = `-- name: SSHListCertificates :many
 SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
 JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
-JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state IN ('issued') AND c.valid_before>$4 AND c.created_at<$5 ORDER BY c.created_at DESC, c.id DESC LIMIT CAST($6 AS BIGINT)
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state NOT IN ('revoked') AND c.valid_before>$4 AND c.created_at<$5 ORDER BY c.created_at DESC, c.id DESC LIMIT CAST($6 AS BIGINT)
 `
 
 type SSHListCertificatesParams struct {
@@ -1031,7 +1031,7 @@ func (q *Queries) SSHListKeysForReencrypt(ctx context.Context, arg SSHListKeysFo
 const sSHListLapsedCertificates = `-- name: SSHListLapsedCertificates :many
 SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
 JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
-JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state IN ('issued') AND c.valid_before<=$4 ORDER BY c.valid_before DESC, c.id DESC LIMIT CAST($5 AS BIGINT)
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.environment_id=$3 AND c.state NOT IN ('revoked') AND c.valid_before<=$4 ORDER BY c.valid_before DESC, c.id DESC LIMIT CAST($5 AS BIGINT)
 `
 
 type SSHListLapsedCertificatesParams struct {

@@ -10502,7 +10502,7 @@ export const zListSshCertificatesQuery = z.object({
 });
 
 /**
- * One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
  */
 export const zListSshCertificatesResponse = zSshCertificateList;
 
@@ -10720,7 +10720,7 @@ export const zListCertificatesQuery = z.object({
 });
 
 /**
- * One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
  */
 export const zListCertificatesResponse = zCertificateList;
 
