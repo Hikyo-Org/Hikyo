@@ -131,6 +131,7 @@ func execute(steps []step) error {
 		if s.Shell == "bash" {
 			cmd = exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", source, "step")
 		}
+		stopWithChildren(cmd)
 		cmd.WaitDelay = time.Second
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Env = append(os.Environ(), "PATH="+path, "GITHUB_PATH="+pathFile, "RUN_JOB_STEP_SCRIPT="+script)
