@@ -7,6 +7,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
+// ErrKeyCapacity is the one structural bound whose refusal names itself on the
+// wire: its callers hold definitions-edit and can already count the keys.
+var ErrKeyCapacity = fmt.Errorf("%w: project key capacity", domain.ErrLimitExceeded)
+
 func checkProjectKeyGrowth(current, next int64, configuredLimit int) error {
 	limit := config.EffectiveDefaultKeysPerProject(configuredLimit)
 	if limit < 1 || limit > config.MaxKeysPerProjectCeiling {
@@ -14,7 +18,8 @@ func checkProjectKeyGrowth(current, next int64, configuredLimit int) error {
 	}
 	// Reductions and edits remain possible after an operator lowers the cap.
 	if next > int64(limit) && next > current {
-		return definitionLimit("a project declares at most %d keys (effective project key capacity)", limit)
+		detail := fmt.Sprintf("this project allows at most %d keys (effective project key capacity, set by HIKYO_DEFAULT_KEYS_PER_PROJECT or `hikyo project capacity set`)", limit)
+		return &detailErr{detail: detail, err: fmt.Errorf("%w: %s", ErrKeyCapacity, detail)}
 	}
 	return nil
 }

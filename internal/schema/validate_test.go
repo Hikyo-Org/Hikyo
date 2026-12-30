@@ -2,6 +2,7 @@ package schema_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -337,5 +338,17 @@ func TestErrorCapIsOnEncodedBytes(t *testing.T) {
 	}
 	if len(v.Errors) == 0 {
 		t.Fatal("an invalid verdict carries no errors")
+	}
+}
+
+func TestEnumFailureListsMembersWithinBound(t *testing.T) {
+	members := []string{"implicit", "starttls"}
+	for i := range 100 {
+		members = append(members, fmt.Sprintf("member-%03d", i))
+	}
+	compiled := compile(t, schema.Config, rule(schema.Rule{Type: schema.TypeEnum, Members: members}))
+	got := compiled.Validate("true").Errors[0].Message
+	if !strings.Contains(got, `: "implicit", "starttls", "member-000"`) || !strings.HasSuffix(got, " more") || len(got) > 400 {
+		t.Errorf("message = %q", got)
 	}
 }
