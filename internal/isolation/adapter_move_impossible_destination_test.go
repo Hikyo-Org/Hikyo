@@ -24,6 +24,9 @@ func (shapeModule) TestConnection(ctx context.Context, r adapter.ConnectionReque
 	if r.Destination.Name == "unrouteable" {
 		return adapter.Connection{}, safeDetailError("fixture: unrouteable destination")
 	}
+	if r.Destination.Visibility == "private" {
+		return adapter.Connection{}, adapter.InputError("fixture: private is never accepted here")
+	}
 	if err := r.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
 	}
@@ -69,6 +72,23 @@ func runAdapterMoveRefusesImpossibleDestination(t *testing.T, db *store.DB) {
 		return queryStrings(t, db, `SELECT kind || ' ' || state FROM adapter_outbox ORDER BY id`) + "|" +
 			queryStrings(t, db, `SELECT destination_name || ' ' || state FROM adapter_targets`) + "|" +
 			queryStrings(t, db, `SELECT state FROM adapter_route_moves ORDER BY id`)
+	}
+
+	// A recipient change keeps the route, so it is an update: the same shape
+	// check refuses it before it is stored.
+	organization := input
+	organization.DestinationKind, organization.DestinationName, organization.Visibility = string(adapter.Organization), "", "all"
+	wide, err := svc.AddTarget(ctx, actor, scope, target.AdapterID, organization)
+	if err != nil {
+		t.Fatal(err)
+	}
+	organization.Visibility = "private"
+	_, err = svc.ApplyTargetMutation(ctx, actor, scope, service.UpdateAdapterTargetRequest{TargetID: wide.ID, ExpectedGeneration: wide.Generation, Target: organization}, false)
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("impossible recipient change = %v, want ErrInvalid", err)
+	}
+	if got := queryString(t, db, `SELECT visibility FROM adapter_targets WHERE id='`+wide.ID+`'`); got != "all" {
+		t.Fatalf("refused recipient change stored visibility %q", got)
 	}
 
 	before := state()

@@ -862,7 +862,21 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
-	if err := runAdapterCeremony(ctx, ios, client, st, artifact, adapterBase(org, project), adapterID, "adapter.credential-set"); err != nil {
+	base := adapterBase(org, project)
+	// Resuming a move is a configure of the move's environments; its targets are
+	// moving, so the adapter does not list them.
+	var move apigen.AdapterMove
+	ceremonyAdapter, operation, ceremonyEnvs := adapterID, "adapter.credential-set", []string(nil)
+	if moveID != "" {
+		if err := client.Do(ctx, http.MethodGet, base+"/adapter-moves/"+url.PathEscape(moveID), nil, &move); err != nil {
+			return err
+		}
+		if string(move.AdapterId) != adapterID || string(move.Kind) != "origin" || move.PendingOrigin == "" {
+			return failf(ExitRefused, "move %s is not a pending origin move for adapter %s", moveID, adapterID)
+		}
+		ceremonyAdapter, operation, ceremonyEnvs = "", "adapter.configure", moveEnvironmentIDs(move)
+	}
+	if err := runAdapterCeremony(ctx, ios, client, st, artifact, base, ceremonyAdapter, operation, ceremonyEnvs...); err != nil {
 		return err
 	}
 	credential, err := awsAuth.credential(ios, source)
@@ -871,14 +885,6 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	}
 	defer zeroBytes(credential)
 	if moveID != "" {
-		base := adapterBase(org, project)
-		var move apigen.AdapterMove
-		if err := client.Do(ctx, http.MethodGet, base+"/adapter-moves/"+url.PathEscape(moveID), nil, &move); err != nil {
-			return err
-		}
-		if string(move.AdapterId) != adapterID || string(move.Kind) != "origin" || move.PendingOrigin == "" {
-			return failf(ExitRefused, "move %s is not a pending origin move for adapter %s", moveID, adapterID)
-		}
 		var out apigen.AdapterMove
 		if err := client.Do(ctx, http.MethodPatch, base+"/adapter-moves/"+url.PathEscape(moveID), resumeAdapterOriginBody(move.PendingOrigin, credential), &out); err != nil {
 			return err
