@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -50,13 +51,13 @@ func supplyChainSegments(line string) [][2]int {
 		}
 	}
 	var out [][2]int
-	start := 0
-	for i := 0; i < len(masked); i++ {
+	start, text := 0, string(masked)
+	for i := 0; i < len(text); i++ {
 		n := 1
 		switch {
-		case strings.HasPrefix(string(masked[i:]), "&&"), strings.HasPrefix(string(masked[i:]), "||"), strings.HasPrefix(string(masked[i:]), "$("):
+		case strings.HasPrefix(text[i:], "&&"), strings.HasPrefix(text[i:], "||"), strings.HasPrefix(text[i:], "$("):
 			n = 2
-		case strings.IndexByte(";&|`", masked[i]) >= 0:
+		case strings.IndexByte(";&|`", text[i]) >= 0:
 		default:
 			continue
 		}
@@ -82,7 +83,7 @@ func supplyChainTextMention(line, name string) string {
 	if supplyChainForList.MatchString(trimmed) {
 		return "a for-loop word list of single-quoted data"
 	}
-	why := ""
+	why, segments := "", supplyChainSegments(line)
 	for from := 0; ; {
 		i := strings.Index(line[from:], name)
 		if i < 0 {
@@ -91,7 +92,7 @@ func supplyChainTextMention(line, name string) string {
 		off := from + i
 		from = off + len(name)
 		reason := ""
-		for _, seg := range supplyChainSegments(line) {
+		for _, seg := range segments {
 			if off < seg[0] || off >= seg[1] {
 				continue
 			}
@@ -204,15 +205,16 @@ func supplyChainRunMentions(r supplyChainRepo, runs map[string]string, d supplyC
 					continue
 				}
 				followed[alias] = true
-				use := regexp.MustCompile(`\$(?:` + alias + `\b|\{` + alias + `\})`)
+				// ${x}, and ${x:-y} or ${x%/*}: an operator still expands the variable.
+				use := regexp.MustCompile(`\$(?:` + alias + `\b|\{` + alias + `\b[^}]*\})`)
 				for i, l := range lines {
-					ref := use.FindString(l)
-					if ref == "" {
+					refs := use.FindAllString(l, -1)
+					if refs == nil {
 						continue
 					}
 					if m := supplyChainAlias.FindStringSubmatch(l); m != nil {
 						aliases = append(aliases, m[1])
-					} else if mayRun(i, l, ref) {
+					} else if slices.ContainsFunc(refs, func(ref string) bool { return mayRun(i, l, ref) }) {
 						scan.runs = append(scan.runs, fmt.Sprintf("%s may run it through $%s: %s", f, alias, strings.TrimSpace(l)))
 					}
 				}
