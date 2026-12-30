@@ -282,11 +282,11 @@ func validateCredential(token string) error {
 	case strings.HasPrefix(token, "github_pat_"):
 		return nil
 	case strings.HasPrefix(token, "ghp_"):
-		return errors.New("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
+		return adapter.InputError("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
 	case token == "":
-		return errors.New("github-actions: a fine-grained PAT is required")
+		return adapter.InputError("github-actions: a fine-grained PAT is required")
 	default:
-		return errors.New("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
+		return adapter.InputError("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
 	}
 }
 
