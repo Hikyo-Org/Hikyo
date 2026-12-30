@@ -23,15 +23,16 @@ func (e statusError) HTTPStatus() int { return int(e) }
 func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 	const marker = "10.0.0.7:8443"
 	for want, cause := range map[string]error{
-		"the adapter has no stored credential; set one first":                             fmt.Errorf("%w: %s", ErrNoStoredCredential, marker),
-		"the provider refused the credential":                                             fmt.Errorf("%w: %s", ErrProviderAuth, marker),
-		"the provider is rate limiting requests; try again later":                         &RateLimitError{},
-		"the provider version is below the supported minimum":                             fmt.Errorf("%w: %s", ErrVersionFloor, marker),
-		"the destination is not the one this target is bound to":                          fmt.Errorf("%w: %s", ErrDestinationID, marker),
-		"the destination was not found or the credential lacks permission for it":         fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
-		"the provider refused the credential, or it lacks permission for the destination": errors.Join(ErrProviderAuth, statusError(http.StatusForbidden)),
-		"the credential's type, scope or reach is not accepted":                           fmt.Errorf("%w: %s", ErrCredentialUnsuitable, marker),
-		"the provider did not accept the test":                                            fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
+		"the adapter has no stored credential; set one first":                                         fmt.Errorf("%w: %s", ErrNoStoredCredential, marker),
+		"the instance administrator does not allow the server's own identity; use static credentials": fmt.Errorf("%w: %s", ErrServerIdentityDisabled, marker),
+		"the provider refused the credential":                                                         fmt.Errorf("%w: %s", ErrProviderAuth, marker),
+		"the provider is rate limiting requests; try again later":                                     &RateLimitError{},
+		"the provider version is below the supported minimum":                                         fmt.Errorf("%w: %s", ErrVersionFloor, marker),
+		"the destination is not the one this target is bound to":                                      fmt.Errorf("%w: %s", ErrDestinationID, marker),
+		"the destination was not found or the credential lacks permission for it":                     fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
+		"the provider refused the credential, or it lacks permission for the destination":             errors.Join(ErrProviderAuth, statusError(http.StatusForbidden)),
+		"the credential's type, scope or reach is not accepted":                                       fmt.Errorf("%w: %s", ErrCredentialUnsuitable, marker),
+		"the provider did not accept the test":                                                        fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
 	} {
 		for _, provider := range []Provider{ForgejoProvider, GitHubActionsProvider, GitLabProvider, VaultKVProvider, AWSSecretsManagerProvider, CloudflareProvider} {
 			got := ConnectionRefusal(provider, cause)

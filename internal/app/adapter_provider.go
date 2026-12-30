@@ -113,7 +113,7 @@ func awsConstructionError(err error) error {
 		return err
 	}
 	if errors.Is(err, awssm.ErrWorkloadIdentityDisabled) {
-		return errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, err)
+		return errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, adapter.ErrServerIdentityDisabled, err)
 	}
 	return errors.Join(domain.ErrInvalid, err)
 }

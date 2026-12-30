@@ -156,7 +156,7 @@ func TestAWSWorkloadIdentityFollowsNodePolicy(t *testing.T) {
 	_, err := newAdapterModuleFactory(nil, nil, adapterProviderPolicy{}).Build(adapter.AWSSecretsManagerProvider, origin, ambient)
 	// A caller-correctable 400 on the API, and terminal (never retried) for
 	// the outbox worker.
-	if !errors.Is(err, awssm.ErrWorkloadIdentityDisabled) || !errors.Is(err, domain.ErrInvalid) || !errors.Is(err, adapter.ErrProviderAuth) {
+	if !errors.Is(err, awssm.ErrWorkloadIdentityDisabled) || !errors.Is(err, adapter.ErrServerIdentityDisabled) || !errors.Is(err, domain.ErrInvalid) || !errors.Is(err, adapter.ErrProviderAuth) {
 		t.Fatalf("ambient without node opt-in = %v", err)
 	}
 	_, err = newAdapterModuleFactory(nil, nil, adapterProviderPolicy{}).Build(adapter.AWSSecretsManagerProvider, origin, `{"mode":"static","access_key_id":"short","secret_access_key":"fixture","region":"eu-west-1"}`)

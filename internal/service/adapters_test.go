@@ -2049,6 +2049,8 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 			return nil, nil, reason
 		case "bad-aws": // The AWS client refuses with its own type, already marked invalid.
 			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, invalidDetail("fixture: descriptor names region %q", "nowhere"))
+		case "server-identity":
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, adapter.ErrServerIdentityDisabled, invalidDetail("fixture: disabled"))
 		}
 		return connectionModule{Module: fakeAdapterConfigureModule{gates: new(int)}, test: func(ctx context.Context, req adapter.ConnectionRequest) error {
 			if req.Destination.Name == "refused" {
@@ -2103,12 +2105,16 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 			return err
 		},
 	} {
-		for _, credential := range []string{"bad", "bad-aws"} {
+		for credential, reason := range map[string]string{
+			"bad":             "the credential's type, scope or reach is not accepted",
+			"bad-aws":         "the credential's type, scope or reach is not accepted",
+			"server-identity": "the instance administrator does not allow the server's own identity; use static credentials",
+		} {
 			if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte(credential)); err != nil {
 				t.Fatal(err)
 			}
 			err := call()
-			if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: the credential's type, scope or reach is not accepted" {
+			if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: "+reason {
 				t.Errorf("%s() with %s = %v, want a refused connection test", name, credential, err)
 			}
 		}

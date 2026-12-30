@@ -1854,6 +1854,9 @@ func invalidInput(err error) error {
 // refused the way a connection test is.
 func (s *Adapters) buildStoredModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
 	lease, err := s.buildModule(provider, config, credential)
+	if errors.Is(err, adapter.ErrServerIdentityDisabled) {
+		return nil, adapter.ConnectionRefusal(provider, adapter.ErrServerIdentityDisabled)
+	}
 	// AWS refuses with its own type, whose text can name the caller's region.
 	var refused interface {
 		error

@@ -17,6 +17,10 @@ var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
 // a restore.
 var ErrNoStoredCredential = errors.New("adapter: no stored credential")
 
+// ErrServerIdentityDisabled marks a credential that borrows the server's own
+// identity where the instance administrator does not allow that.
+var ErrServerIdentityDisabled = errors.New("adapter: server identity is not allowed")
+
 // InputError is a provider module's refusal of its own input by shape, before
 // any request: the credential, a transport option, the origin or the
 // destination. Its text is fixed and never quotes the input, so it is safe to
@@ -64,6 +68,8 @@ func ConnectionRefusal(provider Provider, cause error) error {
 	switch {
 	case errors.Is(cause, ErrNoStoredCredential):
 		reason = "the adapter has no stored credential; set one first"
+	case errors.Is(cause, ErrServerIdentityDisabled):
+		reason = "the instance administrator does not allow the server's own identity; use static credentials"
 	// The encrypted-webhook module names these itself, for its admin's origin.
 	case errors.Is(cause, ErrReceiverUnreachable):
 		return cause

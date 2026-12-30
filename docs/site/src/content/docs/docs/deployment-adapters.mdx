@@ -197,8 +197,9 @@ target, or when you change the visibility or repositories of a GitHub
 organization target: HTTP `409`, `connection test refused`, because the
 credential's type, scope or reach is not accepted.
 
-A malformed AWS access descriptor gets the same answers, and so does one that uses
-the server's own AWS identity while the instance administrator does not allow that.
+A malformed AWS access descriptor gets the same answers. One that uses the server's
+own AWS identity while the instance administrator does not allow that is refused
+with the same statuses and names that reason.
 The reason of the `400` can quote the region.
 
 A destination or origin that can never work is refused in the same way, before any
