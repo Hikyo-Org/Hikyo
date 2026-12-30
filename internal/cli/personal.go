@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -225,6 +227,10 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 func personalOffboardingReport(ctx context.Context, ios IO, client *Client, project, member string, f Format) error {
 	var report apigen.PersonalOffboardingReport
 	if err := client.Do(ctx, http.MethodGet, project+"/personal-offboarding-report/"+url.PathEscape(member), nil, &report); err != nil {
+		var ce *Error
+		if errors.As(err, &ce) && ce.Code == ExitNotFound {
+			suggestMemberIDs(ctx, ios, client, project, member)
+		}
 		return err
 	}
 	t := Table{Columns: []string{"KIND", "NAME", "ENVIRONMENT", "AT", "CHANGED SINCE"}, JSON: report}
@@ -249,6 +255,33 @@ func personalOffboardingReport(ctx context.Context, ios IO, client *Client, proj
 		}
 	}
 	return Render(ios.Stdout, f, t)
+}
+
+// suggestMemberIDs names the ids behind a display name the report did not
+// find. It reads only listings the caller may read themselves, and never picks
+// one: a namesake may have left or be outside those listings.
+func suggestMemberIDs(ctx context.Context, ios IO, client *Client, project, name string) {
+	probe := *client
+	probe.noHints = true
+	org, _, _ := strings.Cut(project, "/projects/")
+	var ids []string
+	// Project listing first, then the organisation's: a refusal of either only
+	// narrows the suggestion.
+	for _, scope := range []string{project, org} {
+		var list apigen.GrantList
+		if err := probe.Do(ctx, http.MethodGet, scope+"/grants", nil, &list); err != nil {
+			continue
+		}
+		for _, g := range list.Items {
+			if g.PrincipalName != nil && strings.EqualFold(*g.PrincipalName, name) && strings.HasPrefix(g.PrincipalId, "usr_") {
+				ids = append(ids, g.PrincipalId)
+			}
+		}
+	}
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		fmt.Fprintf(ios.Stderr, "a member you can list is named %q: hikyo personal offboarding-report %s\n", name, id)
+	}
 }
 
 func personalTable(items []apigen.PersonalValueEntry) Table {
