@@ -22518,6 +22518,7 @@ components:
         created_at: {$ref: "#/components/schemas/Timestamp"}
         expires_at: {$ref: "#/components/schemas/Timestamp"}
         resolved_at: {$ref: "#/components/schemas/Timestamp"}
+        self_approval_refused: {type: boolean, description: "True in the list on the caller's own live request when its policy does not let them approve it."}
     ApprovalRequestList:
       type: object
       required: [items]

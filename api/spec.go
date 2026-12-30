@@ -149,6 +149,8 @@ var SpecYAML []byte
 // Revision 28 also adds the audit `key` filter and, on a query, the
 // newest-first `order` (#1828). Older servers ignore both.
 // Revision 28 also adds `totp_code` to the local login request (#1783).
+// Revision 28 adds `self_approval_refused` on a listed change-approval
+// request.
 const Revision = 28
 
 // CLILoginCodeRequiredDetail is the `cli_login_factor_required` detail of a CLI
