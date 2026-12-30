@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 )
 
@@ -341,5 +342,63 @@ func TestRenderSelfConfigShowsTheRetriedJobState(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("retry table lacks %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// A headless retry of a finished apply is answered by a lookup that creates
+// nothing; an unfinished or unknown one, or an older server, keeps the refusal
+// (#2320).
+func TestSelfConfigHeadlessRetryOfAFinishedApply(t *testing.T) {
+	for name, tc := range map[string]struct {
+		revision, posts int
+		reply           string
+		status          int
+		want            string
+	}{
+		"completed":    {revision: api.Revision, posts: 1, status: http.StatusAccepted, reply: `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":{"id":"scj_one","state":"completed","revision":2,"generation":2}}`},
+		"preparing":    {revision: api.Revision, posts: 1, status: http.StatusAccepted, reply: `{"job":{"state":"preparing"}}`, want: "no graphical session"},
+		"unknown key":  {revision: api.Revision, posts: 1, status: http.StatusNotFound, reply: `{"code":"not_found"}`, want: "no graphical session"},
+		"older server": {revision: lookupOnlyRevision - 1, want: "no graphical session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			posts := 0
+			server := newFixtureServerAt(tc.revision, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/instance/config" {
+					_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"binding":{"schema_version":1}}`)
+					return
+				}
+				posts++
+				raw, err := io.ReadAll(r.Body)
+				if err != nil || !strings.Contains(string(raw), `"lookup_only":true`) || strings.Contains(string(raw), "prepare_only") {
+					t.Errorf("request %s %v", raw, err)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.reply)
+			}))
+			defer server.Close()
+			stateDir := t.TempDir()
+			state := &State{dir: stateDir}
+			if err := state.Trust().Put(pinnedTestEntry("local", server)); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "session-secret", SessionID: "ses_one", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			var stdout strings.Builder
+			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard, HostOS: "linux", Env: Env{Getenv: func(name string) string {
+				if name == "HIKYO_STATE_DIR" {
+					return stateDir
+				}
+				return ""
+			}}}
+			err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1", "--idempotency-key", "k1"})
+			if posts != tc.posts {
+				t.Fatalf("posts=%d err=%v", posts, err)
+			}
+			if tc.want == "" && (err != nil || !strings.Contains(stdout.String(), "completed")) || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("err=%v out=%s", err, stdout.String())
+			}
+		})
 	}
 }

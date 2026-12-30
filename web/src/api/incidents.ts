@@ -3,15 +3,16 @@ import {
   closeIncidentOp,
   getIncidentOp,
   listIncidentItemsOp,
+  listOpenIncidentsOp,
   openIncidentOp,
   releaseIncidentPrincipalOp,
   resumeIncidentOp,
 } from '@hikyo/operations';
 import { zIncident, zIncidentItem, zIncidentItemList, zIncidentResumeResult } from '@hikyo/zod';
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { ok, parsed } from './client.ts';
+import { ApiError, ok, parsed } from './client.ts';
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { commonRefusalText, statusText } from './statusText.ts';
 
@@ -58,6 +59,44 @@ export function useIncident(id: string): UseQueryResult<Incident> {
     queryKey: incidentKey(id),
     queryFn: () => parsed(getIncidentOp, { path: { incident: id } }),
     enabled: id !== '',
+  });
+}
+
+const openKey = (org: string) => ['open-incidents', org] as const;
+
+/** Refreshes the open lists, leaving a refused one alone: asking again records another denial. */
+function refreshOpen(queries: QueryClient) {
+  return queries.invalidateQueries({ queryKey: ['open-incidents'], predicate: (query) => query.state.data !== null });
+}
+
+/**
+ * One organisation's open incidents, or with no organisation those of the
+ * instance. A list the caller may not read is answered not found, which shows as
+ * nothing to list. The server records that refusal, so the instance list is read
+ * only when asked for.
+ */
+export function useOpenIncidents(org: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: openKey(org ?? ''),
+    enabled,
+    // null: the caller may not read this list, so nothing asks again.
+    queryFn: async (): Promise<readonly Incident[] | null> => {
+      const all: Incident[] = [];
+      let after: string | undefined;
+      try {
+        for (let n = 0; n < ITEM_PAGE_CAP; n++) {
+          const query = { limit: ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
+          const page = await parsed(listOpenIncidentsOp, { query });
+          all.push(...page.items);
+          if (page.next_after === undefined || page.items.length === 0) break;
+          after = page.next_after;
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+      return all;
+    },
   });
 }
 
@@ -116,6 +155,7 @@ export function useOpenIncident() {
       Promise.all([
         queries.invalidateQueries({ queryKey: incidentKey(incident.id) }),
         queries.invalidateQueries({ queryKey: itemsKey(incident.id) }),
+        refreshOpen(queries),
       ]),
   });
 }
@@ -138,6 +178,7 @@ export function useIncidentActions(id: string) {
     Promise.all([
       queries.invalidateQueries({ queryKey: incidentKey(id) }),
       queries.invalidateQueries({ queryKey: itemsKey(id) }),
+      refreshOpen(queries),
     ]);
   return {
     // The proof is the operator's TOTP code or password: it is held as sensitive

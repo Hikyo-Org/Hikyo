@@ -6805,6 +6805,48 @@ paths:
           $ref: "#/components/responses/Internal"
 
   /api/v1/incidents:
+    get:
+      operationId: listOpenIncidents
+      tags: [incidents]
+      summary: The open incidents of one organisation, or of the instance.
+      description: |
+        With `org`, the open incidents that organisation owns, for a caller with
+        credential-reset there. Without it, the open incidents no organisation
+        owns, or whose organisation is gone, for a caller with credential-reset at the instance. It is the
+        authority reading one of those incidents takes, and every refusal
+        answers `404`.
+      x-hikyo-class: dynamic
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 27
+      parameters:
+        - name: org
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: limit
+          in: query
+          required: false
+          description: Maximum incidents on this page.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
+      responses:
+        "200":
+          description: Incident page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentList"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
     post:
       operationId: openIncident
       tags: [incidents]
@@ -19979,6 +20021,7 @@ components:
       additionalProperties: false
       required: [id, owner_function, object_kind, object_id, outcome, refused, attestable, updated_at]
       properties:
+        object_name: {type: string, description: "What the caller's own listings call the object; absent where none names it or the caller may not read it."}
         id: {$ref: "#/components/schemas/ID"}
         owner_function: {type: string, maxLength: 128}
         object_kind: {type: string, maxLength: 64}
@@ -20019,6 +20062,15 @@ components:
         attested_at: {$ref: "#/components/schemas/Timestamp"}
         updated_at: {$ref: "#/components/schemas/Timestamp"}
 
+    IncidentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Incident"}
+        next_after: {type: string}
     IncidentItemList:
       type: object
       additionalProperties: false
@@ -25033,6 +25085,7 @@ components:
         restore_deployment: {type: boolean, default: false, description: Restore the partial controlled deployment with exact rollout-restore MFA. The desired runtime revision remains fenced until a separate repair Apply.}
         plan_digest: {type: string, pattern: "^[a-f0-9]{64}$", description: Exact prepared deployment plan authorized by this decision.}
         prepare_only: {type: boolean, default: false, description: Prepare and return the exact plan for review without committing or consuming reauthentication.}
+        lookup_only: {type: boolean, default: false, description: "Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found."}
         revision: {type: integer, format: int64, minimum: 1}
         expected_generation: {type: integer, format: int64, minimum: 0}
         idempotency_key: {type: string, minLength: 1, maxLength: 128}

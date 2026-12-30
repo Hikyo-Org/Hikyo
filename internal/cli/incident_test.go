@@ -78,7 +78,7 @@ func TestIncidentItemTableSeparatesRefusedFromNotYetRun(t *testing.T) {
 		{Id: "itm_b", ObjectKind: "session", ObjectId: "ses_b", Outcome: apigen.IncidentItemOutcomePending},
 		{Id: "itm_c", ObjectKind: "rotation", ObjectId: "rot_c", Outcome: apigen.IncidentItemOutcomeDone, ObjectState: &state},
 	}})
-	got := []string{table.Rows[0][2], table.Rows[1][2], table.Rows[2][2], table.Rows[2][4]}
+	got := []string{table.Rows[0][3], table.Rows[1][3], table.Rows[2][3], table.Rows[2][5]}
 	want := []string{"refused", "not yet run", "done", "halted"}
 	for i := range want {
 		if got[i] != want[i] {

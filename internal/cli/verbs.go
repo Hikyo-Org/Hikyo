@@ -612,6 +612,7 @@ incident containment:
   hikyo incident open --scope org --org O [-o table|json]
   hikyo incident open --scope project --org O --project P [-o table|json]
   hikyo incident open --scope adapter --org O --project P --adapter A [-o table|json]
+  hikyo incident list (--org O | --instance-wide) [-o table|json]
   hikyo incident show <incident> [-o table|json]
   hikyo incident items <incident> [--open] [--limit N] [--after ITEM] [-o table|json]
   hikyo incident resume <incident> [--yes] [-o table|json]
