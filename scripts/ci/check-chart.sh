@@ -35,6 +35,7 @@ render_mode() {
 		--set upgrade.stateExistingClaim=fixture-upgrade-state \
 		--set externalOrigin=https://hikyo.example.com \
 		--set 'network.trustedProxyCIDRs={10.42.0.0/16}' \
+		--set operator.enabled=true \
 		"$@" >/dev/null
 	helm template fixture "$chart" \
 		--set database.existingSecret=fixture \
@@ -43,6 +44,7 @@ render_mode() {
 		--set upgrade.stateExistingClaim=fixture-upgrade-state \
 		--set externalOrigin=https://hikyo.example.com \
 		--set 'network.trustedProxyCIDRs={10.42.0.0/16}' \
+		--set operator.enabled=true \
 		"$@" >"$tmp/$name.yaml"
 }
 
@@ -906,6 +908,7 @@ if helm template fixture "$chart" \
 	--set externalOrigin=https://hikyo.example.com \
 	--set 'network.trustedProxyCIDRs={10.42.0.0/16}' \
 	--set 'operator.namespaces={ns-a}' \
+	--set operator.enabled=true \
 	--set 'operator.designatedServiceAccounts.ns-b={sa-b}' >/dev/null 2>&1; then
 	fail 'chart accepted a TokenRequest grant for an unwatched namespace'
 fi
@@ -943,6 +946,50 @@ for unwanted in 'name: HIKYO_HA' 'kind: PodDisruptionBudget'; do
 		fail "single-node render leaked HA machinery: $unwanted"
 	fi
 done
+# The operator is opt-in: the defaults grant nothing to it.
+if printf '%s\n' "$default_render" | grep -qE 'fixture-hikyo-operator|resources: \["secrets"\]'; then
+	fail 'default render installs the operator or grants Secret access'
+fi
+# server.enabled=false installs the operator alone and needs no server value.
+helm lint "$chart" --set server.enabled=false --set operator.enabled=true >/dev/null
+helm template fixture "$chart" --set server.enabled=false --set operator.enabled=true >"$tmp/operator-only.yaml"
+python3 - "$tmp/operator-only.yaml" <<'PY' || exit 1
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+got = sorted((d["kind"], d["metadata"]["name"]) for d in docs)
+op = "fixture-hikyo-operator"
+want = sorted([("ServiceAccount", op), ("ClusterRole", op), ("ClusterRoleBinding", op),
+               ("Role", op + "-leader-election"), ("RoleBinding", op + "-leader-election"), ("Deployment", op)])
+if got != want:
+    sys.exit(f"Chart check: operator-only render holds {got}")
+PY
+operator_only_refused() {
+	if helm template fixture "$chart" --set server.enabled=false "$@" >/dev/null 2>&1; then
+		fail "chart accepted an invalid operator-only configuration: $*"
+	fi
+}
+operator_only_refused
+for setting in ha.enabled=true rollout.enabled=true mcp.enabled=true upgrade.unattended.enabled=true \
+	database.storageMonitoring.enabled=true networkPolicy.ingress.restricted=true \
+	networkPolicy.egress.restricted=true releaseTrust.mode=strict; do
+	operator_only_refused --set operator.enabled=true --set "$setting"
+done
+# Values kept by --reuse-values from a chart without server.enabled install the server.
+cp -R "$chart" "$tmp/no-server-key"
+python3 - "$tmp/no-server-key/values.yaml" <<'PY'
+import sys, yaml
+from pathlib import Path
+path = Path(sys.argv[1])
+values = yaml.safe_load(path.read_text())
+values.pop("server", None)
+path.write_text(yaml.safe_dump(values, sort_keys=False))
+PY
+helm template fixture "$tmp/no-server-key" \
+	--set database.existingSecret=fixture --set rootKey.existingSecret=fixture-root-key \
+	--set upgrade.existingClaim=fixture-upgrade-public --set upgrade.stateExistingClaim=fixture-upgrade-state \
+	--set externalOrigin=https://hikyo.example.com --set 'network.trustedProxyCIDRs={10.42.0.0/16}' \
+	| grep -q '^kind: Service$' || fail 'values without server.enabled dropped the server'
+
 # HA is refused when minAvailable exceeds the replica count (the PDB would then
 # block every voluntary disruption), and when the replica count is below two.
 ha_config_refused() {
