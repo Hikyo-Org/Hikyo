@@ -207,11 +207,11 @@ func TestLoginProviderResolutionPrecedesBrowser(t *testing.T) {
 }
 
 func TestLoginDispatchAndSessionCustody(t *testing.T) {
-	for _, scenario := range []string{"browser", "local", "local-mfa", "local-totp", "local-totp-wrong"} {
+	for _, scenario := range []string{"browser", "local", "local-mfa", "local-totp", "local-totp-wrong", "local-totp-short"} {
 		t.Run(scenario, func(t *testing.T) {
 			local := scenario != "browser"
 			var start apigen.CLILoginStartRequest
-			passwordRead := false
+			var prompts, codes []string
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
@@ -226,13 +226,15 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					if !local || login.Username != "admin" || login.Password != "local-secret" {
 						t.Error("local login changed its credential transport")
 					}
+					sent := ""
+					if login.TotpCode != nil {
+						sent = *login.TotpCode
+					}
+					codes = append(codes, sent)
 					if strings.HasPrefix(scenario, "local-totp") && login.TotpCode == nil {
 						w.WriteHeader(http.StatusBadRequest)
-						_ = jsonwire.Encode(w, map[string]any{"error": map[string]string{"code": "cli_login_factor_required", "message": "m", "detail": api.CLILoginCodeRequiredDetail}})
+						_ = jsonwire.Encode(w, map[string]any{"error": map[string]string{"code": "cli_login_factor_required", "message": "m", "detail": "any wording"}})
 						return
-					}
-					if scenario == "local-totp" && *login.TotpCode != "424242" {
-						t.Error("the prompted code did not reach the request")
 					}
 					if scenario == "local-totp-wrong" {
 						w.WriteHeader(http.StatusUnauthorized)
@@ -241,7 +243,7 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					}
 					if scenario == "local-mfa" {
 						w.WriteHeader(http.StatusBadRequest)
-						_, _ = w.Write([]byte(`{"error":{"code":"bad_request","message":"the request does not satisfy the API contract","detail":"an enrolled factor is required; use hikyo login <instance-url> or hikyo login <instance-url> --device and complete browser sign-in"}}`))
+						_, _ = w.Write([]byte(`{"error":{"code":"bad_request","message":"the request does not satisfy the API contract","detail":"an enrolled factor is required and this account has only passkeys; use hikyo login <instance-url> --device and complete browser sign-in"}}`))
 						return
 					}
 					_ = jsonwire.Encode(w, loginTestResult())
@@ -267,8 +269,11 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 				}
 				return ""
 			}}, ReadPassword: func(prompt string) (string, error) {
-				passwordRead = true
+				prompts = append(prompts, prompt)
 				if prompt == "Authenticator code: " {
+					if scenario == "local-totp-short" {
+						return "42", nil
+					}
 					return " 424242 ", nil
 				}
 				return "local-secret", nil
@@ -288,8 +293,17 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 				args = append(args, "--local", "--as", "admin")
 			}
 			wantExit := ExitOK
+			wantPrompts, wantCodes := 1, []string{""}
 			switch scenario {
-			case "local-mfa":
+			case "browser":
+				wantPrompts, wantCodes = 0, nil
+			case "local-totp", "local-totp-wrong":
+				wantPrompts, wantCodes = 2, []string{"", "424242"}
+			case "local-totp-short":
+				wantPrompts = 2
+			}
+			switch scenario {
+			case "local-mfa", "local-totp-short":
 				wantExit = ExitRefused
 			case "local-totp-wrong":
 				wantExit = ExitAuth
@@ -299,16 +313,22 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 			}
 			sessions, err := state.Sessions()
 			wantSessions := 1
-			if scenario == "local-mfa" || scenario == "local-totp-wrong" {
+			if wantExit != ExitOK {
 				wantSessions = 0
 			}
-			if err != nil || len(sessions) != wantSessions || (wantSessions == 1 && sessions["login"].Token != loginTestToken) || passwordRead != local {
-				t.Fatalf("session custody failed: count=%d password=%v err=%v", len(sessions), passwordRead, err)
+			if err != nil || len(sessions) != wantSessions || (wantSessions == 1 && sessions["login"].Token != loginTestToken) {
+				t.Fatalf("session custody failed: count=%d err=%v", len(sessions), err)
+			}
+			if len(prompts) != wantPrompts || !slices.Equal(codes, wantCodes) {
+				t.Fatalf("prompts=%q codes=%q, want %d prompts and codes %q", prompts, codes, wantPrompts, wantCodes)
+			}
+			if scenario == "local-totp-short" && !strings.Contains(stderr.String(), "6 digits") {
+				t.Fatalf("a short code was not named: %s", stderr.String())
 			}
 			if scenario == "local-totp-wrong" && !strings.Contains(stderr.String(), "check the authenticator code") {
 				t.Fatalf("a refused code was not named: %s", stderr.String())
 			}
-			if scenario == "local-mfa" && (!strings.Contains(stderr.String(), "hikyo login <instance-url>") || !strings.Contains(stderr.String(), "--device")) {
+			if scenario == "local-mfa" && (!strings.Contains(stderr.String(), "only passkeys") || !strings.Contains(stderr.String(), "--device")) {
 				t.Fatalf("MFA refusal lost browser guidance: %s", stderr.String())
 			}
 			if stdout.Len() != 0 || strings.Contains(stderr.String(), loginTestToken) || strings.Contains(stderr.String(), "local-secret") || strings.Contains(stderr.String(), "424242") || (start.State != "" && strings.Contains(stderr.String(), start.State)) {

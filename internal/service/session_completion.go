@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -77,9 +76,9 @@ func (r sessionRefusal) err() error {
 	case sessionRefusedOverloaded:
 		return admission.ErrOverloaded
 	case sessionRefusedCLIFactorRequired:
-		return cliLoginFactorRequired{detail: api.CLILoginCodeRequiredDetail}
+		return ErrCLILoginCodeRequired
 	case sessionRefusedCLIPasskeyRequired:
-		return cliLoginFactorRequired{detail: cliLoginPasskeyDetail}
+		return errCLILoginPasskeyOnly
 	case sessionRefusedCodeReplayed:
 		return totpStepAlreadyUsed()
 	default:

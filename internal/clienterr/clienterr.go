@@ -47,6 +47,8 @@ type Error struct {
 	// Detail is the API's safe machine-readable detail for a refusal, when the
 	// response carried one. Callers match it, or its fixed start, instead of the message.
 	Detail string
+	// APICode is the API's error code for a refusal, when the response carried one.
+	APICode string
 	// Status is a refusal's HTTP status and ServerTime its Date, zero without one.
 	Status     int
 	ServerTime time.Time

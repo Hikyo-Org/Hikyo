@@ -623,9 +623,13 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	var factor authz.TOTPCredential
 	var step int64
 	if cause == "" && totpCode != "" {
-		if factor, step, err = s.checkCLILoginCode(ctx, account, totpCode); errors.Is(err, domain.ErrUnauthenticated) {
+		factor, step, err = s.checkCLILoginCode(ctx, account, totpCode)
+		switch {
+		case errors.Is(err, errTOTPSeedUnreadable):
+			cause = "second-factor-unreadable"
+		case errors.Is(err, domain.ErrUnauthenticated):
 			cause = "bad-second-factor"
-		} else if err != nil {
+		case err != nil:
 			return LoginResult{}, err
 		}
 	}
@@ -783,8 +787,8 @@ func (s *Auth) secondFactorRequired() bool { return s.SecondFactorRequired }
 
 // mintSession creates a local-password session artifact and its two audit
 // events, carrying the factor set the caller proved. LocalLogin mints
-// `[password]`; a login-challenge finish mints `[password, totp]` or
-// `[password, webauthn]`. The assurance method is always local-password — the
+// `[password]`, or `[password, totp]` when a CLI sign-in presented its code; a
+// login-challenge finish mints `[password, totp]` or `[password, webauthn]`. The assurance method is always local-password — the
 // factors, not the method, record what was presented — and the assurance label
 // follows the factor count, truthfully, because the chokepoint later acts on it.
 func (s *Auth) mintSession(ctx context.Context, az *authz.TxAuthorizer, account authz.Account, artifact Artifact, factors []string, ceremonyID string, now time.Time) (LoginResult, error) {

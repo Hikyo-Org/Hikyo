@@ -70,6 +70,7 @@ func TestWirePolicyClassifiesWrappedErrors(t *testing.T) {
 		{"limit", domain.ErrLimitExceeded, http.StatusConflict, apigen.ErrorCodeLimitExceeded},
 		{"invalid", domain.ErrInvalid, http.StatusBadRequest, apigen.ErrorCodeBadRequest},
 		{"CLI browser factor", service.ErrCLILoginBrowserFactorRequired, http.StatusBadRequest, apigen.ErrorCodeCliLoginFactorRequired},
+		{"CLI authenticator code", service.ErrCLILoginCodeRequired, http.StatusBadRequest, apigen.ErrorCodeCliLoginFactorRequired},
 		{"overloaded", admission.ErrOverloaded, http.StatusTooManyRequests, apigen.ErrorCodeTooManyRequests},
 		{"reauth absent", service.ErrNoReauthWindow, http.StatusForbidden, apigen.ErrorCodeForbidden},
 		{"reauth expired", service.ErrReauthWindowExpired, http.StatusForbidden, apigen.ErrorCodeForbidden},

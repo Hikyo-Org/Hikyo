@@ -140,14 +140,17 @@ func (s *Auth) enterFactorBudget(ctx context.Context, accountID string) (func(),
 	return s.Admission.Enter(ctx, audit.FromContext(ctx).SourceIP)
 }
 
+var errTOTPSeedUnreadable = fmt.Errorf("%w: unreadable TOTP seed", domain.ErrUnauthenticated)
+
 // verifyTOTP opens a sealed seed and checks code against it, returning the
 // matched step. It accounts a wrong code as a factor failure; recording success
-// stays with the caller.
+// stays with the caller. A seed it cannot open is errTOTPSeedUnreadable, which
+// answers the caller like a wrong code.
 func (s *Auth) verifyTOTP(ctx context.Context, account authz.Account, factorID string, sealed []byte, code string) (int64, error) {
 	seed, err := s.Keyring.ForInstance().OpenField(totpSeedAAD(factorID), sealed)
 	if err != nil {
 		s.logFault(ctx, "opening a TOTP seed failed", err, account.ID)
-		return 0, domain.ErrUnauthenticated
+		return 0, errTOTPSeedUnreadable
 	}
 	step, ok := crypto.ValidateTOTP(seed, code, s.now(), crypto.TOTPSkewSteps)
 	crypto.Zero(seed)

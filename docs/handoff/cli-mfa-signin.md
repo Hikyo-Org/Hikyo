@@ -11,6 +11,11 @@ merge outcomes are recorded separately below.
 
 ## Behavior
 
+> Changed later by [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783): with a
+> confirmed authenticator, `--local` now asks for its code instead of being
+> refused. The refusal below still applies to an account with only passkeys. See
+> [Identity and access](../site/src/content/docs/docs/identity-and-access.mdx#human-sessions).
+
 `hikyo login <instance-url>` already uses browser sign-in and explicit consent
 to issue a separate CLI session. `--device` supports approval from another
 device. These transports reuse the existing password, authenticator, passkey,

@@ -9513,8 +9513,10 @@ type LocalLoginRequest struct {
 	// `cli_login_factor_required` after the password verifies. Each code
 	// is accepted once (`409` after that). A wrong code counts against the
 	// same per-account factor budget as a login challenge and, like a
-	// wrong password, against the sign-in throttle. Refused with
-	// `browser`.
+	// wrong password, against the sign-in throttle. Without any enrolled
+	// factor the code is ignored and the session has password assurance
+	// only; an account with only passkeys gets `400` with `bad_request`.
+	// Refused with `browser`.
 	TotpCode *string `json:"totp_code,omitzero"`
 	Username string  `json:"username"`
 }

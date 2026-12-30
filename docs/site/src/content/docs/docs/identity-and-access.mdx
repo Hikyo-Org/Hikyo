@@ -487,7 +487,9 @@ the controlling terminal and never accepts it on argv. On an account with an
 authenticator, it then prompts for the current code, also without echo and never
 on argv, and signs in with password and authenticator assurance. Each code works
 once, and wrong codes are throttled per account. An account whose only factor is
-a passkey is refused after the password is verified: use `--device`.
+a passkey is refused after the password is verified: use `--device`. The code
+prompt needs a server and a CLI newer than 1.1.0. An older server refuses every
+account with a factor, and an older CLI shows the refusal instead of asking.
 `--local` cannot be combined with `--device` or `--provider`.
 
 ```bash

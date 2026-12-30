@@ -14,7 +14,10 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -50,6 +53,15 @@ func TestCLILocalPasswordRequiresEnrolledFactor(t *testing.T) {
 				t.Fatalf("enrolment gate = %v, want %v: %v", identity.EnrolmentRequired, required, err)
 			}
 		}
+		// Without a factor there is nothing to check a code against: it adds no assurance.
+		status, _, raw := post("/auth/local/login", strings.TrimSuffix(loginBody, "}")+`,"totp_code":"123456"}`, service.LoginResult{})
+		var unchecked apigen.LoginResult
+		if status != 200 || json.Unmarshal(raw, &unchecked) != nil || unchecked.SessionToken == nil {
+			t.Fatalf("unenrolled CLI with a code: %d %s", status, raw)
+		}
+		if id, err := auth.Identity(t.Context(), *unchecked.SessionToken); err != nil || !slices.Equal(id.Assurance.Factors, []string{"password"}) {
+			t.Fatalf("an unchecked code raised the assurance: %v %v", id.Assurance.Factors, err)
+		}
 		uri, err := auth.EnrolTOTPStart(t.Context(), admin.token, admin.password)
 		if err != nil {
 			t.Fatal(err)
@@ -62,8 +74,11 @@ func TestCLILocalPasswordRequiresEnrolledFactor(t *testing.T) {
 			before := queryInt(t, db, "SELECT COUNT(*) FROM sessions")
 			audits := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure'")
 			status, headers, raw := post("/auth/local/login", loginBody, service.LoginResult{})
-			if status != 400 || headers.Get("Set-Cookie") != "" || !strings.Contains(string(raw), "hikyo login") {
-				t.Fatalf("enrolled CLI status%d, want refusal and browser guidance", status)
+			if status != 400 || headers.Get("Set-Cookie") != "" {
+				t.Fatalf("enrolled CLI status%d, want refusal", status)
+			}
+			if code, detail := wireRefusal(t, raw); code != "cli_login_factor_required" || !strings.Contains(detail, "--device") {
+				t.Fatalf("enrolled CLI refusal = %q %q, want device guidance", code, detail)
 			}
 			if queryInt(t, db, "SELECT COUNT(*) FROM sessions") != before {
 				t.Fatal("refused login minted session")
@@ -78,7 +93,7 @@ func TestCLILocalPasswordRequiresEnrolledFactor(t *testing.T) {
 		}
 		// The existing challenge still produces cookies only, even if a CLI
 		// client attempts to select another artifact at completion.
-		status, _, raw := post("/auth/local/login", strings.TrimSuffix(loginBody, "}")+`,"artifact":"browser"}`, service.LoginResult{})
+		status, _, raw = post("/auth/local/login", strings.TrimSuffix(loginBody, "}")+`,"artifact":"browser"}`, service.LoginResult{})
 		var challenge apigen.LoginChallenge
 		if status != 202 || json.Unmarshal(raw, &challenge) != nil {
 			t.Fatalf("browser challenge: %d %s", status, raw)
@@ -104,9 +119,21 @@ func TestCLILocalPasswordWithPasskeyUsesBrowser(t *testing.T) {
 		enrolPasskey(t, auth, t.Context(), admin.token, waPassword, dev)
 		srv := httptest.NewServer(server.New(&server.API{Auth: auth}, nil))
 		defer srv.Close()
-		status, headers, raw := cliMFAHTTP(t, srv)("/auth/local/login", `{"username":"`+waAdmin+`","password":"`+waPassword+`"}`, service.LoginResult{})
-		if status != 400 || headers.Get("Set-Cookie") != "" || !strings.Contains(string(raw), "only passkeys") || !strings.Contains(string(raw), "--device") {
-			t.Fatalf("passkey-enrolled CLI status%d, want device guidance", status)
+		sessions := queryInt(t, db, "SELECT COUNT(*) FROM sessions")
+		for i, code := range []string{"", `,"totp_code":"123456"`} {
+			status, headers, raw := cliMFAHTTP(t, srv)("/auth/local/login", `{"username":"`+waAdmin+`","password":"`+waPassword+`"`+code+`}`, service.LoginResult{})
+			if status != 400 || headers.Get("Set-Cookie") != "" {
+				t.Fatalf("passkey-enrolled CLI status%d, want refusal", status)
+			}
+			if code, detail := wireRefusal(t, raw); code != "bad_request" || !strings.Contains(detail, "only passkeys") || !strings.Contains(detail, "--device") {
+				t.Fatalf("passkey-enrolled CLI refusal = %q %q, want device guidance", code, detail)
+			}
+			if n := loginFailures(t, db, "second-factor-required"); n != int64(i+1) {
+				t.Fatalf("%d passkey refusals left %d failure rows", i+1, n)
+			}
+		}
+		if queryInt(t, db, "SELECT COUNT(*) FROM sessions") != sessions {
+			t.Fatal("a refused sign-in minted a session")
 		}
 	})
 }
@@ -385,14 +412,37 @@ func TestCLIHandoffRechecksEnrolledFactor(t *testing.T) {
 	}
 }
 
+// wireRefusal decodes the code and detail of a refused request.
+func wireRefusal(t *testing.T, raw []byte) (string, string) {
+	t.Helper()
+	var refusal apigen.Error
+	if err := json.Unmarshal(raw, &refusal); err != nil || refusal.Error.Detail == nil {
+		t.Fatalf("not a refusal with a detail: %s %v", raw, err)
+	}
+	return string(refusal.Error.Code), *refusal.Error.Detail
+}
+
+// loginFailures counts the failed sign-in rows with one cause.
+func loginFailures(t *testing.T, db *store.DB, cause string) int64 {
+	t.Helper()
+	return queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure' AND CAST(payload AS TEXT) LIKE '%\""+cause+"\"%'")
+}
+
 // `login --local` with an authenticator code (#1783): password+totp assurance,
-// one use per time step, and the factor backoff on wrong codes.
+// one use per time step, and both backoffs on wrong codes.
 func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		admin := oidcAdmin(t, db)
 		auth := admin.auth
 		clock := time.Now().UTC()
 		auth.Now = func() time.Time { return clock }
+		// The backoffs run on the same clock. The per-address allowance is raised,
+		// so it cannot be the limit that answers 429 here.
+		limiter, err := admission.New(admission.Config{ArgonMemoryKiB: crypto.PasswordFloor.MemoryKiB, PerIPPerMinute: 1000, Now: auth.Now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth.Admission = limiter
 		srv := httptest.NewServer(server.New(&server.API{Auth: auth}, nil))
 		defer srv.Close()
 		post := cliMFAHTTP(t, srv)
@@ -403,70 +453,101 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		if _, err := auth.EnrolTOTPConfirm(t.Context(), admin.token, totpCode(t, uri, clock)); err != nil {
 			t.Fatal(err)
 		}
-		login := func(password, extra string) (int, string) {
+		login := func(password, extra string) (int, []byte) {
 			status, headers, raw := post("/auth/local/login", `{"username":"oidc-admin","password":"`+password+`"`+extra+`}`, service.LoginResult{})
 			if headers.Get("Set-Cookie") != "" {
 				t.Fatal("a CLI sign-in set a cookie")
 			}
-			return status, string(raw)
+			return status, raw
 		}
 		withCode := func(code string) string { return `,"totp_code":"` + code + `"` }
-
-		if status, raw := login(admin.password, ""); status != 400 || !strings.Contains(raw, api.CLILoginCodeRequiredDetail[:40]) {
-			t.Fatalf("no code: %d %s", status, raw)
+		// expect signs in with the right password and requires one status and,
+		// for a refusal, exactly one new failure row with its cause.
+		expect := func(what, extra string, want int, cause string) []byte {
+			t.Helper()
+			before := int64(0)
+			if cause != "" {
+				before = loginFailures(t, db, cause)
+			}
+			status, raw := login(admin.password, extra)
+			if status != want {
+				t.Fatalf("%s: %d %s, want %d", what, status, raw, want)
+			}
+			if cause != "" && loginFailures(t, db, cause) != before+1 {
+				t.Fatalf("%s left no %s failure row", what, cause)
+			}
+			return raw
 		}
-		failures := func() int64 {
-			return queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure'")
+
+		raw := expect("no code", "", 400, "second-factor-required")
+		if code, detail := wireRefusal(t, raw); code != "cli_login_factor_required" || !strings.Contains(detail, "--device") || !strings.Contains(detail, "--as") {
+			t.Fatalf("no code: %q %q", code, detail)
 		}
 		clock = clock.Add(30 * time.Second)
 		code := totpCode(t, uri, clock)
 		if status, _ := login("incorrect password", withCode(code)); status != 401 {
 			t.Fatalf("wrong password with a right code = %d", status)
 		}
-		before := failures()
-		status, raw := login(admin.password, withCode(code))
-		if failures() != before {
-			t.Fatal("a sign-in carrying its code recorded a failure")
+		failed := "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure'"
+		multi := "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='success' AND CAST(payload AS TEXT) LIKE '%multi-factor%'"
+		before, multiBefore := queryInt(t, db, failed), queryInt(t, db, multi)
+		raw = expect("right code", withCode(code), 200, "")
+		if queryInt(t, db, failed) != before || queryInt(t, db, multi) != multiBefore+1 {
+			t.Fatal("a sign-in carrying its code did not record exactly one multi-factor success")
 		}
 		var minted apigen.LoginResult
-		if status != 200 || json.Unmarshal([]byte(raw), &minted) != nil || minted.SessionToken == nil {
-			t.Fatalf("right code: %d %s", status, raw)
+		if json.Unmarshal(raw, &minted) != nil || minted.SessionToken == nil {
+			t.Fatalf("right code: %s", raw)
 		}
 		id, err := auth.Identity(t.Context(), *minted.SessionToken)
 		if err != nil || !slices.Equal(id.Assurance.Factors, []string{"password", "totp"}) || id.Artifact != service.ArtifactCLI {
 			t.Fatalf("assurance = %v %v: %v", id.Assurance.Factors, id.Artifact, err)
 		}
-		before = failures()
-		if status, _ := login(admin.password, withCode(code)); status != 409 {
-			t.Fatalf("replayed code = %d, want 409", status)
-		}
-		if failures() != before+1 {
-			t.Fatal("a replayed code left no failure row")
-		}
-		if status, raw := login(admin.password, withCode(code)+`,"artifact":"browser"`); status != 400 {
-			t.Fatalf("browser with a code = %d %s", status, raw)
-		}
-		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE payload LIKE '%"+code+"%'"); n != 0 {
+		expect("replayed code", withCode(code), 409, "second-factor-replayed")
+		expect("browser with a code", withCode(code)+`,"artifact":"browser"`, 400, "")
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE CAST(payload AS TEXT) LIKE '%"+code+"%'"); n != 0 {
 			t.Fatalf("the code reached %d audit rows", n)
+		}
+
+		clock = clock.Add(30 * time.Second)
+		pending, err := auth.LocalLogin(t.Context(), "oidc-admin", admin.password, service.ArtifactBrowser)
+		if err != nil || pending.Challenge == nil {
+			t.Fatalf("login challenge: %v", err)
 		}
 		wrong := totpCode(t, uri, clock.Add(-10*time.Minute))
 		sessions := queryInt(t, db, "SELECT COUNT(*) FROM sessions")
-		var last int
-		for range 20 {
-			last, _ = login(admin.password, withCode(wrong))
-			if last != 401 {
-				break
-			}
+		// A wrong code charges the factor budget the browser challenge shares...
+		for range admission.FailuresBeforeBackoff + 1 {
+			expect("wrong code", withCode(wrong), 401, "bad-second-factor")
 		}
-		if last == 200 || last == 401 {
-			t.Fatalf("wrong codes never hit the backoff, last status %d", last)
+		if _, err := auth.LoginChallengeTOTP(t.Context(), pending.Challenge.ID, totpCode(t, uri, clock)); !errors.Is(err, admission.ErrOverloaded) {
+			t.Fatalf("challenge after wrong CLI codes = %v, want overload", err)
 		}
-		clock = clock.Add(30 * time.Second)
-		if status, _ := login(admin.password, withCode(totpCode(t, uri, clock))); status == 200 {
-			t.Fatal("a right code bypassed the backoff")
-		}
+		// ...and the sign-in throttle.
+		expect("right code in backoff", withCode(totpCode(t, uri, clock)), 429, "")
 		if queryInt(t, db, "SELECT COUNT(*) FROM sessions") != sessions {
 			t.Fatal("a refused sign-in minted a session")
 		}
+		clock = clock.Add(30 * time.Second)
+		expect("right code after the backoff", withCode(totpCode(t, uri, clock)), 200, "")
+
+		// Wrong codes at the challenge hold a CLI code too. The sign-in throttle
+		// is untouched, so the password alone still gets as far as the code.
+		for range admission.FailuresBeforeBackoff + 1 {
+			if _, err := auth.LoginChallengeTOTP(t.Context(), pending.Challenge.ID, wrong); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("wrong challenge code = %v", err)
+			}
+		}
+		expect("no code while the factor is held", "", 400, "second-factor-required")
+		expect("right code while the factor is held", withCode(totpCode(t, uri, clock)), 429, "")
+
+		// A seed the server cannot open is its own fault, not a wrong code.
+		clock = clock.Add(30 * time.Second)
+		blob := "X'00'"
+		if db.Engine() == store.EnginePostgres {
+			blob = `'\x00'::bytea`
+		}
+		execRaw(t, db, "UPDATE totp_credentials SET seed = "+blob)
+		expect("unreadable seed", withCode(totpCode(t, uri, clock)), 401, "second-factor-unreadable")
 	})
 }
