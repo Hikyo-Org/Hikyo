@@ -109,9 +109,9 @@ func (s *PersonalValues) Counts(ctx context.Context, actor Actor, scope domain.S
 
 // OffboardingReport builds the offboarding report for one member of a project:
 // the shared keys they are recorded as receiving and the service accounts they
-// created, names only. member is a username or a principal id; a principal
-// whose account is gone is still reported by id. Someone with no recorded tie
-// to the project answers as nonexistent.
+// created, names only. member is a username or a principal id (see
+// memberIDForm); a principal whose account is gone is still reported by id.
+// Someone with no recorded tie to the project answers as nonexistent.
 func (s *PersonalValues) OffboardingReport(ctx context.Context, actor Actor, scope domain.Scope, member string) (OffboardingReport, error) {
 	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (OffboardingReport, error) {
 		caller, err := s.caller(ctx, az, actor)
@@ -124,9 +124,11 @@ func (s *PersonalValues) OffboardingReport(ctx context.Context, actor Actor, sco
 		}
 		now := time.Now().UTC()
 		out := OffboardingReport{GeneratedAt: now, Received: []OffboardingReceipt{}, ServiceAccounts: []OffboardingServiceAccount{}, Limits: slices.Clone(OffboardingLimits)}
-		account, err := az.AccountByUsername(ctx, member)
-		if errors.Is(err, domain.ErrNotFound) {
+		var account authz.Account
+		if memberIDForm.MatchString(member) {
 			account, err = az.AccountByPrincipal(ctx, domain.PrincipalID(member))
+		} else {
+			account, err = az.AccountByUsername(ctx, member)
 		}
 		switch {
 		case err == nil:
