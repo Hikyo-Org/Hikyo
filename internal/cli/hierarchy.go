@@ -317,7 +317,8 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 			return client.Do(ctx, http.MethodPatch, base+"/"+url.PathEscape(id),
 				apigen.RenameRequest{Name: name, Acknowledgements: acksPtr(acknowledge), ConfirmWidening: confirmPtr(confirmWidening)}, &env)
 		}
-		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true}, attempt); err != nil {
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true,
+			browser: "rename the environment in the browser's Project settings, which asks for a passkey"}, attempt); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, Table{Columns: envColumns, Rows: [][]string{envRow(env)}, JSON: env})

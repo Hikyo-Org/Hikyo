@@ -116,7 +116,7 @@ case "$*" in
     args=$*
     case $FIXTURE_MODE in
       no-macos | macos-works)
-        [ "$FIXTURE_MODE" = no-macos ] || printf 'daily macOS run 501 is testing this commit; wait until it is finished\n' >&2
+        [ "$FIXTURE_MODE" = no-macos ] || printf 'macOS run 501 is testing this commit; wait until it is finished\n' >&2
         printf 'not-green\n' >"${args##* --failure-class }"
         exit 1 ;;
     esac
@@ -124,7 +124,7 @@ case "$*" in
   *' run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode main --commit '*)
     args=$*
     class=${args##* --failure-class }
-    [ "${args##* --commit }" = "$FIXTURE_COMMIT --authority-commit $FIXTURE_COMMIT --failure-class $class" ]
+    [ "${args##* --commit }" = "$FIXTURE_COMMIT --authority-commit $FIXTURE_COMMIT --full-race --failure-class $class" ]
     # Red CI is the verifier's definite "no", reported through the class file.
     if [ "$FIXTURE_MODE" = red-ci ]; then printf 'not-green\n' >"$class"; exit 1; fi
     exit 0 ;;

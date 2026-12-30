@@ -568,7 +568,7 @@ func (j *adapterJournal) Reserve(ctx context.Context, effect adapter.Effect) (ad
 					return err
 				}
 				rows, updateErr := q.adapterWorkerReserveReactivate(ctx, effect.EffectiveName, route.Origin, route.DestinationKind, route.RepositoryID, route.DestinationID, route.DestinationScope, time.Now(), j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.TargetID, string(effect.Surface), normalized)
-				if constraint(updateErr) != nil {
+				if errors.Is(constraint(updateErr), ErrConflict) {
 					return adapter.ErrConflict
 				}
 				if updateErr != nil {
@@ -598,7 +598,7 @@ func (j *adapterJournal) Reserve(ctx context.Context, effect adapter.Effect) (ad
 			return err
 		}
 		_, err = q.adapterWorkerReserveInsert(ctx, newAdapterID("led"), j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.TargetID, route.Origin, route.DestinationKind, route.RepositoryID, route.DestinationID, route.DestinationScope, string(effect.Surface), effect.EffectiveName, normalized, string(adapter.Reserved), time.Now())
-		if constraint(err) != nil {
+		if errors.Is(constraint(err), ErrConflict) {
 			return adapter.ErrConflict
 		}
 		return err

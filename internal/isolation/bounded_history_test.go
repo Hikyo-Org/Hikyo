@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -100,7 +101,7 @@ func withLists(t *testing.T, db *store.DB) (accessWireEnv, string) {
 	e := newAccessWireEnv(t, db)
 	srv := httptest.NewServer(server.New(&server.API{
 		Auth: e.auth, Dynamic: &service.Dynamic{DB: db}, Approvals: &service.Approvals{DB: db},
-		DeveloperCredentials: &service.DeveloperCredentials{DB: db}, Version: "wire",
+		DeveloperCredentials: &service.DeveloperCredentials{DB: db}, Access: &service.Access{DB: db}, Version: "wire",
 	}, nil))
 	t.Cleanup(srv.Close)
 	e.srv = srv
@@ -213,5 +214,158 @@ func TestDeveloperCredentialListKeepsLiveRowsAndBoundsHistory(t *testing.T) {
 		requireBounded(t, e, project, want, true)
 		deleteCut(t, db, "developer_credentials", "devc")
 		requireBounded(t, e, mine, want, false)
+	})
+}
+
+// accessRequestRow is one raw access_requests tuple. A nil time is NULL.
+func accessRequestRow(db *store.DB, e accessWireEnv, id, state string, created, reviewExpires time.Time, expires, resolved *time.Time) string {
+	stamp := func(at *time.Time) string {
+		if at == nil {
+			return "NULL"
+		}
+		return pkiStamp(db, *at)
+	}
+	granted := "NULL"
+	if expires != nil {
+		granted = pkiStamp(db, created)
+	}
+	return fmt.Sprintf(`('%s','%s','%s','%s','%s',1,'%s','["reveal"]',600,'incident 42','%s',%s,%s,%s,%s,%s)`,
+		id, e.org, e.project, e.env, historyID("xpol", 0), e.admin, state,
+		pkiStamp(db, created), pkiStamp(db, reviewExpires), granted, stamp(expires), stamp(resolved))
+}
+
+const accessRequestColumns = "access_requests (id,org_id,project_id,environment_id,policy_id,policy_version,requester_principal_id,capabilities,duration_seconds,reason,state,created_at,review_expires_at,granted_at,expires_at,resolved_at)"
+
+func TestAccessRequestListKeepsLiveRowsAndBoundsHistory(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		e, base := withLists(t, db)
+		old, later := finishedStart.Add(-time.Hour), time.Now().UTC().Add(time.Hour)
+		var rows []string
+		terminal := []string{"rejected", "cancelled", "expired", "invalidated", "revoked"}
+		for n := range finishedRows {
+			id, created, ended := historyID("xreq", n), finishedStart.Add(time.Duration(n)*time.Minute), finishedAt(n)
+			switch n {
+			case 0: // A lapsed grant the sweep has not reached yet.
+				rows = append(rows, accessRequestRow(db, e, id, "granted", created, ended, &ended, nil))
+			case 1: // A lapsed open request the sweep has not reached yet.
+				rows = append(rows, accessRequestRow(db, e, id, "open", created, ended, nil, nil))
+			default:
+				rows = append(rows, accessRequestRow(db, e, id, terminal[n%len(terminal)], created, ended, nil, &ended))
+			}
+		}
+		// Live rows older than the whole history.
+		open, granted := historyID("xreq", finishedRows), historyID("xreq", finishedRows+1)
+		rows = append(rows,
+			accessRequestRow(db, e, open, "open", old, later, nil, nil),
+			accessRequestRow(db, e, granted, "granted", old, old, &later, nil))
+		// Lapsed long ago and not swept: finished all the same, so cut.
+		rows = append(rows,
+			accessRequestRow(db, e, historyID("xreq", finishedRows+2), "open", old, old, nil, nil),
+			accessRequestRow(db, e, historyID("xreq", finishedRows+3), "granted", old, old, &old, nil),
+			// Lapsed long ago and swept just now: ranked by its deadline.
+			accessRequestRow(db, e, historyID("xreq", finishedRows+4), "expired", old, old, nil, &later))
+		insertRows(t, db, accessRequestColumns, rows)
+
+		kept := keptIDs("xreq")
+		slices.Reverse(kept)
+		want := append(kept, open, granted) // newest created first, then id
+		requireBounded(t, e, base+"/access-requests", want, true)
+		deleteCut(t, db, "access_requests", "xreq")
+		execRaw(t, db, fmt.Sprintf("DELETE FROM access_requests WHERE id IN ('%s','%s','%s')",
+			historyID("xreq", finishedRows+2), historyID("xreq", finishedRows+3), historyID("xreq", finishedRows+4)))
+		requireBounded(t, e, base+"/access-requests", want, false)
+	})
+}
+
+// Past the live bound the oldest are kept, the caller's own are added, and the
+// answer says how many there are.
+func TestAccessRequestListBoundsLiveRows(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		e, base := withLists(t, db)
+		other := e
+		other.admin = domain.PrincipalID(historyID("usr", 0))
+		execRaw(t, db, fmt.Sprintf("INSERT INTO principals (id,kind,created_at) VALUES ('%s','human',%s)", other.admin, ts))
+		later := time.Now().UTC().Add(time.Hour)
+		live := func(who accessWireEnv, n int) string {
+			return accessRequestRow(db, who, historyID("xreq", n), "open", finishedStart.Add(time.Duration(n)*time.Minute), later, nil, nil)
+		}
+		var rows, want []string
+		for n := range 1100 {
+			rows = append(rows, live(other, n))
+		}
+		// The caller's own: one inside the bound, two newer than everything.
+		rows[5] = live(e, 5)
+		rows = append(rows, live(e, 1100), live(e, 1101))
+		insertRows(t, db, accessRequestColumns, rows)
+		total := func() (ids []string, live int) {
+			t.Helper()
+			status, body := e.call(t, http.MethodGet, base+"/access-requests", nil)
+			if status != http.StatusOK {
+				t.Fatalf("GET = %d %s", status, body)
+			}
+			var list struct {
+				boundedList
+				LiveTotal int `json:"live_total"`
+			}
+			if err := json.Unmarshal(body, &list); err != nil {
+				t.Fatal(err)
+			}
+			for _, item := range list.Items {
+				ids = append(ids, item.ID)
+			}
+			return ids, list.LiveTotal
+		}
+		for _, n := range []int{1101, 1100} {
+			want = append(want, historyID("xreq", n))
+		}
+		for n := 999; n >= 0; n-- {
+			want = append(want, historyID("xreq", n))
+		}
+		got, count := total()
+		if !slices.Equal(got, want) || count != 1102 {
+			t.Errorf("listed %d rows with live_total %d, want the oldest 1000 and the caller's 2 of 1102", len(got), count)
+		}
+		execRaw(t, db, fmt.Sprintf("DELETE FROM access_requests WHERE id >= '%s' AND id < '%s'", historyID("xreq", 1000), historyID("xreq", 1100)))
+		// 1002 live: the two past the bound are the caller's, so all are listed.
+		if got, count := total(); len(got) != 1002 || count != 0 {
+			t.Errorf("listed %d rows with live_total %d, want all 1002 and no total", len(got), count)
+		}
+		execRaw(t, db, fmt.Sprintf("DELETE FROM access_requests WHERE id IN ('%s','%s')", historyID("xreq", 1100), historyID("xreq", 1101)))
+		if got, count := total(); len(got) != 1000 || count != 0 {
+			t.Errorf("listed %d rows with live_total %d, want all 1000 and no total", len(got), count)
+		}
+	})
+}
+
+// The queue concatenates its live and finished halves, so with less history
+// than the bound every row comes back exactly once only if the two predicates
+// are complements.
+func TestAccessRequestQueueHalvesAreComplements(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		e, base := withLists(t, db)
+		past, future := time.Now().UTC().Add(-time.Hour), time.Now().UTC().Add(time.Hour)
+		var rows, want []string
+		add := func(state string, review time.Time, expires, resolved *time.Time) {
+			id := historyID("xreq", len(rows))
+			want = append(want, id)
+			rows = append(rows, accessRequestRow(db, e, id, state, past, review, expires, resolved))
+		}
+		for _, state := range []string{"open", "granted", "rejected", "cancelled", "expired", "invalidated", "revoked"} {
+			for _, review := range []time.Time{past, future} {
+				for _, expires := range []*time.Time{nil, &past, &future} {
+					// The table forbids a granted open request and an unexpiring grant.
+					if (state == "open" && expires != nil) || (state == "granted" && expires == nil) {
+						continue
+					}
+					var resolved *time.Time
+					if state != "open" && state != "granted" {
+						resolved = &past
+					}
+					add(state, review, expires, resolved)
+				}
+			}
+		}
+		insertRows(t, db, accessRequestColumns, rows)
+		requireBounded(t, e, base+"/access-requests", want, false)
 	})
 }

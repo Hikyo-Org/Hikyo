@@ -84,6 +84,13 @@ criterion('US-DEV-11/AC6', async ({ page }) => {
   await expect(page.getByText('deprecated: use NEW_FLAG')).toBeVisible();
 });
 
+criterion('US-DEV-11/AC7', async ({ page }) => {
+  await page.context().addCookies(developer.session);
+  await page.goto(`/orgs/${target.org}/projects/${target.project}/matrix`);
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Declaration of OLD_FLAG' }) });
+  await expect(row.getByText('Deprecated')).toBeVisible();
+});
+
 criterion('US-DEV-11/AC1', async () => {
   expect(said(exported), 'known gap #1805: deprecation is shown where values are delivered').toMatch(/deprecat/i);
 });

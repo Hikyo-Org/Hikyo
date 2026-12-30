@@ -323,6 +323,24 @@ func (c *Client) warnClassicalTrust(resp *http.Response) {
 // minimum-revision registry is for, and it lands as ExitInternal rather than
 // being silently reinterpreted.
 func errorFromResponse(status int, header http.Header, payload []byte) error {
+	refusal := refusalFromResponse(status, header, payload)
+	var body apigen.Error
+	if json.Unmarshal(payload, &body) == nil && body.Error.PartialCopy != nil {
+		return &partialCopyError{committed: *body.Error.PartialCopy, error: refusal}
+	}
+	return refusal
+}
+
+// partialCopyError is a copy refusal or fault that names what had already
+// committed. It unwraps to the ordinary error, so the exit code is unchanged.
+type partialCopyError struct {
+	error
+	committed apigen.CopyValuesResult
+}
+
+func (e *partialCopyError) Unwrap() error { return e.error }
+
+func refusalFromResponse(status int, header http.Header, payload []byte) error {
 	var body apigen.Error
 	if err := json.Unmarshal(payload, &body); err != nil {
 		if status == http.StatusTooManyRequests {

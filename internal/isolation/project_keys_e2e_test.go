@@ -296,7 +296,7 @@ func TestDeleteUnusedProjectKeysRefusesHiddenProjects(t *testing.T) {
 	kr := probeKeyring(t, owner)
 	mintProjectKey(t, kr, string(orgA), string(prjA1))
 	strayProjectKeys(t, kr, 2)
-	keys, before := &service.ProjectKeys{DB: serverLogin(t, owner)}, queryInt(t, owner, projectKeyRows)
+	keys, before := &service.ProjectKeys{DB: runtimeLogin(t, owner)}, queryInt(t, owner, projectKeyRows)
 	for _, table := range []string{"projects", "environments"} {
 		execRaw(t, owner, "ALTER TABLE "+table+" ENABLE ROW LEVEL SECURITY")
 		if _, err := keys.Counts(ctx); !errors.Is(err, store.ErrProjectsHidden) {

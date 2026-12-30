@@ -574,6 +574,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// expired and bypassed — driven through the real publish gate, vote
 		// path, expiry sweep and a reauthenticated bypass.
 		runApprovalLifecycle(t, db)
+		runDiscardDraft(t, db)
 		// Temporary access (#152): the ten access.* types get a real emitter -
 		// policy change/read, requested, voted, granted, cancelled,
 		// invalidated, revoked, expired and bypassed - through the real
@@ -666,6 +667,12 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// Host-only clean up of the keys of projects that do not exist.
 		if _, err := (&service.ProjectKeys{DB: db}).BreakGlassDeleteUnused(tctx(t)); err != nil {
 			t.Fatalf("clean up of unused project keys: %v", err)
+		}
+		// A window read admitted by reveal-history alone, without `read` (#1540).
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_history_only', 'human', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_history_only', 'usr_history_only', 'reveal-history', 'org_a', NULL, NULL, `+ts+`)`)
+		if _, err := (&service.Reveal{DB: db, Auth: authService(t, db)}).Window(tctx(t), service.LocalPrincipal("usr_history_only"), scopeEnv(orgA, prjA1, envA1)); err != nil {
+			t.Fatalf("window read by a history-only principal: %v", err)
 		}
 		// Host-only instance-wide sign-out. Last on this datastore: it ends
 		// every session the lifecycles above still hold.

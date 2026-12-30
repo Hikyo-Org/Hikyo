@@ -69,6 +69,15 @@ func checkFindings(ios IO, findings *[]apigen.ScanFinding) {
 		len(*findings), formatFindings(*findings))
 }
 
+// warnPartialCopy says what a failed copy had already made live.
+func warnPartialCopy(ios IO, committed apigen.CopyValuesResult, label func(string) string) {
+	_, _ = fmt.Fprintf(ios.Stderr, "warning: the copy failed part-way; %d value(s) were already copied and are live:\n", len(committed.Copied))
+	for _, c := range committed.Copied {
+		_, _ = fmt.Fprintf(ios.Stderr, "  %s in %s\n", c.Key, label(c.DestinationEnvironmentId))
+	}
+	warnFindings(ios, committed.Findings)
+}
+
 // warnFindings prints the Surface-1 warnings a successful write returned, to
 // stderr so they never pollute the table/JSON on stdout. The save SUCCEEDED; the
 // warnings are advisory. Empty findings print nothing.

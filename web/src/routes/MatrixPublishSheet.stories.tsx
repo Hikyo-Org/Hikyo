@@ -43,6 +43,7 @@ const meta = {
     busy: false,
     mutationError: null,
     onPublish: fn(),
+    onDiscard: fn(),
     onClose: fn(),
   },
 } satisfies Meta<typeof MatrixPublishSheet>;
@@ -65,7 +66,7 @@ export const Default: Story = {
     await expect(canvas.getByText('changes')).toBeVisible();
     await expect(canvas.getByText('ready')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: /Publish selected/ }));
-    await waitFor(() => expect(args.onPublish).toHaveBeenCalledWith(['env_a']));
+    await waitFor(() => expect(args.onPublish).toHaveBeenCalledWith(['env_a'], expect.any(Function)));
   },
 };
 
@@ -132,5 +133,67 @@ export const Protected: Story = {
       canvas.getByRole('checkbox', { name: /I confirm publishing to protected/ }),
     );
     await expect(publish).toBeEnabled();
+  },
+};
+
+// A policy covers the environment: the row says a publish becomes a request.
+export const NeedsApproval: Story = {
+  args: {
+    approvalEnvironmentIds: ['env_a'],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('needs approval')).toBeVisible();
+    await expect(canvas.getByText('sends a change request')).toBeVisible();
+  },
+};
+
+// Drafts already under review are left out until ticked again.
+export const AlreadySubmitted: Story = {
+  args: {
+    submittedEnvironmentIds: ['env_a'],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('already submitted for approval')).toBeVisible();
+    await expect(canvas.getByRole('checkbox', { name: 'preview' })).not.toBeChecked();
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeDisabled();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'preview' }));
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeEnabled();
+  },
+};
+
+// Nothing is sent until it is known which environments need their own request.
+export const CheckingApprovals: Story = {
+  args: {
+    checkingApprovals: true,
+    environments: ['env_a', 'env_b'].map((id, order) => ({
+      id,
+      org_id: 'org_a',
+      project_id: 'prj_a',
+      name: id,
+      display_order: order,
+      created_at: '2026-09-12T00:00:00Z',
+    })),
+    revisions: new Map([
+      ['env_a', 1n],
+      ['env_b', 1n],
+    ]),
+    pendingByEnvironment: new Map(
+      ['env_a', 'env_b'].map((id) => [
+        id,
+        [
+          {
+            versionId: `pcv_${id}`,
+            keyId: 'key_a',
+            name: 'PORT',
+            classification: 'config' as const,
+            operation: 'set' as const,
+            configPreview: '8080',
+          },
+        ],
+      ]),
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeDisabled();
   },
 };

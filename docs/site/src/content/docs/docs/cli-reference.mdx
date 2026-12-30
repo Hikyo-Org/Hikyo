@@ -27,6 +27,10 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+A command printed in a hint or a refusal is quoted for a POSIX shell, or on
+Windows for `cmd.exe` and PowerShell. Where those two would read a value
+differently, Windows prints `TYPE-THE-VALUE` instead: type that value yourself.
+
 ## Verbosity
 
 Use the same repeatable global options with any command. Place them before the
@@ -93,6 +97,80 @@ results and errors keep their existing formats.
 
 Passwords and authorities are read from the controlling terminal. Sessions are
 stored locally and are never printed as a login receipt.
+
+### Server trust flags
+
+`login` and `context create` decide how the CLI verifies a server the first time
+it sees it, and record that choice in the local trust store. The
+[contexts guide](/docs/contexts/) walks through it.
+
+| Flag | Values | Default | Purpose |
+| --- | --- | --- | --- |
+| `--tls-mode` | `pq-ca`, `spki`, `system-ca` | None, under either profile. A new `https` entry without it is refused. | `system-ca` verifies chain, validity and hostname against the system roots. `spki` pins the leaf public key you confirm. `pq-ca` requires an ML-DSA-65 chain to the anchors in `--ca-file`. |
+| `--ca-file` | Path to a PEM file of ML-DSA-65 anchors | None | Required with `--tls-mode pq-ca`, refused with any other mode. It cannot add a classical root to `system-ca`. |
+| `--tls-profile` | `strict`, `compat` | `strict` for a new `https` origin. An origin that is already established keeps its profile. | `strict` requires TLS 1.3 and the hybrid `X25519MLKEM768` group. `compat` allows TLS 1.2 and classical groups; `pq-ca` still requires TLS 1.3. |
+| `--trust-file` | Path to a trust bundle (also `HIKYO_TRUST_BUNDLE`) | None | Establishes trust without a terminal, for automation. The bundle carries `name`, `origin`, `tls_mode`, `spki_pin` or `ca_pem`, `cli_socket` and `tls_profile`. |
+| `--socket` | The path the server was started with (`--cli-socket` or `HIKYO_CLI_SOCKET`) | None | Same-user local socket. Plaintext `http` is accepted only for a loopback origin with a socket. Refused with `https`. |
+
+`login` also takes `--local` (terminal password login, for accounts without a
+second factor; it needs `--as <username-or-email>` and excludes `--device` and
+`--provider`) and `--name` (the local reference, by default the host). `--local`
+changes how you sign in, not how the server is verified.
+
+The flags establish trust. On an entry that exists, or beside a trust bundle,
+they can only confirm it: a different mode, profile, anchor or socket is refused.
+The exception is a bundle without `tls_profile`, where `--tls-profile` chooses it
+for a new entry.
+To change one, run `hikyo context delete --instance <ref>` and establish the
+entry again.
+
+A command that presents a machine credential (`--token-file` or `HIKYO_TOKEN`)
+also reads `HIKYO_TRUST_BUNDLE`, so a fresh runner needs no `context create`
+first. When the command's instance is the bundle's `name` or `origin` and no
+entry exists for it, the bundle is recorded as that entry. An entry that differs
+from the bundle is refused and left unchanged, a command aimed at any other
+instance than the bundle describes is refused too, and a set variable naming a file
+that cannot be read or parsed refuses the command. The path must be absolute:
+keep the file outside the repository, where a checkout cannot supply it. These
+two rules also hold when `login` or `context create` takes the bundle from the
+variable. While a session is stored under the bundle's `name`, or a developer
+credential for its origin, the variable alone does not record the entry; use
+`context create --trust-file`.
+
+`hikyo context export-trust <name>` prints the bundle for a context or trust
+entry you already established. It holds no secret, but whoever can change it
+chooses where your credential goes: store it like the credential.
+
+What each profile does with a classical server certificate:
+
+| Trust | `strict` | `compat` |
+| --- | --- | --- |
+| `system-ca` | Works and prints a `degraded` warning. | Works without a warning. |
+| `spki` on a classical key | Refused, both at establishment and on later connections. | Works and prints a `degraded` warning. |
+| `pq-ca` | A classical chain is refused. | A classical chain is refused. |
+
+Common refusals and what to do:
+
+| Message contains | Do this |
+| --- | --- |
+| `new HTTPS trust requires an explicit verification choice` | Add `--tls-mode`. |
+| `the strict TLS profile refuses a classical SPKI pin` | Use `system-ca` or an ML-DSA-65 certificate (`pq-ca`, or `spki` on its key). `--tls-profile compat`, or `"tls_profile": "compat"` in a bundle, is the explicit downgrade. |
+| `--ca-file requires --tls-mode pq-ca` | For a classical private CA, see below. |
+| `established or provisioned` | Delete the entry and establish it again. |
+| `requires an interactive terminal` | Provision a trust bundle with `--trust-file`. |
+
+#### A private CA at home
+
+`--ca-file` takes only ML-DSA-65 anchors. With one, such as Hikyo's
+[private CA](/docs/private-pki/), use `--tls-mode pq-ca --ca-file anchor.pem`.
+
+With a classical private CA (step-ca, or a reverse proxy's local CA), add its
+root to the operating system trust store of the client machine and use
+`--tls-mode system-ca`. That is the keychain on macOS and the CA bundle on Linux
+(`update-ca-certificates` or `update-ca-trust`); on Linux `SSL_CERT_FILE` also
+works for one shell. Pinning with `--tls-mode spki` needs `--tls-profile compat`
+for a classical key, and the pin fails when the certificate is reissued with a
+new key.
 
 ### Reauthentication method
 
@@ -267,7 +345,7 @@ hikyo adapter update ADAPTER --move MOVE --target TARGET --env ENV --kind KIND -
 hikyo adapter update ADAPTER --move MOVE --cancel-move
 hikyo adapter credential set --adapter ADAPTER [--stdin|--value-file FILE] [--aws-auth MODE ...]
 hikyo adapter credential set --adapter ADAPTER --move MOVE [--stdin|--value-file FILE]
-hikyo adapter credential revoke --adapter ADAPTER
+hikyo adapter credential revoke --adapter ADAPTER [--abandon-cleanup]
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] [--secret NAME|PATH/] [--kms-key KEY] [--scope SCOPE] [--protected] [--hidden] [--expand-variables] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --mount MOUNT --path PREFIX --keys ID,ID
@@ -536,7 +614,11 @@ with the 60 seconds counted per upload of at most 60 records.
 
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share
-a per-source-IP allowance of **10 attempts per sliding minute**. The discovery
+a per-source-IP allowance of **10 attempts per sliding minute**. Starting a CLI
+login and approving one spend the same allowance. A CLI waiting on
+`login --device` polls on a separate allowance of 30 per minute (a higher
+development override of the per-IP allowance raises it too), so it does not
+use up the attempts its own sign-in and approval need. The discovery
 endpoint the CLI calls before each command has its own 60 per minute. The
 delivery read behind a machine `values export` shares 300 per minute per
 organisation; a human export is limited to 5 per minute. Every CI job behind
@@ -569,7 +651,7 @@ declaration offline, then `values import --from-dotenv .env` for the values. See
 `definitions` manages the reviewable, Git-friendly catalogue.
 
 ```text
-hikyo definitions scaffold --from <.env>
+hikyo definitions scaffold --from <.env> [--output-file PATH]
 hikyo definitions export [--portable] [--output-file PATH] [--project P]
 hikyo definitions check --file PATH [-o table|json]
 hikyo definitions plan --file PATH [-o table|json]

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -152,6 +153,10 @@ func (a *API) writeHandlerError(w http.ResponseWriter, r *http.Request, err erro
 	}
 	if policy.code == apigen.ErrorCodeInternal {
 		a.fault(r.Context(), name, err)
+	} else if cause, refused := adapter.ConnectionDiagnosis(err); refused && a.Log != nil {
+		// The answer is from a fixed list, so the operator needs the cause to
+		// help: the same error text a fault would log.
+		a.Log.WarnContext(r.Context(), "connection test refused", "operation", name, "cause", cause)
 	} else if a.Log != nil {
 		// A refusal is the system working, so it is not a fault; but under
 		// --dev the debug level is where an operator reading the access log
@@ -194,6 +199,16 @@ func (a *API) writeHandlerError(w http.ResponseWriter, r *http.Request, err erro
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(policy.status)
 		_ = jsonwire.Encode(w, body)
+		return
+	}
+	// A copy that failed part-way says what it had already committed. Never on
+	// an unauthenticated refusal, which stays uniform.
+	var partial *service.CopyPartialError
+	if errors.As(err, &partial) && policy.code != apigen.ErrorCodeUnauthenticated {
+		body := policy.body(err)
+		committed := wireCopyResult(partial.Result)
+		body.Error.PartialCopy = &committed
+		writeErrorBody(w, policy, body)
 		return
 	}
 	writeError(w, policy, safeDetailOf(err))

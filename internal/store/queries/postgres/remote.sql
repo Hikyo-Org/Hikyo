@@ -198,9 +198,9 @@ DELETE FROM workspace_handoffs WHERE expires_at < sqlc.arg(expires_at);
 -- fingerprint confirmation.
 -- hikyo:instance-scoped
 -- name: CreateRemote :exec
-INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by)
+INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by, connection_kind)
 VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(url), sqlc.arg(spki_pin),
-        sqlc.arg(credential_sealed), sqlc.arg(created_at), sqlc.arg(created_by));
+        sqlc.arg(credential_sealed), sqlc.arg(created_at), sqlc.arg(created_by), sqlc.arg(connection_kind));
 
 -- credential_sealed is deliberately NOT selected: it is write-only after
 -- storage and leaves the process only inside TLS to the pinned remote. The one
@@ -208,15 +208,15 @@ VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(url), sqlc.arg(spki_pin),
 -- the fetch path can present it - never so a surface can display it.
 -- hikyo:instance-scoped
 -- name: ListRemotes :many
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes ORDER BY name;
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes ORDER BY name;
 
 -- hikyo:instance-scoped
 -- name: GetRemote :one
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes WHERE id = sqlc.arg(id);
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes WHERE id = sqlc.arg(id);
 
 -- hikyo:instance-scoped
 -- name: GetRemoteByName :one
-SELECT id, name, url, spki_pin, created_at, created_by FROM remotes WHERE name = sqlc.arg(name);
+SELECT id, name, url, spki_pin, created_at, created_by, connection_kind FROM remotes WHERE name = sqlc.arg(name);
 
 -- The only reader of the sealed credential. It is separate from GetRemote so
 -- that reaching the credential is a distinct, greppable act rather than a
@@ -228,6 +228,13 @@ SELECT credential_sealed FROM remotes WHERE id = sqlc.arg(id);
 -- hikyo:instance-scoped
 -- name: CountRemotes :one
 SELECT COUNT(*) FROM remotes;
+
+-- Fills in the kind of an entry created before it was stored. It never
+-- changes a known kind: the credential of an entry cannot be replaced.
+-- hikyo:reason The directory fetch records, on the one instance-scoped entry it already unsealed under its remote list or show proof, what kind of credential that is; it only replaces 'unknown' and no authorization reads the value.
+-- hikyo:instance-scoped
+-- name: RecordRemoteConnectionKind :exec
+UPDATE remotes SET connection_kind = sqlc.arg(connection_kind) WHERE id = sqlc.arg(id) AND connection_kind = 'unknown';
 
 -- The display name is the one mutable field the ADR admits.
 -- hikyo:instance-scoped

@@ -173,6 +173,14 @@ If a target has not advanced after that interval, repair the `Synced` condition
 as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
+## Operator classical-trust condition upgrade notes
+
+**Upgrade the server before the operator.** The operator adds a
+`TrustDegraded` condition to each `HikyoSecret` of an instance with classical
+trust. With an older server, the status of those secrets stops updating in
+Hikyo until the server is upgraded. Delivery itself goes on. Rollback is covered
+in [the operator guide](/docs/kubernetes-operator/#upgrade-the-server-before-the-operator).
+
 ## Instance-admin step-up upgrade notes
 
 Upgraded instances keep their previous behaviour (`compat`) and log a warning at
@@ -224,10 +232,20 @@ proofs bound to that fetch's TLS connection. See
   instance, or a TLS-intercepting egress proxy, breaks v2 pairing and v2
   directory fetches. TCP passthrough and HTTPS `CONNECT` proxies work.
 - Existing connections keep working and log a warning. Pair them again before
-  2027-05-03: from that date the serving instance's `hikyo doctor` reports
-  `pairing-protocol` as degraded while any remain. Remove the remote on the
+  2027-05-03: from that date `hikyo doctor` reports them as degraded while any
+  remain, as `pairing-protocol` on the serving instance and
+  `remote-pairing-protocol` on the viewing instance, which counts only entries
+  already recorded as `pairing-v1` (see below). Remove the remote on the
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
+- To find those connections on the viewing instance, look at the `KIND` column
+  of `hikyo remote list` or **Connection** on the Remotes page: `pairing-v1` marks
+  one to pair again. A remote added before this was recorded shows `unknown`
+  until a list or show next reads its credential, which running the list or
+  opening the page does, also when the fetch budget skips the fetch. A stored
+  pairing of a form this release cannot read stays `unknown`; pair it again. Diagnostics on the
+  viewing instance report the v1 entries as `remote-pairing-protocol`. The kind
+  is information only and grants or refuses nothing.
 
 ## Configuration rollout upgrade notes
 
@@ -329,6 +347,13 @@ multi-host provider, and recreate it with a single-host origin. SSH CA rotation
 now refuses a key the CA has used before; restore runbooks must rotate to a new
 key. See [Dynamic secrets](/docs/dynamic-secrets/) and
 [SSH certificates](/docs/ssh-certificates/).
+
+## Credential revoke upgrade notes
+
+Revoking an adapter or dynamic provider credential is now refused with a conflict
+while cleanup still needs it (pending scrub jobs or route moves, live leases or
+unsettled rotation runs). Scripts that revoked in that state must finish the
+cleanup first, or pass `--abandon-cleanup` (API: `abandon_cleanup=true`).
 
 ## Social sign-in upgrade notes
 
@@ -707,6 +732,9 @@ retired. They could automatically restore a database after schema writes had
 started; the Flux adapter also used ambient Git credentials. Remote platform
 application remains disabled. The operator-invoked systemd command and manual
 installation use the same mandatory signed-release gate as server startup.
+The refusal and the update notice name `sudo hikyo upgrade` for nightly releases
+on a Linux systemd host with SQLite; stable releases and other installs follow
+this page.
 
 `HIKYO_UPDATER_SOCKET` now prevents server startup. Remove that setting to start
 the server with release notifications. `hikyo updater` refuses before reading

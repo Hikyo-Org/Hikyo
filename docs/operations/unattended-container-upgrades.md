@@ -7,6 +7,8 @@ settings. Docker and singleton Kubernetes deployment acceptance passed. The
 distinguishes the approved custody exception from completed runtime evidence.
 The [published docs entry](https://hikyo.app/docs/container-upgrades/) summarizes
 this runbook; [manual upgrades](manual-upgrades.md) remain the default.
+For a step-by-step homelab setup with a Caddy sidecar, see
+[Run Hikyo at home with Docker Compose](https://hikyo.app/docs/homelab-compose/).
 
 ## Enrollment and authority
 
@@ -40,6 +42,9 @@ file operations and execution of verified intermediate binaries. Generate the
 root key once (`openssl rand -hex 32` prints 64 hexadecimal characters), store it
 in a file readable only by UID 65532, and retain that file through every image
 change. Never regenerate it during restart.
+Keep a copy away from the database backups: without the root key, the values in
+the database and in every backup cannot be decrypted, and there is no recovery
+through Hikyo.
 
 Create a protected environment file naming existing paths and nonsecret
 deployment inputs:

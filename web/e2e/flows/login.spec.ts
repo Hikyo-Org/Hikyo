@@ -845,7 +845,7 @@ test.describe('login', () => {
       await page.emulateMedia({ colorScheme: scheme });
       await expectContrast(page, page.getByRole('heading', { name: 'Sign in with a password' }));
       await expectContrast(page, page.getByText('Use the credential you established'));
-      await expectContrast(page, page.getByText('Username'));
+      await expectContrast(page, page.getByText('Username', { exact: true }));
     }
   });
 });

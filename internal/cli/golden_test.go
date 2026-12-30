@@ -721,7 +721,7 @@ func TestThereIsNoPersistentActiveContext(t *testing.T) {
 	if code := cli.Run(t.Context(), ios, []string{"context", "use", "prod"}); code != cli.ExitUsage {
 		t.Fatalf("`context use` exists (exit %d)", code)
 	}
-	if !strings.Contains(stderr.String(), "create, list, show or delete") {
+	if !strings.Contains(stderr.String(), "create, list, show, delete or export-trust") {
 		t.Errorf("unexpected message:\n%s", stderr.String())
 	}
 	var help bytes.Buffer
