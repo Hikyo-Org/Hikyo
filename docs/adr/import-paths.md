@@ -103,7 +103,7 @@ Below the project, **the plan may create environments and folders**, as explicit
 
 ## Classification: source-signal, secret-leaning
 
-The `.env` scaffold precedent — everything `config` plus `# TODO: classify` — exists because a `.env` carries no signal. Foreign sources do, and the failure modes are asymmetric: config mislabelled `secret` costs convenience (masking, reveal ceremony); a secret mislabelled `config` is **standing disclosure** to every holder of plain read. So the default is uniform and leans one way only:
+The `.env` scaffold precedent — everything `config` plus `# TODO: classify` until the 2026-12-30 amendment of [source-of-truth.md](./source-of-truth.md) made it `secret` *(editorial correction, 2026-12-30, [#1797](https://github.com/Hikyo-Org/Hikyo/issues/1797))* — exists because a `.env` carries no signal. Foreign sources do, and the failure modes are asymmetric: config mislabelled `secret` costs convenience (masking, reveal ceremony); a secret mislabelled `config` is **standing disclosure** to every holder of plain read. So the default is uniform and leans one way only:
 
 **Every imported key defaults `secret`, from every source.** K8s Secrets, Vault/OpenBao KV, Infisical and Phase stored it as a secret — that is the signal. SOPS gets no carve-out: a plaintext leaf in a partially-encrypted file proves an *at-rest* policy choice, not that the value is safe for every future holder of plain `read` — so SOPS plaintext status is a **downgrade hint**, never a default. (This reverses the owner's initial lean — split on the file's `encrypted_regex` boundary — by this ADR's own rule that the dangerous direction is never automatic.)
 

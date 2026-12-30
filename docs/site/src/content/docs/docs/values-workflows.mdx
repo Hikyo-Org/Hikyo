@@ -316,10 +316,16 @@ hikyo definitions scaffold --from .env --output-file definitions-bundle.json
 ```
 
 `scaffold` is offline. It contacts no server, reads only the file you give it,
-and emits an additive bundle in which every key is `config` with a
-`TODO: classify` marker. It cannot know which keys are secret, so it does not
-guess. A key with an empty value in the file is declared `allow_empty`, so that
-the empty value imports. Open the bundle, change each secret key's classification, then apply it:
+and emits an additive bundle in which every key is `secret` with a
+`TODO: classify` description. It cannot know which keys are safe to show, so it
+takes the protected class and names the values that look like credentials. A key
+with an empty value in the file is declared `allow_empty`, so that the empty
+value imports.
+
+Open the bundle and review every key: change `classification` to `config` for
+the settings that are not secret, and remove `TODO: classify` from the
+description. `plan` refuses to create a key that still carries it. Then apply
+the bundle:
 
 ```bash
 hikyo definitions plan --file definitions-bundle.json
