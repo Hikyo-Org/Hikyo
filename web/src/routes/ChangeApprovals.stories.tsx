@@ -321,7 +321,7 @@ export const OwnRequest: Story = {
 // Without a readable policy the server's flag still takes Approve away.
 export const OwnRequestRefusedByServer: Story = {
   parameters: queue([
-    { ...queueRequest, policy_id: 'apol_unreadable', requester: authenticatedIdentity.principal.id, self_approval_refused: true },
+    { ...queueRequest, policy_id: 'apol_00000000-0000-0000-0000-0000000000ff', requester: authenticatedIdentity.principal.id, self_approval_refused: true },
   ]),
   play: async ({ canvas }) => {
     await openQueue(canvas);
