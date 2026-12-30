@@ -37,8 +37,8 @@ func TestCheckProtocol1Webhooks(t *testing.T) {
 	shared := domain.PQCompatDegradedFrom
 	defer func() { domain.PQCompatDegradedFrom = shared }()
 	domain.PQCompatDegradedFrom = shared.AddDate(1, 0, 0)
-	if _, _, deadline, err := run(cfg, store.InstallProfile{RecordedAt: recorded}, nil); err != nil || !deadline.Equal(shared) {
-		t.Fatalf("moved compat date = %v %v, want protocol 1 to keep %v", deadline, err, shared)
+	if _, _, moved, err := run(cfg, store.InstallProfile{RecordedAt: recorded}, nil); err != nil || !moved.Equal(deadline) {
+		t.Fatalf("moved compat date = %v %v, want protocol 1 to keep %v", moved, err, deadline)
 	}
 	if _, _, _, err := run(cfg, store.InstallProfile{}, errors.New("unreadable")); err == nil {
 		t.Fatal("unreadable install state admitted protocol 1")

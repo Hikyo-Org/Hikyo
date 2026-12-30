@@ -7,11 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WhoAmI } from '../api/session.ts';
 import { AccountEntry } from './Shell.tsx';
 
+const logoutMutate = vi.hoisted(() => vi.fn());
+
 vi.mock('../api/session.ts', async (importOriginal) => {
   const session = await importOriginal<typeof import('../api/session.ts')>();
   return {
     ...session,
-    useLogout: () => ({ isPending: false, mutate: vi.fn() }),
+    useLogout: () => ({ isPending: false, mutate: logoutMutate }),
   };
 });
 
@@ -92,6 +94,21 @@ describe('account menu', () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
+    await unmount();
+  });
+
+  it('reopens to show a sign-out that failed after the menu was closed', async () => {
+    const { container, trigger, unmount } = await renderAccountEntry();
+    await act(async () => trigger.click());
+    const signOut = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1);
+    await act(async () => signOut?.click());
+    await act(async () => trigger.click());
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+
+    const [, options] = logoutMutate.mock.lastCall ?? [];
+    await act(async () => options.onError());
+
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
     await unmount();
   });
 

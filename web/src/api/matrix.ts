@@ -546,8 +546,9 @@ export function matrixPublishValidation(
   // The server names the environment for who may see it, and sends the id otherwise.
   // The whole suffix, so a name that itself holds "and resolves to" still matches alone.
   const label = /^(.*) and resolves to (?:absent|set): publish is vetoed$/.exec(rest)?.[1];
-  const environment = environments.find(({ id, name }) => id === label || name === label);
-  if (key === undefined || environment === undefined) {
+  // A label that is one environment's name and another's id marks no cell.
+  const [environment, ambiguous] = environments.filter(({ id, name }) => id === label || name === label);
+  if (key === undefined || environment === undefined || ambiguous !== undefined) {
     return null;
   }
   return { keyId: key.id, environmentId: environment.id, message: error.detail };

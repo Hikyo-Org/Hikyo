@@ -1100,7 +1100,8 @@ export function AccountEntry({
             type="button"
             role="menuitem"
             className="menu__item"
-            onClick={() => logout.mutate()}
+            // A failure reopens the menu, which may have been closed meanwhile.
+            onClick={() => logout.mutate(undefined, { onError: () => setOpen(true) })}
             disabled={isDemo || logout.isPending}
           >
             Sign out
