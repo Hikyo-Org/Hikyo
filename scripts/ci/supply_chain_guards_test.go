@@ -228,6 +228,10 @@ func TestSupplyChainNamedNotReadIsCurrent(t *testing.T) {
 // supplyChainCheckerRef is a reference to $checker (bare, braced, quoted or not) or to the script itself.
 var supplyChainCheckerRef = regexp.MustCompile(`"?(?:\$(?:checker\b|\{checker\})|[^\s"']*check-parity-issues\.sh)"?`)
 
+// supplyChainQuotedOrComment matches a quoted part, an escape or a trailing comment of a shell line. An
+// unclosed quote runs to the end, so a # in a multi-line string cuts nothing.
+var supplyChainQuotedOrComment = regexp.MustCompile(`"(?:[^"\\]|\\.)*(?:"|$)|'[^']*(?:'|$)|\\.|(?:^|\s)#.*`)
+
 // supplyChainParityCallErrors returns how many checker calls (any spelling) the parity fixture makes and the
 // calls whose registry argument may be empty: `${1:-...}` treats an empty argument as unset, so such
 // a call reads the real api/parity.yaml. An argument is provably non-empty only when it is quoted and
@@ -235,9 +239,15 @@ var supplyChainCheckerRef = regexp.MustCompile(`"?(?:\$(?:checker\b|\{checker\})
 // binding of it non-empty needs a shell parser.
 func supplyChainParityCallErrors(lines []string) (calls int, bad []string) {
 	for _, l := range lines {
-		if t := strings.TrimSpace(l); strings.HasPrefix(t, "checker=") || strings.HasPrefix(t, "#") {
+		if t := strings.TrimSpace(l); strings.HasPrefix(t, "checker=") {
 			continue
 		}
+		l = supplyChainQuotedOrComment.ReplaceAllStringFunc(l, func(part string) string {
+			if strings.HasPrefix(strings.TrimSpace(part), "#") {
+				return ""
+			}
+			return part
+		})
 		for _, loc := range supplyChainCheckerRef.FindAllStringIndex(l, -1) {
 			calls++
 			if m := supplyChainQuotedArg.FindStringSubmatch(l[loc[1]:]); m == nil || !supplyChainHasLiteralPath(m[1]) {
@@ -1108,12 +1118,12 @@ func TestSupplyChainParityCallGuardRejectsAnEmptyRegistry(t *testing.T) {
 	if _, bad := supplyChainParityCallErrors(real); len(bad) != 0 {
 		t.Fatalf("the real fixture must pass: %v", bad)
 	}
-	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`, `$checker ""`, `"${checker}" ""`, `${checker} ''`, `$checker`, `"$script_dir/check-parity-issues.sh"`, `./scripts/ci/check-parity-issues.sh ""`, `"$script_dir"/check-parity-issues.sh "$registry"`} {
+	for _, call := range []string{`"$checker" ""`, `"$checker" ''`, `"$checker"`, `"$checker" "" extra`, `"$checker" $registry`, `$checker ""`, `"${checker}" ""`, `${checker} ''`, `$checker`, `"$script_dir/check-parity-issues.sh"`, `./scripts/ci/check-parity-issues.sh ""`, `"$script_dir"/check-parity-issues.sh "$registry"`, `echo "a # b"; "$checker" ""`, `echo "a # "; "$checker" "" # c`} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), call)); len(bad) != 1 {
 			t.Errorf("a call %s reaching the real registry was accepted: %v", call, bad)
 		}
 	}
-	for _, line := range []string{`"$checker" "$tmp/own.yaml"`, `"$script_dir/check-parity-issues.sh" "$tmp/own.yaml"`, `	# check-parity-issues.sh reads the real registry`} {
+	for _, line := range []string{`"$checker" "$tmp/own.yaml"`, `"$checker" "$tmp/own.yaml" # check-parity-issues.sh uses a fixture registry`, `"$script_dir/check-parity-issues.sh" "$tmp/own.yaml"`, `	# check-parity-issues.sh reads the real registry`} {
 		if _, bad := supplyChainParityCallErrors(append(append([]string(nil), real...), line)); len(bad) != 0 {
 			t.Errorf("%s was refused: %v", line, bad)
 		}

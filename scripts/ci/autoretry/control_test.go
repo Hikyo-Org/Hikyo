@@ -438,10 +438,10 @@ func TestRequeueSkips(t *testing.T) {
 			return queueFake(t, enabledState(), `{"id":"E"}`, failedRemoval), dequeued(head)
 		},
 		"manual dequeue": func() (*fake, event) {
-			return queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","reason":"manual"}]`), dequeued(head)
+			return queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_1","reason":"manual"}]`), dequeued(head)
 		},
 		"merged": func() (*fake, event) {
-			return queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","reason":"merged"}]`), dequeued(head)
+			return queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_1","reason":"merged"}]`), dequeued(head)
 		},
 		"no removal": func() (*fake, event) { return queueFake(t, enabledState(), "null", `[]`), dequeued(head) },
 		// A lagging read whose latest queue event is an add, not this removal.

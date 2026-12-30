@@ -217,6 +217,8 @@ func supplyChainRunMentions(r supplyChainRepo, runs map[string]string, d supplyC
 					if refs == nil {
 						continue
 					}
+					slices.Sort(refs)
+					refs = slices.Compact(refs) // mayRun checks every occurrence of a spelling
 					if m := supplyChainAlias.FindStringSubmatch(l); m != nil {
 						aliases = append(aliases, m[1])
 					} else if slices.ContainsFunc(refs, func(ref string) bool { return mayRun(i, l, ref) }) {
