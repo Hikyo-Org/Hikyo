@@ -612,3 +612,35 @@ func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
 		})
 	}
 }
+
+// key rename lists the adapter targets that hold the key and the operator
+// targets the caller can see (#1805).
+func TestKeyRenameListsTargets(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == api.PathPrefix+"/meta":
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case strings.HasSuffix(r.URL.Path, "/environments"):
+			_, _ = io.WriteString(w, `{"items":[{"id":"env_uat","name":"uat"}],"count":1}`)
+		case strings.HasSuffix(r.URL.Path, "/adapters"):
+			_, _ = io.WriteString(w, `{"items":[{"provider":"github-actions","targets":[{"id":"tgt_1","environment_id":"env_uat","destination_owner":"acme","destination_name":"shop","keys":[{"key_id":"key_one"}]}]}]}`)
+		case strings.HasSuffix(r.URL.Path, "/delivery-targets"):
+			_, _ = io.WriteString(w, `{"targets":[{"id":"dt_1","principal_id":"sa_1","state":"synced","reported_at":"2026-01-01T00:00:00Z","target":{"namespace":"web","name":"app-config"}}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"id":"key_one","name":"NEW_URL"}`)
+		}
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+	Run(t.Context(), ios, []string{"key", "rename", "key_one", "--name", "NEW_URL", "--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	for _, want := range []string{"adapter target tgt_1: github-actions acme/shop from uat", "operator target dt_1 in uat: web/app-config"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("rename impact lacks %q:\n%s", want, stderr)
+		}
+	}
+}

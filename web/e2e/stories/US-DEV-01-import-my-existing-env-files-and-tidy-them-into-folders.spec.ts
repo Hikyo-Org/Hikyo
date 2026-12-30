@@ -17,7 +17,7 @@ const zPlan = /(dpl_[0-9a-f-]+)/;
 let seed: StorySeed;
 let home: CliHome;
 let developer: Cookie[] = [];
-// Setup for the known-gap criteria, computed in beforeAll so each runs alone.
+// Setup for the CLI criteria, computed in beforeAll so each runs alone.
 let pem: CliResult;
 /** What `values export` holds for the PEM key after declaring and importing it; the refusal text while the scaffold is refused (AC1). */
 let pemExported = '';
