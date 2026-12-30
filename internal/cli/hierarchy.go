@@ -192,7 +192,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 
-	var format, name, cloneFrom, acknowledge string
+	var format, name, cloneFrom, acknowledge, confirm string
 	var confirmWidening stringList
 	st, flags, err := parseCommon("env "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
@@ -203,6 +203,10 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		if sub == "create" || sub == "rename" || sub == "delete" {
 			fs.Var(&confirmWidening, "confirm-widening",
 				"repeatable: a principal id the change gives access through their access rules; name exactly the refusal's set")
+		}
+		if sub == "delete" {
+			fs.StringVar(&confirm, "confirm", "",
+				"the environment's name, required when it holds values or history")
 		}
 		if sub == "create" {
 			fs.StringVar(&cloneFrom, "clone-from", "",
@@ -346,6 +350,21 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		// Read the name before the delete: afterwards there is nothing to ask.
 		label := environmentLabeler(ctx, client, project, f)(id)
 		target := base + "/" + url.PathEscape(id)
+		if confirm != "" {
+			var env apigen.Environment
+			if err := client.Do(ctx, http.MethodGet, target, nil, &env); err != nil {
+				return err
+			}
+			if confirm != env.Name {
+				return failf(ExitRefused,
+					"--confirm %q does not name environment %s, which is called %q. Refusing rather than deleting something you did not name",
+					confirm, id, env.Name)
+			}
+		} else if reason := environmentHolds(ctx, client, target); reason != "" {
+			return failf(ExitRefused,
+				"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean",
+				reason)
+		}
 		if len(confirmWidening) > 0 {
 			target += "?" + url.Values{"confirm_widening": {strings.Join(confirmWidening, ",")}}.Encode()
 		}
@@ -361,6 +380,45 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 	}
 	// Unreachable: subverb() above admits only the cases enumerated here.
 	return failf(ExitInternal, "hikyo env: unhandled subverb %q", sub)
+}
+
+// environmentHolds says why deleting an environment needs confirmation, or ""
+// when it has no shared value, draft, publication history or personal value. A
+// read that fails counts as holding something.
+//
+// shortcut: checked before the delete, not inside it, so a value written in
+// between is not seen; move it into the delete request if that ever matters.
+func environmentHolds(ctx context.Context, client *Client, envBase string) string {
+	const unknown = "this credential cannot check whether it holds values or history"
+	var values apigen.ValueList
+	if client.Do(ctx, http.MethodGet, envBase+"/values", nil, &values) != nil {
+		return unknown
+	}
+	if slices.ContainsFunc(values.Items, func(c apigen.ValueCell) bool { return c.Set }) {
+		return "it holds values"
+	}
+	var drafts apigen.PendingDraftList
+	if client.Do(ctx, http.MethodGet, envBase+"/pending", nil, &drafts) != nil {
+		return unknown
+	}
+	if len(drafts.Items) > 0 {
+		return "it holds unpublished drafts"
+	}
+	var revisions apigen.RevisionList
+	if client.Do(ctx, http.MethodGet, envBase+"/revisions?limit=500", nil, &revisions) != nil {
+		return unknown
+	}
+	if revisions.NextBefore != nil || slices.ContainsFunc(revisions.Items, func(r apigen.Revision) bool { return len(r.ChangedKeys) > 0 }) {
+		return "it has value history"
+	}
+	// Counting other members' personal values needs manage-members, which
+	// deleting does not; without it they are not counted.
+	var personal apigen.PersonalValueCounts
+	if client.Do(ctx, http.MethodGet, envBase+"/personal-value-counts", nil, &personal) == nil &&
+		slices.ContainsFunc(personal.Items, func(c apigen.PersonalValueCount) bool { return c.Holders > 0 }) {
+		return "members hold personal values in it"
+	}
+	return ""
 }
 
 // runFolder is the folder family: namespace and display grouping only.

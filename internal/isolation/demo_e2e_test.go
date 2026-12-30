@@ -771,7 +771,7 @@ func runHierarchyDemo(t *testing.T, db *store.DB, ios func() cli.IO, takeRequest
 	// else in this suite exercises end to end — then the project delete succeeds.
 	for _, e := range envList.Items {
 		if code := cli.Run(t.Context(), delIO(ios), []string{
-			"env", "delete", "--org", org.Id, "--project", project.Id, e.Id,
+			"env", "delete", "--org", org.Id, "--project", project.Id, e.Id, "--confirm", e.Name,
 		}); code != cli.ExitOK {
 			t.Fatalf("env delete %s exited %d", e.Id, code)
 		}

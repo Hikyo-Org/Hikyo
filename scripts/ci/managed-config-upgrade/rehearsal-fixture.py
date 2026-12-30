@@ -516,7 +516,7 @@ class Fixture:
         if not published.get("environments"):
             raise Failure("preview publication did not publish a revision")
         self.cli("pin", "list", "--env", identifier, "-o", "json")
-        self.cli("env", "delete", identifier)
+        self.cli("env", "delete", identifier, "--confirm", name)
         print("fixture: persisted config/secret and machine preview lifecycle verified")
         self.verify_mcp_disabled()
 

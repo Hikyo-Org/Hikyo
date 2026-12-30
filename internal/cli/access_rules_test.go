@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -447,6 +448,9 @@ func TestEnvDeleteConfirmWidening(t *testing.T) {
 		case r.Method == http.MethodDelete:
 			deletes = append(deletes, r.URL.Query().Get("confirm_widening"))
 			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/values"), strings.HasSuffix(r.URL.Path, "/pending"),
+			strings.HasSuffix(r.URL.Path, "/revisions"), strings.HasSuffix(r.URL.Path, "/personal-value-counts"):
+			_, _ = io.WriteString(w, `{"items":[]}`)
 		default:
 			_ = jsonwire.Encode(w, apigen.EnvironmentList{Items: []apigen.Environment{{Id: "env_uat", Name: "uat"}}, Count: 1})
 		}
@@ -533,5 +537,70 @@ func testReauthenticatesMachineWidening(t *testing.T, method string, reply any, 
 	code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
 	if code != ExitOK || attempts != 2 || reauths != 1 {
 		t.Fatalf("exit=%d attempts=%d reauths=%d, want 0, 2, 1; out=%s%s", code, attempts, reauths, stdout, stderr)
+	}
+}
+
+// env delete needs --confirm naming the environment only when it holds values,
+// drafts or history, or when that cannot be read (#1805).
+func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
+	const empty = `{"items":[]}`
+	for name, tc := range map[string]struct {
+		replies map[string]string // by last path segment; "" answers 403
+		confirm string
+		deleted bool
+	}{
+		"empty":                {deleted: true},
+		"empty history":        {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[]}]}`}, deleted: true},
+		"values":               {replies: map[string]string{"values": `{"items":[{"set":true}]}`}},
+		"drafts":               {replies: map[string]string{"pending": `{"items":[{}]}`}},
+		"history":              {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[{}]}]}`}},
+		"older history":        {replies: map[string]string{"revisions": `{"items":[],"next_before":1}`}},
+		"personal values":      {replies: map[string]string{"personal-value-counts": `{"items":[{"holders":1}]}`}},
+		"personal not allowed": {replies: map[string]string{"personal-value-counts": ""}, deleted: true},
+		"unreadable":           {replies: map[string]string{"values": ""}},
+		"confirmed":            {replies: map[string]string{"values": `{"items":[{"set":true}]}`}, confirm: "uat", deleted: true},
+		"wrong name":           {confirm: "prod"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deleted := false
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				last := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+				reply, set := tc.replies[last]
+				switch {
+				case r.URL.Path == api.PathPrefix+"/meta":
+					_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+				case r.Method == http.MethodDelete:
+					deleted = true
+					w.WriteHeader(http.StatusNoContent)
+				case set && reply == "":
+					w.WriteHeader(http.StatusForbidden)
+				case set:
+					_, _ = io.WriteString(w, reply)
+				case last == "env_uat":
+					_ = jsonwire.Encode(w, apigen.Environment{Id: "env_uat", Name: "uat"})
+				default:
+					_, _ = io.WriteString(w, empty)
+				}
+			}))
+			defer srv.Close()
+			st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+			if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"env", "delete", "env_uat", "--instance", "local", "--org", "org_one", "--project", "prj_one"}
+			if tc.confirm != "" {
+				args = append(args, "--confirm", tc.confirm)
+			}
+			ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+			code := Run(t.Context(), ios, args)
+			want := ExitRefused
+			if tc.deleted {
+				want = ExitOK
+			}
+			if code != want || deleted != tc.deleted {
+				t.Fatalf("code = %d, deleted = %v: %s%s", code, deleted, stdout, stderr)
+			}
+		})
 	}
 }
