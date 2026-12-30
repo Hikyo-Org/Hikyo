@@ -321,10 +321,20 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 			assertMCPNoCanary(t, tc.tool, rec.Body.Bytes())
 		}
 
-		// mcp.read (#1825): a successful read leaves a row with tool and key
-		// count, and no value.
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'mcp.read' AND origin = 'mcp' AND actor_id = '`+string(granted.Principal)+`'`); n == 0 {
-			t.Fatal("successful MCP reads emitted no mcp.read event")
+		// mcp.read (#1825): each of the five successful calls leaves exactly one
+		// row with its tool and key count, and no value.
+		for tool, keys := range map[string]int{
+			mcpserver.ToolInspectConfiguration: 3, mcpserver.ToolListDefinitions: 3,
+			mcpserver.ToolListEnvironments: 0, mcpserver.ToolListPendingChanges: 0, mcpserver.ToolListRevisions: 2,
+		} {
+			var row struct {
+				Tool     string `json:"tool"`
+				KeyCount int    `json:"key_count"`
+			}
+			payload := queryStrings(t, db, `SELECT CAST(payload AS TEXT) FROM audit_tenant_events WHERE type = 'mcp.read' AND origin = 'mcp' AND actor_id = '`+string(granted.Principal)+`' AND CAST(payload AS TEXT) LIKE '%`+tool+`%'`)
+			if err := json.Unmarshal([]byte(payload), &row); err != nil || row.Tool != tool || row.KeyCount != keys {
+				t.Fatalf("mcp.read for %s = %q (%v), want key_count %d", tool, payload, err, keys)
+			}
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'mcp.read' AND CAST(payload AS TEXT) LIKE '%public-config-value%'`); n != 0 {
 			t.Fatal("mcp.read carries a value")

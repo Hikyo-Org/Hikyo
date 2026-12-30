@@ -3518,11 +3518,7 @@ var operationTable = map[Operation]opSpec{
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
-	// `value.validate` runs the publish-time schema and presence checks and
-	// the Surface-1 scanner over a caller-supplied proposed change and reports
-	// the verdict; it stages nothing, mints no acknowledgement, and records no
-	// dismissal. Its only write is its own audit event, which is why it derives
-	// ReadOnly=false rather than being pinned read-only (mcp-write ADR).
+	// The audit row of a successful MCP read (#1825), at the reads' own formula.
 	OpMCPReadRecordProject: {
 		class:    ClassTenant,
 		level:    domain.LevelProject,
@@ -3537,6 +3533,11 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events:   []audit.EventType{audit.EventMCPRead},
 	},
+	// `value.validate` runs the publish-time schema and presence checks and
+	// the Surface-1 scanner over a caller-supplied proposed change and reports
+	// the verdict; it stages nothing, mints no acknowledgement, and records no
+	// dismissal. Its only write is its own audit event, which is why it derives
+	// ReadOnly=false rather than being pinned read-only (mcp-write ADR).
 	OpValueValidate: {
 		class:   ClassTenant,
 		level:   domain.LevelEnv,

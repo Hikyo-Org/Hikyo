@@ -56,7 +56,9 @@ with `origin=mcp`, the service account, the tool, the project or environment it
 addressed and `key_count`, the number of keys the page named. It never holds a
 value or a key name. `hikyo_list_environments` names no keys and records `0`;
 `hikyo_list_revisions` counts each changed key once. If the event cannot be
-written, the call is refused. Query it with
+written, the call is refused with `Hikyo operation refused` and the server logs
+`mcp read refused: its audit event was not written`. The event is in the
+`access` retention class (90 days by default). Query it with
 `hikyo audit query --org <org-id> --operation mcp.read`.
 
 ## Enable the write surface
@@ -491,8 +493,8 @@ duration. Trace and log exporters must not capture request headers or bodies.
 | --- | --- |
 | `404` at `/mcp` | `HIKYO_MCP_ENABLED` is false, or the proxy rewrote the path. Enable it and forward exact `POST /mcp`. |
 | `401` with `WWW-Authenticate: Bearer` | The tool call supplied no single bearer header, or the token is invalid, expired, or revoked. Repair the client's runtime secret channel or rotate the credential. |
-| `Hikyo operation refused` | The token is live but is the wrong principal class or lacks scope. Check credential metadata and grants without logging the bearer. |
-| `unsupported protocol version` | On `/mcp` the client did not negotiate `2026-07-28`; upgrade it or use `/mcp/codex`. On `/mcp/codex` it asked for a version older than `2025-06-18`. |
+| `Hikyo operation refused` | The token is live but is the wrong principal class or lacks scope. Check credential metadata and grants without logging the bearer. If the server logged that a read event was not written, repair the datastore. |
+| `unsupported protocol version`, or `unsupported protocol; /mcp/codex supports 2025-06-18` | On `/mcp` the client did not negotiate `2026-07-28`; upgrade it or use `/mcp/codex`. On `/mcp/codex` it asked for a version older than `2025-06-18`. |
 | `protocol mirror headers do not match request` | A proxy or client removed or changed the modern MCP mirror headers. Preserve all three headers. |
 
 After any incident, revoke the exposed credential first, mint a replacement,

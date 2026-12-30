@@ -2018,13 +2018,20 @@ var registry = map[EventType]TypeSpec{
 		"operation":      {Kind: KindString, Required: true, Enum: []string{"set", "unset"}},
 		"version_id":     {Kind: KindString, Required: true},
 	}),
-	EventMCPRead: hierarchyEvent(Schema{
-		"tool": {Kind: KindString, Required: true, Enum: []string{
-			"hikyo_list_definitions", "hikyo_list_environments", "hikyo_inspect_configuration",
-			"hikyo_list_pending_changes", "hikyo_list_revisions",
-		}},
-		"key_count": {Kind: KindInt, Required: true},
-	}),
+	// Machine read traffic, so the access retention class (#1825).
+	EventMCPRead: {
+		SchemaVersion: 1,
+		Retention:     RetentionAccess,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"tool": {Kind: KindString, Required: true, Enum: []string{
+				"hikyo_list_definitions", "hikyo_list_environments", "hikyo_inspect_configuration",
+				"hikyo_list_pending_changes", "hikyo_list_revisions",
+			}},
+			"key_count": {Kind: KindInt, Required: true},
+		},
+	},
 	EventValueChangeValidated: hierarchyEvent(Schema{
 		"key_id":         {Kind: KindString, Required: true},
 		"name":           {Kind: KindFreeText, Required: true},

@@ -339,6 +339,7 @@ func executeToolPage[Row, Elem, Out any](ctx context.Context, bearer Bearer, adm
 		}
 		// Fail closed: a page whose audit row did not commit is not returned.
 		if err := admissionService.RecordRead(ctx, actor, spec.scope, spec.cursorScope.Tool, spec.keyCount(elements)); err != nil {
+			markRecordFailed(ctx, spec.cursorScope.Tool, err)
 			return err
 		}
 		out = spec.output(elements, next)

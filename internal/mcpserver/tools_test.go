@@ -347,10 +347,25 @@ func TestReadToolsRecordOrRefuse(t *testing.T) {
 	}
 
 	services.Admission = fakeAdmission{recordErr: errors.New("audit unavailable")}
-	response := callTool(t, toolHandler(t, services), ToolInspectConfiguration, envArgs)
+	registry := NewRegistry()
+	if err := RegisterProductionTools(registry, services); err != nil {
+		t.Fatal(err)
+	}
+	var logged string
+	failing, err := New(Options{
+		Registry: registry, ExternalOrigin: "https://hikyo.example.com", Version: "v-test", CursorSealer: testCursorSealer,
+		OnRecordFailure: func(tool string, _ error) { logged = tool },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := callTool(t, failing, ToolInspectConfiguration, envArgs)
 	raw, _ := json.Marshal(response, jsonwire.Stable)
 	if strings.Contains(string(raw), "cfg-plaintext") || !strings.Contains(string(raw), SafeOperationError) {
 		t.Fatalf("unrecorded read was returned: %s", raw)
+	}
+	if logged != ToolInspectConfiguration {
+		t.Fatalf("record failure reported for %q, want %q", logged, ToolInspectConfiguration)
 	}
 }
 
