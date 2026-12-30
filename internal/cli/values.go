@@ -739,7 +739,7 @@ func exportTable(e apigen.ExportedValues) Table {
 		}
 		rows = append(rows, []string{item.Name, string(item.Classification), value})
 	}
-	return Table{Columns: []string{"KEY", "CLASS", "VALUE"}, Rows: rows, JSON: e}
+	return Table{Columns: []string{"KEY", "CLASS", "VALUE"}, Rows: rows, JSON: e, Verbatim: []string{"VALUE"}}
 }
 
 // environmentValuesBase addresses the environment a value lives in. The
@@ -827,7 +827,7 @@ func valueTable(list apigen.ValueList) Table {
 			c.Name, string(c.Classification), presenceWord(c.Set), cellValue(c),
 		})
 	}
-	return Table{Columns: valueColumns, Rows: rows, JSON: list}
+	return Table{Columns: valueColumns, Rows: rows, JSON: list, Verbatim: []string{"VALUE"}}
 }
 
 func diffTable(d apigen.ValueDiff) Table {
@@ -852,7 +852,7 @@ func diffTable(d apigen.ValueDiff) Table {
 	}
 	return Table{
 		Columns: []string{"KEY", "CLASS", "VERDICT", "LEFT", "RIGHT"},
-		Rows:    rows, JSON: d,
+		Rows:    rows, JSON: d, Verbatim: []string{"LEFT", "RIGHT"},
 	}
 }
 
@@ -1022,6 +1022,7 @@ func cellTable(cell apigen.ValueCell, draft *apigen.PendingDraft) Table {
 	}{[]cellWithDraft{{cell, draft}}, 1}
 	if draft != nil {
 		t.Columns = append(slices.Clone(t.Columns), "DRAFT")
+		t.Verbatim = append(t.Verbatim, "DRAFT") // carries a config draft's stored value
 		t.Rows[0] = append(t.Rows[0], draftWord(*draft))
 	}
 	return t
@@ -1058,5 +1059,5 @@ func declareTable(list apigen.ValueList, envs []string, label func(string) strin
 		}
 		rows = append(rows, []string{label(envs[i]), c.Name, string(c.Classification), presenceWord(c.Set), shown, "live"})
 	}
-	return Table{Columns: []string{"ENVIRONMENT", "KEY", "CLASS", "PRESENCE", "VALUE", "STATE"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ENVIRONMENT", "KEY", "CLASS", "PRESENCE", "VALUE", "STATE"}, Rows: rows, JSON: list, Verbatim: []string{"VALUE"}}
 }

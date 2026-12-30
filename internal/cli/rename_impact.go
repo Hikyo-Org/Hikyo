@@ -52,20 +52,20 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 					env = target.EnvironmentId
 				}
 				_, _ = fmt.Fprintf(stderr, "  adapter target %s: %s %s/%s from %s; it blocks the rename until the key is removed from it\n",
-					target.Id, adapter.Provider, target.DestinationOwner, target.DestinationName, env)
+					target.Id, adapter.Provider, cleanName(target.DestinationOwner), cleanName(target.DestinationName), cleanName(env))
 			}
 		}
 	}
 	for _, env := range environments.Items {
 		var delivery apigen.DeliveryTargetList
-		if !list("consumers of "+env.Name, project+"/environments/"+url.PathEscape(env.Id)+"/delivery-targets", &delivery) {
+		if !list("consumers of "+cleanName(env.Name), project+"/environments/"+url.PathEscape(env.Id)+"/delivery-targets", &delivery) {
 			continue
 		}
 		for _, target := range delivery.Targets {
 			found++
 			// The id tells apart equal namespace/name pairs from different clusters.
-			_, _ = fmt.Fprintf(stderr, "  operator target %s in %s: %s/%s (%s, %s, last report %s)\n", target.Id, env.Name,
-				target.Target.Namespace, target.Target.Name, target.PrincipalId, target.State, target.ReportedAt.UTC().Format(time.RFC3339))
+			_, _ = fmt.Fprintf(stderr, "  operator target %s in %s: %s/%s (%s, %s, last report %s)\n", target.Id, cleanName(env.Name),
+				cleanName(target.Target.Namespace), cleanName(target.Target.Name), target.PrincipalId, target.State, target.ReportedAt.UTC().Format(time.RFC3339))
 		}
 	}
 	if found == 0 {

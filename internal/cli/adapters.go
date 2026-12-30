@@ -1103,7 +1103,7 @@ func runAdapterAction(ctx context.Context, ios IO, sub string, args []string) er
 			rows = append(rows, []string{string(c.Surface), c.EffectiveName, string(c.Disposition)})
 		}
 		for _, warning := range out.Warnings {
-			fmt.Fprintf(ios.Stderr, "warning: %s\n", warning)
+			_, _ = fmt.Fprintf(ios.Stderr, "warning: %s\n", cleanName(warning))
 		}
 		return Render(ios.Stdout, f, Table{Columns: []string{"SURFACE", "NAME", "DISPOSITION"}, Rows: rows, JSON: out})
 	case "sync":
@@ -1179,7 +1179,7 @@ func runAdapterAdopt(ctx context.Context, ios IO, args []string) error {
 	if len(eligible) != 1 {
 		conflicts := "none (run `hikyo adapter plan --target " + shellWord(target) + flags.Targeting() + "` to see what a sync would do)"
 		if len(detail.Conflicts) > 0 {
-			conflicts = strings.Join(adapterConflictNames(detail.Conflicts), ", ")
+			conflicts = cleanName(strings.Join(adapterConflictNames(detail.Conflicts), ", "))
 		}
 		return failf(ExitRefused, "adoption requires exactly one artifact whose entries are exactly the names given; found %d. "+
 			"Give every name of one artifact, and --artifact <id> when several match. This target's conflicts: %s", len(eligible), conflicts)

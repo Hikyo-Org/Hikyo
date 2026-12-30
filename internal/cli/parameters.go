@@ -69,7 +69,7 @@ func runEnvParam(ctx context.Context, ios IO, args []string) error {
 	for _, name := range names {
 		rows = append(rows, []string{name, declarations[name]})
 	}
-	return Render(ios.Stdout, f, Table{Columns: []string{"NAME", "PATTERN"}, Rows: rows, JSON: declarations})
+	return Render(ios.Stdout, f, Table{Columns: []string{"NAME", "PATTERN"}, Rows: rows, JSON: declarations, Verbatim: []string{"PATTERN"}})
 }
 
 func parameterFlag(values map[string]string) func(string) error {

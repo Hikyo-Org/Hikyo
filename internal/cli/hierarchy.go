@@ -172,7 +172,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodDelete, base+"/"+url.PathEscape(id), nil, nil); err != nil {
 			return err
 		}
-		fmt.Fprintf(ios.Stderr, "deleted project %s (%s)\n", id, project.Name)
+		_, _ = fmt.Fprintf(ios.Stderr, "deleted project %s (%s)\n", id, cleanName(project.Name))
 		return nil
 
 	}

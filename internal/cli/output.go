@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -46,6 +47,9 @@ type Table struct {
 	// JSON is what `-o json` emits. It is the generated contract type, so the
 	// machine shape is the API's shape rather than a hand-written echo of it.
 	JSON any
+	// Verbatim names the columns that hold stored values, printed exactly as
+	// stored. Every other cell is cleaned of control characters.
+	Verbatim []string
 }
 
 // noteHistoryTruncated says on stderr that a listing left older finished rows out.
@@ -65,7 +69,15 @@ func Render(w io.Writer, format Format, t Table) error {
 		fmt.Fprintln(tw, strings.Join(t.Columns, "\t"))
 	}
 	for _, row := range t.Rows {
-		fmt.Fprintln(tw, strings.Join(row, "\t"))
+		cells := make([]string, len(row))
+		for i, cell := range row {
+			if i < len(t.Columns) && slices.Contains(t.Verbatim, t.Columns[i]) {
+				cells[i] = cell
+			} else {
+				cells[i] = cleanName(cell)
+			}
+		}
+		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
 	return tw.Flush()
 }

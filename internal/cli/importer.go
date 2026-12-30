@@ -741,9 +741,9 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 						"file with the manifest from the same run",
 					importer.QuoteName(values.EnvironmentName), manifest.Target.CreatedEnvironments)
 			}
-			fmt.Fprintf(ios.Stderr,
+			_, _ = fmt.Fprintf(ios.Stderr,
 				"note: %s is a created environment and is tokenless; the run manifest's precondition does not apply to it\n",
-				envObj.Name)
+				cleanName(envObj.Name))
 		}
 	} else {
 		// The values file binds both target dimensions even without a manifest.
