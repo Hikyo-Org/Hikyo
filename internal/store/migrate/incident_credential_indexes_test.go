@@ -18,8 +18,9 @@ func TestIncidentAndCredentialIndexesPostgres(t *testing.T) {
 	testIncidentAndCredentialIndexes(t, postgresTestConfig(t, "incident_credential_indexes"))
 }
 
-// The item page and the project's credential read seek their indexes, and no
-// two items of one incident share the prefix a page ends on.
+// The item page, the project's credential read and the valid certificate list
+// seek their indexes, and no two items of one incident share the prefix a page
+// ends on.
 func testIncidentAndCredentialIndexes(t *testing.T, cfg store.Config) {
 	t.Helper()
 	ctx := t.Context()
@@ -39,6 +40,8 @@ func testIncidentAndCredentialIndexes(t *testing.T, cfg store.Config) {
 	for query, index := range map[string]string{
 		"SELECT id FROM incident_items WHERE incident_id = 'inc_1' AND substr(id, 1, 28)" + collate + " > 'a' ORDER BY substr(id, 1, 28)" + collate + " LIMIT 10": "incident_items_prefix",
 		"SELECT id FROM developer_credentials WHERE org_id = 'org_1' AND project_id = 'prj_1'":                                                                    "developer_credentials_project",
+		// The first page of PKIListCertificates: the predicate must match the index's.
+		"SELECT id FROM pki_certificates WHERE org_id = 'org_1' AND project_id = 'prj_1' AND environment_id = 'env_1' AND state NOT IN ('revoked','failed','expired') AND not_after > '2026-01-01T00:00:00Z' AND created_at < '2026-01-01T00:00:00Z' ORDER BY created_at DESC, id DESC LIMIT 100": "pki_certificates_unended",
 	} {
 		if plan := indexFixturePlan(t, db, cfg.Engine, query); !strings.Contains(plan, index) {
 			t.Errorf("plan does not use %s:\n%s", index, plan)

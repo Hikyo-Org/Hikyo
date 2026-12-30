@@ -421,8 +421,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
 	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
 	// rights), 00112 (allowed networks), 00114 (principal delete indexes),
-	// 00115 (remote connection kind) and 00120 (incident item and developer
-	// credential indexes) are on both engines.
+	// 00115 (remote connection kind) and 00120 (incident item, developer
+	// credential and certificate indexes) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
 	// 00113 (row-level security policies) is PostgreSQL-only.
 	if engine == releaseidentity.Postgres {
@@ -599,6 +599,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00120: indexes only.
 	drillExec(t, db, "DROP INDEX incident_items_prefix")
 	drillExec(t, db, "DROP INDEX developer_credentials_project")
+	drillExec(t, db, "DROP INDEX pki_certificates_unended")
 	// Reverse 00115.
 	drillExec(t, db, "ALTER TABLE remotes DROP COLUMN connection_kind")
 	// Reverse 00114: indexes only.
