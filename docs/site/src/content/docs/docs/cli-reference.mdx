@@ -448,9 +448,11 @@ not spell out.
 - **Deleting an environment.** `env delete` requires `--confirm <env-name>` when
   the environment holds a value, an unpublished draft, publication history or a
   member's personal value, and also when the credential cannot read enough to
-  tell. An empty environment is deleted without it. Personal values are counted
-  only for a caller with `manage-members` on the project, and the check runs just
-  before the delete, not inside it.
+  tell. A machine credential cannot read values, so it always needs `--confirm`.
+  A caller who cannot read the environment confirms with its id instead. For
+  anyone else an empty environment is deleted without it. Personal values are
+  counted only for a caller with `manage-members` on the project, and the check
+  runs just before the delete, not inside it.
 - **Who can.** `access who-can --env E --permission C [--key K]` asks the server
   which people and machines hold one permission in one environment. It needs
   `manage-members` on the project and a human session. See

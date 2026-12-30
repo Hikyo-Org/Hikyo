@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -352,17 +353,21 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		target := base + "/" + url.PathEscape(id)
 		if confirm != "" {
 			var env apigen.Environment
-			if err := client.Do(ctx, http.MethodGet, target, nil, &env); err != nil {
+			err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(id), nil, &env)
+			switch {
+			case err != nil && readRefused(err) && confirm == id:
+				// Deleting needs no read access; without it the id is the only
+				// name the caller can confirm.
+			case err != nil:
 				return err
-			}
-			if confirm != env.Name {
+			case confirm != env.Name:
 				return failf(ExitRefused,
 					"--confirm %q does not name environment %s, which is called %q. Refusing rather than deleting something you did not name",
 					confirm, id, env.Name)
 			}
-		} else if reason := environmentHolds(ctx, client, target); reason != "" {
+		} else if reason := environmentHolds(ctx, client, base+"/"+url.PathEscape(id)); reason != "" {
 			return failf(ExitRefused,
-				"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean",
+				"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean (its id if you cannot read it)",
 				reason)
 		}
 		if len(confirmWidening) > 0 {
@@ -404,6 +409,14 @@ func environmentHolds(ctx context.Context, client *Client, envBase string) strin
 	if len(drafts.Items) > 0 {
 		return "it holds unpublished drafts"
 	}
+	// The draft list holds only the caller's own; signals mark everyone else's.
+	var signals apigen.EnvironmentSignals
+	if client.Do(ctx, http.MethodGet, envBase+"/signals", nil, &signals) != nil {
+		return unknown
+	}
+	if slices.ContainsFunc(signals.Cells, func(c apigen.CellSignal) bool { return c.PendingByOthers }) {
+		return "other members hold unpublished drafts in it"
+	}
 	var revisions apigen.RevisionList
 	if client.Do(ctx, http.MethodGet, envBase+"/revisions?limit=500", nil, &revisions) != nil {
 		return unknown
@@ -412,13 +425,22 @@ func environmentHolds(ctx context.Context, client *Client, envBase string) strin
 		return "it has value history"
 	}
 	// Counting other members' personal values needs manage-members, which
-	// deleting does not; without it they are not counted.
+	// deleting does not; only that refusal is passed over.
 	var personal apigen.PersonalValueCounts
-	if client.Do(ctx, http.MethodGet, envBase+"/personal-value-counts", nil, &personal) == nil &&
-		slices.ContainsFunc(personal.Items, func(c apigen.PersonalValueCount) bool { return c.Holders > 0 }) {
+	switch err := client.Do(ctx, http.MethodGet, envBase+"/personal-value-counts", nil, &personal); {
+	case err != nil && !readRefused(err):
+		return unknown
+	case slices.ContainsFunc(personal.Items, func(c apigen.PersonalValueCount) bool { return c.Holders > 0 }):
 		return "members hold personal values in it"
 	}
 	return ""
+}
+
+// readRefused reports an authorization refusal, as opposed to a failed request:
+// the server answers 403, or 404 for what the caller may not see.
+func readRefused(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && (refusal.Code == ExitNotFound || refusal.Status == http.StatusForbidden)
 }
 
 // runFolder is the folder family: namespace and display grouping only.

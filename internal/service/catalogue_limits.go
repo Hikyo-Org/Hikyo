@@ -18,7 +18,7 @@ func checkProjectKeyGrowth(current, next int64, configuredLimit int) error {
 	}
 	// Reductions and edits remain possible after an operator lowers the cap.
 	if next > int64(limit) && next > current {
-		detail := fmt.Sprintf("this project allows at most %d keys (effective project key capacity, set by HIKYO_DEFAULT_KEYS_PER_PROJECT or `hikyo project capacity set`)", limit)
+		detail := fmt.Sprintf("this project allows at most %d keys (effective project key capacity, set by HIKYO_DEFAULT_KEYS_PER_PROJECT or `hikyo project capacity set`, never above HIKYO_MAX_KEYS_PER_PROJECT)", limit)
 		return &detailErr{detail: detail, err: fmt.Errorf("%w: %s", ErrKeyCapacity, detail)}
 	}
 	return nil

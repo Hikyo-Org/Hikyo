@@ -37,12 +37,21 @@ let cleanup: Project;
 let web: Project;
 
 const scope = (project: Project) => scopeFor(project);
+const zBundle = z.looseObject({
+  keys: z.array(z.looseObject({ classification: z.string(), description: z.string().optional() })),
+});
 const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.boolean() })) });
 
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
   const scaffold = await hikyoOk(home, ['definitions', 'scaffold', '--from', file]);
-  const bundle = secretFile(scaffold.stdout);
+  // The review plan demands: classify every key and drop the unreviewed marker.
+  const scaffolded = zBundle.parse(JSON.parse(scaffold.stdout));
+  for (const key of scaffolded.keys) {
+    key.classification = 'config';
+    delete key.description;
+  }
+  const bundle = secretFile(JSON.stringify(scaffolded));
   const plan = await hikyoOk(home, ['definitions', 'plan', '--file', bundle, ...scope(project)]);
   const planId = zPlan.exec(plan.stdout)?.[1];
   if (planId === undefined) throw new Error(`no plan id in:\n${plan.stdout}`);
