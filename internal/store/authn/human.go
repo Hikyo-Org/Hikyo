@@ -595,7 +595,7 @@ func (r *Resolver) CreateGrant(ctx context.Context, id string, p domain.Principa
 	// before the insert so the credential-reset org-bounded test — which locks
 	// the same row — serializes against a concurrent grant landing. A future
 	// grant writer (#55) inherits this obligation, pinned by the grant-lock
-	// analyzer. sqlite serializes on its single writer; postgres holds FOR UPDATE.
+	// analyzer. sqlite serializes on its single writer; postgres holds FOR NO KEY UPDATE.
 	if err := r.LockPrincipalRow(ctx, p); err != nil {
 		return err
 	}

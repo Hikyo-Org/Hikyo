@@ -318,6 +318,13 @@ var wireErrorRules = []struct {
 //     to different keys, the client's correct move is the same (re-run the
 //     ceremony the guard's own state route describes), and the enum is closed.
 func wireErrorFor(err error) WireError {
+	// The one forbidden that names itself: refused after the approver check,
+	// about the caller's own request. Status and code stay as for any 403.
+	if errors.Is(err, service.ErrApprovalSelfApproval) || errors.Is(err, service.ErrAccessSelfApproval) {
+		policy := wirePolicyForCode(apigen.ErrorCodeForbidden)
+		policy.detailPolicy = allowSafeDetail
+		return policy
+	}
 	for _, rule := range wireErrorRules {
 		if errors.Is(err, rule.match) {
 			policy := wirePolicyForCode(rule.code)

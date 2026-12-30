@@ -733,11 +733,10 @@ func memberManagementRows(ctx context.Context, az *authz.TxAuthorizer, caller au
 
 // checkNamedPrincipals locks the actor and every principal a roster write names,
 // in one sorted pass, and applies checkTargetFootprint to each named one not
-// already stored on the roster being edited (kept). The whole set is locked
-// because the write's foreign keys go on to lock it (a kept bypasser, the actor
-// as creator): locking only the new names would let two writers take the same
-// rows in opposite orders. A stored entry's principal may be gone, since not
-// every roster has that foreign key.
+// already stored on the roster being edited (kept). The whole set is locked, a
+// kept bypasser and the actor included, so that two writers take the same rows
+// in the same order. A stored entry's principal may be gone, since not every
+// roster has a foreign key to it.
 func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, org domain.OrgID, named, kept []string) error {
 	if len(named) == 0 {
 		return nil

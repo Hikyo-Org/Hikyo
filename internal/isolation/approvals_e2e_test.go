@@ -896,3 +896,55 @@ func TestApprovalPolicyNames(t *testing.T) {
 		}
 	})
 }
+
+// A requester who is also an approver is told why they cannot approve their own
+// change request, and the list says so before they try (#1833).
+func TestApprovalOwnRequestIsNamed(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		kr := probeKeyring(t, db)
+		auth := authService(t, db)
+		approvals := &service.Approvals{DB: db, Auth: auth, Keyring: kr}
+		project := domain.Scope{Org: orgA, Project: prjA1}
+		env, err := (&service.Environments{DB: db, Keyring: kr}).CreateConfirming(ctx, service.LocalPrincipal(alice), project, "own-env", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(env.ID)}
+		if _, err := approvals.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), project, service.ApprovalPolicyInput{
+			EnvironmentID: env.ID, MinApprovals: 1, RequestTTLSeconds: 3600, Enabled: true,
+			Approvers: []service.ApprovalApproverSpec{
+				{Kind: "principal", SubjectID: string(custodian)}, {Kind: "principal", SubjectID: string(alice)},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&service.Keys{DB: db, Keyring: kr}).Create(ctx, service.LocalPrincipal(alice), project, service.KeySpec{
+			Name: "OWN_REQUEST", Classification: string(schema.Config),
+			Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}},
+			Presence:    schema.DefaultPresenceRules(),
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		staged, err := (&service.Values{DB: db, Keyring: kr, Auth: auth}).Set(ctx, service.LocalPrincipal(alice), scope, "OWN_REQUEST", "v1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := (&service.Revisions{DB: db, Keyring: kr, Auth: auth}).PublishPlanned(ctx, service.LocalPrincipal(alice), scope,
+			service.PublishRequest{VersionIDs: []string{staged.VersionID}})
+		if err != nil || res.CreatedApprovalRequest == nil {
+			t.Fatalf("gated publish: %+v %v", res, err)
+		}
+		for actor, want := range map[domain.PrincipalID]bool{alice: true, custodian: false} {
+			requests, _, err := approvals.ListRequests(ctx, service.LocalPrincipal(actor), scope)
+			if err != nil || len(requests) != 1 {
+				t.Fatalf("list as %s: %+v %v", actor, requests, err)
+			}
+			if requests[0].SelfApprovalRefused != want {
+				t.Fatalf("self approval refused for %s = %t, want %t", actor, requests[0].SelfApprovalRefused, want)
+			}
+		}
+		_, err = approvals.Vote(ctx, service.LocalPrincipal(alice), scope, res.CreatedApprovalRequest.ID, "approve")
+		wantSafeDetail(t, err, service.ErrApprovalSelfApproval, "your own request")
+	})
+}

@@ -5786,9 +5786,12 @@ type ApprovalRequest struct {
 	RequesterName *string `json:"requester_name,omitzero"`
 
 	// ResolvedAt RFC 3339 UTC, microsecond precision.
-	ResolvedAt *Timestamp           `json:"resolved_at,omitzero"`
-	State      ApprovalRequestState `json:"state"`
-	Votes      []ApprovalVote       `json:"votes"`
+	ResolvedAt *Timestamp `json:"resolved_at,omitzero"`
+
+	// SelfApprovalRefused True in the list on the caller's own live request when its policy does not let them approve it.
+	SelfApprovalRefused *bool                `json:"self_approval_refused,omitzero"`
+	State               ApprovalRequestState `json:"state"`
+	Votes               []ApprovalVote       `json:"votes"`
 }
 
 // ApprovalRequestInvalidatedCause defines model for ApprovalRequest.InvalidatedCause.
