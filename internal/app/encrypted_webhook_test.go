@@ -51,6 +51,14 @@ func TestEncryptedWebhookFactoryBuildsOnlyInstanceAdminOrigins(t *testing.T) {
 	}
 }
 
+func TestEncryptedWebhookActivationRefusesUnusableCABundle(t *testing.T) {
+	registry := encryptedWebhookRegistry(t)
+	registry.Targets[0].CABundlePEM = "junk"
+	if _, err := activateEncryptedWebhookEndpoints(registry); err == nil || !strings.Contains(err.Error(), "ca_bundle_file") {
+		t.Fatalf("activation = %v", err)
+	}
+}
+
 func TestEncryptedWebhookActivationRefusesUnconfirmedTrustBoundary(t *testing.T) {
 	registry := encryptedWebhookRegistry(t)
 	_, other, _ := webhookenvelope.GenerateRecipient()

@@ -51,8 +51,12 @@ mode `0600` (no group or other access) on Unix. It can be produced with
 - Request `Content-Type: application/vnd.hikyo.sealed-envelope.v1+json` and
   `Accept: application/vnd.hikyo.sealed-ack.v1+json`; no other application
   header is sent (no credential, no idempotency header).
-- TLS 1.2 or newer, system roots, no proxy (ambient proxy variables are not
-  consulted), redirects refused.
+- TLS 1.2 or newer, no proxy (ambient proxy variables are not consulted),
+  redirects refused. The receiver's certificate must be valid for the host of
+  `origin` and chain to the system roots. A target with `ca_bundle_file` in the
+  operator's registry trusts only the CA certificates in that file, instead of
+  the system roots; no other target is affected. The file is not part of the
+  fingerprint, because the receiver never sees it.
 - Every dial resolves the host and refuses the connection if **any** answer is
   private, loopback, link-local, metadata, or otherwise non-public, unless the
   operator's `HIKYO_ADAPTER_EGRESS_POLICY_FILE` grants that CIDR to this exact
@@ -467,7 +471,7 @@ Receiver first, as in the [migration policy](../security/pqc/migration.md):
    recipient or either acknowledgement key is a new generation (step 3).
 
 Residual limits: the webhook hop is TLS 1.2 or newer with the system trust
-store and the classical certificate; strict `tlspolicy` does not reach it
+store, or the target's own CA file (section 3), and the classical certificate; strict `tlspolicy` does not reach it
 (register row X19 of PR #1171), so the hop gives no post-quantum transport or
 authenticity claim and the payload's protection rests on the hybrid recipient.
 The age file key is 16 bytes (category 1 floor, DEC-04). Version 1 messages
