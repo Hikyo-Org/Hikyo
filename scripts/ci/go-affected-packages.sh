@@ -50,6 +50,8 @@ extra_rules='
 chart/hikyo/crds/ internal/operator/api/v1alpha1
 internal/store/queries/ internal/isolation
 docs/release/measurements/ internal/bench
+install/upgrade-nightly.sh internal/releasetrust
+release/trust/ internal/releasetrust
 '
 printf '%s\n' "$extra_rules" | while read -r prefix dir; do
 	[ -n "$prefix" ] || continue

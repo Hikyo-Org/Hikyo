@@ -105,6 +105,9 @@ func (a *API) fetchDelivery(ctx context.Context, req apigen.FetchDeliveryRequest
 			Value:           k.Value,
 			SnapshotReceipt: k.SnapshotReceipt,
 		})
+		if k.Deprecated {
+			keys[len(keys)-1].Deprecated = &k.Deprecated
+		}
 		if k.Personal != "" {
 			personal := apigen.DeliveredKeyPersonal(k.Personal)
 			keys[len(keys)-1].Personal = &personal

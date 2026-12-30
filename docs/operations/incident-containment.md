@@ -23,8 +23,8 @@ Operators lose time by mistaking one of these for containment.
 | --- | --- | --- |
 | Reset issuance (`account reset-credential`, `admin reset-credential`) | Advances the target's generation, deletes its sessions, revokes its developer delegations, issues a one-time establishment authority | It does not replace the password. The old password and every enrolled factor or linked IdP still sign in until establishment completes, and even then they are not revoked |
 | Ordinary `logout` | Ends one session | Leaves developer delegations active until expiry or explicit revocation (a locked decision) |
-| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs |
-| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role, and leaves `revoking` or `unknown` leases unable to finish |
+| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs. Refused while a scrub job or route move is pending |
+| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role. Refused while a lease or rotation run still needs the credential |
 | `lease revoke` | Queues a revoke that a worker performs later | Is not immediate. `revoking` and `unknown` are pending, not revoked. A dropped PostgreSQL role does not end sessions already connected |
 | `remote remove` | Deletes the local stored credential for a peer | Does not revoke the credential on the serving instance |
 | `instance-config provider disable` | Stops new sign-in through that provider and revokes delegations minted through it | Does not log the user out of the provider, and does not end sessions minted through other methods |
@@ -460,9 +460,24 @@ The incident commands above implement part of the accepted decisions:
   state, and `hikyo incident release` lifts it. This runbook does not yet use it in
   place of the grant sweep in 4.1.
 
-Not implemented yet:
+### Clearing a credential that cleanup still needs
 
-- A replace-before-clear guard for provider admin credentials.
+`adapter credential revoke` and `dynamic-provider credential revoke` refuse with a
+conflict while Hikyo still needs the credential to finish cleanup: a queued or running
+scrub job or an unfinished route move on the adapter, or a lease that is not yet
+revoked, expired or failed, or an unsettled rotation run, on the provider. The refusal
+names the counts. To replace a compromised credential, set the new one over it with
+`credential set`: that needs no clear. An adapter accepts a new credential only while it
+has an active target; with none, let the cleanup finish or abandon it.
+
+`--abandon-cleanup` (API: `abandon_cleanup=true`) clears it anyway and needs the same
+authority. Hikyo can then not remove the remote material or drop the database roles
+until a working credential is set again. The audit event of the revocation records who
+did it and the counts. Each open incident that already lists the adapter or provider
+gains an open `cleanup.abandoned` item in the same transaction: clean up at the
+provider by hand, then attest it, or close the incident with `--with-residuals`. With
+no such incident, the audit event is the only record. A script that revoked while
+cleanup was pending is now refused until it passes the flag.
 
 ## Evidence and limits
 

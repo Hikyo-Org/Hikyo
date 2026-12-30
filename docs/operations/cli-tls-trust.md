@@ -113,6 +113,9 @@ hikyo env list --auth machine --instance ci \
   --org "$HIKYO_ORG" --project "$HIKYO_PROJECT" -o json
 ```
 
+A machine command also reads `HIKYO_TRUST_BUNDLE` when no entry exists for its
+instance, so the `context create` line is needed only to record a named context.
+
 Context creation imports the bundle and records a local context. It does not
 contact the server or validate a live certificate. `env list` is the first
 credential-bearing check: it must succeed through the recorded origin and

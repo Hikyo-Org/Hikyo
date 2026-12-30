@@ -820,7 +820,12 @@ func TestLocalSignupPendingPerScope(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for _, org := range []domain.OrgID{orgB, orgA} {
+		instance := service.RegistrationPolicyInput{Local: &service.RegistrationLocalEntry{}, Landing: service.RegistrationLanding{Kind: service.LandingNone}}
+		if _, err := reg.Put(ctx, service.LocalPrincipal(root), service.InstanceRegistrationScope(), instance, ""); err != nil {
+			t.Fatal(err)
+		}
+		// The empty org is the instance scope.
+		for _, org := range []domain.OrgID{"", orgB, orgA} {
 			if err := auth.Signup(ctx, "both@example.test", org); err != nil {
 				t.Fatal(err)
 			}
@@ -830,16 +835,18 @@ func TestLocalSignupPendingPerScope(t *testing.T) {
 			return auth.VerifySignup(ctx, service.SignupVerification{Token: fragment.Get("token"), DisplayName: "Both", Password: "LongSignUpPassword42!", Landing: fragment.Get("landing")})
 		}
 		if err := verify(0); err != nil {
-			t.Fatalf("first scope's link after a second sign-up: %v", err)
+			t.Fatalf("first scope's link after later sign-ups: %v", err)
 		}
-		if err := verify(1); !errors.Is(err, domain.ErrUnauthenticated) {
-			t.Fatalf("second scope's link for a held address = %v, want unauthenticated", err)
+		for _, mail := range []int{1, 2} {
+			if err := verify(mail); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("later scope's link %d for a held address = %v, want unauthenticated", mail, err)
+			}
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM accounts WHERE email='both@example.test'"); n != 1 {
 			t.Fatalf("accounts for the address = %d, want 1", n)
 		}
-		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='registration.signup_refused' AND payload LIKE '%email-exists%'"); n != 1 {
-			t.Fatalf("email-exists refusals = %d, want 1", n)
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='registration.signup_refused' AND payload LIKE '%email-exists%'"); n != 2 {
+			t.Fatalf("email-exists refusals = %d, want 2", n)
 		}
 	})
 }

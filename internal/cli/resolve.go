@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -219,11 +221,34 @@ func (f Flags) Targeting() string {
 	return b.String()
 }
 
+// printedCommand is a backticked hikyo command inside a message.
+var printedCommand = regexp.MustCompile("`hikyo [^`]*")
+
+// retarget appends the caller's targeting to every command a message prints.
+// `hikyo restore` runs on the server host and takes none of those flags.
+func retarget(message, targeting string) string {
+	return printedCommand.ReplaceAllStringFunc(message, func(command string) string {
+		if strings.HasPrefix(command, "`hikyo restore ") {
+			return command
+		}
+		return command + targeting
+	})
+}
+
 // shellWord quotes a value for a pasted command only when it needs it.
-func shellWord(v string) string {
+func shellWord(v string) string { return wordFor(runtime.GOOS, v) }
+
+func wordFor(goos, v string) string {
+	plain := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@="
 	// A leading `=` expands to a command path in zsh, so it is quoted too.
-	if strings.HasPrefix(v, "=") || strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
-		return shellQuote(v)
+	quote := strings.HasPrefix(v, "=")
+	if goos == "windows" {
+		// A path separator is literal here, and a leading `@` splats in PowerShell.
+		plain += `\`
+		quote = strings.HasPrefix(v, "@")
+	}
+	if quote || strings.Trim(v, plain) != "" {
+		return quoteFor(goos, v)
 	}
 	return v
 }

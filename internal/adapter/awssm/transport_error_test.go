@@ -5,12 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
+	"github.com/aws/smithy-go"
 )
 
 type safeErrorTransport func(*http.Request) (*http.Response, error)
@@ -59,5 +64,41 @@ func TestTransportErrorsHideCauseAndPreserveClassification(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// STS is the first call of a connection test, so a network failure there gets
+// the same plain answer as one at Secrets Manager (#2333).
+func TestSTSTransportFailureIsTheNetworkClass(t *testing.T) {
+	client, err := NewClient(ClientConfig{Origin: "https://secretsmanager.eu-west-1.amazonaws.com", Credential: staticDescriptor("eu-west-1"), Deadline: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Forget()
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = client.ResolveIdentity(cancelled)
+	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); got.Error() != "receiver unreachable or untrusted" {
+		t.Fatalf("refusal = %v (from %v)", got, err)
+	}
+}
+
+// A credential failure that never reached the network is not an unreachable
+// receiver.
+func TestLocalCredentialFailureIsNotTheNetworkClass(t *testing.T) {
+	err := credentialError(&fs.PathError{Op: "open", Path: "/var/run/token", Err: syscall.ENOENT})
+	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); !errors.Is(got, adapter.ErrConnectionRefused) {
+		t.Fatalf("refusal = %v (from %v)", got, err)
+	}
+}
+
+// A credential source may name any code; it never speaks for a secret.
+func TestCredentialRefusalIsNotASecretAnswer(t *testing.T) {
+	for _, code := range []string{"ResourceNotFoundException", "ResourceExistsException", "AccessDenied"} {
+		err := credentialError(&smithy.GenericAPIError{Code: code})
+		var definite interface{ Definite() bool }
+		if IsNotFound(err) || IsExists(err) || errors.As(err, &definite) || !errors.Is(err, adapter.ErrProviderAuth) {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 }

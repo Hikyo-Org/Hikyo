@@ -791,3 +791,61 @@ func TestCopyStoragePreflightCountsTheParameterContract(t *testing.T) {
 		}
 	})
 }
+
+// A fault in the second destination leaves the first one written, and the error
+// says so, with the findings of what landed and no value or fragment (#1846).
+func TestCopyPartFailureReportsCommittedDestinationsAndFindings(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		actor := service.LocalPrincipal(custodian)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		create := func(name string) string {
+			env, err := envs.CreateConfirming(t.Context(), actor, projectScope, name, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return env.ID
+		}
+		first, second := create("partial-first"), create("partial-second")
+		const secretValue = "s3cr3t-database-password"
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": plantedCredential, "DATABASE_PASSWORD": secretValue})
+		rs, err := scanning.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := valueSvc(t, db)
+		svc.Scan = rs
+		calls := 0
+		svc.CopyProbe = func(context.Context) {
+			calls++
+			if calls == 3 { // before the second destination's write
+				execRaw(t, db, fmt.Sprintf(`UPDATE environments SET protected = %s WHERE id = '%s'`, sqlTrue(db), second))
+			}
+		}
+		out, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL", "DATABASE_PASSWORD"},
+			DestinationEnvironmentIDs: []string{first, second},
+		})
+		var partial *service.CopyPartialError
+		if !errors.As(err, &partial) || !errors.Is(err, domain.ErrConflict) || len(out.Copied) != 0 {
+			t.Fatalf("copy = %+v, %v; want a conflict carrying the committed destination", out, err)
+		}
+		if len(partial.Result.Copied) != 2 || partial.Result.Copied[0].DestinationEnvironment != first || partial.Result.Copied[1].DestinationEnvironment != first {
+			t.Fatalf("committed = %+v, want both keys in %s only", partial.Result.Copied, first)
+		}
+		if len(partial.Result.Findings) == 0 || partial.Result.Findings[0].Locator == "" {
+			t.Fatalf("findings = %+v, want the config value's finding", partial.Result.Findings)
+		}
+		said := err.Error() + fmt.Sprintf("%+v", partial.Result)
+		for _, value := range []string{secretValue, plantedCredential, plantedCredential[:8]} {
+			if strings.Contains(said, value) {
+				t.Fatalf("the partial result carries value material: %s", said)
+			}
+		}
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, second)); got != 0 {
+			t.Fatalf("the failed destination holds %d values", got)
+		}
+	})
+}

@@ -63,7 +63,7 @@ func (a *API) RedeemCLILogin(ctx context.Context, req apigen.RedeemCLILoginReque
 	return apigen.RedeemCLILogin200JSONResponse(loginResultOf(result)), nil
 }
 func (a *API) PollCLIDevice(ctx context.Context, req apigen.PollCLIDeviceRequestObject) (apigen.PollCLIDeviceResponseObject, error) {
-	release, err := a.enterWorkspaceAdmission(ctx)
+	release, err := a.enterPollAdmission(ctx)
 	if err != nil {
 		return nil, err
 	}

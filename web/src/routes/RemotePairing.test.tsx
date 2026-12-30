@@ -174,7 +174,7 @@ it('expiry invalidates an in-flight pairing result on the still-mounted surface'
   await act(async () => vi.advanceTimersByTimeAsync(60_001));
   await act(async () => resolveResponse?.(Response.json({
     id: 'remote-fixture', name: 'Remote', url: invite.origin, spki_pin: invite.spki_pin,
-    created_at: invite.created_at, created_by: 'principal-fixture', state: 'unreachable',
+    created_at: invite.created_at, created_by: 'principal-fixture', connection_kind: 'pairing-v2', state: 'unreachable',
     stale: true,
   }, { status: 201 })));
   await settle();

@@ -32,14 +32,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// The fail-closed consequence stated up front: leases stay minted, but the
-// worker can no longer act on them until a replacement is set.
+// The guard stated up front: the server refuses while cleanup needs the
+// credential.
 export const Default: Story = {
   play: async ({ canvas }) => {
     await expect(
       canvas.getByRole('dialog', { name: `Revoke admin credential · ${provider.origin}` }),
     ).toBeVisible();
-    await expect(canvas.getByText(/existing leases stay minted at the provider/i)).toBeVisible();
+    await expect(canvas.getByText(/refused while a lease or a rotation run still needs it/i)).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Revoke credential' })).toBeEnabled();
   },
 };
@@ -68,6 +68,27 @@ export const Failed: Story = {
     await expect(
       await canvas.findByText(/revoking the credential needs manage-identities/i),
     ).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Revoke credential' })).toBeEnabled();
+  },
+};
+
+// Refused while cleanup needs the credential: the remedy and the server's counts.
+export const CleanupPending: Story = {
+  parameters: {
+    app: {
+      responses: [
+        {
+          url: CREDENTIAL_URL,
+          method: 'DELETE',
+          status: 409,
+          body: { error: { code: 'conflict', message: 'conflict', detail: '2 lease(s) still need this credential' } },
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Revoke credential' }));
+    await expect(await canvas.findByText(/2 lease\(s\) still need this credential/)).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Revoke credential' })).toBeEnabled();
   },
 };

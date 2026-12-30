@@ -189,7 +189,7 @@ func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, 
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes+1))
 	if err != nil {
-		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read", ErrNoAck)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read: %w", ErrNoAck, sanitizeTransport(err))
 	}
 	if int64(len(raw)) > c.maxBytes {
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, ErrOversizedResponse)

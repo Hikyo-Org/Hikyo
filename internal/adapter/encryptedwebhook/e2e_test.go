@@ -562,6 +562,11 @@ func TestEgressRefusesPrivateLinkLocalAndMetadataDestinations(t *testing.T) {
 			if !errors.Is(err, ErrNoAck) || !errors.As(err, &transportError) || !strings.Contains(transportError.Err.Error(), "non-public") {
 				t.Fatalf("error = %v, want non-public refusal", err)
 			}
+			// The caller is told why, from the fixed list, and no address.
+			const want = "receiver unreachable or untrusted: this server's network policy does not allow its address"
+			if !errors.Is(err, adapter.ErrReceiverUnreachable) || err.Error() != want {
+				t.Fatalf("refusal = %q, want %q", err, want)
+			}
 		})
 	}
 	// DNS rebinding: one public and one private answer is refused as a whole.
@@ -753,5 +758,86 @@ func TestReceiverPersistFailureRollsBackAndWithholdsAcknowledgement(t *testing.T
 	}
 	if h.receiver.Snapshot(namespace)["secret/DB_PASSWORD"].Value != marker {
 		t.Fatal("retry did not apply the value")
+	}
+}
+
+// A connection test names an untrusted certificate, and a body cut short keeps
+// its cause for classification without showing it (#1820).
+func TestConnectionTestNamesAnUnusableReceiver(t *testing.T) {
+	probe := func(t *testing.T, h *harness) error {
+		t.Helper()
+		m := h.newModule(h.endpoint, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
+		_, err := m.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: h.target().Destination, Gate: func(context.Context) error { return nil }})
+		return err
+	}
+	t.Run("untrusted certificate", func(t *testing.T) {
+		h := newHarness(t)
+		h.roots = x509.NewCertPool()
+		if err := probe(t, h); err == nil || err.Error() != "receiver unreachable or untrusted: its certificate is not trusted" {
+			t.Fatalf("refusal = %v", err)
+		}
+	})
+	t.Run("truncated body", func(t *testing.T) {
+		h := newHarness(t)
+		h.override = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("short"))
+		})
+		err := probe(t, h)
+		if !errors.Is(err, io.ErrUnexpectedEOF) || err.Error() != "receiver unreachable or untrusted: it gave no valid answer" {
+			t.Fatalf("refusal = %v", err)
+		}
+	})
+}
+
+// The three answers an encrypted-webhook probe can fail with are each named
+// (#2333).
+func TestConnectionTestNamesAReceiverThatAnswersAndRefuses(t *testing.T) {
+	answer := func(t *testing.T, h *harness, sign func(digest, key string) ([]byte, error)) {
+		h.override = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			e, err := webhookenvelope.ParseEnvelope(body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ack, err := sign(webhookenvelope.Digest(body), e.IdempotencyKey)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", webhookenvelope.AckContentType)
+			_, _ = w.Write(ack)
+		})
+	}
+	for want, arrange := range map[string]func(*testing.T, *harness){
+		"its acknowledgement failed verification; check the endpoint's acknowledgement key and pre-shared key": func(t *testing.T, h *harness) {
+			other, err := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer(t, h, func(digest, key string) ([]byte, error) {
+				return other.SignAck(digest, key, webhookenvelope.AckApplied, "")
+			})
+		},
+		"the receiver refused the binding": func(_ *testing.T, h *harness) { h.module.Binding = "not-the-binding" },
+		"the receiver rejected the probe": func(t *testing.T, h *harness) {
+			answer(t, h, func(digest, key string) ([]byte, error) {
+				return h.receiverSigner().SignAck(digest, key, webhookenvelope.AckRejected, "receiver_controlled")
+			})
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			h := newHarness(t)
+			arrange(t, h)
+			_, err := h.module.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: h.target().Destination, Gate: func(context.Context) error { return nil }})
+			if err == nil {
+				t.Fatal("probe passed")
+			}
+			got := adapter.ConnectionRefusal(adapter.EncryptedWebhookProvider, err)
+			if got.Error() != "connection test refused: "+want || !errors.Is(got, adapter.ErrConnectionRefused) {
+				t.Fatalf("refusal = %v (from %v)", got, err)
+			}
+		})
 	}
 }

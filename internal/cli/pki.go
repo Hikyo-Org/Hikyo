@@ -245,7 +245,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		if out.CsrPem != nil && csrOut == "" && f == FormatTable {
-			fmt.Fprintf(ios.Stdout, "\nPending: sign this CSR with the offline root, then run `hikyo pki issuer install %s`.\n%s", out.Name, *out.CsrPem)
+			_, _ = fmt.Fprintf(ios.Stdout, "\nPending: sign this CSR with the offline root, then run `hikyo pki issuer install %s%s`.\n%s", out.Name, flags.Targeting(), *out.CsrPem)
 		}
 		return nil
 	}

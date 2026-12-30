@@ -176,7 +176,7 @@ func TestAdapterCredentialChangesRetireWorkWithoutBlockingSyncOrPublish(t *testi
 						}
 					}
 					if revoke {
-						if _, err := f.svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), f.scope, f.target.AdapterID); err != nil {
+						if _, err := f.svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), f.scope, f.target.AdapterID, false); err != nil {
 							t.Fatal(err)
 						}
 					} else if _, err := f.svc.ReplaceCredential(t.Context(), service.LocalPrincipal(alice), f.scope, f.target.AdapterID, f.credential); err != nil {
