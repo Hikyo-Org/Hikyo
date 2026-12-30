@@ -10502,7 +10502,7 @@ export const zListSshCertificatesQuery = z.object({
 });
 
 /**
- * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListSshCertificatesResponse = zSshCertificateList;
 
@@ -10720,7 +10720,7 @@ export const zListCertificatesQuery = z.object({
 });
 
 /**
- * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListCertificatesResponse = zCertificateList;
 

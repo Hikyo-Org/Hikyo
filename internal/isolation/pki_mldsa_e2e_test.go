@@ -788,7 +788,8 @@ func TestPKIMLDSALifecycle(t *testing.T) {
 
 		// --- Response sizes: the list returns up to 500 rows, each with its PEMs (P3) -------------------
 		// The CLI reads at most 8 MiB of a response (internal/cli/client.go), so it
-		// asks for pages of 100; this logs what a row costs.
+		// asks with limit=100, so a page holds at most 200 rows (the ended ones on
+		// their own); this logs what a row costs.
 		page, err := svc.ListCertificates(ctx, human, env, "", 500)
 		if err != nil {
 			t.Fatal(err)

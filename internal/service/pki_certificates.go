@@ -765,8 +765,8 @@ const CertificatePageLimit = store.CertificatePageLimit
 
 // ListCertificates returns one page of the certificates in the authorized
 // environment, newest first, with public issuer chains: after is a previous
-// page's NextAfter, limit the most valid ones wanted. The first page also
-// carries the most recently ended certificates. It requires a complete
+// page's NextAfter, limit the most valid ones wanted. The most recently
+// ended certificates come after the valid ones. It requires a complete
 // environment scope and propagates authorization and storage errors.
 func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[CertificateView], error) {
 	if err := envScopeRequired(scope, "certificate list"); err != nil {

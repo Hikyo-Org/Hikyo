@@ -42156,7 +42156,7 @@ export type ListSshCertificatesError = ListSshCertificatesErrors[keyof ListSshCe
 
 export type ListSshCertificatesResponses = {
     /**
-     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
      */
     200: SshCertificateList;
 };
@@ -44010,7 +44010,7 @@ export type ListCertificatesError = ListCertificatesErrors[keyof ListCertificate
 
 export type ListCertificatesResponses = {
     /**
-     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
      */
     200: CertificateList;
 };

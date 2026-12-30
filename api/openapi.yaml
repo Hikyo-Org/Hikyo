@@ -16305,7 +16305,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -16841,7 +16841,7 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}

@@ -529,6 +529,7 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		out.Items = latestByID(out.Items, func(c apigen.SSHCertificate) string { return c.Id })
 		slices.SortStableFunc(out.Items, func(a, b apigen.SSHCertificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
 		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, sshCertificateTable(out))

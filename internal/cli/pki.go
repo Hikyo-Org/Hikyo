@@ -67,6 +67,22 @@ func pkiProfileTable(list apigen.PkiProfileList) Table {
 	}
 }
 
+// latestByID drops the earlier copy of a row two pages both held: one that
+// ended between the reads comes back among the ended rows.
+func latestByID[T any](rows []T, id func(T) string) []T {
+	at := make(map[string]int, len(rows))
+	out := rows[:0]
+	for _, row := range rows {
+		if i, seen := at[id(row)]; seen {
+			out[i] = row
+			continue
+		}
+		at[id(row)] = len(out)
+		out = append(out, row)
+	}
+	return out
+}
+
 // followCertificatePages reads a certificate list to its end: get reads one
 // page and returns its next_after.
 func followCertificatePages(base string, get func(path string) (*string, error)) error {
@@ -650,6 +666,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		out.Certificates = latestByID(out.Certificates, func(c apigen.Certificate) string { return c.Id })
 		// The last page's ended rows may be newer than earlier pages' valid ones.
 		slices.SortStableFunc(out.Certificates, func(a, b apigen.Certificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
 		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")

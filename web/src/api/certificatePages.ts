@@ -2,7 +2,7 @@
  * A certificate list comes in pages: every valid certificate, then the most
  * recently ended ones. This reads them all, newest first.
  */
-export async function certificatePages<T extends { readonly created_at: string }>(
+export async function certificatePages<T extends { readonly id: string; readonly created_at: string }>(
   read: (after?: string) => Promise<{
     readonly rows: readonly T[];
     readonly next_after?: string | undefined;
@@ -18,6 +18,8 @@ export async function certificatePages<T extends { readonly created_at: string }
     historyTruncated ||= page.history_truncated === true;
     after = page.next_after;
   }
-  rows.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  return { rows, historyTruncated };
+  // A certificate that ended between two reads comes back: keep the later copy.
+  const latest = [...new Map(rows.map((row) => [row.id, row])).values()];
+  latest.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  return { rows: latest, historyTruncated };
 }

@@ -60,7 +60,7 @@ func TestListsSayWhenFinishedHistoryIsCut(t *testing.T) {
 
 func TestCertificateListsFollowEveryPage(t *testing.T) {
 	cert := func(serial, created string) string {
-		return `{"serial":"` + serial + `","created_at":"` + created + `"}`
+		return `{"id":"` + strings.ToLower(serial) + `","serial":"` + serial + `","created_at":"` + created + `"}`
 	}
 	for _, tc := range []struct {
 		verb  []string
@@ -72,18 +72,21 @@ func TestCertificateListsFollowEveryPage(t *testing.T) {
 		t.Run(tc.verb[0], func(t *testing.T) {
 			ios, stdout, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				if got := r.URL.Query().Get("limit"); got != "100" {
+					t.Errorf("limit = %q on %s", got, r.URL.RawQuery)
+				}
 				if r.URL.Query().Get("after") == "" {
 					_, _ = w.Write([]byte(`{"` + tc.field + `":[` + cert("SERIAL-ENDED", "2026-01-01T00:00:00Z") + `],"next_after":"5.x"}`))
 					return
 				}
-				_, _ = w.Write([]byte(`{"` + tc.field + `":[` + cert("SERIAL-SECOND", "2026-02-01T00:00:00Z") + `],"history_truncated":true}`))
+				_, _ = w.Write([]byte(`{"` + tc.field + `":[` + cert("SERIAL-SECOND", "2026-02-01T00:00:00Z") + `,` + cert("SERIAL-ENDED", "2026-01-01T00:00:00Z") + `],"history_truncated":true}`))
 			}))
 			args := append(append([]string{}, tc.verb...), "--instance", "local", "--org", "org_acme", "--project", "prj_app", "--env", "env_prod")
 			if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
 				t.Fatalf("exit=%d stderr=%s", code, stderr)
 			}
 			second, ended := strings.Index(stdout.String(), "SERIAL-SECOND"), strings.Index(stdout.String(), "SERIAL-ENDED")
-			if second < 0 || ended < 0 || second > ended {
+			if second < 0 || ended < 0 || second > ended || strings.Count(stdout.String(), "SERIAL-ENDED") != 1 {
 				t.Errorf("both pages, newest first: %s", stdout)
 			}
 			if !strings.Contains(stderr.String(), "older ended certificates are not listed") {

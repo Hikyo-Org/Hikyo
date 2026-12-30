@@ -1110,7 +1110,7 @@ func (s *SSH) issueCeremony(ctx context.Context, az *authz.TxAuthorizer, caller 
 
 // ListCertificates returns one page of an environment's certificates, newest
 // first: after is a previous page's NextAfter, limit the most valid ones wanted.
-// The first page also carries the most recently ended certificates.
+// The most recently ended certificates come after the valid ones.
 func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[SSHCertificateView], error) {
 	if err := requireEnvScope(scope, "ssh certificate list requires environment scope"); err != nil {
 		return store.CertificatePage[SSHCertificateView]{}, err

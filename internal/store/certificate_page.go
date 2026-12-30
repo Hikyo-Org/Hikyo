@@ -62,11 +62,11 @@ const historyCursor = "ended"
 func readCertificatePage[T any](req CertificatePageRequest, reads certificateReads[T]) (CertificatePage[T], error) {
 	var page CertificatePage[T]
 	var valid []T
+	limit := min(max(req.Limit, 1), CertificatePageLimit)
 	// Valid certificates come first, so a client that reads only the first page
 	// loses none of them to ended ones.
 	if req.After != historyCursor {
 		var err error
-		limit := min(max(req.Limit, 1), CertificatePageLimit)
 		at := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 		if req.After != "" {
 			var id string
@@ -103,7 +103,9 @@ func readCertificatePage[T any](req CertificatePageRequest, reads certificateRea
 	history := append(marked, lapsed...)
 	slices.SortStableFunc(history, func(a, b T) int { return reads.endedAt(b).Compare(reads.endedAt(a)) })
 	history, truncated := TrimFinishedHistory(history)
-	if len(valid)+len(history) > CertificatePageLimit {
+	// The ended rows join a valid page only within its limit, which is how a
+	// client bounds the size of a response.
+	if len(valid) > 0 && len(valid)+len(history) > limit {
 		page.Items, page.NextAfter = valid, historyCursor
 		return page, nil
 	}
