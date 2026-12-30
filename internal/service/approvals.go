@@ -722,7 +722,7 @@ func (s *Approvals) ExpireDue(ctx context.Context) error {
 // for the label-free /metrics gauges, read under scheduler authority. Best
 // effort: a scrape reads it and reports zeros on error rather than failing.
 func (s *Approvals) OperationalCounts(ctx context.Context) (active, expired int64, err error) {
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		p, pErr := authz.SystemAuthority(authz.SiteScheduler, az.Token())
 		if pErr != nil {
 			return pErr

@@ -577,6 +577,7 @@ type ScanningDismissalRepo interface {
 // in-transaction, so reads run under internal/store/tx too.
 type ReadRepos interface {
 	Access() AccessReader
+	Approvals() ApprovalReader
 	// SCIM reads group membership only: who an approver group holds.
 	SCIM() SCIMMembershipReader
 	SelfConfig() SelfConfigReader
