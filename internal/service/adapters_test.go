@@ -1934,7 +1934,7 @@ func TestAdapterCredentialReplaceAndRevokeFenceWithoutAutoConverge(t *testing.T)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `UPDATE adapter_targets SET active_job_id='job_before_revoke' WHERE id='tgt_one'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1"); err != nil {
+	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1", false); err != nil {
 		t.Fatal(err)
 	}
 	var credential any
@@ -2025,6 +2025,69 @@ func TestAdapterManualSyncRequiresTargetRevealAndSupersedesNewest(t *testing.T) 
 	}
 	if requested != 2 || superseded != 1 {
 		t.Fatalf("manual audit requested=%d superseded=%d", requested, superseded)
+	}
+}
+
+// Input the provider client refuses by shape is the caller's to fix when this
+// request carried it, and a refused connection test when it was stored (#2358).
+func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
+	db := adapterServiceDB(t)
+	seedKey(t, db, "key_shape", "API_TOKEN")
+	for _, statement := range []string{
+		`INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_reveal_two_shape','usr_adapter','reveal','org_adapter','prj_adapter','env_two','2026-08-17T00:00:00Z')`,
+		`INSERT INTO adapter_target_keys (org_id,project_id,environment_id,target_id,adapter_id,key_id) SELECT org_id,project_id,environment_id,id,adapter_id,'key_shape' FROM adapter_targets`,
+	} {
+		if _, err := db.SQLiteWrite().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const reason = adapter.InputError("fixture: credential is malformed")
+	svc := &Adapters{DB: db, Keyring: adapterKeyring(t, db), ModuleFactory: providerBlindTestModuleFactory(func(_, credential string) (adapter.Module, func(), error) {
+		if credential == "bad" {
+			return nil, nil, reason
+		}
+		return fakeAdapterConfigureModule{gates: new(int)}, nil, nil
+	})}
+	target := AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "shape", KeyIDs: []string{"key_shape"}}
+	_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("bad"), Target: target})
+	var detail interface{ SafeDetail() string }
+	if !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(reason) {
+		t.Errorf("Create() = %v, want invalid naming the reason", err)
+	}
+	_, err = svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("bad"), false)
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("MoveOrigin() = %v, want invalid", err)
+	}
+
+	if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte("bad")); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"TestTarget": func() error {
+			_, err := svc.TestTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"Plan": func() error {
+			_, err := svc.Plan(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", target)
+			return err
+		},
+	} {
+		if err := call(); !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("%s() = %v, want a refused connection test", name, err)
+		}
+	}
+
+	moved, err := svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("good"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.ResumeOriginMove(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, moved.MoveID, "https://new.example", []byte("bad"))
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("ResumeOriginMove() = %v, want invalid", err)
 	}
 }
 

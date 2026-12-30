@@ -1,5 +1,6 @@
 import {
   clearValueOp,
+  discardPendingDraftsOp,
   copyValuesOp,
   createKeyOp,
   getEnvironmentSignalsOp,
@@ -43,6 +44,7 @@ import {
 } from './advisory.ts';
 import { approvalRequestsKey } from './approvals.ts';
 import { ApiError, ok, parsed } from './client.ts';
+import { recordCopyOutcome } from './copyOutcomes.ts';
 import { callerSafeRefusal } from './history.ts';
 import {
   invalidateAfterCopy,
@@ -61,6 +63,7 @@ import {
   windowKey,
   type MatrixRef,
 } from './keys.ts';
+import { metadataQueryOptions } from './metadataQuery.ts';
 import { revalidatingFetch } from './revalidatingFetch.ts';
 import {
   environmentSettingsPrefix,
@@ -629,21 +632,30 @@ export function useMatrixProject(ref: MatrixRef) {
     // counter to zero, so it cannot smuggle a stale project into this effect.
   }, [org, project, queries, stream.recoveries]);
   const keys = useQuery({
-    queryKey: matrixKeysKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeysOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixKeysKey(ref), (signal, client) => parsed(listKeysOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixKeysKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
   const groups = useQuery({
-    queryKey: matrixGroupsKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeyGroupsOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixGroupsKey(ref), (signal, client) => parsed(listKeyGroupsOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixGroupsKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
+  // A cell's can_edit flags follow its key's folder, so a move (made here or
+  // seen by a catalogue poll) re-reads the values listings.
+  const folders = keys.data?.items.map((key) => `${key.id}:${key.folder_path}`).sort().join('\n');
+  const seenFolders = useRef<{ project: string; folders: string } | null>(null);
+  useEffect(() => {
+    if (folders === undefined) return;
+    const project = `${ref.org}/${ref.project}`;
+    const seen = seenFolders.current;
+    seenFolders.current = { project, folders };
+    if (seen !== null && seen.project === project && seen.folders !== folders) {
+      void queries.invalidateQueries({ queryKey: valuesMatrixKey({ org: ref.org, project: ref.project }) });
+    }
+  }, [folders, ref.org, ref.project, queries]);
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
   // bound domain states so unchanged data/readiness can share their identity.
@@ -794,6 +806,19 @@ function useWriteMatrixDraft(ref: MatrixRef, initialValue: boolean) {
       }),
     onSuccess: (_result, input) => refreshStagedCell(queries, ref, input.environment),
   });
+}
+
+/**
+ * The version of the caller's draft in one cell, read now. The write API takes
+ * no precondition, so this read is the check before an old value is written
+ * again: undefined means the cell has no draft any more.
+ */
+export function useCurrentDraftVersion(ref: MatrixRef) {
+  const transport = useTransport();
+  return async (environment: string, key: string): Promise<string | undefined> => {
+    const drafts = await parsed(listPendingDraftsOp, { path: { ...ref, environment }, ...transport });
+    return drafts.items.find((draft) => draft.name === key)?.version_id;
+  };
 }
 
 /**
@@ -1304,6 +1329,21 @@ export function useClearMatrixValue(ref: MatrixRef) {
   });
 }
 
+export function useDiscardMatrixDraft(ref: MatrixRef) {
+  const queries = useQueryClient();
+  const transport = useTransport();
+  return useMutation({
+    mutationFn: (input: { readonly environment: string; readonly versionId: string }) =>
+      parsed(discardPendingDraftsOp, {
+        path: { ...ref, environment: input.environment },
+        body: { version_ids: [input.versionId] },
+        ...transport,
+      }),
+    // Also on failure: a 404 means the draft on screen is already gone.
+    onSettled: (_result, _error, input) => refreshStagedCell(queries, ref, input.environment),
+  });
+}
+
 export function usePublishMatrix(ref: MatrixRef) {
   const queries = useQueryClient();
   const transport = useTransport();
@@ -1406,19 +1446,31 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
           },
           ...transport,
         }),
-    onSuccess: (result, input) =>
-      invalidateAfterCopy(queries, ref, [
-        ...new Set([
-          ...input.destinationEnvironments,
-          ...result.copied.map((copied) => copied.destination_environment_id),
-        ]),
-      ]),
-    onSettled: (_result, _error, input) =>
-      queries.invalidateQueries({
-        queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
-      }),
+    // Recorded here, not in the caller's callbacks: those are skipped once the
+    // matrix has unmounted.
+    onSuccess: (result, input) => recordCopyOutcome(queries, ref, input.key, false, result),
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.partialCopy !== undefined) {
+        recordCopyOutcome(queries, ref, input.key, true, error.partialCopy);
+      }
+    },
+    // A copy that fails part-way leaves destinations written, and a lost
+    // response says nothing, so every requested destination is read again.
+    onSettled: (_result, error, input) => {
+      const refreshed = Promise.all([
+        invalidateAfterCopy(queries, ref, input.destinationEnvironments),
+        queries.invalidateQueries({
+          queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
+        }),
+      ]);
+      // A failure is reported at once: what is already live must not wait on the reads.
+      return error === null ? refreshed : undefined;
+    },
   });
 }
+
+/** The approval gate's details: spaced phrases, which no key name can hold. */
+const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
 
 /**
  * matrixMutationError turns a refusal into something the human can act on.
@@ -1432,7 +1484,7 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
  */
 export function matrixMutationError(
   error: Error,
-  action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',
+  action: 'stage' | 'clear' | 'discard' | 'copy' | 'publish' | 'create' | 'import',
   restorePreviewAttached = false,
 ): string {
   if (error instanceof RestorePreviewSelectionError) {
@@ -1448,13 +1500,22 @@ export function matrixMutationError(
       ? 'declare this key'
       : action === 'import'
         ? 'import these values'
-        : `${action} this value`;
+        : action === 'discard'
+          ? 'discard this draft'
+          : `${action} this value`;
   if (error instanceof ApiError) {
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {
-      return action === 'publish'
+      // An approval refusal names no key: there is nothing to fix in a row.
+      return action === 'publish' && !APPROVAL_REFUSAL.test(error.detail ?? '')
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
+    }
+    if (error.status === 429 && action === 'publish') {
+      return 'Publish refused: too many publishes in a short time. Wait a minute, check Change approvals for requests already filed, then publish again.';
+    }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
     }
     if (error.status === 403) {
       return action === 'publish'

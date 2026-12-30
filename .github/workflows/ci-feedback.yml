@@ -45,8 +45,9 @@ jobs:
     if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
     # The fast-feedback step ends at the 220 s deadline inside the first four minutes; the
-    # step after it may run a deferred scoped vet (#1881) with its own bound.
-    timeout-minutes: 12
+    # steps after it may run a deferred scoped vet (#1881) and, for a generator update,
+    # code generation, each with its own bound.
+    timeout-minutes: 20
     # All three complete lanes are required for a successful workflow conclusion.
     # Application and tooling compilation have independent runner budgets;
     # neither can starve frontend workers or consume the other's link budget.
@@ -228,6 +229,27 @@ jobs:
         env:
           HIKYO_VET_PACKAGES: ${{ steps.feedback.outputs.vet_deferred }}
         run: go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint
+      # A generator update without regeneration leaves dev with stale code (#2326), and
+      # generation is too slow for the 220 s budget. Only a PR whose merge changes a
+      # go.mod line of sqlc, its parser modules, oapi-codegen, kin-openapi (its OpenAPI
+      # parser), inflection (sqlc's names) or x/tools, replace directives included, pays.
+      - name: Generated code is fresh after a generator update
+        if: ${{ !cancelled() && matrix.lane == 'go' }}
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          changed=$(git -C ../feedback-tools diff HEAD^1 HEAD -- go.mod)
+          grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|getkin/kin-openapi |jinzhu/inflection |golang\.org/x/tools )' <<<"$changed" || exit 0
+          go tool sqlc generate
+          go tool oapi-codegen --config api/oapi-codegen.yaml api/openapi.yaml
+          # status, not diff: a newly generated file is untracked
+          stale=$(git status --porcelain --untracked-files=all -- internal/store/sqlitegen internal/store/pggen api/apigen)
+          if [ -n "$stale" ]; then
+            git diff -- internal/store/sqlitegen internal/store/pggen api/apigen
+            echo "$stale"
+            echo "::error::go.mod changes a code generator: run go tool sqlc generate and go tool oapi-codegen, then commit the result"
+            exit 1
+          fi
 
   # Whether the fixtures run is decided by the BASE commit's selector and input
   # list (scripts/ci/supply-chain-fixture-inputs.txt) over the PR's diff: an exact

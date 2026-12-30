@@ -155,7 +155,7 @@ func (c *Client) doWithBudget(ctx context.Context, op operation, path string, bo
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("forgejo: provider response could not be read")
+		return fmt.Errorf("forgejo: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("forgejo: provider response exceeded 1 MiB")
@@ -297,3 +297,6 @@ func IsNotFound(err error) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status == http.StatusNotFound
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

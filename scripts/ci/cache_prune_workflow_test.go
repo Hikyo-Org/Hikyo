@@ -35,7 +35,7 @@ const (
 // reusePruneWriters are the workflows whose completion on main triggers a prune: the writers of the
 // listed families that either run PR code (ci-main reuses ci.yml) or are not ours to edit (CodeQL).
 // The race and lint seeds are not here: they call the prune themselves right after their save (workflow_call).
-var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools", "cache-seed-feedback"}
+var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools"}
 
 func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 	if !reflect.DeepEqual(workflow["on"], map[string]any{
@@ -851,6 +851,25 @@ func requireHeadroomBehavior(script string) error {
 			return fmt.Errorf("absent lane, %s: warning for the lane = %v, want %v (output %q)", tc.name, warned, tc.warn, out)
 		}
 	}
+	// Any pull request can list an entry under the reserve's name; it must not shrink the reserve.
+	squatted := headroomPages()
+	squatted[0] = append(squatted[0], apiReuseEntry{ID: 14, Ref: "refs/pull/9/merge", Key: "unsized-saves-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 1})
+	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=50000000000")
+	if err != nil {
+		return err
+	}
+	if want := []int{1, 3, 7, 14, 8, 9, 10}; !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("a listed key replaced the fixed reserve: deleted %v, want %v", got, want)
+	}
+	// Nor add to it: counted as a lane, this 3 GB entry would make the save delete 8 and 9 too.
+	squatted[0][len(squatted[0])-1].Size = 3_000_000_000
+	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=1")
+	if err != nil {
+		return err
+	}
+	if want := []int{1, 3, 7, 14}; !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("a listed key added to the fixed reserve: deleted %v, want %v", got, want)
+	}
 	if _, _, err := runReusePrune(script, headroomPages(), "", "", "HEADROOM_PREFIXES=oversized-=0.8GB"); err == nil {
 		return fmt.Errorf("a reserved size that is not a byte count must fail the run, not reserve nothing")
 	}
@@ -1132,6 +1151,9 @@ func TestReusePruneHeadroom(t *testing.T) {
 		"lane size ignored": func(s string) string {
 			return strings.Replace(s, "| add // 0) as $planned", "| length) as $planned", 1)
 		},
+		"reserve counted as a lane": func(s string) string {
+			return strings.Replace(s, `| select(. != "unsized-saves")]`, "]", 1)
+		},
 		"skip key ignored": func(s string) string {
 			return strings.Replace(s, "(($keys | length) > 0 and all(", "(false and all(", 1)
 		},
@@ -1336,7 +1358,7 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 				"env": map[string]any{
 					"GH_TOKEN":          "${{ github.token }}",
 					"GH_REPO":           "${{ github.repository }}",
-					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-",
+					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves,
 					"HEADROOM_SKIP_KEY": triggeringGoKeys,
 				},
 				"run": "./scripts/ci/cache-prune.sh",
@@ -1466,15 +1488,22 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		"data checkout over the workspace": func(w map[string]any) { delete(step(w, 2)["with"].(map[string]any), "path") },
 		"checkout keeps credential":        func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
 		"runs every week":                  func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
-		"another lane":                     func(w map[string]any) { step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
-		"another script":                   func(w map[string]any) { step(w, 5)["run"] = "./scripts/ci/cache-prune.sh && true" },
+		"another lane": func(w map[string]any) {
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" + unsizedSaves
+		},
+		"another script": func(w map[string]any) { step(w, 5)["run"] = "./scripts/ci/cache-prune.sh && true" },
 		"k8s-e2e lane dropped": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-"
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves
 		},
 		"go step ignores the pnpm stores": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-"
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-" + unsizedSaves
+		},
+		"go step reserves nothing for unsized saves": func(w map[string]any) {
+			env := step(w, 5)["env"].(map[string]any)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
 		},
 		"go lanes dropped":     func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
+		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = slices.Delete(job(w)["steps"].([]any), 4, 5) },
 		"pnpm runs every week": func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
 		"pnpm skip ignores the locks": func(w map[string]any) {
 			step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"]

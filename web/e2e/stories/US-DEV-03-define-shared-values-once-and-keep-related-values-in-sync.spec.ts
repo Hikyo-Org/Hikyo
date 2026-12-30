@@ -20,9 +20,9 @@ let target: Project;
 let envs = { staging: '', qa: '', production: '' };
 // Setup for AC8, computed in beforeAll so it runs alone.
 let byName: CliResult;
-// What the web form said after saving a first value that looks like a reference (AC6), captured in beforeAll with
+// What the web form said about a first value that looks like a reference (AC6), captured in beforeAll with
 // the session it signed in with: a second sign-in would wait for the account's next TOTP step.
-let referenceSaved = '';
+let referenceHint = '';
 
 const api = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
   fixtureApiCall(developer.bearer, method, path, schema, body);
@@ -38,7 +38,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   developer = await storyAccount(setupOnce, browser, 'dev03', 'org-admin', true);
   // The project, its keys and the web form's answer are built once per run: a restarted worker reads them back.
   const setup = await setupValue(setupOnce, 'us-dev-03', z.object({
-    target: zProject, envs: z.object({ staging: z.string(), qa: z.string(), production: z.string() }), referenceSaved: z.string(),
+    target: zProject, envs: z.object({ staging: z.string(), qa: z.string(), production: z.string() }), referenceHint: z.string(),
   }), async () => {
     target = await publishedProject(developer, seed.org);
     // staging is the project's first environment; add two more and a key to set in two of the three.
@@ -60,16 +60,17 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       await dialog.getByLabel('Key name').fill(REF_KEY);
       await dialog.getByLabel('First value (optional)').fill('${API_HOST}/v1');
       await dialog.getByLabel('staging').check();
+      const said = await dialog.innerText();
       await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
       await expect(page.getByText(REF_KEY, { exact: true }).first(), 'setup: the key was declared').toBeVisible();
       // The dialog closes before the opening value is staged: wait for the notice, which counts only server-accepted drafts.
       await expect(page.getByRole('status').filter({ hasText: `Declared ${REF_KEY} with a draft value in` }), 'setup: the opening value was saved').toBeVisible();
-      return { target, envs: made, referenceSaved: await page.locator('body').innerText() };
+      return { target, envs: made, referenceHint: said };
     } finally {
       await context.close();
     }
   });
-  ({ target, envs, referenceSaved } = setup);
+  ({ target, envs, referenceHint } = setup);
 
   // The developer signs the CLI in by approving a device code, as in US-CLI-01. The session resumes without a new TOTP code.
   const context = await browser.newContext();
@@ -114,9 +115,8 @@ criterion('US-DEV-03/AC4', async () => {
   expect(cell?.value).toBeUndefined();
 });
 
-// #1804 is a web-form gap: the New key form saves a `${...}` first value without saying references are literal.
 criterion('US-DEV-03/AC6', async () => {
-  expect(referenceSaved, 'known gap #1804: saving a ${...} value says nothing about references being literal').toMatch(/literal|not expanded/i);
+  expect(referenceHint, 'the New key form says ${...} references are delivered literally').toMatch(/literally/i);
 });
 
 criterion('US-DEV-03/AC8', async () => {

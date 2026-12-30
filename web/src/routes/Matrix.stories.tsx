@@ -89,7 +89,7 @@ const keys: readonly Key[] = [
   key(2, 'PUBLIC_BASE_URL', '', 'config', { presence: { required_in: { mode: 'all' }, forbidden_in: { mode: 'none' } } }),
   key(3, 'FEATURE_FLAGS', '', 'config'),
   key(4, 'DATABASE_URL', 'database', 'secret', { presence: { required_in: { mode: 'all' }, forbidden_in: { mode: 'none' } } }),
-  key(5, 'DATABASE_POOL_SIZE', 'database', 'config', { declaration: { rule: { type: 'integer', min: 1, max: 64 } } }),
+  key(5, 'DATABASE_POOL_SIZE', 'database', 'config', { declaration: { rule: { type: 'integer', min: 1, max: 64 } }, deprecated: true }),
   key(6, 'DATABASE_READ_REPLICA_URL', 'database', 'secret'),
   key(7, 'STRIPE_SECRET_KEY', 'payments', 'secret', { group_id: STRIPE_GROUP }),
   key(8, 'STRIPE_WEBHOOK_SECRET', 'payments', 'secret', { group_id: STRIPE_GROUP }),
@@ -439,6 +439,10 @@ export const Populated: Story = {
     await expect(await canvas.findByRole('heading', { name: 'Environment matrix' })).toBeVisible();
     // A row deep in the list: the virtualiser is rendering the whole catalogue.
     await expect(canvas.getByRole('link', { name: 'Declaration of SENTRY_DSN, secret' })).toBeVisible();
+    // A deprecated key says so in words on its row, and only a deprecated one.
+    const deprecated = canvas.getByRole('link', { name: 'Declaration of DATABASE_POOL_SIZE' });
+    await expect(within(deprecated.closest('th') ?? canvasElement).getByText('Deprecated')).toBeVisible();
+    await expect(canvas.getAllByText('Deprecated')).toHaveLength(2);
     await expect(canvas.getByRole('button', { name: /^PUBLIC_BASE_URL in staging: problem, required · absent/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /^LOG_LEVEL in development: debug, unpublished draft set/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /3 unpublished edits · Publish drafts/ })).toBeVisible();
@@ -789,6 +793,99 @@ export const SecretCellScanWarning: Story = {
   },
 };
 
+// A copy reports its Surface-1 findings (#2338): after success, and after a
+// part-way failure, with the destinations already live.
+const COPY_URL = `${PROJECT_URL}/values/copy`;
+const COPIED = {
+  copied: [STG, PRD].map((id) => ({ key: 'PAYMENT_PROVIDER', destination_environment_id: id })),
+  findings: [STG, PRD].map(() => ({ rule_id: 'aws-access-token', surface: 'value_write' as const, locator: 'PAYMENT_PROVIDER' })),
+};
+const copyApp = (route: Omit<MockRoute, 'url' | 'method'>) =>
+  app([
+    ...catalogue({}),
+    ...readyRows(DEV, { values: tipDevValues, signals: devSignals, pending: devDrafts, protected: false }),
+    ...readyRows(PRD, { values: prdValues, signals: prdSignals, pending: noDrafts, protected: false }),
+    ...allReady,
+    { url: `${PROJECT_URL}/environments/${DEV}/reveal-window`, body: { effective_window_seconds: 600, protected: false, totp_offered: false, live: false, single_decision: false, can_reveal: false } },
+    { url: COPY_URL, method: 'POST', ...route },
+  ]);
+const copyToBoth: Story['play'] = async ({ canvas, canvasElement }) => {
+  await userEvent.click(await canvas.findByRole('button', { name: /^PAYMENT_PROVIDER in development:/ }));
+  await userEvent.click(await canvas.findByRole('button', { name: 'Copy published development value to…' }));
+  const section = canvasElement.querySelector<HTMLElement>('#matrix-editor-copy');
+  if (section === null) throw new Error('copy destinations did not open');
+  await userEvent.click(within(section).getByRole('checkbox', { name: 'staging' }));
+  await userEvent.click(within(section).getByRole('checkbox', { name: 'production' }));
+  await userEvent.click(canvas.getByRole('button', { name: 'Copy to 2 environments' }));
+};
+
+export const CopyScanWarning: Story = {
+  parameters: copyApp({ body: COPIED }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await expect(await context.canvas.findByText('Possible secret in a config value')).toBeVisible();
+    await expect(context.canvas.getAllByText('aws-access-token')).toHaveLength(1);
+    await expect(context.canvas.getByText('staging, production')).toBeVisible();
+    await expect(context.canvas.queryByRole('button', { name: 'Keep as config' })).toBeNull();
+  },
+};
+
+export const CopyFailsPartway: Story = {
+  parameters: copyApp({
+    status: 409,
+    body: {
+      error: {
+        code: 'conflict',
+        message: 'refused',
+        partial_copy: { copied: COPIED.copied.slice(0, 1), findings: COPIED.findings.slice(0, 1) },
+      },
+    },
+  }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await expect(await context.canvas.findByText('Possible secret in a config value')).toBeVisible();
+    const warning = context.canvas.getByRole('dialog', { name: 'Possible secret in a config value' });
+    await userEvent.click(within(warning).getByRole('button', { name: 'Close' }));
+    await expect(await context.canvas.findByText(/^The copy of PAYMENT_PROVIDER failed part-way\. It was already copied to staging and is live there\./)).toBeVisible();
+  },
+};
+
+// Closing the editor while the copy runs must not lose what is already live.
+// The response is held until the editor is gone.
+let answerCopy: (() => void) | undefined;
+export const CopyFailsPartwayAfterClose: Story = {
+  parameters: copyApp({
+    handler: () =>
+      new Promise<Response>((resolve) => {
+        answerCopy = () =>
+          resolve(
+            new Response(
+              JSON.stringify({
+                error: { code: 'conflict', message: 'refused', partial_copy: { copied: COPIED.copied.slice(0, 1) } },
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+      }),
+  }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await waitFor(() => expect(answerCopy).toBeDefined());
+    const [close] = context.canvas.getAllByRole('button', { name: 'Close' });
+    if (close === undefined) throw new Error('the editor offers no close');
+    await userEvent.click(close);
+    await waitFor(() => expect(context.canvasElement.querySelector('dialog[open]')).toBeNull());
+    // Another editor is open when the failure arrives; closing it keeps the message.
+    await userEvent.click(await context.canvas.findByRole('button', { name: /^PAYMENT_PROVIDER in development:/ }));
+    answerCopy?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [again] = context.canvas.getAllByRole('button', { name: 'Close' });
+    if (again === undefined) throw new Error('the editor offers no close');
+    await userEvent.click(again);
+    await expect(await context.canvas.findByText(/was already copied to staging/)).toBeVisible();
+  },
+};
+
 export const EmptyFolderSuggestion: Story = {
   parameters: app([
     ...catalogue({}), ...allReady,
@@ -805,7 +902,7 @@ export const EmptyFolderSuggestion: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Show folders' }));
     await expect(await canvas.findByRole('option', { name: 'empty-folder' })).toBeVisible();
     await userEvent.click(canvas.getByRole('option', { name: 'empty-folder' }));
-    await expect(canvas.getByRole('combobox', { name: 'Group' })).toHaveValue('empty-folder');
+    await expect(canvas.getByRole('combobox', { name: 'Group (optional)' })).toHaveValue('empty-folder');
   },
 };
 
@@ -1152,6 +1249,11 @@ export const PhoneCompactKeyColumn: Story = {
       canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
       for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
       await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
+      // A deprecation mark stays inside the one-target column.
+      await expect(canvasElement.querySelectorAll('.matrix__deprecated').length).toBeGreaterThan(0);
+      for (const mark of canvasElement.querySelectorAll('.matrix__deprecated')) {
+        await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(heading.getBoundingClientRect().right + 1);
+      }
       // The envs picker left the icon-only header for the head row above the table.
       await expect(heading.querySelector('.matrix__environment-picker')).toBeNull();
       await expect(canvasElement.querySelector('.matrix__head .matrix__environment-picker')).not.toBeNull();

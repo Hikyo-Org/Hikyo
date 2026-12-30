@@ -44,3 +44,26 @@ export function Breakable({ text }: { text: string }) {
     </>
   );
 }
+
+/**
+ * A name stored before direction controls were refused may still hold them, and
+ * they could close an isolate early and reorder the id printed after it.
+ */
+export function withoutDirectionControls(name: string): string {
+  return name.replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
+}
+
+/**
+ * A grant origin: `manual` names its granter beside the id when the page's own
+ * listing does. One span, so a flex badge keeps the text in one run.
+ */
+export function OriginText({ kind, subject, name }: { kind: string; subject: string; name: string | undefined }) {
+  if (kind !== 'manual' || name === undefined || name === subject) return <span>{kind}: {subject}</span>;
+  return <span>{kind}: <bdi>{withoutDirectionControls(name)}</bdi> ({subject})</span>;
+}
+
+/** The same text as a string, for a `title`. */
+export function originTitle(kind: string, subject: string, name: string | undefined): string {
+  if (kind !== 'manual' || name === undefined || name === subject) return `${kind}: ${subject}`;
+  return `${kind}: ${withoutDirectionControls(name)} (${subject})`;
+}

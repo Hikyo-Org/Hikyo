@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -136,8 +137,8 @@ func ceremonyGate(ctx context.Context, auth *Auth, az *authz.TxAuthorizer, calle
 //
 // Nothing here is a disclosure. The effective window and the protected flag
 // are project settings, and the live window is the caller's own session state;
-// a caller who cannot `read` the environment never gets this far, because the
-// formula is `read(E)` and the chokepoint answers the uniform nonexistent.
+// a caller who holds none of `read`, `reveal` or `reveal-history` there never
+// gets this far: the chokepoint answers the uniform nonexistent.
 type RevealWindow struct {
 	// DeveloperCredentialMaxLifetimeSeconds resolves the fixed lifetime before
 	// human consent without requiring instance configuration privileges.
@@ -183,8 +184,8 @@ type RevealWindow struct {
 }
 
 // Reveal is the reveal guard's read surface. It is its own service rather than
-// a method on Values because its formula is `read(E)` — a principal who may
-// see an environment may see whether disclosing there will prompt them, which
+// a method on Values because its formula differs — a principal admitted to an
+// environment's window may see whether disclosing there will prompt them, which
 // is not itself a disclosure — and because the browser calls it on paths where
 // no value is being read at all (opening the ceremony modal, rendering the
 // countdown chip after a remask).
@@ -250,18 +251,19 @@ func (s *Reveal) Window(ctx context.Context, actor Actor, scope domain.Scope) (R
 	}
 	now := s.Auth.now()
 	var out RevealWindow
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		caller, err := actor.resolve(ctx, az, now)
-		if err != nil {
-			return err
+	// admit authorizes FIRST. Everything after it is read only once the
+	// chokepoint has said this caller may see this environment's window; an
+	// environment they hold none of `read`, `reveal` or `reveal-history` on
+	// answers the uniform nonexistent here.
+	admit := func(ctx context.Context, az *authz.TxAuthorizer) (caller authz.Identity, proof authz.Proof, op authz.Operation, err error) {
+		if caller, err = actor.resolve(ctx, az, now); err != nil {
+			return
 		}
-		// Authorize FIRST. Everything below is read only after the chokepoint
-		// has said this caller may see this environment at all; an environment
-		// they may not `read` answers the uniform nonexistent here exactly as
-		// it does on the value routes.
-		if _, err := az.Authorize(ctx, caller, authz.OpRevealWindowRead, scope); err != nil {
-			return err
-		}
+		proof, op, err = authorizeRevealWindow(ctx, az, caller, scope)
+		return
+	}
+	state := func(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity) error {
+		var err error
 		out, err = reauthWindowState(ctx, s.Auth, az, caller, scope)
 		if err != nil {
 			return err
@@ -272,7 +274,40 @@ func (s *Reveal) Window(ctx context.Context, actor Actor, scope domain.Scope) (R
 		}
 		out.DeveloperCredentialMaxLifetimeSeconds = int64(ceiling / time.Second)
 		return nil
+	}
+	audited := false
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, _, op, err := admit(ctx, az)
+		if err != nil {
+			return err
+		}
+		if audited = op != authz.OpRevealWindowRead; audited {
+			return nil
+		}
+		return state(ctx, az, caller)
 	})
+	// An admission without `read` is recorded, so it is answered from a write.
+	if err == nil && audited {
+		err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+			caller, proof, op, err := admit(ctx, az)
+			if err != nil {
+				return err
+			}
+			if err := state(ctx, az, caller); err != nil || op == authz.OpRevealWindowRead {
+				return err
+			}
+			capability := domain.CapReveal
+			if op == authz.OpRevealWindowReadHistory {
+				capability = domain.CapRevealHistory
+			}
+			ev, err := domainEvent(ctx, audit.EventAuthRevealWindowRead, caller.Principal,
+				audit.Object{Type: "environment", ID: string(scope.Env)}, audit.Payload{"capability": string(capability)})
+			if err != nil {
+				return err
+			}
+			return r.Audit().InsertTenant(ctx, proof, ev)
+		})
+	}
 	if err != nil {
 		return RevealWindow{}, err
 	}

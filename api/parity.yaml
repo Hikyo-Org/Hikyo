@@ -75,6 +75,7 @@ operations:
   previewInstanceConfigAdoption: {webui: instance-config}
   adoptInstanceConfig: {webui: instance-config}
   applyInstanceConfig: {webui: instance-config}
+  cancelInstanceConfigApply: {webui: instance-config}
   testInstanceConfigMail: {webui: instance-config}
 
   # meta
@@ -423,6 +424,7 @@ operations:
   publishPendingChanges:       {webui: matrix}
   getEnvironmentSignals:       {webui: matrix}
   listPendingDrafts:           {webui: matrix}
+  discardPendingDrafts:        {webui: matrix}
   rollbackRevision:            {webui: history}
   listRevisionPins:            {webui: history}
   createRevisionPin:           {webui: history}

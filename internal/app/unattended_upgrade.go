@@ -214,6 +214,11 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 		if err != nil || inspection.Genesis != releaseidentity.FreshGenesisV1 {
 			return errors.New("unattended enrollment requires a fresh database; legacy adoption is unsupported")
 		}
+		// Before the first write: a refused input then leaves nothing behind that
+		// ties the operator to this image.
+		if err := checkCandidateConfiguration(ctx, cfg, nil, nil); err != nil {
+			return fmt.Errorf("configuration refused; correct it and start again: %w", err)
+		}
 		if cfg.Store.Engine == config.EnginePostgres {
 			_, cleanup, err := prepareUnattendedScratch(ctx, cfg, directory, inspection.CatalogDigest)
 			if err != nil {
@@ -241,6 +246,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	if enrollment.Instance == "" {
 		if enrollment.Target != target.Identity {
+			// Only for this enrollment's own datastore; another one keeps the refusal below.
+			if stateErr == nil && upgradegate.NeverStarted(state) && state.Pending.Phase == upgrade.RestoreRequired && state.Pending.Target == enrollment.Target {
+				return upgradegate.ErrNeverStarted
+			}
 			return errors.New("unfinished fresh enrollment requires its original exact image")
 		}
 		if stateErr == nil && (state.Generation != 1 || state.Pending.RouteSource.Genesis != releaseidentity.FreshGenesisV1 || state.Pending.Target != target.Identity || state.Pending.Invalidated) {
@@ -410,6 +419,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			if err := prepareUnattendedEvidence(ctx, cfg, options, directory, route, vault, journal, scratch); err != nil {
 				return abort(err)
 			}
+			// Output saved for an earlier operation must not be named for this one.
+			if err := os.Remove(filepath.Join(directory, migrationErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return abort(err)
+			}
 			journal.Phase, journal.Aborted = "write-intent", ""
 			if err := writeAutomaticJournal(journalPath, journal); err != nil {
 				return err
@@ -550,7 +563,11 @@ func prepareUnattendedMaintenance(ctx context.Context, cfg *config.Config, root 
 		preparedConfig, err = resolveCandidateConfiguration(ctx, cfg, projection, values)
 		return err
 	}
-	if _, err := upgradegate.Run(ctx, request); err != nil {
+	if _, err := upgradegate.Run(ctx, request); errors.Is(err, upgradegate.ErrNoSavedConfiguration) {
+		// Without the listener the restart can still resume or name the way back.
+		Logger(cfg.Dev).Info("unattended upgrade: no saved configuration; continuing without the maintenance page")
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if preparedConfig == nil {

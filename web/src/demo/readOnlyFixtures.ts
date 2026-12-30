@@ -156,7 +156,7 @@ export function createReadOnlyFixtures(role: DemoRole, sessionTime: string) {
   responses.set('/api/v1/instance/pairing-invites', { ...list([]), origin: 'https://demo.hikyo.example.test' });
   responses.set('/api/v1/instance/remotes', list([{
     id: id('rem', 1), name: 'European production (sample)', url: 'https://eu.hikyo.example.test', spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-    created_at: sessionTime, created_by: principalIds.admin, state: 'ok', last_attempt_at: sessionTime, observed_at: sessionTime,
+    created_at: sessionTime, created_by: principalIds.admin, connection_kind: 'pairing-v2', state: 'ok', last_attempt_at: sessionTime, observed_at: sessionTime,
     stale: false, identity: 'sample-europe-instance', version: 'browser-demo', org_count: 1, project_count: 2,
     orgs: [{ name: 'Acme Europe', projects: ['Payments', 'Subscriptions'] }],
   }]));

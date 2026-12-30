@@ -5,9 +5,11 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ValueList } from '@hikyo/client';
-import { useClearMatrixValue, useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
+import { useClearMatrixValue, useCopyMatrixConfig, useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
-import { pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { foldersKey, matrixGroupsKey, matrixKeysKey, pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { useFolders, useKeyGroups } from './catalogue.ts';
+import { useDeclaredKeys } from './personal.ts';
 import { ApiError } from './client.ts';
 
 const ref = { org: 'org_a', project: 'project_a' };
@@ -75,6 +77,37 @@ describe('matrix first-value draft routing', () => {
     // Mutation results and typed value arguments never enter the query cache.
     expect(view.client.getQueryCache().getAll()).toEqual([]);
     expect(view.client.getMutationCache().getAll()).toEqual([]);
+    await view.unmount();
+  });
+});
+
+describe('a matrix copy that fails part-way', () => {
+  it('re-reads every requested destination and keeps what was committed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: {
+        code: 'conflict',
+        message: 'refused',
+        partial_copy: { copied: [{ key: 'LOG_LEVEL', destination_environment_id: devId }] },
+      },
+    }), { status: 409, headers: { 'Content-Type': 'application/json' } })));
+    const failures: Error[] = [];
+    function Copy() {
+      const copy = useCopyMatrixConfig(ref);
+      return <button onClick={() => copy.mutate(
+        { sourceEnvironment: 'env_source', key: 'LOG_LEVEL', destinationEnvironments: [devId, prodId], confirmProtected: false },
+        { onError: (error) => failures.push(error) },
+      )}>Copy</button>;
+    }
+    const view = await renderForm(<Copy />);
+    // The second destination was not committed; it is re-read all the same.
+    const keys = [devId, prodId].map((environment) => valuesKey({ ...ref, environment }));
+    for (const key of keys) view.client.setQueryData(key, {});
+    await act(async () => view.container.querySelector('button')?.click());
+    await settleTask();
+    expect(keys.map((key) => view.client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
+    const [failure] = failures;
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure instanceof ApiError ? failure.partialCopy?.copied : undefined).toHaveLength(1);
     await view.unmount();
   });
 });
@@ -239,6 +272,44 @@ describe('useMatrixProject query ownership', () => {
   });
 });
 
+describe('refused key and key-group reads', () => {
+  it('drop the lists every reader of those caches holds', async () => {
+    let status = 200;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const path = new URL(url, 'http://localhost').pathname;
+      return Promise.resolve(new Response(JSON.stringify(status === 200 ? matrixResponse(path) : { error: 'refused' }), {
+        status, headers: { 'Content-Type': 'application/json' },
+      }));
+    }));
+    function Readers() {
+      useMatrixProject(ref);
+      useKeyGroups(ref);
+      useDeclaredKeys({ ...ref, environment: devId });
+      useFolders(ref);
+      return null;
+    }
+    const view = await renderForm(<Readers />);
+    try {
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toMatchObject({ items: expect.any(Array) });
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toMatchObject({ items: expect.any(Array) });
+      status = 403;
+      await act(async () => {
+        await view.client.refetchQueries({ queryKey: matrixKeysKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: matrixGroupsKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: foldersKey(ref), exact: true });
+      });
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toBeNull();
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toBeNull();
+      expect(view.client.getQueryData(foldersKey(ref))).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
 describe('useDeleteKey invalidation', () => {
   it('refreshes the list without re-fetching the deleted single key', async () => {
     // matrixKeyKey is matrixKeysKey plus a suffix, so a non-exact list
@@ -366,6 +437,9 @@ function matrixResponse(path: string): unknown {
   }
   if (path === `${projectPath}/keys`) {
     return { items: [], count: 0, schema_revision: 1 };
+  }
+  if (path === `${projectPath}/folders`) {
+    return { items: [], count: 0 };
   }
   if (path === `${projectPath}/key-groups`) {
     return { items: [], count: 0 };

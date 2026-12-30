@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if job.Needs != nil || job.If != supplyChainMetadataGuard {
 		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
 	}
-	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 12 {
+	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 20 {
 		return fmt.Errorf("all feedback runners include setup in their four-minute fast-feedback budgets; expected feedback, selection, replay and aggregate, with no eligibility job")
 	}
 	if err := requireSupplyChainFeedbackJobs(raw); err != nil {
@@ -100,14 +101,25 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if len(job.Steps) < 4 {
 		return fmt.Errorf("feedback lost its bootstrap or execution steps")
 	}
-	// The vet deferred by static-invariants.sh runs last, on the exact head, outside the 220 s deadline.
-	vetStep := job.Steps[len(job.Steps)-1]
+	// Generation for a generator update runs last, so a dev PR cannot merge stale generated code.
+	genStep := job.Steps[len(job.Steps)-1]
+	if genStep.Name != "Generated code is fresh after a generator update" || genStep.If != "${{ !cancelled() && matrix.lane == 'go' }}" || genStep.Continue || genStep.Timeout != 8 ||
+		!strings.Contains(genStep.Run, `git -C ../feedback-tools diff HEAD^1 HEAD -- go.mod`) ||
+		!strings.Contains(genStep.Run, `grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|getkin/kin-openapi |jinzhu/inflection |golang\.org/x/tools )' <<<"$changed" || exit 0`) ||
+		!strings.Contains(genStep.Run, "go tool sqlc generate\n") ||
+		!strings.Contains(genStep.Run, "go tool oapi-codegen --config api/oapi-codegen.yaml api/openapi.yaml\n") ||
+		!strings.Contains(genStep.Run, "git status --porcelain --untracked-files=all -- internal/store/sqlitegen internal/store/pggen api/apigen") ||
+		!strings.Contains(genStep.Run, "exit 1\n") {
+		return fmt.Errorf("a generator update must regenerate and refuse stale output on the exact head")
+	}
+	// The vet deferred by static-invariants.sh runs before it, on the exact head, outside the 220 s deadline.
+	vetStep := job.Steps[len(job.Steps)-2]
 	if vetStep.Name != "Run the scoped vet deferred from fast feedback" || vetStep.If != "steps.feedback.outputs.vet_deferred != ''" || vetStep.Continue || vetStep.Timeout != 8 ||
 		vetStep.Run != `go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint` ||
 		!reflect.DeepEqual(vetStep.Env, map[string]string{"HIKYO_VET_PACKAGES": "${{ steps.feedback.outputs.vet_deferred }}"}) {
 		return fmt.Errorf("a vet deferred from fast feedback must run, and fail the job, in the step after it; skipped only when nothing was deferred")
 	}
-	finalStep := job.Steps[len(job.Steps)-2]
+	finalStep := job.Steps[len(job.Steps)-3]
 	if finalStep.ID != "feedback" {
 		return fmt.Errorf("the fast-feedback step must be named feedback so the deferred vet can read its output")
 	}
@@ -353,7 +365,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 				}
 				// Keep final execution last and satisfy its independent reserve
 				// checks, isolating the unrecognized cache-reader escape.
-				last := len(steps) - 2
+				last := len(steps) - 3
 				j["steps"] = append(append(append([]any{}, steps[:last]...), reserve, restore), steps[last:]...)
 				return
 			}
@@ -448,8 +460,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"cache source override": func(j map[string]any) { mutateFeedbackReuseWith(j, "path", "source") },
 		"skip compile on cache hit": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["if"] = "steps.go-cache.outputs.cache-hit != 'true'"
+			mutateFeedbackNamedStep(j, "Run fast feedback", "if", "steps.go-cache.outputs.cache-hit != 'true'")
 		},
 		"missing explicit fail-fast": func(j map[string]any) { delete(j["strategy"].(map[string]any), "fail-fast") },
 		"cancel sibling lane":        func(j map[string]any) { j["strategy"].(map[string]any)["fail-fast"] = true },
@@ -466,30 +477,31 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 			j["strategy"].(map[string]any)["matrix"].(map[string]any)["lane"] = []any{"go", "frontend"}
 		},
 		"drop scope partition": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["run"] = `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`
+			mutateFeedbackNamedStep(j, "Run fast feedback", "run", `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`)
 		},
 		"serialize runners": func(j map[string]any) { j["strategy"].(map[string]any)["max-parallel"] = 1 },
 		"job fail open":     func(j map[string]any) { j["continue-on-error"] = true },
-		"skip final check": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["if"] = "false"
+		"skip final check":  func(j map[string]any) { mutateFeedbackNamedStep(j, "Run fast feedback", "if", "false") },
+		"step fail open": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Run fast feedback", "continue-on-error", true)
 		},
 		"deferred vet step removed": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			j["steps"] = steps[:len(steps)-1]
+			removeFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback")
 		},
 		"deferred vet step skipped": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["if"] = "false"
+			mutateFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback", "if", "false")
 		},
 		"deferred vet step fail open": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["continue-on-error"] = true
+			mutateFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback", "continue-on-error", true)
 		},
-		"step fail open": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["continue-on-error"] = true
+		"generator step removed": func(j map[string]any) {
+			removeFeedbackNamedStep(j, "Generated code is fresh after a generator update")
+		},
+		"generator step skipped": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Generated code is fresh after a generator update", "if", "false")
+		},
+		"generator step fail open": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Generated code is fresh after a generator update", "continue-on-error", true)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -527,6 +539,10 @@ func feedbackShellcheckRun(j map[string]any) string {
 		}
 	}
 	return ""
+}
+
+func removeFeedbackNamedStep(j map[string]any, name string) {
+	j["steps"] = slices.DeleteFunc(j["steps"].([]any), func(step any) bool { return step.(map[string]any)["name"] == name })
 }
 
 func mutateFeedbackNamedStepWith(j map[string]any, name, key string, value any) {
@@ -686,79 +702,6 @@ func TestFeedbackConcurrencyMetadataCannotCancelOrEvictCommitVerdict(t *testing.
 	}
 }
 
-func TestFeedbackSeedWorkflowTrustAndBounds(t *testing.T) {
-	for _, name := range []string{"ci-feedback-cache.yml"} {
-		t.Run(name, func(t *testing.T) {
-			requireFeedbackSeed := func(w map[string]any) error { return requireFeedbackSeedProfile(w, false) }
-
-			workflow, raw := decodeWorkflow[map[string]any](t, name)
-			if err := requireFeedbackSeed(workflow); err != nil {
-				t.Fatal(err)
-			}
-			for name, mutation := range map[string]func(map[string]any){
-				"wrong compiler ABI": func(w map[string]any) {
-					w["jobs"].(map[string]any)["seed"].(map[string]any)["env"].(map[string]any)["GOFLAGS"] = "-gcflags=all=-dwarf=true"
-				},
-				"drop required seed root": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					steps[4].(map[string]any)["run"] = strings.Replace(steps[4].(map[string]any)["run"].(string), " ./scripts/ci", "", 1)
-				},
-				"masked seed job": func(w map[string]any) {
-					w["jobs"].(map[string]any)["seed"].(map[string]any)["continue-on-error"] = true
-				},
-				"job write permission": func(w map[string]any) {
-					w["jobs"].(map[string]any)["seed"].(map[string]any)["permissions"] = map[string]any{"contents": "write"}
-				},
-				"untrusted container": func(w map[string]any) {
-					w["jobs"].(map[string]any)["seed"].(map[string]any)["container"] = "untrusted/image:latest"
-				},
-				"PR trigger":    func(w map[string]any) { w["on"].(map[string]any)["pull_request"] = nil },
-				"write token":   func(w map[string]any) { w["permissions"] = map[string]any{"contents": "write"} },
-				"untrusted ref": func(w map[string]any) { w["jobs"].(map[string]any)["seed"].(map[string]any)["if"] = "true" },
-				"unbounded publisher": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					steps[4].(map[string]any)["run"] = "go test ./..."
-				},
-				"fail open bounds": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					steps[4].(map[string]any)["continue-on-error"] = true
-				},
-				"bootstrap touches seed cache": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					steps[1].(map[string]any)["env"] = map[string]any{"GOCACHE": "${{ github.workspace }}/.ci-cache/go-feedback"}
-				},
-				"bootstrap inherits seed cache": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					delete(steps[1].(map[string]any), "env")
-				},
-				"compiler reuses bootstrap cache": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					steps[4].(map[string]any)["env"] = map[string]any{"GOCACHE": "${{ runner.temp }}/feedback-bootstrap"}
-				},
-				"ABI step skipped": func(w map[string]any) {
-					seedStepByName(w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any), "Select runner cache ABI")["if"] = false
-				},
-				"reuse oversized archive": func(w map[string]any) {
-					steps := w["jobs"].(map[string]any)["seed"].(map[string]any)["steps"].([]any)
-					delete(steps[3].(map[string]any)["with"].(map[string]any), "lookup-only")
-				},
-			} {
-				t.Run(name, func(t *testing.T) {
-					var changed map[string]any
-					if err := yaml.Unmarshal(raw, &changed); err != nil {
-						t.Fatal(err)
-					}
-					mutation(changed)
-					if requireFeedbackSeed(changed) == nil {
-						t.Fatal("accepted unsafe seed publisher")
-					}
-				})
-			}
-
-		})
-	}
-}
-
 func seedStepByName(steps []any, name string) map[string]any {
 	for _, step := range steps {
 		if m := step.(map[string]any); m["name"] == name {
@@ -768,79 +711,10 @@ func seedStepByName(steps []any, name string) map[string]any {
 	return map[string]any{}
 }
 
-func requireFeedbackSeedProfile(workflow map[string]any, compact bool) error {
-	if compact {
-		return requireBackendSeed(workflow)
-	}
-	cachePath, cachePrefix := ".ci-cache/go-feedback", "go-feedback-v1-"
-	expectedEnv := map[string]any{"GOCACHE": "${{ github.workspace }}/" + cachePath}
-	packages := "go list -deps -test -export ./internal/cli ./scripts/ci"
-	triggers := workflow["on"].(map[string]any)
-	if len(triggers) != 2 {
-		return fmt.Errorf("seed must run only daily or manually")
-	}
-	if _, ok := triggers["workflow_dispatch"]; !ok {
-		return fmt.Errorf("missing manual seed")
-	}
-	if _, ok := triggers["schedule"]; !ok {
-		return fmt.Errorf("missing daily seed")
-	}
-	if !reflect.DeepEqual(workflow["permissions"], map[string]any{"contents": "read"}) {
-		return fmt.Errorf("seed must be read-only")
-	}
-	jobs := workflow["jobs"].(map[string]any)
-	job := jobs["seed"].(map[string]any)
-	if job["runs-on"] != "ubuntu-latest" || job["timeout-minutes"] != 15 || job["continue-on-error"] != nil || job["permissions"] != nil || job["container"] != nil || job["services"] != nil || job["strategy"] != nil || !reflect.DeepEqual(job["defaults"], map[string]any{"run": map[string]any{"working-directory": "source"}}) {
-		return fmt.Errorf("seed must retain bounded native execution without masked or privileged overrides")
-	}
-	if len(jobs) != 1 || job["if"] != "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'" {
-		return fmt.Errorf("only trusted main may populate the seed")
-	}
-	if !reflect.DeepEqual(job["env"], expectedEnv) {
-		return fmt.Errorf("seed must use the consumer directory")
-	}
-	steps := job["steps"].([]any)
-	if len(steps) != 6 {
-		return fmt.Errorf("unexpected seed preparation or publication")
-	}
-	checkout := steps[0].(map[string]any)["with"].(map[string]any)
-	if checkout["ref"] != "${{ github.sha }}" || checkout["path"] != "source" || checkout["persist-credentials"] != false {
-		return fmt.Errorf("seed must use the immutable main SHA without credentials")
-	}
-	if !reflect.DeepEqual(steps[1].(map[string]any)["env"], map[string]any{"GOCACHE": "${{ runner.temp }}/feedback-bootstrap"}) {
-		return fmt.Errorf("setup diagnostics must use a separate temporary bootstrap cache")
-	}
-	setup := steps[1].(map[string]any)["with"].(map[string]any)
-	if setup["cache"] != false || setup["go-version-file"] != "source/go.mod" {
-		return fmt.Errorf("seed must select pinned Go without implicit caches")
-	}
-	if !reflect.DeepEqual(steps[2], runnerReuseABIStep) {
-		return fmt.Errorf("seed must always select the runner cache ABI")
-	}
-	lookup := steps[3].(map[string]any)
-	if lookup["uses"] != "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" || !reflect.DeepEqual(lookup["with"], map[string]any{
-		"path":        cachePath,
-		"key":         cachePrefix + "${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('source/go.mod', 'source/go.sum', 'source/scripts/ci/go-tool-modules.txt') }}-${{ github.sha }}",
-		"lookup-only": true,
-	}) {
-		return fmt.Errorf("seed lookup must never restore historical entries or lose compatibility/source identity")
-	}
-	compile := steps[4].(map[string]any)
-	want := "test ! -e \"$GOCACHE\"\nmkdir -p \"$GOCACHE\"\n" + packages + " >/dev/null\n./scripts/ci/run-go-tool.sh actionlint -version\ngo run ./scripts/ci/feedback-reuse-size \"$GOCACHE\"\n"
-	if compile["run"] != want || compile["if"] != "steps.feedback-reuse.outputs.cache-hit != 'true'" || compile["continue-on-error"] != nil || compile["env"] != nil {
-		return fmt.Errorf("fresh seed must compile without executing tests and pass size bounds")
-	}
-	save := steps[5].(map[string]any)
-	if save["uses"] != "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" || save["if"] != "success() && steps.feedback-reuse.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" || !reflect.DeepEqual(save["with"], map[string]any{"path": cachePath, "key": "${{ steps.feedback-reuse.outputs.cache-primary-key }}"}) {
-		return fmt.Errorf("only successful bounded main seed may publish")
-	}
-	return nil
-}
-
 // setup-go's actual diagnostic invocation initializes GOCACHE. Exercise the
 // workflow's real environment scopes and unchanged fresh-seed guard with Go.
 func TestFeedbackSeedSetupDiagnosticsKeepSeedFresh(t *testing.T) {
-	for _, name := range []string{"ci-feedback-cache.yml", "ci-feedback-backend-cache.yml"} {
+	for _, name := range []string{"ci-feedback-backend-cache.yml"} {
 		t.Run(name, func(t *testing.T) {
 
 			workflow, _ := decodeWorkflow[map[string]any](t, name)

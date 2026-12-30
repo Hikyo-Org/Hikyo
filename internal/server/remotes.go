@@ -307,6 +307,13 @@ func (a *API) enterWorkspaceAdmission(ctx context.Context) (func(), error) {
 	return a.Admission.Enter(ctx, audit.FromContext(ctx).SourceIP)
 }
 
+func (a *API) enterPollAdmission(ctx context.Context) (func(), error) {
+	if a.Admission == nil {
+		return func() {}, nil
+	}
+	return a.Admission.EnterPoll(ctx, audit.FromContext(ctx).SourceIP)
+}
+
 // ---------------------------------------------------------------------------
 // The active-session surface (criterion 5).
 // ---------------------------------------------------------------------------
@@ -446,9 +453,10 @@ func wireRemote(v service.RemoteView) apigen.Remote {
 	out := apigen.Remote{
 		Id: v.ID, Name: v.Name, Url: v.URL, SpkiPin: v.SPKIPin,
 		CreatedAt: v.CreatedAt, CreatedBy: string(v.CreatedBy),
-		State:         apigen.RemoteState(v.State),
-		LastAttemptAt: v.LastAttemptAt,
-		Stale:         v.Stale,
+		ConnectionKind: v.Kind,
+		State:          apigen.RemoteState(v.State),
+		LastAttemptAt:  v.LastAttemptAt,
+		Stale:          v.Stale,
 	}
 	if !v.ObservedAt.IsZero() {
 		t := v.ObservedAt

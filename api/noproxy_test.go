@@ -260,11 +260,12 @@ var pinnedContractSurface = map[string]bool{
 	"GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/parameters":  true,
 	"POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/parameters": true,
 	// Owner-local immutable binding only. Test sends through the configured SMTP relay; no remote API proxy.
-	"GET /api/v1/instance/config":            true,
-	"GET /api/v1/instance/config/adoption":   true,
-	"POST /api/v1/instance/config/adoption":  true,
-	"POST /api/v1/instance/config/apply":     true,
-	"POST /api/v1/instance/config/mail/test": true,
+	"GET /api/v1/instance/config":               true,
+	"GET /api/v1/instance/config/adoption":      true,
+	"POST /api/v1/instance/config/adoption":     true,
+	"POST /api/v1/instance/config/apply":        true,
+	"POST /api/v1/instance/config/apply/cancel": true,
+	"POST /api/v1/instance/config/mail/test":    true,
 	// Deployment adapters (#65): these rows, plans, jobs and conflict
 	// artifacts are this instance's own durable state. Plan/test contact only
 	// the immutable origin stored on the addressed adapter; no request member
@@ -662,6 +663,7 @@ var pinnedContractSurface = map[string]bool{
 	// stream. Export discloses a local committed snapshot; none names or dials a
 	// remote origin. Token-key rotation changes only this instance's root key.
 	"POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/publish":                       true,
+	"POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard":               true,
 	"GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending":                        true,
 	"GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals":                        true,
 	"GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions":                      true,
@@ -1018,12 +1020,15 @@ func TestDirectoryListingFieldsArePinned(t *testing.T) {
 			// The local half: this instance's configuration row and the
 			// outcome of its own last fetch. Nothing here came from the remote
 			// except by this instance observing whether it answered.
-			"id":                "string",
-			"name":              "string",
-			"url":               "string",
-			"spki_pin":          "string",
-			"created_at":        "time.Time",
-			"created_by":        "string",
+			"id":         "string",
+			"name":       "string",
+			"url":        "string",
+			"spki_pin":   "string",
+			"created_at": "time.Time",
+			"created_by": "string",
+			// Read off the credential this instance stores; nothing the
+			// remote serves.
+			"connection_kind":   "string",
 			"state":             "apigen.RemoteState",
 			"last_attempt_at":   "time.Time",
 			"observed_at":       "*time.Time",

@@ -163,6 +163,16 @@ type AccessReader interface {
 	OperationalCounts(ctx context.Context, p authz.Proof, now time.Time) (open, active int64, err error)
 }
 
+// AccessRequestList is one bounded reading of an environment's request queue.
+type AccessRequestList struct {
+	Requests []AccessRequest
+	// HistoryTruncated says older finished requests were left out.
+	HistoryTruncated bool
+	// LiveTotal is how many live requests there are when not all are listed,
+	// else zero.
+	LiveTotal int
+}
+
 // AccessRepo is the proof-bound surface of the temporary-access engine. The
 // approver and bypasser rows reuse the #151 row shapes.
 type AccessRepo interface {
@@ -188,7 +198,9 @@ type AccessRepo interface {
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewAccessRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (AccessRequest, error)
-	ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error)
+	// ListRequests returns the bounded request queue; requester's own live
+	// requests are kept beyond the bound.
+	ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error)
 	// ActiveRequestsInOrg returns requester's open and granted requests in the
 	// proof's org.
 	ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error)

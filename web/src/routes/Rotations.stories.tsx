@@ -393,6 +393,36 @@ export const ResumeAsksForCeremony: Story = {
   },
 };
 
+// The window the act relied on ran out under it: the refusal is read, the window
+// is read again and the publish ceremony is asked for once.
+let windowReads = 0;
+export const ReconfirmsWhenTheWindowRanOut: Story = {
+  parameters: {
+    app: {
+      auth: true,
+      responses: [
+        ...populated,
+        {
+          url: WINDOW,
+          handler: () =>
+            Promise.resolve(
+              Response.json({ protected: false, effective_window_seconds: 300, live: windowReads++ === 0, single_decision: false, can_reveal: true, totp_offered: true }),
+            ),
+        },
+        { url: `${LIST}/${HALTED_ROTATION}/resume`, method: 'POST', status: 403, body: { error: { code: 'forbidden', message: 'Forbidden' } } },
+        { url: '/api/v1/auth/totp', body: { has_password: true, has_passkey: true, can_reauth_oidc: false, confirmed: true, pending: false } },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    windowReads = 0;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Resume ANALYTICS_PASSWORD' }));
+    const dialog = await canvas.findByRole('dialog', { name: 'Resume rotation · ANALYTICS_PASSWORD' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Resume' }));
+    await expect(await canvas.findByRole('dialog', { name: 'hand scheduled publishing to a rotation in · production' })).toBeVisible();
+  },
+};
+
 // The recorded authority no longer holds the access: refused by name.
 export const ResumeRefused: Story = {
   parameters: {
@@ -448,14 +478,14 @@ export const PauseDone: Story = {
 // A run in flight refuses the delete unless its runs are closed; the server says so.
 export const DeleteRefusedInFlight: Story = {
   parameters: {
-    app: { responses: [...populated, { url: `${LIST}/${ROTATION}`, method: 'DELETE', status: 409, body: refusal(409, 'the rotation has a run in flight; let it finish first') }] },
+    app: { responses: [...populated, { url: `${LIST}/${ROTATION}`, method: 'DELETE', status: 409, body: refusal(409, 'the rotation has a run in flight; let it finish or abandon it') }] },
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete DATABASE_PASSWORD' }));
     const dialog = await canvas.findByRole('dialog', { name: 'Delete rotation · DATABASE_PASSWORD' });
     await expect(dialog).toHaveTextContent('this revokes nothing');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    await expect(await within(dialog).findByRole('alert')).toHaveTextContent('the rotation has a run in flight; let it finish first');
+    await expect(await within(dialog).findByRole('alert')).toHaveTextContent('the rotation has a run in flight; let it finish or abandon it');
   },
 };
 

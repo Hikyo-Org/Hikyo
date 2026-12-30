@@ -26,6 +26,8 @@ const (
 	sharedRaceReuseRestoreKeys = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
 )
 
+const unsizedSaves = " unsized-saves=270000000"
+
 // runnerReuseABIStep is the whole step of a seed that names its runner image. A skipped or failed one leaves the ABI
 // empty, and the seed would save a key that no reader asks for.
 var runnerReuseABIStep = map[string]any{"name": "Select runner cache ABI", "id": "runner-cache-abi", "run": "./scripts/ci/export-runner-cache-abi.sh"}
@@ -120,23 +122,24 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		"module headroom is a second call": func(w map[string]any) {
 			h := headroomJob(w)
 			env := laneEnv(w, 2)
-			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-", "", 1)
 			h["steps"] = append(h["steps"].([]any), map[string]any{"name": "Make room in the Actions cache for the module cache", "env": map[string]any{
 				"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "HEADROOM_PREFIXES": "go-mod-v2-${{ runner.os }}-"}, "run": "./scripts/ci/cache-prune.sh"})
 		},
 		"module lane dropped from the headroom": func(w map[string]any) {
 			env := laneEnv(w, 2)
-			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-", "", 1)
 		},
 		"race lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-"
-		},
-		"feedback lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-mod-v2-${{ runner.os }}-"
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-mod-v2-${{ runner.os }}-" + unsizedSaves
 		},
 		"evicted race lane unreserved": func(w map[string]any) {
 			env := laneEnv(w, 2)
 			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), "-=800000000 ", "- ", 1)
+		},
+		"headroom reserves nothing for unsized saves": func(w map[string]any) {
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
 		},
 		"headroom without its lane": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_PREFIXES"] = ""
@@ -491,22 +494,21 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 		generation, _ := seedSteps[4].(map[string]any)
 		steps = append(steps, map[string]any{"name": generation["name"], "id": spec.generationID, "run": spec.generation})
 	}
-	// The daily go-feedback-v1 save lands between the headroom job and the seed's save (the model's
-	// 12:58), so its room is reserved with the seed's own.
 	// The lanes carry no runner image or ABI: the selector's lane key drops the image, so a prefix that named
 	// one would find no entry after an image bump and size the save as nothing. The skip key is the exact key.
 	lane := strings.Replace(strings.TrimSpace(spec.restoreKeys), "${{ steps.runner-cache-abi.outputs.value }}-", "", 1)
 	if spec.absentBytes != "" {
 		lane += "=" + spec.absentBytes
 	}
-	feedbackLane := "go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
-	prefixes, key := lane+" "+feedbackLane, spec.key
+	prefixes, key := lane, spec.key
 	if spec.moduleWriter {
 		// One call sums every save of the run (two calls would each judge their own against the room the other still
 		// needs), and it frees nothing only when the keys of both saves exist.
 		prefixes += " go-mod-v2-${{ runner.os }}-"
 		key += " go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}"
 	}
+	// A byte count under a name no key matches: the room for the saves no lane sizes (docs/development/ci.md).
+	prefixes += unsizedSaves
 	steps = append(steps, script(spec.headroomName, prefixes, key))
 	want := map[string]any{
 		"if":                "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main'",
