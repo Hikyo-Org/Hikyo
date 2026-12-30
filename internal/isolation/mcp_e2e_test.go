@@ -343,7 +343,7 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 		// Read on one environment reaches the two project metadata tools through
 		// navigation, so their audit rows are written for that caller too.
 		narrow := mintMCPAutomation(t, db, auth, projectScope, "mcp-narrow", false)
-		if _, err := (&service.Grants{DB: db, Auth: auth}).Create(ctx, service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")),
+		if _, err := grantSvcWithAuth(db).Create(ctx, windowedActor(t, db),
 			service.GrantSpec{Target: narrow.Principal, Capability: domain.CapRead, Scope: envScope}); err != nil {
 			t.Fatal(err)
 		}
