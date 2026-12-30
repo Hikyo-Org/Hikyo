@@ -13,8 +13,9 @@ var ErrConnectionRefused = errors.New("connection test refused")
 // refuses, for its type, scope or reach.
 var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
 
-// InputError is a provider client's refusal of its own input by shape, before
-// any request. Its text is fixed and never quotes the input, so it is safe to
+// InputError is a provider module's refusal of its own input by shape, before
+// any request: the credential, a transport option, the origin or the
+// destination. Its text is fixed and never quotes the input, so it is safe to
 // return to the caller.
 type InputError string
 
@@ -77,6 +78,9 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):
 		reason = "the provider refused the credential"
+	// Its credential has no shape to refuse, so this is about the origin.
+	case provider == EncryptedWebhookProvider && errors.As(cause, &input):
+		reason = "the origin is not an endpoint the instance administrator configured"
 	case errors.Is(cause, ErrCredentialUnsuitable), errors.As(cause, &input):
 		reason = "the credential's type, scope or reach is not accepted"
 	case errors.Is(cause, ErrVersionFloor):

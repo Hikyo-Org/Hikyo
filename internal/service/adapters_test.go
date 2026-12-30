@@ -2042,11 +2042,20 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 		}
 	}
 	const reason = adapter.InputError("fixture: credential is malformed")
+	const destinationReason = adapter.InputError("fixture: destination is malformed")
 	svc := &Adapters{DB: db, Keyring: adapterKeyring(t, db), ModuleFactory: providerBlindTestModuleFactory(func(_, credential string) (adapter.Module, func(), error) {
-		if credential == "bad" {
+		switch credential {
+		case "bad":
 			return nil, nil, reason
+		case "bad-aws": // The AWS client refuses with its own type, already marked invalid.
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, invalidDetail("fixture: descriptor names region %q", "nowhere"))
 		}
-		return fakeAdapterConfigureModule{gates: new(int)}, nil, nil
+		return connectionModule{Module: fakeAdapterConfigureModule{gates: new(int)}, test: func(ctx context.Context, req adapter.ConnectionRequest) error {
+			if req.Destination.Name == "refused" {
+				return destinationReason
+			}
+			return req.Gate(ctx)
+		}}, nil, nil
 	})}
 	target := AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "shape", KeyIDs: []string{"key_shape"}}
 	_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("bad"), Target: target})
@@ -2059,9 +2068,27 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 		t.Errorf("MoveOrigin() = %v, want invalid", err)
 	}
 
-	if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte("bad")); err != nil {
+	// The destination came with this request, also when the credential is stored.
+	refused := target
+	refused.DestinationName = "refused"
+	if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte("good")); err != nil {
 		t.Fatal(err)
 	}
+	for name, call := range map[string]func() error{
+		"Create": func() error {
+			_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("good"), Target: refused})
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", refused)
+			return err
+		},
+	} {
+		if err := call(); !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(destinationReason) {
+			t.Errorf("%s() with a malformed destination = %v, want invalid naming the reason", name, err)
+		}
+	}
+
 	for name, call := range map[string]func() error{
 		"TestTarget": func() error {
 			_, err := svc.TestTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
@@ -2076,8 +2103,14 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 			return err
 		},
 	} {
-		if err := call(); !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) {
-			t.Errorf("%s() = %v, want a refused connection test", name, err)
+		for _, credential := range []string{"bad", "bad-aws"} {
+			if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte(credential)); err != nil {
+				t.Fatal(err)
+			}
+			err := call()
+			if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: the credential's type, scope or reach is not accepted" {
+				t.Errorf("%s() with %s = %v, want a refused connection test", name, credential, err)
+			}
 		}
 	}
 

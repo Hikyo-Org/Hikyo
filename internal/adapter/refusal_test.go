@@ -52,6 +52,10 @@ func TestConnectionRefusalNamesInputRefusedByShape(t *testing.T) {
 	if diagnosis, ok := ConnectionDiagnosis(got); !ok || diagnosis != "fixture: malformed" {
 		t.Errorf("diagnosis = %q", diagnosis)
 	}
+	got = ConnectionRefusal(EncryptedWebhookProvider, InputError("fixture: origin"))
+	if got.Error() != "connection test refused: the origin is not an endpoint the instance administrator configured" {
+		t.Errorf("webhook refusal = %v", got)
+	}
 }
 
 // A refused private address, a host that does not answer and every other

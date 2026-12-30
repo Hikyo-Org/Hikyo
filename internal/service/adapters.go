@@ -520,7 +520,7 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	destination := adapterDestination(request.Target)
 	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: request.config(), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, request.Target.EnvironmentID), AllowEnvironmentCreate: request.Target.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
-		return AdapterView{}, err
+		return AdapterView{}, invalidInput(err)
 	}
 	var out AdapterView
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -725,7 +725,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	destination := adapterDestination(input)
 	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, input.EnvironmentID), AllowEnvironmentCreate: input.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
-		return store.AdapterTarget{}, err
+		return store.AdapterTarget{}, invalidInput(err)
 	}
 	var out store.AdapterTarget
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -1065,7 +1065,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)},
 		Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, current.EnvironmentID),
 	})
-	return err
+	return invalidInput(err)
 }
 
 // applyTargetMove begins the scrub-before-switch transition for a destination or
@@ -1835,11 +1835,18 @@ func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config,
 		return nil, errors.New("service: adapter module factory is not configured")
 	}
 	lease, err := s.ModuleFactory(provider, config, credential)
+	return lease, invalidInput(err)
+}
+
+// invalidInput makes input the provider module refuses by shape a malformed
+// request. Only for input this request carried. A connection test that reached
+// for the provider is already named and stays as it is.
+func invalidInput(err error) error {
 	var input adapter.InputError
-	if errors.As(err, &input) {
-		return nil, errors.Join(domain.ErrInvalid, err)
+	if errors.As(err, &input) && !errors.Is(err, adapter.ErrConnectionRefused) {
+		return errors.Join(domain.ErrInvalid, err)
 	}
-	return lease, err
+	return err
 }
 
 // buildStoredModule builds the module for a stored credential. Replacing one
@@ -1847,9 +1854,13 @@ func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config,
 // refused the way a connection test is.
 func (s *Adapters) buildStoredModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
 	lease, err := s.buildModule(provider, config, credential)
-	var input adapter.InputError
-	if errors.As(err, &input) {
-		return nil, adapter.ConnectionRefusal(provider, input)
+	// AWS refuses with its own type, whose text can name the caller's region.
+	var refused interface {
+		error
+		SafeDetail() string
+	}
+	if errors.Is(err, domain.ErrInvalid) && errors.As(err, &refused) {
+		return nil, adapter.ConnectionRefusal(provider, adapter.InputError(refused.SafeDetail()))
 	}
 	return lease, err
 }
