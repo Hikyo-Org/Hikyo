@@ -981,7 +981,7 @@ type RotationListByAuthorityInInstanceRow struct {
 }
 
 // The same page across every org, for an account whose footprint spans several.
-// hikyo:reason Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation, whose proof carries an empty chain; the page is bounded and no rotation secret, key or provider detail is selected.
+// hikyo:reason Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation or the host break-glass command, whose proofs carry an empty chain; the page is bounded and no rotation secret, key or provider detail is selected.
 // hikyo:instance-scoped
 func (q *Queries) RotationListByAuthorityInInstance(ctx context.Context, arg RotationListByAuthorityInInstanceParams) ([]RotationListByAuthorityInInstanceRow, error) {
 	rows, err := q.db.QueryContext(ctx, rotationListByAuthorityInInstance, arg.AuthorityPrincipalID, arg.AfterID, arg.RowLimit)

@@ -56,10 +56,21 @@ long list. Page through `GET /api/v1/incidents` with its `after` parameter (and
 ## From the server host
 
 `hikyo admin machine-access --principal PRINCIPAL` lists the service accounts an
-account created, their live credentials, its developer delegations and the
-scheduled rotations under its authority. `--halt-rotations --confirm` also halts
-those rotations. It contains nothing and revokes nothing, and records
-`incident.host_machine_access` and `incident.host_rotations_halted`. Use it for the accounts no incident can open.
+account created, their live credentials, its live developer delegations and the
+scheduled rotations under its authority. It does not list deployment adapters that
+run under the account. The listing goes to standard error (`2> machine-access.txt`
+saves it) and is recorded as `incident.host_machine_access`.
+
+`--halt-rotations --confirm` also halts those rotations and records each batch of
+halts as `incident.host_rotations_halted`. **A halted rotation no longer extends the
+credential it delivered.** The listing shows when that credential expires. Before
+then, have a trusted person replace it, by hand or by deleting the rotation and
+creating a new one, or the services that use it lose access. Resuming the rotation
+keeps it under the same account.
+
+The command contains nothing and revokes nothing. Use it for the accounts no incident
+can open: an account with an instance-scope grant, and one whose only organisation is
+the instance's own.
 
 ## Open an incident
 

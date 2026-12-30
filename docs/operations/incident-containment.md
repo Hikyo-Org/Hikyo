@@ -102,7 +102,7 @@ Hikyo-level steps below run behind this isolation. They are not a substitute for
 
 ## 3. Enumerate affected authority
 
-There is no single listing today. Run each, in every organization, and record the
+There is no single listing of everything. Run each, in every organization, and record the
 result in the journal. Expand the set to principals, service accounts and grants the
 attacker created or changed.
 
@@ -134,8 +134,9 @@ finished rows beyond the 200 most recent out, and then say so on stderr. Read th
 from the audit trail, which goes back as far as audit retention.
 
 Known enumeration gaps (the ADR addresses them): developer delegations of other users
-are listed only per project through the project view or API; leases are listed only
-per environment; there is no record of what an operator already handled. Treat every
+are listed only per project through the project view or API, or for one account with
+`hikyo admin machine-access` on the server host; leases are listed only per
+environment; there is no record of what an operator already handled. Treat every
 object you could not list as unresolved.
 
 ## 4. Revoke Hikyo authentication
@@ -147,6 +148,11 @@ Do these in order inside each affected principal's scope, with the isolation in 
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
 a session created by a still-valid old password or factor cannot read or regrant.
+
+For an account no incident can open, first run `hikyo admin machine-access --principal
+PRINCIPAL` on the server host. It lists the service accounts, developer delegations and
+scheduled rotations to handle in 4.2 to 4.4, and can halt the rotations
+([the incident ledger commands](#the-incident-ledger-commands)).
 
 1. Remove every effective grant and rule of the principal, one exact row at a time,
    re-listing after each. Include instance scope, every org, project and environment
@@ -383,11 +389,22 @@ not exist: run `hikyo account factor step-up` and retry.
 
 - From the server host, `hikyo admin machine-access --principal <id>` lists what an
   account left behind that acts without it: the service accounts it created with
-  their live credentials, its developer delegations and the scheduled rotations
-  under its authority. `--halt-rotations --confirm` also halts those rotations. It
-  changes nothing else: it does not contain the account, and revokes no credential
-  or session. Use it for the accounts no incident can open (section 4.1). Run it
-  with the server's own configuration and root key.
+  their live credentials, its live developer delegations and the scheduled rotations
+  under its authority. It does not list deployment adapters that run under the
+  account; list those with `hikyo adapter list`. The listing goes to standard error:
+  add `2> machine-access.txt` to keep it for the journal.
+  `--halt-rotations --confirm` also halts those rotations. **A halted rotation no
+  longer extends the credential it delivered**, and the listing shows when that
+  credential expires. Before then, have a trusted person replace it, by hand or by
+  deleting the rotation and creating a new one, or the services that use it lose
+  access. Resuming keeps the rotation under the same account. The command changes nothing else: it
+  does not contain the account, and revokes no credential or session. If it fails
+  halfway, the message says how many rotations it halted; run it again. The listing
+  runs in one transaction of at most 15 seconds, so an account with thousands of
+  objects may fail to list. Its rotations are halted all the same. Use it for the
+  accounts no incident can open (section 4.1): an account with an instance-scope
+  grant, and one whose only organisation is the instance's own. Run it with the
+  server's own configuration and root key.
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.

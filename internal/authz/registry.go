@@ -1052,7 +1052,8 @@ const (
 	StoreRotationsPurgeEnvironment StoreOp = "rotations.PurgeEnvironment"
 	StoreRotationsPauseForProvider StoreOp = "rotations.PauseForProvider"
 	// The incident ledger lists a principal's live rotations by their recorded
-	// authority (#1471) and halts one under the incident's own authority.
+	// authority (#1471) and halts one under the incident's own authority. The
+	// host's break-glass command does both under its own (#2313).
 	StoreRotationsListByAuthorityInOrg      StoreOp = "rotations.ListByAuthorityInOrg"
 	StoreRotationsListByAuthorityInInstance StoreOp = "rotations.ListByAuthorityInInstance"
 	StoreRotationsHaltForIncident           StoreOp = "rotations.HaltForIncident"
@@ -6139,8 +6140,8 @@ const (
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
 // keyring checks") plus the one config_rollout.authority_compat audit
 // insert; migration's DDL runs below the store-method surface,
-// and recovery reconciliation and break-glass arrive with #54/#55 — for
-// those three an empty set is the fail-closed default.
+// and recovery reconciliation arrives with #54: for those two an empty set
+// is the fail-closed default.
 var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteSelfConfigSeed:     {StoreSelfConfigSeedInputs: true, StoreSelfConfigHostSeedInputs: true, StoreSelfConfigPutSeedInput: true},
 	SiteSelfConfigRecovery: {StoreSelfConfigBinding: true, StoreSelfConfigJobs: true, StoreSelfConfigNodes: true, StoreSelfConfigRetained: true, StoreSelfConfigRecoverTarget: true, StoreSnapshotsAtRevision: true, StoreSnapshotsEntries: true, StoreSnapshotsParameterContract: true, StoreCatalogueList: true, StoreCatalogueRevisionGet: true, StoreAuditTenantInsert: true},

@@ -60,3 +60,11 @@ func TestBootProofEmitsOnlyTheCompatRolloutEvent(t *testing.T) {
 		t.Fatal("boot proof emitted an event outside its one-event set")
 	}
 }
+
+// The tenant-isolation amendment of 2026-12-30 gives the host's break-glass
+// command one tenant event.
+func TestBreakGlassProofEmitsOnlyRotationConfigured(t *testing.T) {
+	if got := systemSiteEvents[SiteBreakGlass]; len(got) != 1 || got[0] != audit.EventRotationConfigured {
+		t.Fatalf("break-glass audit events = %v, want exactly [%s]", got, audit.EventRotationConfigured)
+	}
+}

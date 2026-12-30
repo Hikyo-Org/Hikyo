@@ -21,6 +21,12 @@ const hostMachineAccessRows = 1_000
 // hostHaltPage is how many rotations one halt transaction covers.
 const hostHaltPage = 100
 
+// ErrHostPrincipalUnknown refuses a mistyped principal id; a rerun cannot help.
+var ErrHostPrincipalUnknown = fmt.Errorf("%w: no principal has this id", domain.ErrNotFound)
+
+// errHostRowsFull stops a walk at hostMachineAccessRows.
+var errHostRowsFull = errors.New("service: host listing is full")
+
 // MachineAccess is what one account left behind that acts without it: ids, names
 // and states only, never a value, a token or a part of one.
 type MachineAccess struct {
@@ -62,9 +68,13 @@ type HostDeveloperCredential struct {
 type HostRotation struct {
 	ID, State string
 	Scope     domain.Scope
-	// RestoreHeld rotations cannot be halted while the restore holds them, and
-	// can run again once it is released.
+	// RestoreHeld rotations cannot be halted while the restore holds them. An
+	// active one can run again once the hold is released.
 	RestoreHeld bool
+	// CredentialExpiresAt is when the last delivered credential expires, empty
+	// when none was delivered. CredentialExtendUnsettled makes it a lower bound.
+	CredentialExpiresAt       string
+	CredentialExtendUnsettled bool
 }
 
 // BreakGlassMachineAccess lists one account's machine access under local host
@@ -86,17 +96,19 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 	halted, held := 0, 0
 	if halt {
 		if halted, held, err = s.haltRotationsOf(ctx, principal, run); err != nil {
-			return MachineAccess{Halted: halted, Held: held}, fmt.Errorf("halting stopped; run it again: %w", err)
+			if !errors.Is(err, ErrHostPrincipalUnknown) {
+				err = fmt.Errorf("halting stopped; run it again: %w", err)
+			}
+			return MachineAccess{Halted: halted, Held: held}, err
 		}
 	}
 	var out MachineAccess
-	now := s.now()
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		out = MachineAccess{Halted: halted, Held: held}
-		// Refuses a mistyped id.
-		if err := az.LockTargetPrincipal(ctx, principal); err != nil {
+		if err := lockHostPrincipal(ctx, az, principal); err != nil {
 			return err
 		}
+		now := s.now()
 		if err := hostServiceAccounts(ctx, az, principal, now, &out); err != nil {
 			return err
 		}
@@ -129,6 +141,15 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 		return MachineAccess{Halted: halted, Held: held}, fmt.Errorf("listing failed: %w", err)
 	}
 	return out, nil
+}
+
+// lockHostPrincipal takes the target's row lock and refuses a mistyped id.
+func lockHostPrincipal(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID) error {
+	err := az.LockTargetPrincipal(ctx, principal)
+	if errors.Is(err, domain.ErrNotFound) {
+		return ErrHostPrincipalUnknown
+	}
+	return err
 }
 
 // rotationPage walks one page of the principal's rotations, giving each the
@@ -170,13 +191,12 @@ func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID
 	after := ""
 	for {
 		halted, held, next := 0, 0, ""
-		now := s.now()
 		err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 			halted, held = 0, 0
-			// Refuses a mistyped id before anything is written.
-			if err := az.LockTargetPrincipal(ctx, principal); err != nil {
+			if err := lockHostPrincipal(ctx, az, principal); err != nil {
 				return err
 			}
+			now := s.now()
 			var err error
 			next, err = rotationPage(ctx, r, az, principal, after, hostHaltPage, func(proof authz.Proof, _ domain.Scope, record store.RotationRecord) error {
 				// A restore holds halted rotations too; only one this halt would
@@ -265,12 +285,18 @@ func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, princ
 	if err != nil {
 		return err
 	}
+	// A grant change advances the generation, which kills older delegations
+	// without revoking them.
+	generation, err := az.PrincipalGeneration(ctx, principal)
+	if err != nil {
+		return err
+	}
 	all, err := az.DeveloperCredentials(ctx, principal, domain.Scope{})
 	if err != nil {
 		return err
 	}
 	for _, c := range all {
-		if !c.Live(now, epoch) {
+		if c.AuthorityGeneration != generation || !c.Live(now, epoch) {
 			continue
 		}
 		if len(out.DeveloperCredentials) == hostMachineAccessRows {
@@ -283,17 +309,23 @@ func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, princ
 }
 
 func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, out *MachineAccess) error {
-	after, cut := "", false
+	after := ""
 	for {
 		next, err := rotationPage(ctx, r, az, principal, after, authz.MaxIncidentPage, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
 			if len(out.Rotations) == hostMachineAccessRows {
-				out.Partial, cut = true, true
-				return nil
+				out.Partial = true
+				return errHostRowsFull
 			}
-			out.Rotations = append(out.Rotations, HostRotation{ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold})
+			out.Rotations = append(out.Rotations, HostRotation{
+				ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold,
+				CredentialExpiresAt: record.CredentialExpiresAt, CredentialExtendUnsettled: record.CredentialExtendUnsettled,
+			})
 			return nil
 		})
-		if err != nil || next == "" || cut {
+		if errors.Is(err, errHostRowsFull) {
+			return nil
+		}
+		if err != nil || next == "" {
 			return err
 		}
 		after = next

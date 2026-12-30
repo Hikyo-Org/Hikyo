@@ -493,7 +493,7 @@ func haltReasonSentence(reason string) string {
 	case "authority_lost":
 		return "the recorded person no longer holds the access the rotation needs, or one of its keys or its environment is gone"
 	case "incident_contained":
-		return "an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), and a release never resumes it"
+		return "an incident halted it (one opened on the recorded person's account, or an org incident that selects that person, which halts only its own org's rotations), or the server host's hikyo admin machine-access command did, and a release never resumes it"
 	case "gate_failed":
 		return "a pre-publish gate refused: the environment became protected, a key changed or a draft appeared"
 	case "unknown":

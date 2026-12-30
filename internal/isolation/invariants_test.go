@@ -275,8 +275,8 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 
 // TestInvariant11SystemProofEnumeration: the mint-site set is exactly
 // {boot, migration, recovery-mode reconciliation, break-glass, scheduler}.
-// Boot and scheduler carry exactly their reviewed store surfaces; growth of
-// either fails this test. Boundary rejection of a SystemProof outside its
+// Boot, break-glass and scheduler carry exactly their reviewed store surfaces;
+// growth of any fails this test. Boundary rejection of a SystemProof outside its
 // site's set is asserted in internal/authz's unit tests.
 func TestInvariant11SystemProofEnumeration(t *testing.T) {
 	sites := facts.SystemSites()
@@ -295,8 +295,8 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		t.Errorf("system mint sites = %d entries, want exactly %d — amending the set reopens the tenant-isolation ADR", len(sites), len(want))
 	}
 	// Boot's set is the keyring surface the ADR names verbatim ("boot to its
-	// pragma/keyring checks") plus the one compat audit door (DEC-05); the other three sites stay empty until
-	// recovery mode and break-glass land (#54/#55). Both directions are
+	// pragma/keyring checks") plus the one compat audit door (DEC-05); migration and recovery
+	// reconciliation stay empty, break-glass has its own set below. Both directions are
 	// pinned, so widening any set fails the build.
 	wantBoot := map[authz.StoreOp]bool{
 		authz.StoreKeysActiveMasterWrappers:       true,
