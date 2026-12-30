@@ -90,6 +90,16 @@ func checkCertificatePages(t *testing.T, limit int, read func(after string, limi
 	if cut != 1 || seen[seededKept] != 1 || seen[seededDropped] != 0 {
 		t.Fatalf("limit %d: history_truncated on %d pages, kept %d, dropped %d", limit, cut, seen[seededKept], seen[seededDropped])
 	}
+	// Each caller issues one certificate of its own before seeding.
+	issued := 0
+	for id, n := range seen {
+		if !strings.HasPrefix(id, "seed_") {
+			issued += n
+		}
+	}
+	if issued != 1 {
+		t.Fatalf("limit %d: the issued certificate listed %d times", limit, issued)
+	}
 	valid, ended := 0, 0
 	for _, row := range seededCertificates(time.Now()) {
 		switch {
