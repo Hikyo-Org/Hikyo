@@ -12969,6 +12969,14 @@ paths:
         approver roster) and the environment's requests with their state, votes
         and quorum progress. Gated by `read` on the environment; carries no
         value material.
+
+        A request is live while `open` inside its review window or `granted`
+        before its access expires. The oldest 1000 live requests are listed,
+        plus the caller's own (at most 1000 more); `live_total` is present when
+        that leaves some out. Of the finished ones only the 200
+        most recently finished are; `history_truncated` says when older ones
+        were left out. A request past either deadline counts as finished even
+        before the expiry sweep has recorded it.
       x-hikyo-class: tenant
       x-hikyo-operation: access.request-read
       x-hikyo-formula: [read@environment]
@@ -22614,6 +22622,15 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/AccessRequest"}
+        history_truncated:
+          type: boolean
+          description: >-
+            True when older finished requests exist that this list leaves out.
+        live_total:
+          type: integer
+          description: >-
+            How many live requests the environment has. Present only when not
+            all of them are listed.
     PublishResult:
       type: object
       required: [published, closed_in, environments]
@@ -24817,7 +24834,7 @@ components:
         lifecycle: {$ref: "#/components/schemas/DeliveryTargetLifecycle"}
         conditions:
           type: array
-          maxItems: 11
+          maxItems: 10
           items: {$ref: "#/components/schemas/DeliveryTargetCondition"}
         reporter: {$ref: "#/components/schemas/DeliveryTargetReporter"}
     DeliveryTargetTombstoneRequest:

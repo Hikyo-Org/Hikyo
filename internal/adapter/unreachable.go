@@ -46,6 +46,12 @@ func ReceiverUnreachable(cause error) error {
 	return unreachableError{reason: reason, cause: cause}
 }
 
-func (e unreachableError) Error() string      { return ErrReceiverUnreachable.Error() + ": " + e.reason }
+// An empty reason is the plain answer: no network or TLS detail.
+func (e unreachableError) Error() string {
+	if e.reason == "" {
+		return ErrReceiverUnreachable.Error()
+	}
+	return ErrReceiverUnreachable.Error() + ": " + e.reason
+}
 func (e unreachableError) SafeDetail() string { return e.Error() }
 func (e unreachableError) Unwrap() []error    { return []error{ErrReceiverUnreachable, e.cause} }

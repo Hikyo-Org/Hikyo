@@ -4993,7 +4993,12 @@ type AccessPrincipal struct {
 
 // AccessQueue defines model for AccessQueue.
 type AccessQueue struct {
-	Items []AccessRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out.
+	HistoryTruncated *bool           `json:"history_truncated,omitzero"`
+	Items            []AccessRequest `json:"items"`
+
+	// LiveTotal How many live requests the environment has. Present only when not all of them are listed.
+	LiveTotal *int `json:"live_total,omitzero"`
 
 	// Offer What may be requested in this environment. The approver roster is deliberately absent.
 	Offer *AccessOffer `json:"offer,omitzero"`

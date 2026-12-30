@@ -8,11 +8,15 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
 )
 
@@ -111,6 +115,38 @@ func TestOlderServerSkipsOnlyClassicalReportsUntilUpgraded(t *testing.T) {
 	h.mustReconcile("app")
 	if got := reportsFor(t, h, "app"); len(got) != 1 || got[0].Vocabulary != 2 || !carriesTrustDegraded(got[0]) {
 		t.Fatalf("reports after the server upgrade = %+v", got)
+	}
+}
+
+// The fullest report there can be: every condition is stored, and the reconcile
+// loses access right after it acquired its credential. Acquiring it cleared
+// Designation, so the other ten fit the bound the API contract froze.
+func TestFullestReportFitsTheFrozenBound(t *testing.T) {
+	cr := makeCR("app")
+	for _, typ := range deliverytarget.ConditionTypes(deliverytarget.Vocabulary) {
+		meta.SetStatusCondition(&cr.Status.Conditions, metav1.Condition{
+			Type: typ, Status: metav1.ConditionTrue, Reason: deliverytarget.Reasons(deliverytarget.Vocabulary, typ)[0], Message: "stored",
+		})
+	}
+	h := newHarness(t, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*hikyov1.HikyoSecretList); ok {
+				return apierrors.NewForbidden(schema.GroupResource{Resource: "hikyosecrets"}, "", context.DeadlineExceeded)
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}, makeInstance(""), makeBootstrapSecret("boot", testInstance, "tok", true), cr)
+	if _, err := h.reconcile("app"); err == nil {
+		t.Fatal("a forbidden list should surface an error")
+	}
+	got := reportsFor(t, h, "app")
+	if len(got) != 1 || len(got[0].Conditions) != deliverytarget.MaxConditions || !carriesTrustDegraded(got[0]) {
+		t.Fatalf("reports = %+v, want one with %d conditions and TrustDegraded", got, deliverytarget.MaxConditions)
+	}
+	for _, c := range got[0].Conditions {
+		if c.Type == hikyov1.ConditionDesignation {
+			t.Fatalf("a report carries Designation: %+v", got[0].Conditions)
+		}
 	}
 }
 

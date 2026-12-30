@@ -65,6 +65,40 @@ func TestAdapterModuleFactoryDispatchesCompiledInProviders(t *testing.T) {
 	}
 }
 
+// Input a provider client refuses by shape is named with fixed text that never
+// quotes it, so the API can answer 400 instead of an internal error (#2358).
+func TestAdapterFactoryNamesInputRefusedByShape(t *testing.T) {
+	const leak = "leak-me"
+	factory := newAdapterModuleFactory(nil, nil, adapterProviderPolicy{})
+	github := adapter.Config{Origin: "https://api.github.com"}
+	cloudflare := adapter.Config{Origin: "https://api.cloudflare.com"}
+	vault := adapter.Config{Origin: "https://vault.example:8200"}
+	for name, c := range map[string]struct {
+		provider   adapter.Provider
+		config     adapter.Config
+		credential string
+	}{
+		"github classic PAT":        {adapter.GitHubActionsProvider, github, "ghp_" + leak},
+		"github other token":        {adapter.GitHubActionsProvider, github, leak},
+		"cloudflare global key":     {adapter.CloudflareProvider, cloudflare, strings.Repeat("a", 37)},
+		"cloudflare key pair":       {adapter.CloudflareProvider, cloudflare, leak + "@example.com:key"},
+		"cloudflare other token":    {adapter.CloudflareProvider, cloudflare, leak},
+		"vault token with a space":  {adapter.VaultKVProvider, vault, leak + " more"},
+		"vault JSON":                {adapter.VaultKVProvider, vault, `{"token":"` + leak},
+		"vault approle":             {adapter.VaultKVProvider, vault, `{"method":"approle","role_id":"` + leak + `"}`},
+		"vault trust pin":           {adapter.VaultKVProvider, vault, `{"method":"token","token":"` + leak + `","spki_sha256":"short"}`},
+		"gitlab pin":                {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", SPKIPin: leak}, "glpat-fixture"},
+		"gitlab CA bundle":          {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", CABundlePEM: leak}, "glpat-fixture"},
+		"gitlab oversize CA bundle": {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", CABundlePEM: strings.Repeat(leak, 10_000)}, "glpat-fixture"},
+	} {
+		_, err := factory.Build(c.provider, c.config, c.credential)
+		var input adapter.InputError
+		if !errors.As(err, &input) || input.SafeDetail() == "" || strings.Contains(err.Error(), leak) {
+			t.Errorf("%s: Build() = %v, want a fixed input refusal", name, err)
+		}
+	}
+}
+
 // The node operator's workload-identity opt-in is the only switch that lets
 // an adapter borrow the server's AWS identity; the factory enforces it.
 func TestAWSWorkloadIdentityFollowsNodePolicy(t *testing.T) {

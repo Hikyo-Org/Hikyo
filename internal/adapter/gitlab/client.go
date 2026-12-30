@@ -177,7 +177,7 @@ func ValidatePin(pin string) error {
 	}
 	raw, err := base64.StdEncoding.DecodeString(pin)
 	if err != nil || len(raw) != sha256.Size {
-		return errors.New("gitlab: spki_pin must be base64(sha256(SubjectPublicKeyInfo))")
+		return adapter.InputError("gitlab: spki_pin must be base64(sha256(SubjectPublicKeyInfo))")
 	}
 	return nil
 }
@@ -192,14 +192,14 @@ func TLSConfig(pin, caBundlePEM string) (*tls.Config, error) {
 	config := &tls.Config{MinVersion: tls.VersionTLS12}
 	if caBundlePEM != "" {
 		if len(caBundlePEM) > caBundleCap {
-			return nil, errors.New("gitlab: ca_bundle exceeds 64 KiB")
+			return nil, adapter.InputError("gitlab: ca_bundle exceeds 64 KiB")
 		}
 		pool, err := x509.SystemCertPool()
 		if err != nil || pool == nil {
 			pool = x509.NewCertPool()
 		}
 		if !pool.AppendCertsFromPEM([]byte(caBundlePEM)) {
-			return nil, errors.New("gitlab: ca_bundle contains no PEM certificates")
+			return nil, adapter.InputError("gitlab: ca_bundle contains no PEM certificates")
 		}
 		config.RootCAs = pool
 	}
@@ -315,7 +315,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return resp.StatusCode, errors.New("gitlab: provider response could not be read")
+		return resp.StatusCode, fmt.Errorf("gitlab: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return resp.StatusCode, errors.New("gitlab: provider response exceeded 1 MiB")
@@ -494,3 +494,6 @@ func (c *Client) DeleteVariable(ctx context.Context, d adapter.Destination, key,
 	_, err = c.do(ctx, operationRegistry["delete-variable"], path+"/variables/"+url.PathEscape(key)+scopeFilter(scope), nil, nil)
 	return err
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }
