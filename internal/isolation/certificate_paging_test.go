@@ -67,7 +67,8 @@ func checkCertificatePages(t *testing.T, limit int, read func(after string, limi
 		}
 		validHere := 0
 		for _, id := range ids {
-			if strings.HasPrefix(id, "seed_valid_") {
+			// The certificate issued before seeding is valid too.
+			if !strings.HasPrefix(id, "seed_gone_") && !strings.HasPrefix(id, "seed_revoked_") {
 				validHere++
 			}
 		}
