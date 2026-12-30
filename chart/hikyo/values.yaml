@@ -86,6 +86,8 @@ upgrade:
     scratchDatabaseKey: HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN
     # 5-second startup probes: allow 15 minutes for signed artifact preflight.
     # Once maintenance starts, /healthz stays live while /readyz stays false.
+    # A restart during the upgrade without a saved managed configuration has no
+    # /healthz: this budget must then cover the rest of the upgrade.
     startupFailureThreshold: 180
   # Manual mode only: read-only public bundle, operator.pub and evidence/backup.age.
   # Use regular files; projected ConfigMap/Secret symlinks are refused by readers.

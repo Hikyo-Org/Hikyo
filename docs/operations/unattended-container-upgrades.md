@@ -140,6 +140,14 @@ startup budget: `upgrade.unattended.startupFailureThreshold` defaults to 180
 five-second probes, or 15 minutes. Tune this preflight allowance for the expected
 download environment; it does not authorize incomplete backup or migration work.
 
+One case has no `/healthz`: a restart during the migration of an installation that
+never saved a managed configuration. Creating the first administrator saves it; an
+older installation may not have one, which `hikyo instance-config status` shows.
+The upgrade continues without that listener, so the startup budget must cover the
+rest of it. If the budget runs out, Kubernetes stops the container, and a migration
+stopped halfway needs recovery. If the migration can take longer, raise
+`startupFailureThreshold` before you upgrade.
+
 ## Local operator commands
 
 Host-only commands (`hikyo admin`, `hikyo backup` and `hikyo restore`) run inside

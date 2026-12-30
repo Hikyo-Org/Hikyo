@@ -763,7 +763,9 @@ the fixed `hikyo.dev/security-maintenance-owner` service tag. An existing ALB
 target group must probe the configured operational port's `/readyz` and match
 exactly HTTP 200. Existing service health grace must cover the operation budget.
 Container liveness must use `security-maintenance health --liveness` so
-maintenance does not trigger a health-based task replacement. The adapter
+maintenance does not trigger a health-based task replacement. One case still can:
+a task restarted during the migration of an installation without a saved managed
+configuration has no liveness listener until the upgrade is done. The adapter
 checks these settings and refuses unsupported layouts instead of changing them.
 
 Prepare registers only a task definition whose accepted execution fields are
