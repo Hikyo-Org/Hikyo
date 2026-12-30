@@ -1040,7 +1040,9 @@ export function AccountEntry({
       ref={entryRef}
       onBlur={(event) => {
         const next = event.relatedTarget;
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+        // No target: WebKit blurs a button it disables or clicks. Outside presses
+        // close by pointerdown, and closing here would hide a failed sign-out.
+        if (next instanceof Node && !event.currentTarget.contains(next)) {
           setOpen(false);
         }
       }}
@@ -1090,7 +1092,7 @@ export function AccountEntry({
           >
             Sign out
           </button>
-          {logout.isError ? <Alert>Sign-out failed. You are still signed in; try again.</Alert> : null}
+          {logout.isError ? <Alert>Sign-out failed. You may still be signed in; try again.</Alert> : null}
         </div>
       ) : null}
     </div>

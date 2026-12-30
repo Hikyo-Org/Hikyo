@@ -261,6 +261,9 @@ func personalOffboardingReport(ctx context.Context, ios IO, client *Client, reso
 // find. It reads only listings the caller may read themselves, and never picks
 // one: a namesake may have left or be outside those listings.
 func suggestMemberIDs(ctx context.Context, ios IO, client *Client, resolved Resolved, project, name string) {
+	if isHumanID(name) {
+		return // an id, not a display name
+	}
 	probe := *client
 	probe.noHints = true
 	org, _, _ := strings.Cut(project, "/projects/")
@@ -275,8 +278,7 @@ func suggestMemberIDs(ctx context.Context, ios IO, client *Client, resolved Reso
 		}
 		for _, g := range list.Items {
 			// Only well-formed human ids: the id is printed into a command.
-			human := isImmutableID("prn_", g.PrincipalId) || isImmutableID("usr_", g.PrincipalId)
-			if human && g.PrincipalName != nil && strings.EqualFold(*g.PrincipalName, name) {
+			if isHumanID(g.PrincipalId) && g.PrincipalName != nil && strings.EqualFold(*g.PrincipalName, name) {
 				ids = append(ids, g.PrincipalId)
 			}
 		}
@@ -288,6 +290,10 @@ func suggestMemberIDs(ctx context.Context, ios IO, client *Client, resolved Reso
 		fmt.Fprintf(ios.Stderr, "a member you can list is named %q: hikyo personal offboarding-report %s%s --org %s --project %s\n",
 			name, id, client.instanceFlag(), shellWord(orgFlag), shellWord(projectFlag))
 	}
+}
+
+func isHumanID(id string) bool {
+	return isImmutableID("prn_", id) || isImmutableID("usr_", id)
 }
 
 func personalTable(items []apigen.PersonalValueEntry) Table {

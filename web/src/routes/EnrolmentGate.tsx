@@ -116,7 +116,7 @@ export function EnrolmentGate() {
       <Button type="button" disabled={logout.isPending} onClick={() => logout.mutate()}>
         {logout.isPending ? 'Signing out…' : 'Sign out'}
       </Button>
-      {logout.isError ? <Alert>Sign-out failed. You are still signed in; try again.</Alert> : null}
+      {logout.isError ? <Alert>Sign-out failed. You may still be signed in; try again.</Alert> : null}
     </main>
   );
 }
