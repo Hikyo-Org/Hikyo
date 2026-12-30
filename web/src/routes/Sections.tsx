@@ -279,6 +279,7 @@ export function ConsequencesDialog({
   confirmLabel,
   busyLabel,
   busy,
+  waiting = null,
   failure,
   onCancel,
   onConfirm,
@@ -288,6 +289,8 @@ export function ConsequencesDialog({
   confirmLabel: string;
   busyLabel: string;
   busy: boolean;
+  /** A step before the act that Cancel can still end: only confirm waits. */
+  waiting?: string | null;
   failure: string | null;
   onCancel: () => void;
   onConfirm: () => void;
@@ -305,7 +308,7 @@ export function ConsequencesDialog({
           <Button type="button" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy}>
+          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || waiting !== null}>
             {confirmLabel}
           </Button>
         </>
@@ -316,6 +319,7 @@ export function ConsequencesDialog({
           renders inside a <p> and cannot carry a <p>. */}
       <div className="dialog__lede">{children}</div>
       {busy ? <p role="status">{busyLabel}</p> : null}
+      {waiting === null ? null : <p role="status">{waiting}</p>}
       {failure === null ? null : <Alert>{failure}</Alert>}
     </Dialog>
   );

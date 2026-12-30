@@ -61,3 +61,39 @@ it('signs in again and resumes without a proof', async () => {
     await view.unmount();
   }
 });
+
+// Resume cannot be undone, so a late sign-in must not run it.
+it('sends nothing when cancelled while the sign-in finishes', async () => {
+  const calls: unknown[] = [];
+  let finish = () => {};
+  mocks.ceremony.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+  mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
+    if (operation === getIncidentOp) return incident;
+    if (operation === listIncidentItemsOp) return { items: [item] };
+    if (operation === getTotpStatusOp) return { confirmed: false, pending: false, has_password: false, has_passkey: false, can_reauth_oidc: true };
+    if (operation === resumeIncidentOp) {
+      calls.push(args.body);
+      return { examined: 1, confirmed: 1, unconfirmed: 0, failed: 0, blocked: 0, stale: 0, skipped: 0 };
+    }
+    throw new Error('unexpected operation');
+  });
+  const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  const click = async (label: string) => {
+    const found = [...document.querySelectorAll('button')].find((candidate) => candidate.textContent?.trim() === label);
+    if (found === undefined) throw new Error(`no button ${label}`);
+    await act(async () => found.click());
+  };
+  try {
+    await settleTask();
+    await click('Resume open items');
+    expect(document.querySelector('input[name="proof"]')).toBeNull();
+    await click('Run open items');
+    await click('Cancel');
+    await act(async () => finish());
+    await settleTask();
+    await settleTask();
+    expect(calls).toEqual([]);
+  } finally {
+    await view.unmount();
+  }
+});

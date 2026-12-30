@@ -96,7 +96,8 @@ app: confirming the dialog opens the provider to sign in again, and that sign-in
 is spent by the one resume. The provider needs an assurance policy, must report
 `auth_time`, and the sign-in must be at most five minutes old. The CLI cannot do
 this, and SAML or plain OAuth 2.0 sign-ins do not count: the server refuses with
-`no_proof_credential`, so hand the incident to a responder who has a proof.
+`no_proof_credential`, so hand the incident to a responder who has a proof. The
+same holds for an account whose only local credential is a passkey.
 
 The call carries a digest of exactly the items that were listed. If another
 operator opens, adds or settles items in between, even keeping the same number,

@@ -109,7 +109,7 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		execRaw(t, db, `INSERT INTO webauthn_credentials (id, account_id, credential_id, public_key, aaguid, sign_count, transports, discoverable, backup_eligible, backup_state, label, credential_epoch, row_version, created_at) `+
 			`SELECT 'pk_resume', id, `+blobLit(db, []byte("cred-resume"))+`, `+blobLit(db, []byte("key"))+`, `+blobLit(db, []byte("aaguid"))+`, 0, '[]', TRUE, FALSE, FALSE, 'key', (SELECT MAX(credential_epoch) FROM sessions), 1, `+ts+` FROM accounts WHERE principal_id = '`+string(principal)+`'`)
 		signIn("incident:" + id)
-		refusedAs("account with a passkey", service.ErrReauthProofRequired)
+		refusedAs("account with a passkey", service.ErrNoProofCredential)
 		execRaw(t, db, `DELETE FROM webauthn_credentials WHERE id = 'pk_resume'`)
 
 		signIn("incident:" + id)

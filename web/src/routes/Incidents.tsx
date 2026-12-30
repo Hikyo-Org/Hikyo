@@ -179,6 +179,9 @@ function Ledger({ id }: { id: string }) {
       } finally {
         setSigningIn(null);
       }
+      // Cancel can land after the popup returned, while the session is still
+      // being re-read; resume cannot be undone.
+      if (cancel.signal.aborted) return;
     }
     actions.resume.mutate({ proof: sent, items: shown }, {
       onSuccess: (r) => {
@@ -265,7 +268,8 @@ function Ledger({ id }: { id: string }) {
       {resuming === null ? null : (
         <ConsequencesDialog
           title="Resume these items?"
-          confirmLabel={signingIn === null ? 'Run open items' : 'Signing in…'}
+          confirmLabel="Run open items"
+          waiting={signingIn === null ? null : 'Signing in…'}
           busyLabel="Resuming…"
           busy={actions.resume.isPending}
           failure={feedback.failure}

@@ -572,7 +572,9 @@ alone and for OIDC alone, the limitation above that an account with no local
 proof credential cannot resume and must hand the incident over.
 
 - **Who.** An account with no password, no confirmed authenticator and no
-  passkey, in a session signed in through an OIDC provider that has an assurance policy.
+  passkey, in a session signed in through an OIDC provider that has an assurance policy. A
+  passkey is not a resume proof, so a responder whose only local credential is a
+  passkey still hands the incident over.
 - **Proof.** A new sign-in at that provider, started for the one incident
   (`prompt=login`, `max_age=0`). The callback refuses it unless `auth_time` is
   present and at most five minutes old, the identity is the account's own and the
@@ -582,6 +584,8 @@ proof credential cannot resume and must hand the incident over.
   incident, which ends five minutes after `auth_time` at the latest. Resume spends it in the transaction that
   compares `items_digest`; a conflict spends nothing. A second resume needs a new
   sign-in.
+- **Audit.** The sign-in's events carry the incident the sign-in was started
+  for as their correlation. It is what the caller named, not a checked link.
 - **Not accepted.** SAML, plain OAuth 2.0, a sign-in made for an environment or
   for another incident. Release keeps its password or authenticator proof. The
   CLI cannot run the sign-in; such a responder resumes in the web app.

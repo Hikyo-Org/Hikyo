@@ -707,8 +707,12 @@ func (s *Auth) consumeFederatedResumeProof(ctx context.Context, az *authz.TxAuth
 	if err != nil {
 		return err
 	}
-	if local.password || local.totp || local.passkey {
+	if local.password || local.totp {
 		return ErrReauthProofRequired
+	}
+	// A passkey is not a resume proof, and no sign-in stands in for one.
+	if local.passkey {
+		return errResumeNoProofCredential
 	}
 	w, err := az.ReauthWindowFor(ctx, caller.SessionID, incidentReauthPrefix+incidentID)
 	if errors.Is(err, domain.ErrNotFound) {

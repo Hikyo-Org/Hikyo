@@ -405,7 +405,8 @@ not exist: run `hikyo account factor step-up` and retry.
   its OIDC provider (the provider needs an assurance policy and must report `auth_time`).
   From the CLI, or with a SAML or plain OAuth 2.0 sign-in, the server refuses with a `400`
   whose detail is `no_proof_credential`: hand the incident to another responder who has a
-  password or an authenticator.
+  password or an authenticator. The same holds for an account
+  whose only local credential is a passkey.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
   that held more objects than the ledger lists: resume skips it, it cannot be attested,
