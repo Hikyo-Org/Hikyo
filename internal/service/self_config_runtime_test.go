@@ -186,6 +186,11 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	if _, err := s.Apply(t.Context(), actor, req); !errors.Is(err, ErrNoReauthWindow) {
 		t.Fatalf("got %v, want exact reauthentication requirement", err)
 	}
+	// A lookup of the unfinished job answers for it and advances nothing.
+	unfinished, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || unfinished.Job == nil || unfinished.Job.State != "preparing" || unfinished.Generation != 1 {
+		t.Fatalf("lookup of an unfinished apply = %+v, %v", unfinished.Job, err)
+	}
 	selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 2, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
 	if _, err := s.Apply(t.Context(), actor, req); err != nil {
 		t.Fatal(err)
