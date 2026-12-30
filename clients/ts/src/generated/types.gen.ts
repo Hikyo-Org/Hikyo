@@ -7364,7 +7364,7 @@ export type AuditEvent = {
 
 export type AuditPage = {
     /**
-     * The events on this page that matched the filter, in seq order.
+     * The events on this page that matched the filter, in the requested seq order.
      */
     items: Array<AuditEvent>;
     /**
@@ -8084,8 +8084,9 @@ export type AuditFrom = string;
 export type AuditTo = string;
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export type AuditAfterSeq = number;
@@ -8123,6 +8124,25 @@ export type RevisionLimit = number;
  * Match only events whose acting principal has this id (exact).
  */
 export type AuditActor = string;
+
+/**
+ * Match only events about one configuration key, given by id or by name
+ * (exact): events whose object is the key, events whose payload records
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery or a restore recorded by an
+ * older server carries the name only, so filtering by id does not find it.
+ *
+ */
+export type AuditKey = string;
+
+/**
+ * Page order by sequence; `oldest` is the default. With `newest`,
+ * `after_seq` is the cursor of the previous page and the page continues
+ * with older events: keep passing back `next_after_seq` and `upper_seq`.
+ *
+ */
+export type AuditOrder = 'oldest' | 'newest';
 
 /**
  * Match only events whose acting principal's display name (or username)
@@ -35001,8 +35021,9 @@ export type QueryOrgAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35070,6 +35091,23 @@ export type QueryOrgAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/audit';
 };
@@ -35213,6 +35251,16 @@ export type ExportOrgAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35315,8 +35363,9 @@ export type QueryProjectAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35384,6 +35433,23 @@ export type QueryProjectAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/projects/{project}/audit';
 };
@@ -35531,6 +35597,16 @@ export type ExportProjectAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35637,8 +35713,9 @@ export type QueryEnvAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35706,6 +35783,23 @@ export type QueryEnvAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/audit';
 };
@@ -35857,6 +35951,16 @@ export type ExportEnvAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35950,8 +36054,9 @@ export type QueryInstanceAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -36019,6 +36124,23 @@ export type QueryInstanceAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/instance/audit';
 };
@@ -36156,6 +36278,16 @@ export type ExportInstanceAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
         /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.

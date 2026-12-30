@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -125,9 +127,9 @@ func filterPageMatching(scanned []store.AuditEvent, f store.AuditFilter, ceiling
 	page.Events = matched
 	limit := min(f.Limit, store.AuditMaxPageSize)
 	// End of the run: the scan hit a row past the ceiling, the store returned a
-	// short page, or the cursor has reached the ceiling and no row remains
-	// between it and the pinned top.
-	page.Exhausted = reachedCeiling || len(scanned) < limit || page.NextSeq >= ceiling
+	// short page, or an ascending cursor has reached the pinned top. A newest
+	// first run starts at that top, so only the first two end it.
+	page.Exhausted = reachedCeiling || len(scanned) < limit || !f.Newest && page.NextSeq >= ceiling
 	return page
 }
 
@@ -155,6 +157,11 @@ func fillPage(ctx context.Context, f store.AuditFilter, ceiling int64, read func
 		chunk = store.AuditMaxPageSize
 	}
 	out := AuditPage{NextSeq: f.AfterSeq, UpperSeq: ceiling}
+	// Newest first pages downward from an exclusive cursor, so the first page
+	// starts just above the pinned ceiling and no cursor can start higher.
+	if f.Newest && (out.NextSeq == 0 || out.NextSeq > ceiling) {
+		out.NextSeq = min(ceiling, math.MaxInt64-1) + 1
+	}
 	matched := make([]store.AuditEvent, 0, limit)
 	cf := f
 	cf.Limit = chunk
@@ -211,6 +218,37 @@ func fillPage(ctx context.Context, f store.AuditFilter, ceiling int64, read func
 	return out, nil
 }
 
+// developerActor reports whether the row was written by a developer
+// credential. Its devp_ principal is synthetic and has no name; the person who
+// delegated it is the row's authority.
+func developerActor(e store.AuditEvent) bool {
+	return strings.HasPrefix(e.Actor.ID, "devp_")
+}
+
+// actorSubject is the principal whose name labels the row's actor: the actor,
+// or the delegating person for a developer credential. That id is already on
+// the row the caller is authorized to read, so naming it admits no new row.
+func actorSubject(e store.AuditEvent) domain.PrincipalID {
+	if developerActor(e) {
+		return domain.PrincipalID(e.AuthorityID)
+	}
+	return domain.PrincipalID(e.Actor.ID)
+}
+
+// actorLabel renders the subject's name as the row's actor name.
+func actorLabel(e store.AuditEvent, name string) string {
+	if name == "" || !developerActor(e) {
+		return name
+	}
+	return name + " (developer credential " + e.Actor.ID + ")"
+}
+
+// matchesActor applies the ActorName filter to the person's name and to the
+// rendered label, so a developer credential's rows are found under either.
+func matchesActor(f store.AuditFilter, e store.AuditEvent, name string) bool {
+	return f.MatchesActorName(name) || developerActor(e) && name != "" && f.MatchesActorName(actorLabel(e, name))
+}
+
 // actorNameKeep builds the ActorName post-filter for fillPage, or nil when the
 // filter is unset. It resolves each scanned row's principal name through the
 // read transaction's authorizer — only names already disclosed on rows the
@@ -224,11 +262,11 @@ func actorNameKeep(ctx context.Context, az *authz.TxAuthorizer, f store.AuditFil
 	}
 	names := newPrincipalNames()
 	return func(e store.AuditEvent) (bool, error) {
-		name, err := names.get(ctx, az, domain.PrincipalID(e.Actor.ID))
+		name, err := names.get(ctx, az, actorSubject(e))
 		if err != nil {
 			return false, err
 		}
-		return f.MatchesActorName(name), nil
+		return matchesActor(f, e, name), nil
 	}
 }
 
@@ -681,7 +719,7 @@ func (s *Audits) export(
 			// scope; the name filter is applied after the transaction commits.
 			if f.ActorName != "" {
 				for _, e := range rows {
-					if _, err := names.get(ctx, az, domain.PrincipalID(e.Actor.ID)); err != nil {
+					if _, err := names.get(ctx, az, actorSubject(e)); err != nil {
 						return err
 					}
 				}
@@ -720,7 +758,7 @@ func (s *Audits) export(
 			// The ActorName filter (glob on the resolved principal name) runs off
 			// the cache warmed inside the read transaction above — the store's
 			// Matches cannot resolve names. Empty ActorName keeps every row.
-			if !f.MatchesActorName(names.cached(domain.PrincipalID(e.Actor.ID))) {
+			if !matchesActor(f, e, names.cached(actorSubject(e))) {
 				continue
 			}
 			if werr := writeLine(w, e); werr != nil {

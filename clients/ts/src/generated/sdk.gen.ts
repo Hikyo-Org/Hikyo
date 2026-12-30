@@ -5726,7 +5726,7 @@ export const watchProjectEvents = <ThrowOnError extends boolean = false>(options
  * One bounded page of the organisation's audit trail.
  *
  * Reads one bounded page of the append-only trail in stable
- * commit-sequence order, oldest first. Filtering by principal,
+ * commit-sequence order, oldest first unless `order=newest`. Filtering by principal,
  * operation, outcome and resource identifiers is applied to the page
  * after it is read, so a page SCANS `limit` rows and RETURNS the subset
  * that matched: `next_after_seq` is the seq of the last row scanned (the
