@@ -244,6 +244,10 @@ intermediate release, or an online revocation check, can still need the network.
 strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between with a
 newer trust list can still block the unfinished target.
 
+In two states the target does not go on after a restart. At `restore-required` it refuses
+the upgrade and needs explicit operator recovery. At `rolling-back` it idles until the
+security coordinator has restored the source.
+
 This holds for a target from after 1.2.0, with any source. Limits:
 
 - With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source
