@@ -245,11 +245,11 @@ strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in betwee
 newer trust list can still block the unfinished target.
 
 In two states the target does not go on after a restart. At `restore-required` it refuses
-the upgrade. On Compose and Kubernetes, a run of the security coordinator then
-[rolls back to the source](security-maintenance.md#automatic-rollback-to-the-fenced-snapshot)
-itself. Without the coordinator, on ECS, or when it refuses that rollback, an operator has
-to recover. At `rolling-back` the target idles until the coordinator has restored the
-source.
+the upgrade, and an operator has to recover the installation. There is one exception: when
+the security coordinator itself started the upgrade on Compose or Kubernetes, it can
+[roll back to the source](security-maintenance.md#automatic-rollback-to-the-fenced-snapshot).
+That section says when it refuses. At `rolling-back` the target idles until the
+coordinator has restored the source.
 
 This holds for a target from after 1.2.0, with any source. Limits:
 
