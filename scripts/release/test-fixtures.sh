@@ -312,7 +312,10 @@ grep -Fx "ghcr.io/hikyo-org/charts/hikyo@$chart_digest" "$fixture_dir/published.
 [ "$(wc -l <"$fixture_dir/published.log" | tr -d ' ')" -eq 2 ]
 printf 'release fixture: published image and chart subjects verified individually\n'
 : >"$fixture_dir/published.log"
-(export COSIGN_BIN="$fixture_dir/cosign-published" && verify_selected hikyo_Linux_arm64.tar.gz --published >"$fixture_dir/selected.log" 2>&1) || { cat "$fixture_dir/selected.log" >&2; exit 1; }
+COSIGN_BIN="$fixture_dir/cosign-published" "$(dirname "$0")/verify-bundle.sh" \
+	--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
+	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
+	--state "$state" --published --latest --artifact hikyo_Linux_arm64.tar.gz >/dev/null
 [ "$(wc -l <"$fixture_dir/published.log" | tr -d ' ')" -eq 2 ]
 printf 'release fixture: a single-archive check verifies both published subjects\n'
 

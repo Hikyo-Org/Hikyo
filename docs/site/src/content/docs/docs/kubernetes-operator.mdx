@@ -53,7 +53,10 @@ Secret rights reach further than they read: in Kubernetes, whoever can `create`
 and `get` Secrets in a namespace can obtain a token for any ServiceAccount there,
 through a `kubernetes.io/service-account-token` Secret. The
 `serviceaccounts/token` restriction does not prevent that. Keep privileged
-ServiceAccounts out of watched namespaces and of the release namespace.
+ServiceAccounts out of watched namespaces and of the release namespace. The
+default empty `operator.namespaces` watches every namespace, `kube-system`
+included, so it can reach tokens as powerful as cluster-admin: list the
+namespaces.
 
 ### Install the operator without a server
 
