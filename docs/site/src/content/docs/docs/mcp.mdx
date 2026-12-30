@@ -5,7 +5,8 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 ---
 
 Hikyo exposes two opt-in, stateless JSON transport profiles: `/mcp` implements
-MCP `2026-07-28`; `/mcp/codex` supports native Codex with MCP `2025-06-18`.
+MCP `2026-07-28`; `/mcp/codex` serves MCP `2025-06-18` for clients that start
+with `initialize`, such as native Codex and Claude Code.
 Both expose five bounded read tools, plus stage and validate when the write
 flag is enabled. Neither exposes resources, prompts, subscriptions, publish,
 Apply, secret plaintext reads, or secret draft material.
@@ -268,7 +269,8 @@ Use `/mcp/codex`, not `/mcp`, for native Codex. A static header override cannot
 translate the initialization lifecycle. The profile pins `2025-06-18`, accepts
 initialization and notification messages, and returns ordinary JSON. It creates
 no session, requires no affinity, and supports no server-initiated streams.
-Other protocol versions receive an actionable error. Tool calls retain the
+An `initialize` with a newer version is answered with `2025-06-18`, as MCP
+version negotiation requires. Older versions receive an actionable error. Tool calls retain the
 same bearer, grant, scope, redaction, audit and size checks as the modern route.
 Cancellation propagates when the HTTP request is cancelled; cancellation
 notifications are acknowledged without creating connection state.
@@ -315,14 +317,16 @@ The separate T3 verification scope and exact source identity are recorded in
 
 ### Claude Code
 
-Commit only the variable references:
+Point Claude Code at `/mcp/codex`: the profile is not only for Codex. It answers
+Claude Code's `initialize` with `2025-06-18`. Commit only the variable
+references; `HIKYO_MCP_URL` ends in `/mcp`:
 
 ```json
 {
   "mcpServers": {
     "hikyo": {
       "type": "http",
-      "url": "${HIKYO_MCP_URL}",
+      "url": "${HIKYO_MCP_URL}/codex",
       "headers": {
         "Authorization": "Bearer ${HIKYO_MCP_TOKEN}"
       }
@@ -335,6 +339,11 @@ Claude Code warns and leaves a missing `${VAR}` reference unexpanded; it does
 not refuse the server automatically. Treat either missing-variable warning as
 fatal, correct the launching environment, and approve the project-scoped
 server only after reviewing the expanded URL and tool catalog.
+
+On 30 December 2026, the Claude Code `2.1.358` health check (`claude mcp list`)
+connected to this profile on a local test server and listed its tool. It also
+connected to `/mcp`. No Hikyo tool was called and no deployment was tested, so
+this is not a 1.0 acceptance claim.
 
 ### MCP Inspector
 
@@ -473,7 +482,7 @@ duration. Trace and log exporters must not capture request headers or bodies.
 | `404` at `/mcp` | `HIKYO_MCP_ENABLED` is false, or the proxy rewrote the path. Enable it and forward exact `POST /mcp`. |
 | `401` with `WWW-Authenticate: Bearer` | The tool call supplied no single bearer header, or the token is invalid, expired, or revoked. Repair the client's runtime secret channel or rotate the credential. |
 | `Hikyo operation refused` | The token is live but is the wrong principal class or lacks scope. Check credential metadata and grants without logging the bearer. |
-| `unsupported protocol version` | The client did not negotiate `2026-07-28`. Upgrade it to the pinned profile. |
+| `unsupported protocol version` | On `/mcp` the client did not negotiate `2026-07-28`; upgrade it or use `/mcp/codex`. On `/mcp/codex` it asked for a version older than `2025-06-18`. |
 | `protocol mirror headers do not match request` | A proxy or client removed or changed the modern MCP mirror headers. Preserve all three headers. |
 
 After any incident, revoke the exposed credential first, mint a replacement,
