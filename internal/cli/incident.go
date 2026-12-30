@@ -353,7 +353,7 @@ func incidentOpenItems(ctx context.Context, client *Client, id, targeting string
 const deliveredPlaintextSteps = `delivered_plaintext: nothing recalls a value already delivered. Rotate it:
   1. List what was readable: the keys of every environment in scope (hikyo values list) and the deliveries and reveals (hikyo audit query).
   2. Issue a new value at the system that accepts it, and revoke the old one there.
-  3. Store it (hikyo values set KEY --stdin, then hikyo values publish), or run a scheduled rotation (hikyo rotation run-now).
+  3. Store it (hikyo values set KEY --stdin, then the hikyo values publish --versions command it prints), or run a scheduled rotation (hikyo rotation run-now).
   4. Restart the consumers so they fetch it.
 `
 
@@ -366,10 +366,18 @@ func incidentList(ctx context.Context, client *Client, org string) (apigen.Incid
 	if org != "" {
 		query.Set("org", org)
 	}
-	for range incidentListPages {
+	// One read past the cap, as incidentOpenItems does: a full last page carries
+	// next_after whether or not anything follows it.
+	for page := 0; page <= incidentListPages; page++ {
+		if page == incidentListPages {
+			query.Set("limit", "1")
+		}
 		var out apigen.IncidentList
 		if err := client.Do(ctx, http.MethodGet, incidentBase+"?"+query.Encode(), nil, &out); err != nil {
 			return all, err
+		}
+		if page == incidentListPages && len(out.Items) > 0 {
+			break
 		}
 		all.Items = append(all.Items, out.Items...)
 		if out.NextAfter == nil || len(out.Items) == 0 {
@@ -442,7 +450,7 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 		}
 		name := "-"
 		if it.ObjectName != nil {
-			name = *it.ObjectName
+			name = cleanName(*it.ObjectName)
 		}
 		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, name, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
 	}

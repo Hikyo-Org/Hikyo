@@ -1858,6 +1858,13 @@ func TestSecurityPendingFailureSurvivesWaitsAndChecks(t *testing.T) {
 }
 
 func TestSecurityCheckAndClosedWindowKeepThePendingFailure(t *testing.T) {
+	t.Run("then its target vanishes", func(t *testing.T) { testPendingFailure(t, false) })
+	t.Run("then its target is withdrawn", func(t *testing.T) { testPendingFailure(t, true) })
+}
+
+// testPendingFailure holds a failure across a check and a closed window, then
+// takes its target out of the catalog, either way the catalog can.
+func testPendingFailure(t *testing.T, withdraw bool) {
 	e, _, d := fixtureEngine(t)
 	now := time.Date(2026, 11, 1, 1, 29, 0, 0, time.UTC)
 	e.Now = func() time.Time { return now }
@@ -1899,15 +1906,25 @@ func TestSecurityCheckAndClosedWindowKeepThePendingFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.RetryTarget.Sequence += 1000
+	if withdraw {
+		f.catalog.Sequence++
+		for i := range f.catalog.Targets {
+			if f.catalog.Targets[i].Identity == *state.RetryTarget {
+				f.catalog.Targets[i].Withdrawn = true
+			}
+		}
+	} else {
+		state.RetryTarget.Sequence += 1000
+	}
 	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(state) }); err != nil {
 		t.Fatal(err)
 	}
 	if state, err = e.RunOnce(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
-	if state.RetryTarget != nil || state.Detail != "" || state.ProtectionGap() {
-		t.Fatalf("a withdrawn target kept its failure: %+v", state)
+	// Withdrawing the only fix leaves a gap of its own, without the failure.
+	if state.RetryTarget != nil || state.Detail != "" || state.ProtectionGap() != withdraw {
+		t.Fatalf("a dropped target kept its failure: %+v", state)
 	}
 	if d.applies() != 0 {
 		t.Fatal("a check applied")

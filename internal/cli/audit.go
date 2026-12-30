@@ -76,11 +76,14 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 			fs.IntVar(&limit, "limit", 100, "rows per page (1 to 1000)")
 			fs.Int64Var(&after, "after-seq", 0, "resume after this sequence")
 			fs.BoolFunc("newest-first", "list newest events first", func(value string) error {
-				if value != "true" {
-					query.Del("order")
-					return nil
+				newest, err := strconv.ParseBool(value)
+				if err != nil {
+					return err
 				}
-				query.Set("order", "newest")
+				query.Del("order")
+				if newest {
+					query.Set("order", "newest")
+				}
 				return nil
 			})
 			fs.Int64Var(&ceiling, "to-seq", 0, "pinned upper_seq from the first query page")

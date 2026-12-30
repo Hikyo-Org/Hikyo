@@ -402,7 +402,7 @@ not exist: run `hikyo account factor step-up` and retry.
   delivered. Rotate it. List the keys of every environment in scope
   (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
   a new value at the system that accepts it and revoke the old one there. Store it
-  (`hikyo values set <KEY> --stdin`, then `hikyo values publish`), or run the key's
+  (`hikyo values set <KEY> --stdin`, then the `hikyo values publish --versions` command it prints), or run the key's
   scheduled rotation (`hikyo rotation run-now`). Restart the consumers so they
   fetch it.
 - `hikyo incident resume <incident> --yes` does the work. It lists the open items and

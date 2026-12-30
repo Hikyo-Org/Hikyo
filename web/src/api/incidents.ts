@@ -53,6 +53,13 @@ export class IncidentListTooLong extends Error {
   }
 }
 
+/** Thrown when the open incidents exceed the page cap: a half list is never shown as the whole. */
+export class OpenIncidentsTooLong extends Error {
+  constructor() {
+    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some to list them all.`);
+  }
+}
+
 /** The incident with its outcome counts; a disabled query stays idle until an id is named. */
 export function useIncident(id: string): UseQueryResult<Incident> {
   return useQuery({
@@ -87,9 +94,11 @@ export function useOpenIncidents(org: string | undefined, enabled = true) {
       const all: Incident[] = [];
       let after: string | undefined;
       try {
-        for (let n = 0; n < ITEM_PAGE_CAP; n++) {
-          const query = { limit: ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
+        for (let n = 0; n <= ITEM_PAGE_CAP; n++) {
+          // One read past the cap, as listIncidentItems does.
+          const query = { limit: n === ITEM_PAGE_CAP ? 1 : ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
           const page = await parsed(listOpenIncidentsOp, { query });
+          if (n === ITEM_PAGE_CAP && page.items.length > 0) throw new OpenIncidentsTooLong();
           all.push(...page.items);
           if (page.next_after === undefined || page.items.length === 0) break;
           after = page.next_after;
@@ -223,6 +232,7 @@ const CONFLICT_TEXT: Readonly<Record<'resume' | 'release' | 'close', string>> = 
 
 /** The refusal wording; a 404 is deliberately the same for an unknown and a forbidden incident. */
 export function incidentFailureText(error: unknown, action: 'resume' | 'release' | 'close' = 'resume'): string {
+  if (error instanceof OpenIncidentsTooLong) return error.message;
   if (error instanceof IncidentListTooLong) {
     return `${error.message} List them with the hikyo CLI: hikyo incident items ${error.incident} --open.`;
   }

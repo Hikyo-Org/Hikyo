@@ -119,7 +119,7 @@ func TestAuditRejectsInvalidScopeAndFiltersBeforeNetwork(t *testing.T) {
 }
 
 func TestAuditNewFiltersRefusedByOlderServer(t *testing.T) {
-	for _, flags := range [][]string{{"--key", "DB_PASSWORD"}, {"--newest-first"}} {
+	for _, flags := range [][]string{{"--key", "DB_PASSWORD"}, {"--newest-first"}, {"--newest-first=1"}} {
 		ios, stdout, _ := testIOAtRevision(t, 27, http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			t.Errorf("trail read from an older server: %s", r.URL)
 		}))

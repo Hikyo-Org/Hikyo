@@ -59,7 +59,7 @@ managed configuration:
 
 diagnostics:
   hikyo audit query (--instance-scope | --org O [--project P [--env E]]) [-o table|json]
-      [--limit N] [--after-seq N --to-seq N]
+      [--limit N] [--after-seq N --to-seq N] [--newest-first]
       Filters: --from/--to RFC3339, --actor ID, --actor-name GLOB,
       --operation GLOB, --outcome VALUE (repeatable), --object-type GLOB,
       --object-id GLOB, --correlation-id ID, --key ID|NAME. Login failures are instance events.

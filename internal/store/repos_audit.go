@@ -174,7 +174,8 @@ func (m AuditMatcher) Matches(e AuditEvent) bool {
 }
 
 // eventNamesKey reports whether a row is about the key: its object is that key,
-// or its payload records the key's id ("key_id", "username_key_id") or, on
+// or its payload records the key's id ("key_id", "username_key_id", a rule's
+// "key:<id>" selector) or, on
 // delivery events, its name ("key"). A payload "name" or "previous_name" counts
 // only on a key object, because other events use those members for unrelated
 // names. Not every row records a name, so the id is the fuller search.
@@ -188,6 +189,11 @@ func eventNamesKey(e AuditEvent, key string) bool {
 	}
 	if payload["key_id"] == key || payload["username_key_id"] == key || payload["key"] == key {
 		return true
+	}
+	// A rule's selector lists its keys as "key:<id>".
+	if e.Object.Type == "rule" {
+		selected, _ := payload["keys"].([]any)
+		return slices.Contains(selected, any("key:"+key))
 	}
 	return e.Object.Type == "key" && (payload["name"] == key || payload["previous_name"] == key)
 }
