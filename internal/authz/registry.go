@@ -3518,7 +3518,8 @@ var operationTable = map[Operation]opSpec{
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
-	// The audit row of a successful MCP read (#1825), at the reads' own formula.
+	// The audit row of a successful MCP read (#1825), at the reads' own formula
+	// and, like the project metadata reads, reachable by metadata navigation.
 	OpMCPReadRecordProject: {
 		class:    ClassTenant,
 		level:    domain.LevelProject,

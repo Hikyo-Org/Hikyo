@@ -340,6 +340,23 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 			t.Fatal("mcp.read carries a value")
 		}
 
+		// Read on one environment reaches the two project metadata tools through
+		// navigation, so their audit rows are written for that caller too.
+		narrow := mintMCPAutomation(t, db, auth, projectScope, "mcp-narrow", false)
+		if _, err := (&service.Grants{DB: db, Auth: auth}).Create(ctx, service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")),
+			service.GrantSpec{Target: narrow.Principal, Capability: domain.CapRead, Scope: envScope}); err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range []string{mcpserver.ToolListDefinitions, mcpserver.ToolListEnvironments} {
+			rec := mcpCall(t, handler, narrow.token, tool, `{"org_id":"org_a","project_id":"prj_a1","page_size":100}`)
+			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `"isError":true`) {
+				t.Fatalf("%s for an environment-only reader = %d %q", tool, rec.Code, rec.Body.String())
+			}
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'mcp.read' AND actor_id = '`+string(narrow.Principal)+`' AND CAST(payload AS TEXT) LIKE '%`+tool+`%'`); n != 1 {
+				t.Fatalf("%s for an environment-only reader left %d mcp.read rows", tool, n)
+			}
+		}
+
 		// An ungranted service account is refused with the one safe error, which
 		// discloses no tenant fact and no canary.
 		denied := mcpCall(t, handler, ungranted.token, mcpserver.ToolInspectConfiguration,
