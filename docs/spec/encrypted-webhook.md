@@ -53,9 +53,9 @@ mode `0600` (no group or other access) on Unix. It can be produced with
   header is sent (no credential, no idempotency header).
 - TLS 1.2 or newer, no proxy (ambient proxy variables are not consulted),
   redirects refused. The receiver's certificate must be valid for the host of
-  `origin` and chain to the system roots. A target with `ca_bundle_file` in the
-  operator's registry trusts only the CA certificates in that file, instead of
-  the system roots; no other target is affected. The file is not part of the
+  `origin` and chain to the system roots or, for a target with `ca_bundle_file`
+  in the operator's registry, only to the CA certificates in that file; no other
+  target is affected. The file is not part of the
   fingerprint, because the receiver never sees it.
 - Every dial resolves the host and refuses the connection if **any** answer is
   private, loopback, link-local, metadata, or otherwise non-public, unless the
