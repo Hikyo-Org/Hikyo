@@ -198,19 +198,11 @@ func TestMCPUnreadResponseKeepsItsAdmission(t *testing.T) {
 
 func newestLeaseLeft(t *testing.T, db *store.DB) time.Duration {
 	t.Helper()
-	query := `SELECT (julianday(max(expires_at)) - julianday('now')) * 86400.0 FROM mcp_inflight`
-	var seconds float64
-	var err error
+	query := `SELECT CAST((julianday(max(expires_at)) - julianday('now')) * 86400000 AS INTEGER) FROM mcp_inflight`
 	if db.Engine() == store.EnginePostgres {
-		query = `SELECT extract(epoch FROM max(expires_at) - clock_timestamp())::float8 FROM mcp_inflight`
-		err = db.PG().QueryRow(t.Context(), query).Scan(&seconds)
-	} else {
-		err = db.SQLiteRead().QueryRowContext(t.Context(), query).Scan(&seconds)
+		query = `SELECT (extract(epoch FROM max(expires_at) - clock_timestamp()) * 1000)::bigint FROM mcp_inflight`
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return time.Duration(seconds * float64(time.Second))
+	return time.Duration(queryInt(t, db, query)) * time.Millisecond
 }
 
 // TestMCPMachineUseIsRecordedUnderAdmission pins that the stamp written after
