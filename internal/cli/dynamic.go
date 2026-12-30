@@ -75,6 +75,14 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if sub == "create" || sub == "list" {
+		err = flags.checkNoPositionals("dynamic-provider " + sub)
+	} else {
+		err = flags.checkTarget("dynamic-provider "+sub, "provider id", "")
+	}
+	if err != nil {
+		return err
+	}
 	f, err := ParseFormat(format)
 	if err != nil {
 		return err
@@ -95,9 +103,6 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 
 	switch sub {
 	case "list":
-		if err := flags.checkNoPositionals("dynamic-provider list"); err != nil {
-			return err
-		}
 		var out apigen.DynamicProviderList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
 			return err
@@ -128,9 +133,6 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 		}
 		return nil
 	case "create":
-		if err := flags.checkNoPositionals("dynamic-provider create"); err != nil {
-			return err
-		}
 		if origin == "" || grantRole == "" {
 			return failf(ExitUsage, "dynamic-provider create requires --origin and --grant-role")
 		}
@@ -231,6 +233,14 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 	if err != nil {
 		return err
 	}
+	if sub == "mint" || sub == "list" {
+		err = flags.checkNoPositionals("lease " + sub)
+	} else {
+		err = flags.checkTarget("lease "+sub, "lease id", "")
+	}
+	if err != nil {
+		return err
+	}
 	f, err := ParseFormat(format)
 	if err != nil {
 		return err
@@ -267,9 +277,6 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 
 	switch sub {
 	case "list":
-		if err := flags.checkNoPositionals("lease list"); err != nil {
-			return err
-		}
 		var out apigen.DynamicLeaseList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
 			return err
@@ -325,9 +332,6 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		return Render(ios.Stdout, f, dynamicLeaseTable(apigen.DynamicLeaseList{Items: []apigen.DynamicLease{out}}))
 	case "mint":
-		if err := flags.checkNoPositionals("lease mint"); err != nil {
-			return err
-		}
 		if provider == "" || ttl == "" {
 			return failf(ExitUsage, "lease mint requires --provider and --ttl")
 		}

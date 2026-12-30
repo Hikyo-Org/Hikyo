@@ -27,6 +27,16 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+`logout`, `whoami`, `account establish-credential`, `account recovery begin`,
+`account recovery-codes regenerate`, the `account factor` commands `enrol-totp`,
+`confirm-totp` and `step-up`, and the `context` commands `create`, `list`, `show` and
+`delete` refuse surplus arguments with exit `2`. In 1.1.0 and older they ignored them:
+`context delete NAME --instance REF` deleted only the trust entry.
+
+`lease show`, `renew`, `revoke` and `settle`, `dynamic-provider show` and `delete`, and
+`revision show` take one object and refuse a second one with exit `2`. In 1.1.0 and
+older they acted on the first and ignored the rest, so `lease revoke A B` left `B` live.
+
 A command printed in a hint or a refusal is quoted for a POSIX shell, or on
 Windows for `cmd.exe` and PowerShell. Where those two would read a value
 differently, Windows prints `TYPE-THE-VALUE` instead: type that value yourself.
