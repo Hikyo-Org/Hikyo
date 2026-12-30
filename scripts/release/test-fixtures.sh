@@ -316,6 +316,8 @@ COSIGN_BIN="$fixture_dir/cosign-published" "$(dirname "$0")/verify-bundle.sh" \
 	--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
 	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
 	--state "$state" --published --latest --artifact hikyo_Linux_arm64.tar.gz >/dev/null
+grep -Fx "ghcr.io/hikyo-org/hikyo@$image_digest" "$fixture_dir/published.log" >/dev/null
+grep -Fx "ghcr.io/hikyo-org/charts/hikyo@$chart_digest" "$fixture_dir/published.log" >/dev/null
 [ "$(wc -l <"$fixture_dir/published.log" | tr -d ' ')" -eq 2 ]
 printf 'release fixture: a single-archive check verifies both published subjects\n'
 

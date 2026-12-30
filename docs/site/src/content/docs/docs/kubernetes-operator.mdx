@@ -55,7 +55,7 @@ through a `kubernetes.io/service-account-token` Secret. The
 `serviceaccounts/token` restriction does not prevent that. Keep privileged
 ServiceAccounts out of watched namespaces and of the release namespace. The
 default empty `operator.namespaces` watches every namespace, `kube-system`
-included, so it can reach tokens as powerful as cluster-admin: list the
+included, so the operator can reach tokens as powerful as cluster-admin: list the
 namespaces.
 
 ### Install the operator without a server
