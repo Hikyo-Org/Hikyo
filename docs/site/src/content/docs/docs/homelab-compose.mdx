@@ -202,8 +202,8 @@ the address in the browser where you are signed in, enter the code and authorize
 the sign-in. A CLI newer than 1.1.0 also prints a `degraded`
 warning because Caddy's certificate is classical; see
 [server trust flags](/docs/cli-reference/#server-trust-flags).
-The `login --local` hint that `admin create` prints works only for an account
-with no second factor.
+The `login --local` hint that `admin create` prints asks for an authenticator
+code once one is enrolled; an account with only passkeys uses `--device`.
 
 ## Afterwards
 

@@ -1063,6 +1063,11 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 		code = strings.TrimSpace(code)
 		request.TotpCode = &code
 		err = client.Do(ctx, http.MethodPost, api.PathPrefix+"/auth/local/login", request, &result)
+		// The password verified a moment ago, so a plain 401 means the code.
+		var rejected *Error
+		if errors.As(err, &rejected) && rejected.Code == ExitAuth {
+			return failf(ExitAuth, "sign-in refused: check the authenticator code and try again")
+		}
 	}
 	if err != nil {
 		return err

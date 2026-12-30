@@ -1809,8 +1809,9 @@ export type LocalLoginRequest = {
      * A code from the enrolled authenticator, for a `cli` session on an
      * account with a confirmed TOTP factor. The server asks for it with
      * `cli_login_factor_required` after the password verifies. Each code
-     * is accepted once (`409` after that) and wrong codes count against
-     * the same per-account budget as a login challenge. Refused with
+     * is accepted once (`409` after that). A wrong code counts against the
+     * same per-account factor budget as a login challenge and, like a
+     * wrong password, against the sign-in throttle. Refused with
      * `browser`.
      *
      */
