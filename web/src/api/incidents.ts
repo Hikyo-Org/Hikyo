@@ -55,8 +55,9 @@ export class IncidentListTooLong extends Error {
 
 /** Thrown when the open incidents exceed the page cap: a half list is never shown as the whole. */
 export class OpenIncidentsTooLong extends Error {
-  constructor() {
-    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some to list them all.`);
+  constructor(org: string | undefined) {
+    const list = `GET /api/v1/incidents${org === undefined ? '' : `?org=${encodeURIComponent(org)}`}`;
+    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some, or page through ${list} with its after parameter.`);
   }
 }
 
@@ -98,7 +99,7 @@ export function useOpenIncidents(org: string | undefined, enabled = true) {
           // One read past the cap, as listIncidentItems does.
           const query = { limit: n === ITEM_PAGE_CAP ? 1 : ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
           const page = await parsed(listOpenIncidentsOp, { query });
-          if (n === ITEM_PAGE_CAP && page.items.length > 0) throw new OpenIncidentsTooLong();
+          if (n === ITEM_PAGE_CAP && page.items.length > 0) throw new OpenIncidentsTooLong(org);
           all.push(...page.items);
           if (page.next_after === undefined || page.items.length === 0) break;
           after = page.next_after;
