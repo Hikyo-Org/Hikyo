@@ -971,7 +971,9 @@ operator_only_refused() {
 operator_only_refused
 for setting in ha.enabled=true rollout.enabled=true mcp.enabled=true upgrade.unattended.enabled=true \
 	database.storageMonitoring.enabled=true networkPolicy.ingress.restricted=true \
-	networkPolicy.egress.restricted=true releaseTrust.mode=strict; do
+	networkPolicy.egress.restricted=true releaseTrust.mode=strict \
+	releaseTrust.pqRoot.existingConfigMap=x releaseTrust.pqEvidenceExistingConfigMap=x \
+	mcp.writeEnabled=true rollout.enrolled=true tls.existingSecret=x; do
 	operator_only_refused --set operator.enabled=true --set "$setting"
 done
 # Values kept by --reuse-values from a chart without server.enabled install the server.

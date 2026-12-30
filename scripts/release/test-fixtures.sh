@@ -265,7 +265,7 @@ verify_selected() {
 	"$(dirname "$0")/verify-bundle.sh" \
 		--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
 		--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
-		--state "$state" --artifact "$1" --latest
+		--state "$state" --latest --artifact "$@"
 }
 verify_selected hikyo_Linux_arm64.tar.gz >/dev/null 2>&1
 expect_reject 'complete check of a single-archive download' 'missing artifact' \
@@ -273,6 +273,18 @@ expect_reject 'complete check of a single-archive download' 'missing artifact' \
 	--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
 	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
 	--state "$state" --latest
+jq '(.artifacts[] | select(.kind == "chart")).image_digest = ("sha256:" + ("f" * 64))' \
+	"$bundle_dir/release-manifest.json" >"$selected_dir/release-manifest.json"
+sign_blob "$trust_dir/primary-1.key" "$selected_dir/release-manifest.json" \
+	"$selected_dir/release-manifest.sigstore.json"
+rebind_negative_metadata "$selected_dir/release-manifest.json" "$trust_dir/metadata.json" \
+	"$fixture_dir/selected-mismatch-metadata.json"
+expect_reject 'mismatched chart image in a single-archive check' 'manifest image and chart identities differ' \
+	"$(dirname "$0")/verify-bundle.sh" \
+	--root "$trust_dir/root.json" --metadata "$fixture_dir/selected-mismatch-metadata.json" \
+	--metadata-signature "$fixture_dir/selected-mismatch-metadata.json.sigstore.json" \
+	--bundle "$selected_dir" --state "$state" --artifact hikyo_Linux_arm64.tar.gz --latest
+cp "$bundle_dir/release-manifest.json" "$bundle_dir/release-manifest.sigstore.json" "$selected_dir/"
 expect_reject 'selection of a non-archive' 'release holds no binary archive' verify_selected install.sh
 expect_reject 'selection of an unlisted name' 'release holds no binary archive' verify_selected absent.tar.gz
 printf 'tampered\n' >>"$selected_dir/hikyo_Linux_arm64.tar.gz"
@@ -280,6 +292,7 @@ expect_reject 'tampered selected archive' 'artifact hash mismatch' verify_select
 cp "$bundle_dir/hikyo_Linux_arm64.tar.gz" "$selected_dir/"
 cp "$selected_dir/release-candidate.json.sigstore.json" "$selected_dir/hikyo_Linux_arm64.tar.gz.sigstore.json"
 expect_reject 'selected archive with a wrong signature' 'artifact signature invalid' verify_selected hikyo_Linux_arm64.tar.gz
+cp "$bundle_dir/hikyo_Linux_arm64.tar.gz.sigstore.json" "$selected_dir/"
 printf 'release fixture: a selected archive is verified alone and in full\n'
 
 # Keep blob verification real, but replace registry access with a recorder so CI
@@ -298,6 +311,10 @@ grep -Fx "ghcr.io/hikyo-org/hikyo@$image_digest" "$fixture_dir/published.log" >/
 grep -Fx "ghcr.io/hikyo-org/charts/hikyo@$chart_digest" "$fixture_dir/published.log" >/dev/null
 [ "$(wc -l <"$fixture_dir/published.log" | tr -d ' ')" -eq 2 ]
 printf 'release fixture: published image and chart subjects verified individually\n'
+: >"$fixture_dir/published.log"
+(export COSIGN_BIN="$fixture_dir/cosign-published" && verify_selected hikyo_Linux_arm64.tar.gz --published >"$fixture_dir/selected.log" 2>&1) || { cat "$fixture_dir/selected.log" >&2; exit 1; }
+[ "$(wc -l <"$fixture_dir/published.log" | tr -d ' ')" -eq 2 ]
+printf 'release fixture: a single-archive check verifies both published subjects\n'
 
 # Blob verification stays real; registry mutations are recorded so the
 # networked half of the ceremony proves exact attach and verify arguments.

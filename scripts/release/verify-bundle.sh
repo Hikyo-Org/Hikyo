@@ -12,6 +12,11 @@ fail() {
 	exit 1
 }
 
+verify_published_subject() {
+	"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$1" >/dev/null \
+		|| fail "published OCI signature invalid: $1"
+}
+
 # Names from metadata and manifests may hold control characters.
 printable() {
 	printf '%s' "$1" | LC_ALL=C tr -cd 'A-Za-z0-9._+~-'
@@ -54,7 +59,7 @@ if [ "$trust_only" = false ]; then
 fi
 command -v jq >/dev/null 2>&1 || fail 'jq is required'
 # --artifact limits the download and the checks to one binary archive and the
-# documents that authorize it. The manifest is still checked in full.
+# documents that authorize it. The manifest is still authenticated and checked.
 if [ -n "$only_artifact" ]; then
 	[ "$mode" = latest ] && [ "$trust_only" = false ] \
 		|| fail 'artifact selection applies only to verification of a current release'
@@ -323,8 +328,6 @@ while [ "$i" -lt "$artifact_count" ]; do
 	want_sha=$(jq -r --argjson i "$i" '.artifacts[$i].sha256' "$manifest")
 	shown=$(printable "$name")
 	safe_release_name "$name" || fail "unsafe artifact path $shown"
-	# Display only: failing to write this line must not fail the verification.
-	(trap '' PIPE; printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2) || :
 	case "$kind" in
 		binary) binary_count=$((binary_count + 1)) ;;
 		installer)
@@ -368,18 +371,19 @@ while [ "$i" -lt "$artifact_count" ]; do
 		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $shown" ;;
 	esac
 	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $shown"
-	# Published signatures need only the authenticated manifest, not the file.
-	if [ "$kind" = oci-payload ] && [ "$verify_published" = true ]; then
-		subject=$(jq -r --argjson i "$i" '.artifacts[$i].subject' "$manifest")
-		"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$subject" >/dev/null \
-			|| fail "published OCI signature invalid: $subject"
-	fi
 	if [ -n "$only_artifact" ]; then
 		case "$name" in
 			"$only_artifact" | release-candidate.json | upgrade-compatibility.json) ;;
-			*) i=$((i + 1)); continue ;;
+			*)
+				# Published signatures need only the manifest, not the file.
+				if [ "$kind" = oci-payload ] && [ "$verify_published" = true ]; then
+					verify_published_subject "$(jq -r --argjson i "$i" '.artifacts[$i].subject' "$manifest")"
+				fi
+				i=$((i + 1)); continue ;;
 		esac
 	fi
+	# Display only: failing to write this line must not fail the verification.
+	(trap '' PIPE; printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2) || :
 	path="$bundle_dir/$name"
 	[ -f "$path" ] || fail "missing artifact $shown"
 	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $shown"
@@ -447,6 +451,9 @@ while [ "$i" -lt "$artifact_count" ]; do
 				chart_payload_ref=$subject_ref
 				;;
 		esac
+		if [ "$verify_published" = true ]; then
+			verify_published_subject "$subject"
+		fi
 	fi
 	i=$((i + 1))
 done
@@ -470,7 +477,8 @@ jq -e '
 [ "$candidate_count" -eq 1 ] || fail 'manifest must contain exactly one release candidate'
 [ "$compatibility_count" -eq 1 ] || fail 'manifest must contain exactly one compatibility declaration'
 [ "$oci_payload_count" -eq 2 ] || fail 'manifest must contain image and chart OCI signing payloads'
-# These read files that a single-archive download does not hold.
+# The first branch compares what files say; the second only what the manifest
+# says, for a download that does not hold those files.
 if [ -z "$only_artifact" ]; then
 	[ "$image_payload_count" -eq 1 ] || fail 'manifest must contain exactly one image OCI signing payload'
 	[ "$chart_payload_count" -eq 1 ] || fail 'manifest must contain exactly one chart OCI signing payload'
@@ -486,6 +494,18 @@ if [ -z "$only_artifact" ]; then
 		|| fail 'chart OCI payload digest does not match chart manifest digest'
 	[ "$chart_manifest_ref" = "$chart_payload_ref" ] \
 		|| fail 'chart OCI payload identity does not match chart manifest identity'
+else
+	jq -e '
+		def one(f): [.artifacts[] | select(f)] | if length == 1 then .[0] else error end;
+		one(.kind == "image") as $image |
+		one(.kind == "chart") as $chart |
+		one(.kind == "chart-digest") as $digest |
+		one(.kind == "oci-payload" and .subject_kind == "image") as $ip |
+		one(.kind == "oci-payload" and .subject_kind == "chart") as $cp |
+		$chart.image_digest == $image.digest and $chart.image_repository == $image.image and
+		$ip.subject == ($image.image + "@" + $image.digest) and
+		$cp.subject == ($digest.chart + "@" + $digest.digest)
+	' "$manifest" >/dev/null || fail 'manifest image and chart identities differ'
 fi
 
 write_state

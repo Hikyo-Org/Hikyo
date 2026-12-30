@@ -45,8 +45,15 @@ Cluster-wide it also reads `HikyoInstance` objects, the two Hikyo CRDs and, with
 `operator.statusReporting`, the `kube-system` Namespace. `serviceaccounts/token`
 is granted only per namespace, for the names in
 `operator.designatedServiceAccounts`. In the release namespace it holds a lease
-for leader election and its stamp-root Secret. List the namespaces in
-`operator.namespaces` to keep the Secret and workload rights out of all others.
+for leader election and its stamp-root Secret; to create that Secret it can
+`create` any Secret there. List the namespaces in `operator.namespaces` to keep
+the other Secret and workload rights out of the namespaces you did not list.
+
+Secret rights reach further than they read: in Kubernetes, whoever can `create`
+and `get` Secrets in a namespace can obtain a token for any ServiceAccount there,
+through a `kubernetes.io/service-account-token` Secret. The
+`serviceaccounts/token` restriction does not prevent that. Keep privileged
+ServiceAccounts out of watched namespaces and of the release namespace.
 
 ### Install the operator without a server
 

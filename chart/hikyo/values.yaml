@@ -350,7 +350,8 @@ operator:
   # Off by default, because of what it may do. In every watched namespace it can
   # get, create, update and patch any Secret (also delete with
   # nativeSecretTypes) and, with triggerRollouts, patch Deployments,
-  # StatefulSets and DaemonSets. See
+  # StatefulSets and DaemonSets. It can also create Secrets in the release
+  # namespace. See
   # https://hikyo.app/docs/kubernetes-operator/#what-the-operator-may-do.
   enabled: false
   # Empty watches cluster-wide; otherwise this same list creates namespace RBAC.

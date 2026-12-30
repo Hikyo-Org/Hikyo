@@ -442,7 +442,12 @@ kept by --reuse-values from a chart without the key still install the server.
       "networkPolicy.egress.restricted" ($policy.egress | default dict).restricted
       "releaseTrust.mode" $trust.mode
       "releaseTrust.approvedSHA256" $trust.approvedSHA256
-      "releaseTrust.pqRoot.sha256" ($trust.pqRoot | default dict).sha256 -}}
+      "releaseTrust.pqRoot.sha256" ($trust.pqRoot | default dict).sha256
+      "releaseTrust.pqRoot.existingConfigMap" ($trust.pqRoot | default dict).existingConfigMap
+      "releaseTrust.pqEvidenceExistingConfigMap" $trust.pqEvidenceExistingConfigMap
+      "mcp.writeEnabled" (.Values.mcp | default dict).writeEnabled
+      "rollout.enrolled" (.Values.rollout | default dict).enrolled
+      "tls.existingSecret" (.Values.tls | default dict).existingSecret -}}
   {{- range $name, $value := $settings -}}
     {{- if $value -}}
       {{- fail (printf "%s configures the server, which server.enabled=false does not install" $name) -}}

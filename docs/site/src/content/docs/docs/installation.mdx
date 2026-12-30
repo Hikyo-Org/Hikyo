@@ -84,6 +84,8 @@ your host. It checks the manifest signature, and the digest and signature of
 that archive and of the release documents that authorize it, before it unpacks
 anything. It does not download or check the other release files: to check a
 complete release, use [Verify a stable bundle](#verify-a-stable-bundle).
+For releases after 1.1.0 it downloads about 75 MB, the archive and the release
+verifier. The 1.1.0 script downloads the complete release, about 900 MB.
 The script writes a progress line to stderr for each step, with the seconds
 elapsed. The lines that start a large download give its size as the server
 reports it.
