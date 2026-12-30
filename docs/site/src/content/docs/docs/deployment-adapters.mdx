@@ -196,8 +196,10 @@ target, or when you change the visibility or repositories of a GitHub
 organization target: HTTP `409`, `connection test refused`, because the
 credential's type, scope or reach is not accepted.
 
-A malformed AWS access descriptor answers `400` in all these cases. Its reason
-names the problem and can quote the region.
+A malformed AWS access descriptor follows the same rule, but every one of these
+answers is `400`: `adapter credential set` without `--move` stores it, and the
+next test or plan, or adding a target, refuses it. The reason names the problem
+and can quote the region.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,
