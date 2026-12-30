@@ -1637,6 +1637,20 @@ var registry = map[EventType]TypeSpec{
 			"threshold":   {Kind: KindString, Required: true},
 		},
 	},
+	EventIncidentHostMachineAccess: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"service_accounts":      {Kind: KindInt, Required: true},
+			"machine_credentials":   {Kind: KindInt, Required: true},
+			"developer_credentials": {Kind: KindInt, Required: true},
+			"rotations":             {Kind: KindInt, Required: true},
+			"rotations_halted":      {Kind: KindInt, Required: true},
+			"halt":                  {Kind: KindBool, Required: true},
+		},
+	},
 	EventAuthInstanceSessionsRevoked: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,

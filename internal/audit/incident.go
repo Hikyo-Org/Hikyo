@@ -19,6 +19,9 @@ const (
 	// the item stays open).
 	EventIncidentItemOutcome EventType = "incident.item_outcome"
 	EventIncidentClosed      EventType = "incident.closed"
+	// incident.host_machine_access records the host's emergency listing of one
+	// account's machine access, and any halt of its rotations.
+	EventIncidentHostMachineAccess EventType = "incident.host_machine_access"
 	// EventIncidentPrincipalContained records that one account entered the
 	// contained state under an incident. It is correlated to the incident.
 	EventIncidentPrincipalContained EventType = "incident.principal_contained"

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
@@ -40,6 +41,7 @@ func AdminUsage(w io.Writer) {
   hikyo admin reset-credential --principal ID [--factors]
                     [--output-file PATH | --dangerously-print]
   hikyo admin revoke-sessions --confirm
+  hikyo admin machine-access --principal ID [--halt-rotations --confirm]
   hikyo admin privacy export --principal ID --output-file PATH
   hikyo admin privacy restrict|erase|release --principal ID --output-file PATH --confirm
   hikyo admin privacy correct --principal ID [--username USER] [--display-name NAME]
@@ -100,7 +102,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | machine-access | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
@@ -109,6 +111,8 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminReset(ctx, cfg, log, args, stderr, terminalSession, terminalError)
 	case "revoke-sessions":
 		return runAdminRevokeSessions(ctx, cfg, log, args, stderr)
+	case "machine-access":
+		return runAdminMachineAccess(ctx, cfg, log, args, stderr)
 	case "privacy":
 		return runAdminPrivacy(ctx, cfg, log, args[1:], stderr)
 	case "config":
@@ -119,7 +123,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminInstanceStepUp(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | machine-access | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 }
 
@@ -276,6 +280,68 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		"reset credential for %q (account %s); authority delivered to the %s and expires %s\n",
 		result.TargetUser, result.TargetAccount, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
 	return nil
+}
+
+// runAdminMachineAccess is the break-glass view of what one account left behind
+// that acts without it, and the halt of its scheduled rotations.
+func runAdminMachineAccess(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin machine-access", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	principal := fs.String("principal", "", "the account's principal id")
+	halt := fs.Bool("halt-rotations", false, "halt the scheduled rotations that run under this account")
+	confirm := fs.Bool("confirm", false, "confirm halting them")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("hikyo admin machine-access: unexpected argument(s) %q", fs.Args())
+	}
+	if *principal == "" {
+		return errors.New("machine-access needs --principal ID")
+	}
+	if *halt != *confirm {
+		return errors.New("halting needs both --halt-rotations and --confirm; listing takes neither")
+	}
+	auth, closeDB, err := adminAuth(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	access, err := auth.BreakGlassMachineAccess(ctx, domain.PrincipalID(*principal), *halt)
+	if err != nil {
+		return err
+	}
+	printMachineAccess(stderr, *principal, *halt, access)
+	return nil
+}
+
+func printMachineAccess(w io.Writer, principal string, halt bool, access service.MachineAccess) {
+	when := func(t time.Time) string {
+		if t.IsZero() {
+			return "never"
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	_, _ = fmt.Fprintf(w, "machine access of %s\nservice accounts it created: %d\n", principal, len(access.ServiceAccounts))
+	for _, account := range access.ServiceAccounts {
+		_, _ = fmt.Fprintf(w, "  %s %q %s\n", account.ID, account.Name, scopeLabel(account.Scope))
+		for _, c := range account.Credentials {
+			_, _ = fmt.Fprintf(w, "    live credential %s %s expires %s\n", c.ID, c.Kind, when(c.ExpiresAt))
+		}
+	}
+	_, _ = fmt.Fprintf(w, "live developer delegations: %d\n", len(access.DeveloperCredentials))
+	for _, c := range access.DeveloperCredentials {
+		_, _ = fmt.Fprintf(w, "  %s %s expires %s\n", c.ID, scopeLabel(c.Scope), when(c.ExpiresAt))
+	}
+	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %d\n", len(access.Rotations))
+	for _, r := range access.Rotations {
+		_, _ = fmt.Fprintf(w, "  %s %s %s\n", r.ID, scopeLabel(r.Scope), r.State)
+	}
+	if halt {
+		_, _ = fmt.Fprintf(w, "halted %d rotations. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted)
+	} else {
+		_, _ = fmt.Fprintln(w, "Nothing changed. Add --halt-rotations --confirm to stop the rotations.")
+	}
 }
 
 // runAdminRevokeSessions ends every human session on the instance (DEC-22).

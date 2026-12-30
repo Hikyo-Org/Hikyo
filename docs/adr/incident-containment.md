@@ -1,5 +1,7 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
+> **Declared amendment (Decided by the owner, 2026-12-30; [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313); operative together with the weakening [tenant-isolation amendment](./tenant-isolation.md), not before 2027-01-13 16:00 UTC):** the host gets an emergency command that lists one account's machine access and halts its scheduled rotations. It does not contain the account; see the [amendment below](#amendment-the-hosts-emergency-machine-access-command-2313).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative when the slice 4 pull request ([#1549](https://github.com/Hikyo-Org/Hikyo/issues/1549)) wires the incident owner functions into the running server; slice 3 adds them, undispatched):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
@@ -414,6 +416,31 @@ functions into the running server; slice 3 adds them, undispatched.
 - [machine-identities](./machine-identities.md), [scim-provisioning](./scim-provisioning.md)
   and [remote-instance-pairing](./remote-instance-pairing.md): no change to their owners;
   they gain a correlated invocation from the ledger.
+
+## Amendment: the host's emergency machine-access command (#2313)
+
+Decided by the owner, 2026-12-30. O2 makes instance-capability targets host-local and
+O3 announces a host-local containment verb that does not exist. Until it does, the
+accounts no network incident can open (instance-capability holders, and accounts whose
+only organisation is the instance's own) have their machine access listed and their
+rotations stopped by hand from the host.
+
+`hikyo admin machine-access --principal ID` prints the service accounts the account
+created with their live credentials, its live developer delegations, and the scheduled
+rotations under its authority: ids, names, scopes, states and expiry, never a value, a
+token or a part of one. With `--halt-rotations --confirm` it also halts those
+rotations with the reason `incident_contained`. It contains no principal and revokes
+no credential, session or delegation; `hikyo admin reset-credential` and the existing
+revocations do those.
+
+It is break-glass: local host authority with the database and root key, no network
+route. Every run records `incident.host_machine_access` in the instance trail with
+the break-glass actor class and counts only, and each halt records
+`rotation.configured` in the tenant trail the same way. A halted rotation is resumed
+only by an explicit, ordinarily authorized resume.
+
+Not decided by this amendment: a host containment and release verb, and its O3
+last-holder rule.
 
 ## Amendment: scheduled rotations are an account-scope object kind (#1471)
 

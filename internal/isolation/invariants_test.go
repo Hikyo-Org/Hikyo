@@ -199,6 +199,13 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 		// deletion or a cascade uses.
 		authz.StorePersonalValueNoticesRecord: true,
 	}
+	// The host's emergency view of one account's machine access halts its
+	// scheduled rotations through the same doors an incident's halt uses
+	// (tenant-isolation amendment 2026-12-30).
+	breakGlassDoors := map[authz.StoreOp]bool{
+		authz.StoreRotationsListByAuthorityInInstance: true, authz.StoreRotationsGet: true,
+		authz.StoreRotationsHaltForIncident: true, authz.StoreAuditTenantInsert: true,
+	}
 	seenShared := map[authz.StoreOp]bool{}
 	for method := range expected {
 		op := authz.StoreOp(method)
@@ -212,7 +219,8 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 				allowed := (site == authz.SiteScheduler && sharedSchedulerOps[op]) ||
 					((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) ||
 					((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) ||
-					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs)
+					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs) ||
+					(site == authz.SiteBreakGlass && breakGlassDoors[op])
 				if !allowed {
 					t.Errorf("store method %q is registered both to an operation and to system site %q without a reviewed shared-door pin", method, site)
 				} else {
@@ -426,6 +434,23 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 			for _, op := range ops {
 				if !wantScheduler[op] {
 					t.Errorf("scheduler's set gained %q — widening a site's set reopens the tenant-isolation ADR", op)
+				}
+			}
+			continue
+		}
+		if site == authz.SiteBreakGlass {
+			// Exactly the listing and halt of one account's rotations; the
+			// set was empty until the 2026-12-30 amendment.
+			wantBreakGlass := map[authz.StoreOp]bool{
+				authz.StoreRotationsListByAuthorityInInstance: true, authz.StoreRotationsGet: true,
+				authz.StoreRotationsHaltForIncident: true, authz.StoreAuditTenantInsert: true,
+			}
+			if len(ops) != len(wantBreakGlass) {
+				t.Errorf("break-glass's operation set = %v", ops)
+			}
+			for _, op := range ops {
+				if !wantBreakGlass[op] {
+					t.Errorf("break-glass gained %q — widening a site's set reopens the tenant-isolation ADR", op)
 				}
 			}
 			continue

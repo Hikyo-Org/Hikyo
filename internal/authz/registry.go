@@ -6127,7 +6127,9 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteBoot:               bootKeyringOps,
 	SiteMigration:          {},
 	SiteRecoveryReconcile:  {},
-	SiteBreakGlass:         {},
+	// The host's emergency view of one account's machine access halts its
+	// scheduled rotations (tenant-isolation amendment 2026-12-30).
+	SiteBreakGlass: {StoreRotationsListByAuthorityInInstance: true, StoreRotationsGet: true, StoreRotationsHaltForIncident: true, StoreAuditTenantInsert: true},
 	SiteScheduler: {
 		StoreOpsDiagnosticsRead: true,
 		StoreRetentionEligible:  true, StoreRetentionMarkCollected: true,
@@ -6201,6 +6203,7 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 }
 
 var systemSiteEvents = map[SystemSite][]audit.EventType{
+	SiteBreakGlass: {audit.EventRotationConfigured},
 	// Managed-data migration emits below the runtime store surface, under the
 	// exact SchemaApplied session fence. SiteMigration retains no runtime doors.
 	// Migration 00104 (#1447) splits or disables rules it cannot keep by

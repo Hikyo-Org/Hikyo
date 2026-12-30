@@ -380,6 +380,13 @@ and 4.1 applies. A
 session that did not pass multi-factor sign-in reads every incident as one that does
 not exist: run `hikyo account factor step-up` and retry.
 
+- From the server host, `hikyo admin machine-access --principal <id>` lists what an
+  account left behind that acts without it: the service accounts it created with
+  their live credentials, its developer delegations and the scheduled rotations
+  under its authority. `--halt-rotations --confirm` also halts those rotations. It
+  changes nothing else: it does not contain the account, and revokes no credential
+  or session. Use it for the accounts no incident can open (section 4.1). Run it
+  with the server's own configuration and root key.
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.
