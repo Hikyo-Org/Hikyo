@@ -66,7 +66,7 @@ func sanitizeProvenance(field, s string) (string, error) {
 			return "", invalidDetail("%s contains a control character", field)
 		}
 	}
-	if audit.RedactTokens(s) != s || (bearerShapedRe.MatchString(s) && !(field == "commit" && gitObjectRe.MatchString(s))) {
+	if audit.RedactTokens(s) != s || (bearerShapedRe.MatchString(s) && (field != "commit" || !gitObjectRe.MatchString(s))) {
 		return "", invalidDetail("%s looks like a credential; provenance is a label, not a secret", field)
 	}
 	return s, nil
