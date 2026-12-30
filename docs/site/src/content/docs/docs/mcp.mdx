@@ -27,8 +27,18 @@ HIKYO_MCP_ENABLED=true
 HIKYO_MCP_ALLOWED_ORIGINS=
 ```
 
-With `HIKYO_MCP_ENABLED` unset or `false` the route is not mounted, so `/mcp`
-answers `404 not found` to every caller.
+With `HIKYO_MCP_ENABLED` unset or `false` MCP is off: the route is not mounted,
+so `/mcp` and `/mcp/codex` answer `404 not found` to every caller, with or
+without a token. The answer does not say that MCP is off, so that it reveals
+nothing about the configuration. Ask whoever runs the instance:
+
+- On an instance that has not adopted managed configuration, the person who
+  runs the server sets the environment variable and restarts it.
+- After adoption, which first-administrator setup does by itself, an instance
+  administrator with access to the protected `Hikyo` project changes
+  `HIKYO_MCP_ENABLED` in
+  [managed configuration](/docs/managed-configuration/), publishes it and applies
+  it with a fresh authenticator code or passkey.
 
 `HIKYO_EXTERNAL_ORIGIN` has no path or trailing slash. The endpoint appends
 `/mcp`. Leave the browser-origin list empty for Go, Inspector, Codex, Claude
@@ -491,7 +501,7 @@ duration. Trace and log exporters must not capture request headers or bodies.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `404` at `/mcp` | `HIKYO_MCP_ENABLED` is false, or the proxy rewrote the path. Enable it and forward exact `POST /mcp`. |
+| `404` at `/mcp` | MCP is off (`HIKYO_MCP_ENABLED` is false), or the proxy rewrote the path. Have it [switched on](#enable-the-endpoint) and forward exact `POST /mcp`. |
 | `401` with `WWW-Authenticate: Bearer` | The tool call supplied no single bearer header, or the token is invalid, expired, or revoked. Repair the client's runtime secret channel or rotate the credential. |
 | `Hikyo operation refused` | The token is live but is the wrong principal class or lacks scope. Check credential metadata and grants without logging the bearer. If the server logged that a read event was not written, repair the datastore. |
 | `unsupported protocol version`, or `unsupported protocol; /mcp/codex supports 2025-06-18` | On `/mcp` the client did not negotiate `2026-07-28`; upgrade it or use `/mcp/codex`. On `/mcp/codex` it asked for a version older than `2025-06-18`. |
