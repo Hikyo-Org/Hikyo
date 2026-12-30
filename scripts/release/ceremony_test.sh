@@ -368,3 +368,7 @@ edit_line=$(printf '%s\n' "$publish_body" | grep -n -- '--draft=false --prerelea
 [ "$(printf '%s\n' "$publish_body" | grep -c 'desktop_followup')" -eq 2 ] || {
 	printf 'release ceremony fixture: both publish exits must print the desktop follow-up\n' >&2; exit 1
 }
+# The branch push carries a merge commit made here, which no review score can cover.
+grep -Fx '	HIKYO_PREPUSH_REVIEW=skip git push -u origin HEAD' "$source_dir/ceremony.sh" >/dev/null || {
+	printf 'release ceremony fixture: the branch push would be refused by the review gate\n' >&2; exit 1
+}
