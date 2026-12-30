@@ -287,7 +287,7 @@ func suggestMemberIDs(ctx context.Context, ios IO, client *Client, resolved Reso
 	orgFlag, _ := resolved.Require(DimOrg)
 	projectFlag, _ := resolved.Require(DimProject)
 	for _, id := range slices.Compact(ids) {
-		fmt.Fprintf(ios.Stderr, "a member you can list is named %q: hikyo personal offboarding-report %s%s --org %s --project %s\n",
+		_, _ = fmt.Fprintf(ios.Stderr, "a member you can list is named %q: hikyo personal offboarding-report %s%s --org %s --project %s\n",
 			name, id, client.instanceFlag(), shellWord(orgFlag), shellWord(projectFlag))
 	}
 }
