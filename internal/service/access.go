@@ -1089,8 +1089,9 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 
 // --- helpers ---
 
-// preflightFiling refuses, before a filing queues, everyone the filing itself
-// would refuse for who they are. The filing checks again in its transaction.
+// preflightFiling refuses, before a filing queues, a caller the filing would
+// refuse for who they are (for emergency access, also the bypasser check). The
+// request's content is checked in the filing transaction, which rechecks all.
 func (s *Access) preflightFiling(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, bypass bool) error {
 	return tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())

@@ -32,6 +32,9 @@ FOR UPDATE;
 -- Disabled policies are returned too; the service refuses on them by name.
 -- The row lock is shared: it holds off a policy change until the caller commits
 -- without letting one stalled filing hold up another, emergency access included.
+-- A stalled policy update or delete, or a stalled holder of the bypasser's own
+-- principal lock, does still block emergency access, on purpose: it must not
+-- commit past a policy being disabled or a grant being changed.
 -- name: GetAccessPolicyForEnvironment :one
 SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
     min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,

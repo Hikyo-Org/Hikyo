@@ -204,10 +204,10 @@ type ApprovalReader interface {
 	OperationalCounts(ctx context.Context, p authz.Proof) (active, expired int64, err error)
 }
 
-// ApprovalRepo is the proof-bound surface of the change-approval engine. It is
-// on the WRITE bundle only: the coverage lookup that admits a publish runs
-// inside the same publish transaction, and the read surfaces run beside their
-// own lifecycle events, so a read-only twin would have no caller.
+// ApprovalRepo is the proof-bound surface of the change-approval engine. Apart
+// from ApprovalReader it is on the WRITE bundle only: the coverage lookup that
+// admits a publish runs inside the same publish transaction, and the read
+// surfaces run beside their own lifecycle events.
 type ApprovalRepo interface {
 	ApprovalReader
 	InsertPolicy(ctx context.Context, p authz.Proof, policy NewApprovalPolicy) error
