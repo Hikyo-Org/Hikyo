@@ -86,7 +86,7 @@ export function createPairingFixture() {
           return Response.json({ error: { code: 'bad_request', message: 'Use the sample invitation from the approval panel after preparing pairing.' } }, { status: 400 });
         }
         const now = new Date().toISOString();
-        const remote = zRemote.parse({ id: 'rem_00000000-0000-7000-8000-000000000001', name: input.name, url: pairingSample.origin, spki_pin: pairingSample.pin, created_at: now, created_by: pairingIdentity.principal.id, last_attempt_at: now, observed_at: now, state: 'ok', stale: false, identity: 'storybook-peer-instance', version: 'storybook-local', org_count: 1, project_count: 2, orgs: [{ name: 'Platform', projects: ['api', 'web'] }] });
+        const remote = zRemote.parse({ id: 'rem_00000000-0000-7000-8000-000000000001', name: input.name, url: pairingSample.origin, spki_pin: pairingSample.pin, created_at: now, created_by: pairingIdentity.principal.id, connection_kind: 'pairing-v2', last_attempt_at: now, observed_at: now, state: 'ok', stale: false, identity: 'storybook-peer-instance', version: 'storybook-local', org_count: 1, project_count: 2, orgs: [{ name: 'Platform', projects: ['api', 'web'] }] });
         remotes = [remote];
         prepared = false;
         return Response.json(remote, { status: 201 });

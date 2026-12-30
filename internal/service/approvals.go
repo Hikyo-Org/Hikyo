@@ -60,6 +60,31 @@ var ErrApprovalNotSatisfied = fmt.Errorf("%w: service: the approval request has 
 // set, so a covered publish must address that environment alone.
 var ErrApprovalGatedMultiEnv = fmt.Errorf("%w: service: a publish into a policy-covered environment must address that environment alone", domain.ErrInvalid)
 
+// errMultiEnvFor is ErrApprovalGatedMultiEnv naming the covered environment, for
+// the caller who already addressed it and holds publish there.
+func errMultiEnvFor(env domain.EnvID) error {
+	return &detailErr{
+		detail: fmt.Sprintf("environment %s is covered by an approval policy and must be published on its own; publish the other environments separately", env),
+		err:    ErrApprovalGatedMultiEnv,
+	}
+}
+
+// errRequestExpired names a request past its lifetime, swept or not.
+func errRequestExpired() error {
+	return &detailErr{
+		detail: "the approval request has expired; publish again to create a new one",
+		err:    fmt.Errorf("%w: the request has expired", domain.ErrConflict),
+	}
+}
+
+// errRequestResolved refuses an action on a request that is no longer active.
+func errRequestResolved(state store.ApprovalRequestState) error {
+	if state == store.ApprovalStateExpired {
+		return errRequestExpired()
+	}
+	return fmt.Errorf("%w: the request is %s", domain.ErrConflict, state)
+}
+
 // Approvals is the change-approval service.
 type Approvals struct {
 	DB   *store.DB
@@ -186,6 +211,9 @@ func (s *Approvals) CreatePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		if err := validatePolicyEnvironment(ctx, az, scope, input.EnvironmentID); err != nil {
 			return err
 		}
@@ -234,6 +262,9 @@ func (s *Approvals) UpdatePolicy(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyWrite, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		current, err := r.Approvals().GetPolicy(ctx, p, id)
@@ -302,6 +333,9 @@ func (s *Approvals) DeletePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		policy, err := r.Approvals().GetPolicy(ctx, p, id)
 		if err != nil {
 			return err
@@ -335,6 +369,9 @@ func (s *Approvals) ListPolicies(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyRead, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		policies, err := r.Approvals().ListPolicies(ctx, p)
@@ -395,6 +432,9 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		requests, cut, err := r.Approvals().ListRequests(ctx, p)
 		if err != nil {
 			return err
@@ -404,6 +444,10 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 			view, err := requestViewWithVotes(ctx, r, az, p, scope, req)
 			if err != nil {
 				return err
+			}
+			// Past its lifetime is expired whether or not the sweep has run.
+			if isActiveRequest(req.State) && !now.Before(req.ExpiresAt) {
+				view.State = string(store.ApprovalStateExpired)
 			}
 			out = append(out, view)
 		}
@@ -427,6 +471,9 @@ func (s *Approvals) CeremonyBinding(ctx context.Context, actor Actor, scope doma
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorizeKey(ctx, az, actor, authz.OpApprovalVote, scope, authz.KeyApprovalRequest(requestID), now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)
@@ -467,6 +514,9 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)
 		if err != nil {
 			return err
@@ -488,11 +538,11 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 				view, err = requestViewWithVotes(ctx, r, az, p, scope, req)
 				return err
 			}
-			return fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+			return errRequestResolved(req.State)
 		}
 		// The request must be live: open or approved, not resolved, not expired.
 		if !now.Before(req.ExpiresAt) {
-			return fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+			return errRequestExpired()
 		}
 		policy, err := r.Approvals().GetPolicy(ctx, p, req.PolicyID)
 		if err != nil {
@@ -1126,7 +1176,7 @@ func approvalGate(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, au
 		return approvalOutcome{}, nil
 	}
 	if len(selection) > 1 {
-		return approvalOutcome{}, ErrApprovalGatedMultiEnv
+		return approvalOutcome{}, errMultiEnvFor(domain.EnvID(coveredEnv))
 	}
 	p := proofs[coveredEnv]
 	keyIDs := selectionKeyIDs(selection[coveredEnv])
@@ -1204,10 +1254,10 @@ func approvalMergeGate(ctx context.Context, r store.Repos, az *authz.TxAuthorize
 		return approvalOutcome{}, fmt.Errorf("%w: the request does not belong to this environment", domain.ErrConflict)
 	}
 	if req.State != store.ApprovalStateOpen && req.State != store.ApprovalStateApproved {
-		return approvalOutcome{}, fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+		return approvalOutcome{}, errRequestResolved(req.State)
 	}
 	if !now.Before(req.ExpiresAt) {
-		return approvalOutcome{}, fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+		return approvalOutcome{}, errRequestExpired()
 	}
 	// The merger must be the proposer: publish materializes the caller's OWN
 	// drafts, so only the requester can commit the reviewed set.
@@ -1263,10 +1313,10 @@ func approvalBypassGate(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 		return approvalOutcome{}, fmt.Errorf("%w: the request does not belong to this environment", domain.ErrConflict)
 	}
 	if req.State != store.ApprovalStateOpen && req.State != store.ApprovalStateApproved {
-		return approvalOutcome{}, fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+		return approvalOutcome{}, errRequestResolved(req.State)
 	}
 	if !now.Before(req.ExpiresAt) {
-		return approvalOutcome{}, fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+		return approvalOutcome{}, errRequestExpired()
 	}
 	if caller.Principal != domain.PrincipalID(req.RequesterPrincipalID) {
 		return approvalOutcome{}, fmt.Errorf("%w: only the proposer may commit their own change set", domain.ErrUnauthorized)

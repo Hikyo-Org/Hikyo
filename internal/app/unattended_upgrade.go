@@ -419,6 +419,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			if err := prepareUnattendedEvidence(ctx, cfg, options, directory, route, vault, journal, scratch); err != nil {
 				return abort(err)
 			}
+			// Output saved for an earlier operation must not be named for this one.
+			if err := os.Remove(filepath.Join(directory, migrationErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return abort(err)
+			}
 			journal.Phase, journal.Aborted = "write-intent", ""
 			if err := writeAutomaticJournal(journalPath, journal); err != nil {
 				return err
@@ -559,7 +563,11 @@ func prepareUnattendedMaintenance(ctx context.Context, cfg *config.Config, root 
 		preparedConfig, err = resolveCandidateConfiguration(ctx, cfg, projection, values)
 		return err
 	}
-	if _, err := upgradegate.Run(ctx, request); err != nil {
+	if _, err := upgradegate.Run(ctx, request); errors.Is(err, upgradegate.ErrNoSavedConfiguration) {
+		// Without the listener the restart can still resume or name the way back.
+		Logger(cfg.Dev).Info("unattended upgrade: no saved configuration; continuing without the maintenance page")
+		return nil
+	} else if err != nil {
 		return err
 	}
 	if preparedConfig == nil {

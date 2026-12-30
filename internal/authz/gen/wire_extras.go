@@ -78,6 +78,8 @@ var reviewedWireExtras = wireExtras{
 		// surface's pre-authentication audit writer because no operation proof
 		// exists yet; completeness therefore unions the operation and event links.
 		"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery": {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		// A holder of reveal or reveal-history without read reads the window too.
+		"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/reveal-window": {Ops: []string{"OpRevealWindowReadReveal", "OpRevealWindowReadHistory"}},
 		// The stream authorizes twice: once at connect over the project, and once
 		// per event over the environment the event names.
 		"http:GET /api/v1/orgs/{org}/projects/{project}/events":       {Ops: []string{"OpAdvisoryEvent"}},

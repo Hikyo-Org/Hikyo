@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { zPersonalOffboardingReport } from '@hikyo/zod';
+import { zPersonalOffboardingReport, zProjectList } from '@hikyo/zod';
 import { expect, within } from 'storybook/test';
 import type { z } from 'zod';
 
@@ -13,6 +13,13 @@ import { OffboardingReport } from './OffboardingReport.tsx';
 const ROUTE = '/orgs/:org/projects/:project/offboarding-report';
 const PATH = `/orgs/${ORG}/projects/${PRJ}/offboarding-report`;
 const REPORT_URL = `/api/v1/orgs/${ORG}/projects/${PRJ}/personal-offboarding-report/alex`;
+
+// The header names the project from the listing the caller may read.
+const PROJECTS_URL = `/api/v1/orgs/${ORG}/projects`;
+const projects = {
+  count: 1,
+  items: [{ id: PRJ, org_id: ORG, name: 'payments', created_at: '2026-01-01T00:00:00Z' }],
+} satisfies z.input<typeof zProjectList>;
 
 const report = {
   principal_id: 'prn_123e4567-e89b-12d3-a456-426614174101',
@@ -37,7 +44,7 @@ const meta = {
   tags: ['ai-generated'],
   parameters: {
     ...topLayerDocs,
-    app: { path: `${PATH}?member=alex`, routePath: ROUTE, responses: [{ url: REPORT_URL, body: report }] },
+    app: { path: `${PATH}?member=alex`, routePath: ROUTE, responses: [{ url: REPORT_URL, body: report }, { url: PROJECTS_URL, body: projects }] },
   },
 } satisfies Meta<typeof OffboardingReport>;
 
@@ -53,6 +60,8 @@ export const Report: Story = {
     await expect(table.getByText('unchanged, rotate')).toBeVisible();
     await expect(table.getByText('changed since')).toBeVisible();
     await expect(canvas.getByText('alex-ci')).toBeVisible();
+    await expect(await canvas.findByText('payments')).toBeVisible();
+    await expect(canvas.getByText(/^What to rotate/)).toHaveTextContent(`payments (${PRJ})`);
     await expect(canvas.getByText(/cannot be recalled/)).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Print' })).toBeVisible();
   },

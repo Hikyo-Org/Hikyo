@@ -34,6 +34,9 @@ export function InstanceConfig() {
   </div>;
 }
 
+// Mirrors the server's preparation window (store.SelfConfigPreparationTTL).
+const PREPARATION_TTL_MS = 5 * 60 * 1_000;
+
 function ConfigurationRoot() {
   const remotes = useRemotes();
   return <Panel id="configuration-instances" title="Independent instances">
@@ -79,10 +82,26 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
   const recipientId = useId();
   const binding = status.binding;
   const candidate = revisionNumber(revision);
-  const busy = actions.adopt.isPending || actions.apply.isPending || actions.test.isPending;
+  const busy = actions.adopt.isPending || actions.apply.isPending || actions.cancel.isPending || actions.test.isPending;
   const rolloutUnresolved = status.job?.state === 'partial' && status.job.plan_digest !== undefined && status.job.deployment_restored !== true;
   const unsettled = rolloutUnresolved || status.job !== null && (status.job.state === 'preparing' || status.job.state === 'pending');
   const recovering = status.state === 'recovery_required';
+  const cancelPending = async (jobID: string) => {
+    setDone(null); setFailure(null);
+    try {
+      const result = await actions.cancel.mutateAsync({ job_id: jobID });
+      if (!current.current) return;
+      setPreparation(null); setDecision(null);
+      // The server answers a job that had already ended with its own reason.
+      const ended = result.job?.error;
+      setDone(ended === undefined || ended === 'cancelled' ? 'The pending apply was cancelled. Nothing was applied.' : `That apply had already ended (${ended}); there was nothing to cancel.`);
+    } catch (error) {
+      if (!current.current) return;
+      // A conflict says the job is no longer preparing, so nothing is left to hold.
+      if (error instanceof ApiError && error.status === 409) { setPreparation(null); setDecision(null); }
+      setFailure(selfConfigFailure(error instanceof Error ? error : new Error('The apply could not be cancelled.')));
+    }
+  };
   useResetOnChange(String(status.latest_revision), () => { if (!revisionChosen && status.latest_revision !== null) setRevision(String(status.latest_revision)); });
   const prepare = async (selected: Decision, expectedJobID?: string) => {
     setDone(null); setFailure(null);
@@ -195,8 +214,9 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
           <div className="field"><label htmlFor={revisionId}>Published revision to apply or test</label><input id={revisionId} inputMode="numeric" pattern="[1-9][0-9]*" value={revision} disabled={busy || preparation !== null || decision !== null} onChange={(event) => { setRevisionChosen(true); setRevision(event.target.value); }} /></div>
           <Button variant="primary" type="button" disabled={candidate === null || busy || stale || preparation !== null || decision !== null || unsettled || (recovering && !confirmRestored)} onClick={() => choose('apply')}>Apply selected revision</Button>
         </div>
+        {status.job?.state !== 'preparing' ? null : <div className="self-config-preview"><p role="status">An apply of r{String(status.job.revision)} is being prepared (started {new Date(status.job.created_at).toLocaleString()}, expires {new Date(Date.parse(status.job.created_at) + PREPARATION_TTL_MS).toLocaleString()}).</p><Button type="button" disabled={actions.cancel.isPending || actions.apply.isPending || stale} onClick={() => void cancelPending(status.job?.id ?? '')}>Cancel pending apply</Button></div>}
         {actions.apply.isPending && decision === null ? <p role="status">Preparing the exact revision on the selected nodes…</p> : null}
-        {preparation === null || decision !== null ? null : <div className="self-config-preview"><p role="status">Preparation for r{String(preparation.decision.intent.revision)} has not been applied. Check node preparation before authorizing. Preparing alone does not authorize Apply.</p><Button type="button" disabled={busy || stale} onClick={() => void prepare(preparation.decision, preparation.jobID)}>Check preparation</Button><Button type="button" disabled={busy} onClick={() => setPreparation(null)}>Dismiss preparation</Button><p className="field__hint">Dismissing leaves the server preparation to expire. It does not apply settings.</p></div>}
+        {preparation === null || decision !== null ? null : <div className="self-config-preview"><p role="status">Preparation for r{String(preparation.decision.intent.revision)} has not been applied. Check node preparation before authorizing. Preparing alone does not authorize Apply.</p><Button type="button" disabled={busy || stale} onClick={() => void prepare(preparation.decision, preparation.jobID)}>Check preparation</Button><Button type="button" disabled={busy} onClick={() => setPreparation(null)}>Dismiss preparation</Button><p className="field__hint">Dismissing leaves the server preparation to expire; cancel it to free the next apply. Neither applies settings.</p></div>}
         <div className="self-config-controls">
           <div className="field"><label htmlFor={recipientId}>Test email recipient</label><input id={recipientId} type="email" value={recipient} onChange={(event) => setRecipient(event.target.value)} /></div>
           <Button type="button" disabled={candidate === null || recipient.trim() === '' || busy || stale || preparation !== null || decision !== null} onClick={() => choose('mail-test')}>Send test email</Button>

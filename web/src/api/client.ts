@@ -5,7 +5,7 @@ import {
 import { isAppMode } from '../app/shell.ts';
 import { assertSessionEpoch, captureSessionEpoch, checkSessionRefusal, reconcileSessionResponse, sessionEpochSignal } from './sessionEpoch.ts';
 
-import type { ErrorCode, ScanFinding, WideningRefusal } from '@hikyo/client';
+import type { CopyValuesResult, ErrorCode, ScanFinding, WideningRefusal } from '@hikyo/client';
 import type { BodylessOperation, BodyOperation, Options, TDataShape } from '@hikyo/operations';
 import { client } from '@hikyo/runtime';
 import { zError, zLoginResult, zRecoveryCodesResult } from '@hikyo/zod';
@@ -157,6 +157,8 @@ export class ApiError extends Error {
     readonly operation?: object,
     /** Machine-readable refusal code, only from the validated error envelope. */
     readonly code?: ErrorCode,
+    /** What a copy had already committed when it failed (secret-scanning ADR §6.2). */
+    readonly partialCopy?: CopyValuesResult,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -188,7 +190,7 @@ export function isThrottled(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 429;
 }
 
-const MAX_RETRY_AFTER_MS = 30_000;
+export const MAX_RETRY_AFTER_MS = 30_000;
 
 export function retryAfterMilliseconds(response: Response): number | undefined {
   const value = response.headers.get('Retry-After');
@@ -227,6 +229,7 @@ function refusal(response: Response, error: unknown, operation: object): ApiErro
     parsed.success && response.status === 409 ? parsed.data.error.widening : undefined,
     operation,
     parsed.success ? parsed.data.error.code : undefined,
+    parsed.success ? parsed.data.error.partial_copy : undefined,
   );
 }
 

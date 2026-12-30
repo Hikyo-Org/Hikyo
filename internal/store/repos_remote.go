@@ -47,6 +47,7 @@ func (r sqliteRemotes) Create(ctx context.Context, p authz.Proof, n NewRemote) e
 		CredentialSealed: n.CredentialSealed,
 		CreatedAt:        CanonTime(n.CreatedAt).Format(timeFormat),
 		CreatedBy:        string(n.CreatedBy),
+		ConnectionKind:   n.Kind,
 	}))
 }
 
@@ -113,6 +114,13 @@ func (r sqliteRemotes) SealedCredential(ctx context.Context, p authz.Proof, id s
 		return nil, ErrNotFound
 	}
 	return sealed, err
+}
+
+func (r sqliteRemotes) RecordConnectionKind(ctx context.Context, p authz.Proof, id, kind string) error {
+	if _, err := authz.Verify(p, authz.StoreRemotesKind, r.tok); err != nil {
+		return err
+	}
+	return constraint(r.q.RecordRemoteConnectionKind(ctx, sqlitegen.RecordRemoteConnectionKindParams{ConnectionKind: kind, ID: id}))
 }
 
 func (r sqliteRemotes) Rename(ctx context.Context, p authz.Proof, id, name string) error {
@@ -203,6 +211,7 @@ func (r pgRemotes) Create(ctx context.Context, p authz.Proof, n NewRemote) error
 		CredentialSealed: n.CredentialSealed,
 		CreatedAt:        pgTimestamp(n.CreatedAt),
 		CreatedBy:        string(n.CreatedBy),
+		ConnectionKind:   n.Kind,
 	}))
 }
 
@@ -265,6 +274,13 @@ func (r pgRemotes) SealedCredential(ctx context.Context, p authz.Proof, id strin
 		return nil, ErrNotFound
 	}
 	return sealed, err
+}
+
+func (r pgRemotes) RecordConnectionKind(ctx context.Context, p authz.Proof, id, kind string) error {
+	if _, err := authz.Verify(p, authz.StoreRemotesKind, r.tok); err != nil {
+		return err
+	}
+	return constraint(r.q.RecordRemoteConnectionKind(ctx, pggen.RecordRemoteConnectionKindParams{ConnectionKind: kind, ID: id}))
 }
 
 func (r pgRemotes) Rename(ctx context.Context, p authz.Proof, id, name string) error {
@@ -409,14 +425,14 @@ func remoteFromSQLite(row sqlitegen.GetRemoteRow) (Remote, error) {
 	}
 	return Remote{
 		ID: row.ID, Name: row.Name, URL: row.Url, SPKIPin: row.SpkiPin,
-		CreatedAt: created, CreatedBy: domain.PrincipalID(row.CreatedBy),
+		CreatedAt: created, CreatedBy: domain.PrincipalID(row.CreatedBy), Kind: row.ConnectionKind,
 	}, nil
 }
 
 func remoteFromPG(row pggen.GetRemoteRow) Remote {
 	return Remote{
 		ID: row.ID, Name: row.Name, URL: row.Url, SPKIPin: row.SpkiPin,
-		CreatedAt: row.CreatedAt.Time, CreatedBy: domain.PrincipalID(row.CreatedBy),
+		CreatedAt: row.CreatedAt.Time, CreatedBy: domain.PrincipalID(row.CreatedBy), Kind: row.ConnectionKind,
 	}
 }
 

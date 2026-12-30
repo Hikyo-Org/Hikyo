@@ -21,7 +21,7 @@ it('shows the real remote directory card without preparing an external connectio
         <ul><RemoteCard remote={{
           id: 'rmt_123e4567-e89b-12d3-a456-426614174000',
           name: 'Sample production', url: 'https://production.example/', spki_pin: 'sample-pin',
-          created_at: '2026-10-10T10:00:00Z', created_by: 'sample-admin', state: 'ok',
+          created_at: '2026-10-10T10:00:00Z', created_by: 'sample-admin', connection_kind: 'static', state: 'ok',
           last_attempt_at: '2026-10-10T10:00:00Z', stale: false,
           org_count: 1, project_count: 2,
           orgs: [{ name: 'Sample team', projects: ['Web app', 'API'] }],

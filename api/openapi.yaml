@@ -674,8 +674,9 @@ paths:
         reauthentication, not account step-up: it opens a sliding window over
         one environment and changes nothing about the account.
 
-        The environment is RESOLVED AND AUTHORIZED under `read(E)` before its
-        reauthentication policy is looked at. An environment the caller cannot
+        The environment is RESOLVED AND AUTHORIZED under `read(E)`, `reveal(E)`
+        or `reveal-history(E)` (a developer credential ceremony needs `read(E)`)
+        before its reauthentication policy is looked at. An environment the caller cannot
         reach answers exactly as a nonexistent one does — the uniform `401` this
         route gives every other refusal — so the policy-shaped `409` below is
         never an oracle for which environment ids exist or which are protected.
@@ -5230,11 +5231,15 @@ paths:
         A protected destination refuses the copy unless `confirm_protected`
         says so, by name.
 
-        Every destination is checked before any is written. Each destination
-        then commits on its own, so a request that fails part-way can leave
-        earlier destinations written. Repeating the request copies the
-        current source values to every named destination again, including
-        ones already written.
+        Every destination is checked before any is written. Each
+        destination then commits on its own, so a request that fails
+        part-way can leave earlier destinations written; the error then
+        lists them, with their secret-scanning findings, in
+        `error.partial_copy`. The list is absent on `unauthenticated` and
+        leaves out a destination whose commit outcome is unknown, so its
+        absence proves nothing. Repeating the request copies the current
+        source values to every named destination again, including ones
+        already written.
       x-hikyo-class: tenant
       x-hikyo-operation: value.copy-destination
       x-hikyo-formula: [reveal@environment, publish@environment]
@@ -5341,10 +5346,10 @@ paths:
         The window gates the PROMPT, never the authorization check
         (permission-model ADR § The reveal guard), so a client has to know
         whether the next disclosure will prompt and which factor that prompt
-        may offer. This route answers exactly that and discloses no material,
-        which is why its formula is `read` alone: the effective window and the
-        protected flag are project settings, and the live window is the
-        caller's own session state.
+        may offer. This route answers exactly that and discloses no material:
+        the effective window and the protected flag are project settings, and
+        the live window is the caller's own session state. `read`, `reveal` or
+        `reveal-history` on the environment admits the caller.
 
         `totp_offered` is false exactly where the effective window is `0`.
 
@@ -8717,6 +8722,51 @@ paths:
               $ref: "#/components/schemas/InstanceConfigApplyRequest"
       responses:
         "202":
+          description: Owner-local result. No configuration values are disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceConfigStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/instance/config/apply/cancel:
+    post:
+      operationId: cancelInstanceConfigApply
+      tags: [instance]
+      summary: Cancel an apply that is still being prepared.
+      description: |
+        Human administration on the owning instance, with the same authority as
+        Apply and no reauthentication: a preparation has committed nothing.
+        An apply that has committed its target is never stopped and answers 409.
+        Repeating a cancel returns the current status.
+      x-hikyo-class: tenant
+      x-hikyo-operation: self-config.apply
+      x-hikyo-formula: [instance-config@instance, publish@environment, read@environment]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstanceConfigCancelRequest"
+      responses:
+        "200":
           description: Owner-local result. No configuration values are disclosed.
           content:
             application/json:
@@ -12919,6 +12969,14 @@ paths:
         approver roster) and the environment's requests with their state, votes
         and quorum progress. Gated by `read` on the environment; carries no
         value material.
+
+        A request is live while `open` inside its review window or `granted`
+        before its access expires. The oldest 1000 live requests are listed,
+        plus the caller's own (at most 1000 more); `live_total` is present when
+        that leaves some out. Of the finished ones only the 200
+        most recently finished are; `history_truncated` says when older ones
+        were left out. A request past either deadline counts as finished even
+        before the expiry sweep has recorded it.
       x-hikyo-class: tenant
       x-hikyo-operation: access.request-read
       x-hikyo-formula: [read@environment]
@@ -13361,6 +13419,60 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
+
+  /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/EnvironmentID"
+    post:
+      operationId: discardPendingDrafts
+      tags: [revisions]
+      summary: Discard the caller's own pending drafts.
+      description: |
+        Removes drafts the caller staged and has not published. Nothing
+        published changes. All named drafts are discarded or none: a version
+        the caller does not own, one from another environment and one that
+        does not exist are the same `404`.
+
+        The formula is `edit`, the same authority that staged the draft. Each
+        discard is audited, without the value. An approval request that pins a
+        discarded draft is invalidated (`draft_edited`) at its next vote or
+        merge, as for an edited draft.
+      x-hikyo-class: tenant
+      x-hikyo-operation: value.discard
+      x-hikyo-formula: [edit@environment]
+      x-hikyo-artifacts: [human-session, machine-credential]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardDraftsRequest"
+      responses:
+        "200":
+          description: The discarded pending-change version ids.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscardDraftsResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions/{revision}/rollback:
     parameters:
@@ -14741,6 +14853,12 @@ paths:
       x-hikyo-formula: [manage-adapters@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -14749,6 +14867,7 @@ paths:
         "204": {description: Credential revoked. No job was enqueued.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/targets:
@@ -14983,6 +15102,7 @@ paths:
         "200": {description: Connection result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterConnection"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapter-targets/{target}/adoptions:
@@ -15293,6 +15413,12 @@ paths:
       x-hikyo-formula: [manage-identities@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -15301,6 +15427,7 @@ paths:
         "204": {description: Credential revoked.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/leases:
@@ -20366,6 +20493,13 @@ components:
                 resubmission presents to override. Never the matched text.
               items:
                 $ref: "#/components/schemas/ScanFinding"
+            partial_copy:
+              $ref: "#/components/schemas/CopyValuesResult"
+              description: |
+                Present only on a `copyValues` refusal or fault that came after
+                at least one destination had committed: those values are live,
+                with the Surface-1 findings they produced. Never on
+                `unauthenticated`. Names keys and environments, never values.
 
     ScanFinding:
       type: object
@@ -20571,6 +20705,7 @@ components:
         - saml
         - webauthn
         - delivery-target-report/1
+        - delivery-target-report/2
         - desktop-app/1
 
     EstablishCredentialRequest:
@@ -21837,6 +21972,8 @@ components:
         created_at:
           type: string
           format: date-time
+        advisory:
+          $ref: "#/components/schemas/DraftVerdict"
         findings:
           type: array
           description: |
@@ -21845,6 +21982,29 @@ components:
             acknowledgement token. Absent or empty on a clean save.
           items:
             $ref: "#/components/schemas/ScanFinding"
+    DraftVerdict:
+      type: object
+      description: |
+        Advisory verdict on the draft the caller just saved (API revision 26).
+        The save succeeded either way; publish is the authority. It is returned
+        to the draft's owner only and never carries the value.
+      required: [valid]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          description: |
+            The per-key verdict: false when publish would refuse this key's
+            presence or value today. Constraints across a key group are not
+            judged here and can still stop a publish.
+        validation_deferred:
+          type: boolean
+          description: |
+            True when a config value holds `${`: this answer does not judge
+            templates. The drafts list reports their verdict.
+        problem:
+          type: string
+          description: Why this key's own check failed. Absent when valid.
     PendingDraft:
       type: object
       description: |
@@ -22019,6 +22179,27 @@ components:
           type: array
           items: {$ref: "#/components/schemas/RevisionPin"}
         count: {type: integer, minimum: 0}
+    DiscardDraftsRequest:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ID"
+    DiscardDraftsResult:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/ID"
     PublishRequest:
       type: object
       additionalProperties: false
@@ -22441,6 +22622,15 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/AccessRequest"}
+        history_truncated:
+          type: boolean
+          description: >-
+            True when older finished requests exist that this list leaves out.
+        live_total:
+          type: integer
+          description: >-
+            How many live requests the environment has. Present only when not
+            all of them are listed.
     PublishResult:
       type: object
       required: [published, closed_in, environments]
@@ -22735,6 +22925,11 @@ components:
       required: [name, classification, revealed]
       additionalProperties: false
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         name:
           $ref: "#/components/schemas/KeyName"
         classification:
@@ -22869,6 +23064,11 @@ components:
         not `set` carries no value from any source.
       required: [key_id, name, classification, set, revealed]
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         key_id:
           $ref: "#/components/schemas/ID"
         name:
@@ -24305,6 +24505,11 @@ components:
         `read ∧ reveal` (or `read ∧ reveal-history` for a pinned non-current
         revision).
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         snapshot_receipt:
           type: string
           minLength: 1
@@ -24793,6 +24998,12 @@ components:
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
         schema_version: {type: integer, minimum: 1}
         confirm_restored_credentials: {type: boolean, description: Required true only when clearing the restore fence after reviewing credentials and reconciling access grants.}
+    InstanceConfigCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [job_id]
+      properties:
+        job_id: {type: string, minLength: 1, maxLength: 128, description: "The preparing apply's job id, from the configuration status."}
     InstanceConfigMailTestRequest:
       type: object
       additionalProperties: false
@@ -27732,7 +27943,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [id, name, url, spki_pin, created_at, created_by, state, last_attempt_at, stale]
+        [id, name, url, spki_pin, created_at, created_by, connection_kind, state, last_attempt_at, stale]
       description: |
         One connection entry and its last-known state. There is deliberately no
         credential field: the stored credential is write-only after storage and
@@ -27758,6 +27969,17 @@ components:
         created_by:
           type: string
           maxLength: 64
+        connection_kind:
+          type: string
+          maxLength: 32
+          x-extensible-enum: [unknown, static, pairing-v1, pairing-v2]
+          description: |
+            What the stored credential is: a pasted static credential, or a
+            pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+            should be paired again. `unknown` marks an entry stored before the
+            kind was recorded, until a list or show reads it; a stored pairing of a form
+            this build cannot read stays `unknown`. Information only: no
+            access or trust decision depends on it.
         state:
           type: string
           enum:

@@ -1953,6 +1953,22 @@
     ]
   },
   {
+    "operation": "reveal.window_read_history",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal-history@environment"
+    ]
+  },
+  {
+    "operation": "reveal.window_read_reveal",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal@environment"
+    ]
+  },
+  {
     "operation": "revision.list",
     "class": "tenant",
     "level": "environment",
@@ -2685,6 +2701,14 @@
     "level": "environment",
     "formula": [
       "reveal@environment"
+    ]
+  },
+  {
+    "operation": "value.discard",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "edit@environment"
     ]
   },
   {

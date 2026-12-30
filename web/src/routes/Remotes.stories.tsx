@@ -11,7 +11,7 @@ import { Remotes } from './Remotes.tsx';
 
 const url = '/api/v1/instance/remotes';
 const directory = { identity: 'storybook-local-instance', version: '1.4.0', orgs: [{ name: 'Platform team with a long organisation name', projects: ['api', 'web', 'observability'] }], org_count: 1, project_count: 3 } satisfies z.input<typeof zDirectoryListing>;
-const remote = { id: 'rem_00000000-0000-7000-8000-000000000001', name: 'Production service instance with a long name', url: 'https://peer.example', spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', created_at: '2026-09-01T00:00:00Z', created_by: 'prn_operator', state: 'unreachable', last_attempt_at: '2026-09-01T00:00:00Z', stale: true, stale_for_seconds: 7200 } satisfies z.input<typeof zRemoteList>['items'][number];
+const remote = { id: 'rem_00000000-0000-7000-8000-000000000001', name: 'Production service instance with a long name', url: 'https://peer.example', spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', created_at: '2026-09-01T00:00:00Z', created_by: 'prn_operator', connection_kind: 'static', state: 'unreachable', last_attempt_at: '2026-09-01T00:00:00Z', stale: true, stale_for_seconds: 7200 } satisfies z.input<typeof zRemoteList>['items'][number];
 const responses = [
   { url: '/api/v1/instance/pairing-invites', body: { items: [], count: 0, origin: 'https://remote.example' } },
   { url: '/api/v1/instance/directory', body: directory },

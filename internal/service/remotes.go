@@ -81,6 +81,8 @@ type RemoteView struct {
 	SPKIPin   string
 	CreatedAt time.Time
 	CreatedBy domain.PrincipalID
+	// Kind is one of the remotefetch.Kind values. Information only.
+	Kind string
 
 	// State is the operator-visible outcome of the most recent fetch, from
 	// remotefetch's closed enum. Empty only for an entry that has somehow
@@ -274,6 +276,7 @@ func (s *Remotes) addRemote(ctx context.Context, actor Actor, name, rawURL, pin,
 		if err := r.Remotes().Create(ctx, p, store.NewRemote{
 			ID: id, Name: name, URL: rawURL, SPKIPin: pin,
 			CredentialSealed: sealed, CreatedAt: now, CreatedBy: caller.Principal,
+			Kind: remotefetch.CredentialKind(credential),
 		}); err != nil {
 			return err
 		}
@@ -286,7 +289,7 @@ func (s *Remotes) addRemote(ctx context.Context, actor Actor, name, rawURL, pin,
 		}
 		out, err = viewOf(store.Remote{
 			ID: id, Name: name, URL: rawURL, SPKIPin: pin,
-			CreatedAt: now, CreatedBy: caller.Principal,
+			CreatedAt: now, CreatedBy: caller.Principal, Kind: remotefetch.CredentialKind(credential),
 		}, snap, now)
 		if err != nil {
 			return err
@@ -320,23 +323,23 @@ func (s *Remotes) addRemote(ctx context.Context, actor Actor, name, rawURL, pin,
 // transaction records the outcomes and the audit event.
 func (s *Remotes) ListRemotes(ctx context.Context, actor Actor) ([]RemoteView, error) {
 	now := s.now()
-	entries, targets, snaps, fetched, err := s.loadForFetch(ctx, actor, now, "")
+	entries, targets, snaps, learned, fetched, err := s.loadForFetch(ctx, actor, now, "")
 	if err != nil {
 		return nil, err
 	}
 	results := s.fetchRound(ctx, targets)
-	return s.settle(ctx, actor, authz.OpRemoteList, now, entries, snaps, results, fetched)
+	return s.settle(ctx, actor, authz.OpRemoteList, now, entries, snaps, results, fetched, learned)
 }
 
 // ShowRemote is one entry, same ceremony.
 func (s *Remotes) ShowRemote(ctx context.Context, actor Actor, name string) (RemoteView, error) {
 	now := s.now()
-	entries, targets, snaps, fetched, err := s.loadForFetch(ctx, actor, now, name)
+	entries, targets, snaps, learned, fetched, err := s.loadForFetch(ctx, actor, now, name)
 	if err != nil {
 		return RemoteView{}, err
 	}
 	results := s.fetchRound(ctx, targets)
-	views, err := s.settle(ctx, actor, authz.OpRemoteShow, now, entries, snaps, results, fetched)
+	views, err := s.settle(ctx, actor, authz.OpRemoteShow, now, entries, snaps, results, fetched, learned)
 	if err != nil {
 		return RemoteView{}, err
 	}
@@ -349,10 +352,10 @@ func (s *Remotes) ShowRemote(ctx context.Context, actor Actor, name string) (Rem
 // loadForFetch is the read half shared by list and show. An empty `only` reads
 // every entry; a non-empty one reads exactly the named entry.
 func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, only string) (
-	[]store.Remote, []remotefetch.Target, map[string]store.RemoteSnapshot, bool, error,
+	[]store.Remote, []remotefetch.Target, map[string]store.RemoteSnapshot, map[string]string, bool, error,
 ) {
 	if s.Fetch == nil {
-		return nil, nil, nil, false, errors.New("service: the directory surface has no outbound client wired")
+		return nil, nil, nil, nil, false, errors.New("service: the directory surface has no outbound client wired")
 	}
 	mayFetch := false
 	op := authz.OpRemoteList
@@ -363,6 +366,7 @@ func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, 
 		entries []store.Remote
 		targets []remotefetch.Target
 		snaps   = map[string]store.RemoteSnapshot{}
+		learned = map[string]string{}
 	)
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, op, domain.Scope{}, s.now())
@@ -405,7 +409,7 @@ func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, 
 			}
 		}
 		sealer := s.Keyring.ForInstance()
-		for _, e := range entries {
+		for i, e := range entries {
 			sealed, err := r.Remotes().SealedCredential(ctx, p, e.ID)
 			if err != nil {
 				return err
@@ -415,6 +419,10 @@ func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, 
 				return err
 			}
 			s.warnLegacyPairing(e.ID, string(plain))
+			if e.Kind == remotefetch.KindUnknown {
+				kind := remotefetch.CredentialKind(string(plain))
+				entries[i].Kind, learned[e.ID] = kind, kind
+			}
 			targets = append(targets, remotefetch.Target{
 				ID: e.ID, Origin: e.URL, Pin: e.SPKIPin, Credential: string(plain),
 			})
@@ -425,7 +433,7 @@ func (s *Remotes) loadForFetch(ctx context.Context, actor Actor, now time.Time, 
 	if !mayFetch {
 		targets = nil
 	}
-	return entries, targets, snaps, mayFetch, err
+	return entries, targets, snaps, learned, mayFetch, err
 }
 
 // fetchRound is the bounded fan-out under the coalescing window.
@@ -496,7 +504,7 @@ func (s *Remotes) runRound(
 func (s *Remotes) settle(
 	ctx context.Context, actor Actor, op authz.Operation, now time.Time,
 	entries []store.Remote, snaps map[string]store.RemoteSnapshot,
-	results map[string]remotefetch.Result, fetched bool,
+	results map[string]remotefetch.Result, fetched bool, learned map[string]string,
 ) ([]RemoteView, error) {
 	// The operation is THREADED from the caller, never re-inferred from the
 	// entry count: a directory holding exactly one remote is still a list, and
@@ -516,6 +524,11 @@ func (s *Remotes) settle(
 		views = make([]RemoteView, 0, len(entries))
 		stale := 0
 		for _, e := range entries {
+			if kind, ok := learned[e.ID]; ok {
+				if err := r.Remotes().RecordConnectionKind(ctx, p, e.ID, kind); err != nil {
+					return err
+				}
+			}
 			res, got := results[e.ID]
 			var attempted *remotefetch.Attempted
 			wasAttempted := false
@@ -806,7 +819,7 @@ func snapshotOf(remoteID string, l remotefetch.Listing, now time.Time) (store.Re
 func viewOf(e store.Remote, sn store.RemoteSnapshot, now time.Time) (RemoteView, error) {
 	v := RemoteView{
 		ID: e.ID, Name: e.Name, URL: e.URL, SPKIPin: e.SPKIPin,
-		CreatedAt: e.CreatedAt, CreatedBy: e.CreatedBy,
+		CreatedAt: e.CreatedAt, CreatedBy: e.CreatedBy, Kind: e.Kind,
 		State: sn.LastOutcome, LastAttemptAt: sn.LastAttemptAt,
 		ObservedAt: sn.ObservedAt, Identity: sn.InstanceIdentity,
 		Version: sn.Version, OrgCount: sn.OrgCount, ProjectCount: sn.ProjectCount,

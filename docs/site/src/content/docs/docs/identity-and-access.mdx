@@ -90,7 +90,8 @@ created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
 a machine that gains secret plaintext (`read` with `reveal` or
 `reveal-history`) also needs your recent reauthentication over the
-environment. A machine that gains `read` without `reveal` or
+environment. `reveal` or `reveal-history` there is enough to run that
+ceremony; it does not need `read`. A machine that gains `read` without `reveal` or
 `reveal-history`, or another permission, needs the confirmation alone. A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change
@@ -416,6 +417,13 @@ resolves the request at once; the approval that reaches `--min-approvals` writes
 the time-bound grants. The requester can `cancel` an open request. `revoke` ends
 granted access early and is open to the holder, a project member manager and an
 eligible approver.
+
+A request is live while it is still waiting for a decision or its access has
+not expired. The list holds the oldest 1000 live requests and your own, and
+says how many there are when that is not all of them. Of the finished ones it
+holds the 200 most recently finished, and the web app and CLI say when older
+ones are left out. The audit trail keeps their events for as long as audit
+retention does.
 
 A named bypasser can take the policy's capabilities without a quorum:
 

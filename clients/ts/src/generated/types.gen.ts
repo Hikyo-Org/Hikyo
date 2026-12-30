@@ -1601,6 +1601,14 @@ export type Error = {
          *
          */
         findings?: Array<ScanFinding>;
+        /**
+         * Present only on a `copyValues` refusal or fault that came after
+         * at least one destination had committed: those values are live,
+         * with the Surface-1 findings they produced. Never on
+         * `unauthenticated`. Names keys and environments, never values.
+         *
+         */
+        partial_copy?: CopyValuesResult;
     };
 };
 
@@ -2669,6 +2677,7 @@ export type PendingChange = {
      */
     staged_from_revision: number;
     created_at: string;
+    advisory?: DraftVerdict;
     /**
      * Secret-scanning warnings this save produced (#74, Surface 1). The
      * save SUCCEEDED regardless; each finding carries a keep-as-config
@@ -2676,6 +2685,32 @@ export type PendingChange = {
      *
      */
     findings?: Array<ScanFinding>;
+};
+
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export type DraftVerdict = {
+    /**
+     * The per-key verdict: false when publish would refuse this key's
+     * presence or value today. Constraints across a key group are not
+     * judged here and can still stop a publish.
+     *
+     */
+    valid: boolean;
+    /**
+     * True when a config value holds `${`: this answer does not judge
+     * templates. The drafts list reports their verdict.
+     *
+     */
+    validation_deferred?: boolean;
+    /**
+     * Why this key's own check failed. Absent when valid.
+     */
+    problem?: string;
 };
 
 /**
@@ -2804,6 +2839,14 @@ export type RevisionPinReleaseResult = {
 export type RevisionPinList = {
     items: Array<RevisionPin>;
     count: number;
+};
+
+export type DiscardDraftsRequest = {
+    version_ids: Array<Id>;
+};
+
+export type DiscardDraftsResult = {
+    version_ids: Array<Id>;
 };
 
 export type PublishRequest = {
@@ -3108,6 +3151,14 @@ export type AccessRequest = {
 export type AccessQueue = {
     offer?: AccessOffer;
     items: Array<AccessRequest>;
+    /**
+     * True when older finished requests exist that this list leaves out.
+     */
+    history_truncated?: boolean;
+    /**
+     * How many live requests the environment has. Present only when not all of them are listed.
+     */
+    live_total?: number;
 };
 
 export type PublishResult = {
@@ -3310,6 +3361,12 @@ export type ExportedValues = {
 };
 
 export type ExportedValue = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     name: KeyName;
     classification: KeyClassification;
     revealed: boolean;
@@ -3419,6 +3476,12 @@ export type ScanningKeyRotation = {
  *
  */
 export type ValueCell = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     key_id: Id;
     name: KeyName;
     classification: KeyClassification;
@@ -4485,6 +4548,12 @@ export type FederatedBinding = {
  */
 export type DeliveredKey = {
     /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
+    /**
      * Authenticated server receipt for this delivered value, present only
      * with value. Store inside the encrypted offline snapshot. Required
      * for later offline disclosure reconciliation; never log it.
@@ -4879,6 +4948,13 @@ export type InstanceConfigApplyRequest = {
      * Required true only when clearing the restore fence after reviewing credentials and reconciling access grants.
      */
     confirm_restored_credentials: boolean;
+};
+
+export type InstanceConfigCancelRequest = {
+    /**
+     * The preparing apply's job id, from the configuration status.
+     */
+    job_id: string;
 };
 
 export type InstanceConfigMailTestRequest = {
@@ -6901,6 +6977,16 @@ export type Remote = {
     created_at: Timestamp;
     created_by: string;
     /**
+     * What the stored credential is: a pasted static credential, or a
+     * pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+     * should be paired again. `unknown` marks an entry stored before the
+     * kind was recorded, until a list or show reads it; a stored pairing of a form
+     * this build cannot read stays `unknown`. Information only: no
+     * access or trust decision depends on it.
+     *
+     */
+    connection_kind: string;
+    /**
      * The most recent fetch's outcome. A closed enum because the
      * operator's fix differs per outcome, and collapsing them into one
      * "error" is what makes a directory card useless.
@@ -7649,6 +7735,14 @@ export type AccessRequestWritable = {
 export type AccessQueueWritable = {
     offer?: AccessOffer;
     items: Array<AccessRequestWritable>;
+    /**
+     * True when older finished requests exist that this list leaves out.
+     */
+    history_truncated?: boolean;
+    /**
+     * How many live requests the environment has. Present only when not all of them are listed.
+     */
+    live_total?: number;
 };
 
 /**
@@ -25769,6 +25863,93 @@ export type ApplyInstanceConfigResponses = {
 
 export type ApplyInstanceConfigResponse = ApplyInstanceConfigResponses[keyof ApplyInstanceConfigResponses];
 
+export type CancelInstanceConfigApplyData = {
+    body: InstanceConfigCancelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/instance/config/apply/cancel';
+};
+
+export type CancelInstanceConfigApplyErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type CancelInstanceConfigApplyError = CancelInstanceConfigApplyErrors[keyof CancelInstanceConfigApplyErrors];
+
+export type CancelInstanceConfigApplyResponses = {
+    /**
+     * Owner-local result. No configuration values are disclosed.
+     */
+    200: InstanceConfigStatus;
+};
+
+export type CancelInstanceConfigApplyResponse = CancelInstanceConfigApplyResponses[keyof CancelInstanceConfigApplyResponses];
+
 export type TestInstanceConfigMailData = {
     body: InstanceConfigMailTestRequest;
     path?: never;
@@ -33959,6 +34140,106 @@ export type ListPendingDraftsResponses = {
 
 export type ListPendingDraftsResponse = ListPendingDraftsResponses[keyof ListPendingDraftsResponses];
 
+export type DiscardPendingDraftsData = {
+    body: DiscardDraftsRequest;
+    path: {
+        /**
+         * Organisation identifier.
+         */
+        org: Id;
+        /**
+         * Project identifier.
+         */
+        project: Id;
+        /**
+         * Environment identifier.
+         */
+        environment: Id;
+    };
+    query?: never;
+    url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard';
+};
+
+export type DiscardPendingDraftsErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type DiscardPendingDraftsError = DiscardPendingDraftsErrors[keyof DiscardPendingDraftsErrors];
+
+export type DiscardPendingDraftsResponses = {
+    /**
+     * The discarded pending-change version ids.
+     */
+    200: DiscardDraftsResult;
+};
+
+export type DiscardPendingDraftsResponse = DiscardPendingDraftsResponses[keyof DiscardPendingDraftsResponses];
+
 export type RollbackRevisionData = {
     body?: RollbackRequest;
     path: {
@@ -37194,7 +37475,12 @@ export type RevokeAdapterCredentialData = {
         project: Id;
         adapter: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+         */
+        abandon_cleanup?: boolean;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential';
 };
 
@@ -37235,6 +37521,15 @@ export type RevokeAdapterCredentialErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */
@@ -38161,6 +38456,15 @@ export type TestAdapterTargetErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */
@@ -39106,7 +39410,12 @@ export type RevokeDynamicProviderCredentialData = {
         project: Id;
         provider: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+         */
+        abandon_cleanup?: boolean;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential';
 };
 
@@ -39147,6 +39456,15 @@ export type RevokeDynamicProviderCredentialErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */
