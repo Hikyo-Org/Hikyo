@@ -207,7 +207,9 @@ func scimDesiredDecodedUser(u scimproto.User) service.DesiredUser {
 func scimDisplayAttributes(body map[string]any) map[string]any {
 	out := map[string]any{}
 	for k, v := range body {
-		if isInterpretedSCIMAttribute(k) {
+		// displayName is interpreted on a Group, but on a User it is ordinary
+		// metadata and also names the account.
+		if isInterpretedSCIMAttribute(k) && !strings.EqualFold(k, "displayName") {
 			continue
 		}
 		out[k] = v
