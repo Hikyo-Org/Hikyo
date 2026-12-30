@@ -321,6 +321,15 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 			assertMCPNoCanary(t, tc.tool, rec.Body.Bytes())
 		}
 
+		// mcp.read (#1825): a successful read leaves a row with tool and key
+		// count, and no value.
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'mcp.read' AND origin = 'mcp' AND actor_id = '`+string(granted.Principal)+`'`); n == 0 {
+			t.Fatal("successful MCP reads emitted no mcp.read event")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'mcp.read' AND CAST(payload AS TEXT) LIKE '%public-config-value%'`); n != 0 {
+			t.Fatal("mcp.read carries a value")
+		}
+
 		// An ungranted service account is refused with the one safe error, which
 		// discloses no tenant fact and no canary.
 		denied := mcpCall(t, handler, ungranted.token, mcpserver.ToolInspectConfiguration,

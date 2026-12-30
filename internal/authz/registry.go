@@ -233,7 +233,13 @@ const (
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
 	// change it validates, and it is audited: an authority-bearing action,
 	// not a pure read whose result the trail would duplicate.
-	OpValueValidate   Operation = "value.validate"
+	OpValueValidate Operation = "value.validate"
+
+	// The audit row of a successful MCP read (#1825). The reads themselves stay
+	// pure; these two hold only the right to record one at their scope.
+	OpMCPReadRecordProject     Operation = "mcp.read-record-project"
+	OpMCPReadRecordEnvironment Operation = "mcp.read-record-environment"
+
 	OpValuePublish    Operation = "value.publish"
 	OpValueInitialize Operation = "value.initialize"
 	// The one bulk-disclosure verb and its two material halves. `values export`
@@ -3517,6 +3523,20 @@ var operationTable = map[Operation]opSpec{
 	// the verdict; it stages nothing, mints no acknowledgement, and records no
 	// dismissal. Its only write is its own audit event, which is why it derives
 	// ReadOnly=false rather than being pinned read-only (mcp-write ADR).
+	OpMCPReadRecordProject: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
+	},
+	OpMCPReadRecordEnvironment: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
+	},
 	OpValueValidate: {
 		class:   ClassTenant,
 		level:   domain.LevelEnv,

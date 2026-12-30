@@ -49,6 +49,16 @@ The transport returns ordinary JSON, not an SSE session. Disable response
 buffering only if the proxy imposes a smaller body limit. Do not configure
 cookie affinity or MCP session stickiness.
 
+## What the audit trail records
+
+Every successful read tool call records one `mcp.read` event per returned page,
+with `origin=mcp`, the service account, the tool, the project or environment it
+addressed and `key_count`, the number of keys the page named. It never holds a
+value or a key name. `hikyo_list_environments` names no keys and records `0`;
+`hikyo_list_revisions` counts each changed key once. If the event cannot be
+written, the call is refused. Query it with
+`hikyo audit query --org <org-id> --operation mcp.read`.
+
 ## Enable the write surface
 
 The endpoint is read-only by default. A second flag installs two more tools:
