@@ -26,6 +26,7 @@ historical_version=
 state=
 verify_published=false
 trust_only=false
+only_artifact=
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -38,6 +39,7 @@ while [ "$#" -gt 0 ]; do
 		--historical) mode=historical; historical_version=$2; shift 2 ;;
 		--published) verify_published=true; shift ;;
 		--trust-only) trust_only=true; shift ;;
+		--artifact) only_artifact=$2; shift 2 ;;
 		*) fail "unknown argument $1" ;;
 	esac
 done
@@ -51,6 +53,12 @@ if [ "$trust_only" = false ]; then
 	[ -n "$mode" ] || fail 'choose --latest or --historical VERSION'
 fi
 command -v jq >/dev/null 2>&1 || fail 'jq is required'
+# --artifact limits the download and the checks to one binary archive and the
+# documents that authorize it. The manifest is still checked in full.
+if [ -n "$only_artifact" ]; then
+	[ "$mode" = latest ] && [ "$trust_only" = false ] \
+		|| fail 'artifact selection applies only to verification of a current release'
+fi
 
 root_dir=$(CDPATH='' cd -- "$(dirname "$root")" && pwd)
 [ -f "$root" ] || fail "missing trust root $root"
@@ -81,6 +89,7 @@ if [ -f "$root_dir/stable-policy.json" ] || \
 		else
 			set -- "$@" --latest
 		fi
+		if [ -n "$only_artifact" ]; then set -- "$@" --artifact "$only_artifact"; fi
 		set -- "$@" --directory "$bundle" --version "$stable_version" --commit "$stable_commit"
 		if [ "$verify_published" = true ]; then set -- "$@" --published; fi
 	fi
@@ -279,6 +288,10 @@ primary_key="$root_dir/$primary_name"
 	|| fail 'release manifest signature invalid'
 
 artifact_count=$(jq -r '.artifacts | length' "$manifest")
+if [ -n "$only_artifact" ]; then
+	jq -e --arg name "$only_artifact" 'any(.artifacts[]; .name == $name and .kind == "binary")' \
+		"$manifest" >/dev/null || fail "release holds no binary archive $(printable "$only_artifact")"
+fi
 binary_count=0
 macos_dmg_count=0
 package_count=0
@@ -355,6 +368,18 @@ while [ "$i" -lt "$artifact_count" ]; do
 		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $shown" ;;
 	esac
 	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $shown"
+	# Published signatures need only the authenticated manifest, not the file.
+	if [ "$kind" = oci-payload ] && [ "$verify_published" = true ]; then
+		subject=$(jq -r --argjson i "$i" '.artifacts[$i].subject' "$manifest")
+		"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$subject" >/dev/null \
+			|| fail "published OCI signature invalid: $subject"
+	fi
+	if [ -n "$only_artifact" ]; then
+		case "$name" in
+			"$only_artifact" | release-candidate.json | upgrade-compatibility.json) ;;
+			*) i=$((i + 1)); continue ;;
+		esac
+	fi
 	path="$bundle_dir/$name"
 	[ -f "$path" ] || fail "missing artifact $shown"
 	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $shown"
@@ -422,10 +447,6 @@ while [ "$i" -lt "$artifact_count" ]; do
 				chart_payload_ref=$subject_ref
 				;;
 		esac
-		if [ "$verify_published" = true ]; then
-			"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$subject" >/dev/null \
-				|| fail "published OCI signature invalid: $subject"
-		fi
 	fi
 	i=$((i + 1))
 done
@@ -449,20 +470,23 @@ jq -e '
 [ "$candidate_count" -eq 1 ] || fail 'manifest must contain exactly one release candidate'
 [ "$compatibility_count" -eq 1 ] || fail 'manifest must contain exactly one compatibility declaration'
 [ "$oci_payload_count" -eq 2 ] || fail 'manifest must contain image and chart OCI signing payloads'
-[ "$image_payload_count" -eq 1 ] || fail 'manifest must contain exactly one image OCI signing payload'
-[ "$chart_payload_count" -eq 1 ] || fail 'manifest must contain exactly one chart OCI signing payload'
-[ "$image_manifest_digest" = "$chart_image_digest" ] \
-	|| fail 'chart image digest does not match image manifest digest'
-[ "$image_manifest_ref" = "$chart_image_ref" ] \
-	|| fail 'chart image repository does not match image manifest identity'
-[ "$image_manifest_digest" = "$image_payload_digest" ] \
-	|| fail 'image OCI payload digest does not match image manifest digest'
-[ "$image_manifest_ref" = "$image_payload_ref" ] \
-	|| fail 'image OCI payload identity does not match image manifest identity'
-[ "$chart_manifest_digest" = "$chart_payload_digest" ] \
-	|| fail 'chart OCI payload digest does not match chart manifest digest'
-[ "$chart_manifest_ref" = "$chart_payload_ref" ] \
-	|| fail 'chart OCI payload identity does not match chart manifest identity'
+# These read files that a single-archive download does not hold.
+if [ -z "$only_artifact" ]; then
+	[ "$image_payload_count" -eq 1 ] || fail 'manifest must contain exactly one image OCI signing payload'
+	[ "$chart_payload_count" -eq 1 ] || fail 'manifest must contain exactly one chart OCI signing payload'
+	[ "$image_manifest_digest" = "$chart_image_digest" ] \
+		|| fail 'chart image digest does not match image manifest digest'
+	[ "$image_manifest_ref" = "$chart_image_ref" ] \
+		|| fail 'chart image repository does not match image manifest identity'
+	[ "$image_manifest_digest" = "$image_payload_digest" ] \
+		|| fail 'image OCI payload digest does not match image manifest digest'
+	[ "$image_manifest_ref" = "$image_payload_ref" ] \
+		|| fail 'image OCI payload identity does not match image manifest identity'
+	[ "$chart_manifest_digest" = "$chart_payload_digest" ] \
+		|| fail 'chart OCI payload digest does not match chart manifest digest'
+	[ "$chart_manifest_ref" = "$chart_payload_ref" ] \
+		|| fail 'chart OCI payload identity does not match chart manifest identity'
+fi
 
 write_state
 

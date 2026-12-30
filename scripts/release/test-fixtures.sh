@@ -254,6 +254,34 @@ grep '^release verification: artifact 1 of [0-9]*: ' "$fixture_dir/verify.log" >
 
 printf 'release fixture: valid chain accepted\n'
 
+# install.sh downloads only its own archive and the documents that authorize it.
+selected_dir="$fixture_dir/bundle-selected"
+mkdir "$selected_dir"
+for name in release-manifest hikyo_Linux_arm64.tar.gz release-candidate.json upgrade-compatibility.json; do
+	case "$name" in release-manifest) cp "$bundle_dir/$name.json" "$selected_dir/" ;; *) cp "$bundle_dir/$name" "$selected_dir/" ;; esac
+	cp "$bundle_dir/$name.sigstore.json" "$selected_dir/"
+done
+verify_selected() {
+	"$(dirname "$0")/verify-bundle.sh" \
+		--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
+		--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
+		--state "$state" --artifact "$1" --latest
+}
+verify_selected hikyo_Linux_arm64.tar.gz >/dev/null 2>&1
+expect_reject 'complete check of a single-archive download' 'missing artifact' \
+	"$(dirname "$0")/verify-bundle.sh" \
+	--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
+	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$selected_dir" \
+	--state "$state" --latest
+expect_reject 'selection of a non-archive' 'release holds no binary archive' verify_selected install.sh
+expect_reject 'selection of an unlisted name' 'release holds no binary archive' verify_selected absent.tar.gz
+printf 'tampered\n' >>"$selected_dir/hikyo_Linux_arm64.tar.gz"
+expect_reject 'tampered selected archive' 'artifact hash mismatch' verify_selected hikyo_Linux_arm64.tar.gz
+cp "$bundle_dir/hikyo_Linux_arm64.tar.gz" "$selected_dir/"
+cp "$selected_dir/release-candidate.json.sigstore.json" "$selected_dir/hikyo_Linux_arm64.tar.gz.sigstore.json"
+expect_reject 'selected archive with a wrong signature' 'artifact signature invalid' verify_selected hikyo_Linux_arm64.tar.gz
+printf 'release fixture: a selected archive is verified alone and in full\n'
+
 # Keep blob verification real, but replace registry access with a recorder so CI
 # proves --published invokes cosign for both exact signed OCI subjects.
 # shellcheck disable=SC2016
