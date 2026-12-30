@@ -944,3 +944,22 @@ func TestFailedCreateFinalizeNeverOverwritesOrPrunesLaterExternalEdit(t *testing
 		})
 	}
 }
+
+// A mount that is missing on a target with nothing bound yet reads as not
+// found; once a target is bound it is an identity mismatch (#2333).
+func TestUnboundMountErrorKeepsTheProviderAnswer(t *testing.T) {
+	missing := fmt.Errorf("%w: KV mount %q is not present: %w", adapter.ErrDestinationID, "secret", &ResponseError{Status: 404})
+	got := adapter.ConnectionRefusal(adapter.VaultKVProvider, unboundMountError(missing))
+	if got.Error() != "connection test refused: the destination was not found or the credential lacks permission for it" || !errors.Is(got, adapter.ErrOperatorReview) {
+		t.Fatalf("refusal = %v", got)
+	}
+}
+
+func TestUnboundMountErrorKeepsARefusedLogin(t *testing.T) {
+	login := errors.Join(adapter.ErrProviderAuth, &ResponseError{Status: 404})
+	missing := fmt.Errorf("%w: KV mount %q is not present: %w", adapter.ErrDestinationID, "secret", login)
+	got := adapter.ConnectionRefusal(adapter.VaultKVProvider, unboundMountError(missing))
+	if got.Error() != "connection test refused: the provider refused the credential" || !errors.Is(got, adapter.ErrOperatorReview) {
+		t.Fatalf("refusal = %v", got)
+	}
+}
