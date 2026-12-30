@@ -629,6 +629,7 @@ func (e *Executor) runStagePod(ctx context.Context, d *appsv1.Deployment, stage 
 	defer cancel()
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	var ended *corev1.Pod
 	for {
 		current, err := e.client.CoreV1().Pods(d.Namespace).Get(deadline, stage.Name, metav1.GetOptions{})
 		if err != nil {
@@ -637,10 +638,8 @@ func (e *Executor) runStagePod(ctx context.Context, d *appsv1.Deployment, stage 
 		if current.UID != ownedUID || current.Annotations[stageTemplate] != stage.Annotations[stageTemplate] || !stageSpecMatches(stage, current) {
 			return nil, ErrConflict
 		}
-		if current.Status.Phase == corev1.PodFailed {
-			return nil, errors.New("security deployment: target one-shot Pod failed")
-		}
-		if current.Status.Phase == corev1.PodSucceeded {
+		if current.Status.Phase == corev1.PodFailed || current.Status.Phase == corev1.PodSucceeded {
+			ended = current
 			break
 		}
 		select {
@@ -652,10 +651,26 @@ func (e *Executor) runStagePod(ctx context.Context, d *appsv1.Deployment, stage 
 	logs, cancelLogs := context.WithTimeout(ctx, e.timeout())
 	defer cancelLogs()
 	raw, err = e.pods.Logs(logs, stage.Name, e.c.Kubernetes.Container)
+	if ended.Status.Phase == corev1.PodFailed {
+		// The Pod goes with its log, so the reason is told here.
+		return nil, errors.Join(fmt.Errorf("security deployment: target one-shot Pod failed%s", stderrTail(append(podFailure(ended), raw...), nil)), err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return raw, nil
+}
+
+// podFailure is what Kubernetes says about a failed Pod. The log is empty when the
+// kernel or the kubelet ended it.
+func podFailure(pod *corev1.Pod) []byte {
+	reasons := []string{pod.Status.Reason, pod.Status.Message}
+	for _, status := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
+		if ended := status.State.Terminated; ended != nil && ended.ExitCode != 0 {
+			reasons = append(reasons, fmt.Sprintf("container %s: %s (exit code %d)", status.Name, ended.Reason, ended.ExitCode))
+		}
+	}
+	return []byte(strings.TrimSpace(strings.Join(reasons, "\n")) + "\n")
 }
 
 func (e *Executor) applyKubernetes(ctx context.Context, j *deploymentJournal) error {

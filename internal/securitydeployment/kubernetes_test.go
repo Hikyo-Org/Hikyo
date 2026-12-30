@@ -52,6 +52,8 @@ type kubernetesFixture struct {
 	inspectRow *Observation
 	logLine    string
 	stageArgs  []string
+	// stageFailure fails the `stage` one-shot and is its log.
+	stageFailure string
 	// conflicts fails that many Deployment writes; finalized keeps a deleted stage Pod for that many reads.
 	conflicts, finalized int
 	// admit is the API server's admission of a stage Pod, which may add to its spec.
@@ -94,8 +96,9 @@ func newKubernetesFixture(t *testing.T) *kubernetesFixture {
 		stage.Status.Phase = corev1.PodSucceeded
 		f.command = stage.Spec.Containers[0].Args[1]
 		f.stageArgs = stage.Spec.Containers[0].Args
-		if f.command == "rollback" && f.failPod || f.command == "inspect" && f.inspectRow == nil {
+		if f.command == "rollback" && f.failPod || f.command == "inspect" && f.inspectRow == nil || f.command == "stage" && f.stageFailure != "" {
 			stage.Status.Phase = corev1.PodFailed
+			stage.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "server", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}
 		}
 		f.stage = stage.DeepCopy()
 		if err := client.Tracker().Create(corev1.SchemeGroupVersion.WithResource("pods"), stage, stage.Namespace); err != nil {
@@ -176,6 +179,12 @@ func (f *kubernetesFixture) Exec(_ context.Context, _, _ string, command []strin
 }
 
 func (f *kubernetesFixture) Logs(context.Context, string, string) ([]byte, error) {
+	if f.command == "stage" && f.stageFailure != "" {
+		return []byte(f.stageFailure), nil
+	}
+	if f.command == "inspect" && f.inspectRow == nil {
+		return []byte(f.logLine), nil
+	}
 	if f.command == "inspect" {
 		return append([]byte(f.logLine), encoded(f.t, *f.inspectRow)...), nil
 	}
@@ -1319,6 +1328,19 @@ func TestKubernetesRollbackNeedsProofTheTargetStopped(t *testing.T) {
 	}
 	if *f.deployment().Spec.Replicas != 0 {
 		t.Fatal("the source was written back before the target stopped")
+	}
+}
+
+// The Pod and its log are removed, so the error is the only place that still has the reason.
+func TestKubernetesPrepareTellsWhyTheStagePodFailed(t *testing.T) {
+	f := newKubernetesFixture(t)
+	f.stageFailure = "password=CANARY\nhikyo security-maintenance: the backup policy is hybrid\n"
+	_, err := f.executor.Prepare(t.Context(), f.target)
+	if err == nil || !strings.Contains(err.Error(), "Pod failed: container server: OOMKilled (exit code 137)") || !strings.Contains(err.Error(), "the backup policy is hybrid") || strings.Contains(err.Error(), "CANARY") {
+		t.Fatalf("the failed stage Pod was reported as: %v", err)
+	}
+	if _, err := f.client.CoreV1().Pods("hikyo").Get(t.Context(), "hikyo-security-stage", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("the failed stage Pod is still there: %v", err)
 	}
 }
 
