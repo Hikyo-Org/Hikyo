@@ -13,6 +13,14 @@ var ErrConnectionRefused = errors.New("connection test refused")
 // refuses, for its type, scope or reach.
 var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
 
+// InputError is a provider client's refusal of its own input by shape, before
+// any request. Its text is fixed and never quotes the input, so it is safe to
+// return to the caller.
+type InputError string
+
+func (e InputError) Error() string      { return string(e) }
+func (e InputError) SafeDetail() string { return string(e) }
+
 // HTTPStatusError is a provider response error that knows its status.
 type HTTPStatusError interface {
 	error
@@ -45,6 +53,7 @@ func statusOf(err error) int {
 func ConnectionRefusal(provider Provider, cause error) error {
 	var (
 		transport safeTransportError
+		input     InputError
 		reason    string
 	)
 	switch {
@@ -68,7 +77,7 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):
 		reason = "the provider refused the credential"
-	case errors.Is(cause, ErrCredentialUnsuitable):
+	case errors.Is(cause, ErrCredentialUnsuitable), errors.As(cause, &input):
 		reason = "the credential's type, scope or reach is not accepted"
 	case errors.Is(cause, ErrVersionFloor):
 		reason = "the provider version is below the supported minimum"
