@@ -146,6 +146,8 @@ var SpecYAML []byte
 // the list of open incidents and an incident item's `object_name` (#1835).
 // Revision 27 also adds `self_approval_refused` on a listed change-approval
 // request.
+// Revision 27 also pages the certificate and SSH certificate lists: optional
+// `limit` and `after`, `next_after` and `history_truncated`.
 const Revision = 27
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

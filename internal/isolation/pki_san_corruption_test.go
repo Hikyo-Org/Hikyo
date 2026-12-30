@@ -50,7 +50,8 @@ func TestPKICertificateSANRecoveryPreservesCustodyAndFailSafeRevocation(t *testi
 		} else {
 			execRaw(t, db, `DROP TRIGGER corrupt_settled_sans ON pki_certificates; DROP FUNCTION corrupt_settled_sans()`)
 		}
-		rows, err := svc.ListCertificates(ctx, human, scope)
+		page, err := svc.ListCertificates(ctx, human, scope, "", 500)
+		rows := page.Items
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +85,8 @@ func TestPKICertificateSANRecoveryPreservesCustodyAndFailSafeRevocation(t *testi
 				t.Fatalf("show signed recovery: %v", err)
 			}
 			assertRecovered(view)
-			rows, err := svc.ListCertificates(ctx, human, scope)
+			page, err := svc.ListCertificates(ctx, human, scope, "", 500)
+			rows := page.Items
 			if err != nil || len(rows) != 3 {
 				t.Fatalf("list lost healthy rows: %+v %v", rows, err)
 			}
@@ -175,7 +177,7 @@ func TestPKICertificateSANRecoveryPreservesCustodyAndFailSafeRevocation(t *testi
 			badDER = "decode('626164','hex')"
 		}
 		execRaw(t, db, "UPDATE pki_certificates SET sans='{\"ip\":42}',certificate_der="+badDER+" WHERE id='"+healthy.Certificate.ID+"'")
-		if _, err := svc.ListCertificates(ctx, human, scope); err == nil {
+		if _, err := svc.ListCertificates(ctx, human, scope, "", 500); err == nil {
 			t.Fatal("untrustworthy list record was silently omitted or fabricated")
 		}
 		if _, err := svc.RevokeCertificate(ctx, human, scope, healthy.Certificate.ID, "unspecified"); err == nil || !strings.Contains(err.Error(), "certificate is revoked, but response metadata unavailable") {
