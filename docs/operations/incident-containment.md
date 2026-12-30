@@ -371,8 +371,9 @@ items through the owner functions. They need a human session that passed
 multi-factor sign-in, with `credential-reset` at the incident's organisation, or at
 the instance for an incident that spans several organisations or none. An account
 incident's organisation comes from the account's footprint: every organisation that
-holds any row about the account (a grant, an access grant, a rule, its service account,
-its developer credential or its SCIM provisioning), not its grants alone. An account
+holds any row about the account (a grant, an access grant, a rule or its SCIM
+provisioning; for a machine principal also its service account or developer
+credential), not its grants alone. An account
 whose footprint is one organisation needs that organisation's authority; a footprint of
 several organisations, or none, needs the instance's. An account that holds an
 instance-scope grant is host-local: its incident is refused as one that does not exist,
@@ -390,12 +391,28 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.
+- `hikyo incident list --org <org>` lists that organisation's open incidents, and
+  `hikyo incident list --instance-wide` those no organisation owns. Each needs the
+  credential-reset that reading one of them needs. The web page lists both, as far
+  as you may read them.
 - `hikyo incident show <incident>` and `hikyo incident items <incident>` read the
-  ledger. The `items` table has the columns `ID`, `OBJECT`, `STATE`, `REASON`,
+  ledger. The `items` table has the columns `ID`, `OBJECT`, `NAME` (what your own
+  listings call a service account, dynamic provider or adapter; `-` when you may
+  not list it), `STATE`, `REASON`,
   `ROTATION`, `OWNER` (the owner function that acts on the item) and `ATTESTABLE`
   (`yes` or `no`); `-o json` carries the same fields as `owner_function` and
   `attestable`. An item its owner refused reads apart from one that has not yet run,
   and a rotation shows its own state as the server read it just now.
+- `hikyo incident open --scope account` answers "not found" both for an unknown
+  account and when you lack credential-reset where the account holds access: its
+  organisation, or the instance when it spans several.
+- A `delivered_plaintext` item is out of scope: nothing recalls a value already
+  delivered. Rotate it. List the keys of every environment in scope
+  (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
+  a new value at the system that accepts it and revoke the old one there. Store it
+  (`hikyo values set <KEY> --stdin`, then the `hikyo values publish --versions` command it prints), or run the key's
+  scheduled rotation (`hikyo rotation run-now`). Restart the consumers so they
+  fetch it.
 - `hikyo incident resume <incident> --yes` does the work. It lists the open items and
   stops unless you pass `--yes`, then asks for your authenticator code (or your
   password if you have no authenticator) and runs each open item through its owner

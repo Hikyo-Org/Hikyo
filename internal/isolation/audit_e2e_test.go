@@ -1209,6 +1209,10 @@ func runValueLifecycle(t *testing.T, db *store.DB, actor service.Actor, who doma
 	if _, err := values.ValidateSet(ctx, actor, sourceScope, key.Name, "audited-material"); err != nil {
 		t.Fatal(err)
 	}
+	// mcp.read (#1825): one successful MCP read page.
+	if err := (&service.MCPAdmission{DB: db}).RecordRead(ctx, actor, sourceScope, "hikyo_inspect_configuration", 1); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := revisions.PublishPlanned(ctx, actor, sourceScope, service.PublishRequest{VersionIDs: []string{staged.VersionID}}); err != nil {
 		t.Fatal(err)
 	}

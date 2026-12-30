@@ -228,5 +228,5 @@ criterion('US-SEC-01/AC8', async ({ browser }) => {
 });
 
 criterion('US-SEC-01/AC4', async () => {
-  expect(developerDeliveries[0]?.actor_name ?? '', 'known gap #1828: the delivery names only the credential, not the person').toContain(developer.username);
+  expect(developerDeliveries[0]?.actor_name ?? '', 'the delivery names the person behind the developer credential').toContain(developer.username);
 });

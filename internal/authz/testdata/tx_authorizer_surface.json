@@ -208,6 +208,7 @@
   "ListDeveloperCredentials": "func(ctx context.Context) ([]DeveloperCredential, error)",
   "ListLiveOrgEmailInvitations": "func(ctx context.Context, org domain.OrgID, at time.Time) ([]EmailInvitationListing, error)",
   "ListOAuth2Providers": "func(ctx context.Context) ([]OAuth2Provider, error)",
+  "ListOpenIncidentsOfOrg": "func(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error)",
   "ListProviders": "func(ctx context.Context) ([]OIDCProvider, error)",
   "ListRemotePairingInvites": "func(ctx context.Context) ([]RemotePairingInvite, error)",
   "ListSAMLProviders": "func(ctx context.Context) ([]SAMLProvider, error)",

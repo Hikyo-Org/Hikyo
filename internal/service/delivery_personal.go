@@ -181,6 +181,7 @@ func personalDeliveredEvent(ctx context.Context, caller authz.Identity,
 	ev, err := newAuditEvent(ctx, audit.EventPersonalValueDelivered, caller.Principal,
 		audit.Object{Type: "environment", ID: string(scope.Env)}, audit.OutcomeSuccess, correlation, audit.Payload{
 			"key":                k.Name,
+			"key_id":             k.KeyID,
 			"owner_principal_id": string(caller.AuthorityPrincipal),
 			"credential_id":      caller.CredentialID,
 			"scope":              renderScope(scope),

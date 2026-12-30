@@ -21,6 +21,8 @@ type SelfConfigApplyRequest struct {
 	ConfirmRestoredCredentials   bool
 	PrepareOnly                  bool
 	PlanDigest                   string
+	// LookupOnly answers for the job the key already created and nothing else.
+	LookupOnly bool
 }
 
 func (s *SelfConfig) bindingForActor(ctx context.Context, actor Actor, op authz.Operation) (store.SelfConfigBinding, error) {
@@ -74,7 +76,7 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 			job = existing
 			return nil
 		}
-		if !errors.Is(err, domain.ErrNotFound) {
+		if !errors.Is(err, domain.ErrNotFound) || req.LookupOnly {
 			return err
 		}
 		snapshot, err := r.Snapshots().AtRevision(ctx, p, req.Revision)
@@ -109,7 +111,7 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 	if err != nil {
 		return SelfConfigStatus{}, err
 	}
-	if job.Status != "preparing" {
+	if job.Status != "preparing" || req.LookupOnly {
 		return s.status(ctx, actor, job.ID)
 	}
 	checkedAt, err := s.runtimeTimestamp(ctx)

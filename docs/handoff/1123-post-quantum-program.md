@@ -167,6 +167,12 @@ deferred by the owner until the condition each names:
    required across surfaces (C-01), the nightly PQ signer, peers, versions and expiry for E-02 to E-05, E-07
    and E-13, whether to split E-18, owners for the #1133 G-items, and C-12 to C-14.
 
+Status note, 2026-12-30: the owner accepted the key identifiers of each surface
+as built (C-01), the exception terms as written, protocol 3, DEC-23, and that
+ML-DSA PKI stays off until the relying-party matrix has run
+([amendments](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
+The other open points above are unchanged.
+
 ### Tickets and issues touched
 
 Reopened for ADR amendments under DEC-18: #14, #8, #638, #25, #156, #154, #71, #22 and #33.

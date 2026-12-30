@@ -7295,6 +7295,20 @@ label.chk:has(input:disabled) {
   padding-left: var(--space-4);
 }
 
+/* An incident's button carries a full id, which must wrap on a narrow screen. */
+.incident__resume-items .btn {
+  flex-wrap: wrap;
+  justify-content: start;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.incident__resume-items .btn .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Temporary access (#152). Same layout vocabulary as change approvals; the
    request state is always spelled out in text, never colour alone. Its own
    grid/gap/margin come from `.page--chrome` (see change-approvals). */

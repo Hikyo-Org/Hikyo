@@ -295,6 +295,8 @@ func (s *Revisions) Restore(ctx context.Context, actor Actor, scope domain.Scope
 		payload := audit.Payload{"revision": revision, "key_count": len(out.Changes)}
 		if keyName != "" {
 			payload["key"] = audit.SanitizeFreeText(keyName)
+			// A named restore narrowed keys to that one key.
+			payload["key_id"] = keys[0].ID
 		}
 		ev, err := domainEvent(ctx, audit.EventRevisionRestoreStaged, caller.Principal,
 			audit.Object{Type: "environment", ID: string(scope.Env)}, payload)

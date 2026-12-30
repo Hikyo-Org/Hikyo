@@ -36,6 +36,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/incidents']['get']['parameters'][0,1,2]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/incidents/{incident}/items']['get']['parameters'][0,1,2]
     update:
       x-omitempty: false
@@ -96,7 +100,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
+  - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditKey','AuditOrder','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -264,7 +268,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['IncidentItem']['properties']['reason','held','object_state','attested_by','attested_at']
+  - target: $['components']['schemas']['IncidentItem']['properties']['object_name','reason','held','object_state','attested_by','attested_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentList']['properties']['next_after']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -720,7 +728,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only']
+  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only','lookup_only']
     update:
       x-omitempty: false
       x-omitzero: true
