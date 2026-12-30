@@ -212,6 +212,7 @@ operations:
   revokeAccessRequest:         {webui: temporary-access}
   # incident containment (#1039)
   openIncident:                {webui: incidents}
+  listOpenIncidents:           {webui: incidents}
   getIncident:                 {webui: incidents}
   listIncidentItems:           {webui: incidents}
   resumeIncident:              {webui: incidents}

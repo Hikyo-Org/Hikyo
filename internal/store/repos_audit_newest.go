@@ -72,7 +72,7 @@ func (a sqliteAudit) pageInstanceNewest(ctx context.Context, f AuditFilter, from
 
 func (a pgAudit) pageTenantNewest(ctx context.Context, chain domain.Scope, level domain.Level, f AuditFilter, from, to time.Time) ([]AuditEvent, error) {
 	fromArg, toArg := pgtype.Timestamptz{Time: from, Valid: true}, pgtype.Timestamptz{Time: to, Valid: true}
-	pageLimit := int32(f.Limit) //nolint:gosec // bounds() clamps Limit to AuditMaxPageSize
+	pageLimit := int32(max(0, min(f.Limit, AuditMaxPageSize)))
 	var rows []pggen.AuditTenantEvent
 	var err error
 	switch level {
@@ -103,7 +103,7 @@ func (a pgAudit) pageTenantNewest(ctx context.Context, chain domain.Scope, level
 
 func (a pgAudit) pageInstanceNewest(ctx context.Context, f AuditFilter, from, to time.Time) ([]AuditEvent, error) {
 	fromArg, toArg := pgtype.Timestamptz{Time: from, Valid: true}, pgtype.Timestamptz{Time: to, Valid: true}
-	pageLimit := int32(f.Limit) //nolint:gosec // bounds() clamps Limit to AuditMaxPageSize
+	pageLimit := int32(max(0, min(f.Limit, AuditMaxPageSize)))
 	rows, err := a.q.PageInstanceAuditNewest(ctx, pggen.PageInstanceAuditNewestParams{
 		BeforeSeq: f.AfterSeq, FromTime: fromArg, ToTime: toArg, PageLimit: pageLimit,
 	})
