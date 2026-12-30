@@ -268,6 +268,16 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
+			// A provider may push an existing member as already disabled. That is
+			// a deactivation: without this, their developer credentials would
+			// survive every later `active:false` push.
+			if !in.Active && disposition == "attach" {
+				ended, err := s.deprovision(ctx, r, az, c, row, domain.CauseDeprovision, now)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, ended...)
+			}
 			out, err = s.renderUser(ctx, r, c, row)
 			if err != nil {
 				return nil, err
@@ -376,7 +386,9 @@ func (s *SCIM) attachOrCreateAccount(
 func accountDisplayName(in DesiredUser) string {
 	for name, value := range in.Attributes {
 		if s, ok := value.(string); ok && strings.EqualFold(name, "displayName") {
-			if s = strings.TrimSpace(s); s != "" && !hasDirectionControl(s) {
+			s = strings.TrimSpace(s)
+			// The rules a self-chosen account name has to pass.
+			if s != "" && validateAccountProfile(ProfileUpdate{Username: "scim", DisplayName: s}) == nil {
 				return s
 			}
 		}

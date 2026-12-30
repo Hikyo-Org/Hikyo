@@ -267,16 +267,6 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 	}
 	path := base + "/" + url.PathEscape(binding) + "/mappings"
 
-	if sub != "list" && !strings.HasPrefix(group, "scg_") {
-		var groups apigen.ScimDirectoryGroupList
-		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(binding)+"/groups", nil, &groups); err != nil {
-			return err
-		}
-		if group, err = scimGroupByExternalID(groups.Items, group); err != nil {
-			return err
-		}
-	}
-
 	if sub == "list" {
 		var list apigen.ScimMappingList
 		if err := client.Do(ctx, http.MethodGet, path, nil, &list); err != nil {
@@ -303,6 +293,16 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 	case !orgScope && project == "":
 		return failf(ExitUsage,
 			"hikyo scim mapping %s: name the scope this row grants at — --project (and optionally --env), or --org-scope for the whole organisation", sub)
+	}
+
+	if !strings.HasPrefix(group, "scg_") {
+		var groups apigen.ScimDirectoryGroupList
+		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(binding)+"/directory/groups", nil, &groups); err != nil {
+			return err
+		}
+		if group, err = scimGroupByExternalID(groups.Items, group); err != nil {
+			return err
+		}
 	}
 
 	if sub == "remove" {
@@ -640,7 +640,7 @@ func scimGroupByExternalID(groups []apigen.ScimDirectoryGroup, externalID string
 		return found[0], nil
 	case 0:
 		return "", failf(ExitRefused,
-			"no provisioned group has the identity provider id %q: list them with `hikyo scim group list`", externalID)
+			"no provisioned group has the identity provider id %q: see `hikyo scim group list`. For a group the provider has deleted, take the SCIM group id from `hikyo scim mapping list`", externalID)
 	}
 	return "", failf(ExitRefused,
 		"the identity provider id %q names %s: use the SCIM group id", externalID, strings.Join(found, " and "))

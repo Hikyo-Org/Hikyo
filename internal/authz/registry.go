@@ -5240,8 +5240,11 @@ var operationTable = map[Operation]opSpec{
 		level:    domain.LevelOrg,
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
+		// A create with `active:false` on an existing account also deactivates.
 		events: []audit.EventType{
-			audit.EventSCIMUserProvisioned, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventSCIMUserProvisioned, audit.EventSCIMUserDeprovisioned,
+			audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
 	},

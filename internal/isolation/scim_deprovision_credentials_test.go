@@ -55,3 +55,43 @@ func runSCIMDeactivationRevokesOrgDeveloperCredentials(t *testing.T, db *store.D
 		assertRevoked(phase, "devc_dep_b", 0)
 	}
 }
+
+// A provider that pushes an existing member as already disabled deactivates
+// them: no later `active:false` is a transition that would.
+func TestSCIMInactiveAttachRevokesOrgDeveloperCredentials(t *testing.T) {
+	forEngines(t, runSCIMInactiveAttachRevokesOrgDeveloperCredentials)
+}
+
+func runSCIMInactiveAttachRevokesOrgDeveloperCredentials(t *testing.T, db *store.DB) {
+	ctx := t.Context()
+	s := scimSvc(db)
+	binding, credential := newSCIMBinding(t, db, "inactive-attach")
+	wire := service.SCIMCredentialActor(credential, binding)
+	desired := service.DesiredUser{
+		Active: true, UserName: "member@example.test",
+		ExternalID: "member-subject", SubjectRaw: "member-subject",
+	}
+	first, err := s.CreateUser(ctx, wire, orgA, binding, desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := string(principalOf(t, db, accountOf(t, db, first.ID)))
+	if err := s.DeleteUser(ctx, wire, orgA, binding, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES `+
+		`('g_inactive', '`+principal+`', 'read', 'org_a', 'prj_a1', NULL, `+ts+`)`)
+	seedOrigins(t, db)
+	insertDeveloperCredential(t, db, "devc_inactive", "devp_inactive", principal, "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+	desired.Active = false
+	again, err := s.CreateUser(ctx, wire, orgA, binding, desired)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id = 'devc_inactive' AND revoked_at IS NOT NULL`); got != 1 {
+		t.Fatalf("inactive attach left the developer credential live")
+	}
+	if got := queryInt(t, db, `SELECT COUNT(*) FROM scim_attention WHERE subject_ref = '`+again.ID+`'`); got != 1 {
+		t.Fatalf("manual-grants attention rows = %d, want 1", got)
+	}
+}
