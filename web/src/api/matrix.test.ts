@@ -357,6 +357,8 @@ describe('environment-keyed matrix rows', () => {
 });
 
 describe('publish validation mapping', () => {
+  const publishEnvironments = [{ id: 'env_dev', name: 'EU' }, { id: 'env_prod', name: 'EU production' }];
+
   it('maps a safe named cell refusal to exactly one matrix cell', () => {
     const error = new ApiError(
       400,
@@ -365,7 +367,7 @@ describe('publish validation mapping', () => {
     );
 
     expect(
-      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], ['env_dev', 'env_prod']),
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], publishEnvironments),
     ).toEqual({
       keyId: 'key_log',
       environmentId: 'env_prod',
@@ -373,12 +375,24 @@ describe('publish validation mapping', () => {
     });
   });
 
+  it('maps a refusal that names the environment, spaces included', () => {
+    const error = new ApiError(
+      400,
+      'request failed with 400',
+      'key "LOG_LEVEL" is `forbidden_in` environment EU production and resolves to set: publish is vetoed',
+    );
+
+    expect(
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], publishEnvironments)?.environmentId,
+    ).toBe('env_prod');
+  });
+
   it('keeps authorization, conflict, network, and unparsed refusals mutation-level', () => {
     const keys = [{ id: 'key_log', name: 'LOG_LEVEL' }];
-    expect(matrixPublishValidation(new ApiError(403, 'forbidden'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new ApiError(409, 'stale'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new Error('offline'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new ApiError(400, 'bad request'), keys, ['env_prod'])).toBeNull();
+    expect(matrixPublishValidation(new ApiError(403, 'forbidden'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new ApiError(409, 'stale'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new Error('offline'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new ApiError(400, 'bad request'), keys, publishEnvironments)).toBeNull();
   });
 });
 

@@ -38,5 +38,8 @@ func TestPublishVetoNamesTheEnvironment(t *testing.T) {
 		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "environment env_a1 and resolves") {
 			t.Fatalf("publish without see = %v", err)
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.denied' AND actor_id = '`+string(frank)+`'`); n != 0 {
+			t.Fatalf("asking for the name recorded %d denials", n)
+		}
 	})
 }

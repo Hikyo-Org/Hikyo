@@ -66,4 +66,12 @@ func TestOffboardingReportSuggestsMemberIDs(t *testing.T) {
 	if orgReads != 0 || strings.Contains(stderr.String(), "a member you can list") {
 		t.Fatalf("org reads = %d, stderr = %q", orgReads, stderr.String())
 	}
+
+	// An id is not a display name: nothing is searched.
+	refuseProject, orgReads = false, 0
+	ios, _, _ = composeIO(stateDir, t.TempDir(), "", nil)
+	Run(t.Context(), ios, []string{"personal", "offboarding-report", someone, "--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	if orgReads != 0 {
+		t.Fatalf("org reads = %d", orgReads)
+	}
 }

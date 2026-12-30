@@ -1030,8 +1030,19 @@ export function AccountEntry({
         setOpen(false);
       }
     };
+    // On the document: WebKit can leave focus on the body while the menu is open.
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
     document.addEventListener('pointerdown', dismissOutside);
-    return () => document.removeEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', dismissEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', dismissEscape);
+    };
   }, [open]);
 
   return (
@@ -1045,15 +1056,6 @@ export function AccountEntry({
         if (next instanceof Node && !event.currentTarget.contains(next)) {
           setOpen(false);
         }
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || !open) {
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        triggerRef.current?.focus();
       }}
     >
       <button
