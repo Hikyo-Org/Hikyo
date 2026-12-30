@@ -335,7 +335,14 @@ func printMachineAccess(w io.Writer, principal string, halt bool, access service
 	}
 	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %d\n", len(access.Rotations))
 	for _, r := range access.Rotations {
-		_, _ = fmt.Fprintf(w, "  %s %s %s\n", r.ID, scopeLabel(r.Scope), r.State)
+		held := ""
+		if r.RestoreHeld {
+			held = " (held by a restore: NOT halted, and it can run once the hold is released)"
+		}
+		_, _ = fmt.Fprintf(w, "  %s %s %s%s\n", r.ID, scopeLabel(r.Scope), r.State, held)
+	}
+	if access.Partial {
+		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists. A halt still covered every rotation.")
 	}
 	if halt {
 		_, _ = fmt.Fprintf(w, "halted %d rotations. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted)

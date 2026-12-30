@@ -450,7 +450,7 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 			}
 			for _, op := range ops {
 				if !wantBreakGlass[op] {
-					t.Errorf("break-glass gained %q — widening a site's set reopens the tenant-isolation ADR", op)
+					t.Errorf("break-glass gained %q: widening a site's set reopens the tenant-isolation ADR", op)
 				}
 			}
 			continue

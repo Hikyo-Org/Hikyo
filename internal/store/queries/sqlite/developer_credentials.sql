@@ -16,7 +16,7 @@ SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,
 -- A terminal invalidation of one person's delegations reads only that person's
 -- rows (developer_credentials_authority), so its cost does not depend on the
 -- table size and another person's row is never decoded.
--- hikyo:reason Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered.
+-- hikyo:reason Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered.
 -- hikyo:authn-resolution
 -- name: ListDeveloperCredentialsByAuthority :many
 SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,prefix_hint,parent_session_id,provider_id,oauth2_provider_id,saml_provider_id,auth_method,authority_generation,credential_epoch,created_at,expires_at,revoked_at,personal_consent FROM developer_credentials WHERE authority_principal_id = sqlc.arg(authority) ORDER BY created_at,id;

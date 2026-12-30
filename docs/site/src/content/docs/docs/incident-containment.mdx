@@ -38,6 +38,14 @@ is gone from the whole instance, and stays open when the object exists
 elsewhere. An account containment item of a deleted organisation stays open, so
 close that incident with `--with-residuals`.
 
+## From the server host
+
+`hikyo admin machine-access --principal PRINCIPAL` lists the service accounts an
+account created, their live credentials, its developer delegations and the
+scheduled rotations under its authority. `--halt-rotations --confirm` also halts
+those rotations. It contains nothing and revokes nothing, and records
+`incident.host_machine_access`. Use it for the accounts no incident can open.
+
 ## Open an incident
 
 ```sh

@@ -67,9 +67,31 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		if n := events("rotation.configured", "audit_tenant_events"); n != 1 {
 			t.Fatalf("halt records = %d, want 1", n)
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type='incident.host_machine_access' AND actor_class='break-glass'`); n != 2 {
+			t.Fatalf("break-glass records = %d, want 2", n)
+		}
+		// Delegations outlive the account's grants, and an instance capability
+		// holder, which no incident opens, is listed and halted too.
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE principal_id = 'usr_itarget')`)
+		execRaw(t, db, `DELETE FROM grants WHERE principal_id = 'usr_itarget'`)
+		if got, err := auth.BreakGlassMachineAccess(ctx, incTarget, false); err != nil || len(got.DeveloperCredentials) != 1 {
+			t.Fatalf("without grants = %+v, %v", got.DeveloperCredentials, err)
+		}
+		seedRotation(t, db, "rot_host_local", "org_a", "prj_a1", "env_a1", incHostLocal)
+		seedRotation(t, db, "rot_host_held", "org_a", "prj_a1", "env_a1", incHostLocal)
+		execRaw(t, db, `UPDATE rotations SET restore_hold = TRUE WHERE id = 'rot_host_held'`)
+		local, err := auth.BreakGlassMachineAccess(ctx, incHostLocal, true)
+		if err != nil || local.Halted != 1 || len(local.Rotations) != 2 {
+			t.Fatalf("instance capability holder = %+v, %v", local, err)
+		}
+		for _, r := range local.Rotations {
+			if held := r.ID == "rot_host_held"; r.RestoreHeld != held || (r.State == store.RotationStateHalted) == held {
+				t.Fatalf("rotation %+v", r)
+			}
+		}
 		// A repeat halts nothing again.
 		again, err := auth.BreakGlassMachineAccess(ctx, incTarget, true)
-		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 1 {
+		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 2 {
 			t.Fatalf("repeat = %+v, %v", again, err)
 		}
 	})

@@ -2256,7 +2256,7 @@
     "name": "ListDeveloperCredentialsByAuthority",
     "annotation": "authn-resolution",
     "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
-    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered."
   },
   {
     "engine": "postgres",
@@ -2757,7 +2757,7 @@
     "name": "ListServiceAccountsCreatedBy",
     "annotation": "authn-resolution",
     "hash": "718728cb3c7ff7a3d7068ed2092225c58c72725617db009ec8b49dd54f71ed70",
-    "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded."
+    "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope, and the host machine-access command reads them under break-glass host authority; it returns metadata only, no credential, and the page is bounded."
   },
   {
     "engine": "postgres",
@@ -6560,7 +6560,7 @@
     "name": "ListDeveloperCredentialsByAuthority",
     "annotation": "authn-resolution",
     "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
-    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered."
   },
   {
     "engine": "sqlite",
@@ -7061,7 +7061,7 @@
     "name": "ListServiceAccountsCreatedBy",
     "annotation": "authn-resolution",
     "hash": "87e5e06956ecc2a1f23258206db8525f14613abea46098cad9d412e80407ba5f",
-    "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded."
+    "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope, and the host machine-access command reads them under break-glass host authority; it returns metadata only, no credential, and the page is bounded."
   },
   {
     "engine": "sqlite",

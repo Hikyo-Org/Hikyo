@@ -3,17 +3,19 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
-// hostMachineAccessRows caps each kind the host command reads for one account.
-// Past it the command fails instead of showing, or halting, a part.
+// hostMachineAccessRows caps each kind the listing shows. Past it the listing
+// says it is partial; the halt has no cap.
 const hostMachineAccessRows = 10_000
 
 // MachineAccess is what one account left behind that acts without it: ids, names
@@ -24,6 +26,8 @@ type MachineAccess struct {
 	Rotations            []HostRotation
 	// Halted counts the rotations this call halted.
 	Halted int
+	// Partial is set when a kind has more rows than the listing shows.
+	Partial bool
 }
 
 // HostServiceAccount is a service account the account created, with its live
@@ -53,18 +57,37 @@ type HostDeveloperCredential struct {
 type HostRotation struct {
 	ID, State string
 	Scope     domain.Scope
+	// RestoreHeld rotations cannot be halted while the restore holds them, and
+	// can run again once it is released.
+	RestoreHeld bool
 }
 
 // BreakGlassMachineAccess lists one account's machine access under local host
 // authority, and with halt also stops its scheduled rotations. It changes
 // nothing else: no principal is contained, no credential or session is revoked
 // (incident-containment ADR O3, tenant-isolation ADR break-glass set).
+//
+// The halt runs first, a page of rotations per transaction, so nothing the
+// listing reads can stop it.
 func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.PrincipalID, halt bool) (MachineAccess, error) {
+	if operation.IsNetwork(ctx) {
+		return MachineAccess{}, errors.New("service: machine access is a host command only")
+	}
+	run, err := newID("hma")
+	if err != nil {
+		return MachineAccess{}, err
+	}
+	halted := 0
+	if halt {
+		if halted, err = s.haltRotationsOf(ctx, principal, run); err != nil {
+			return MachineAccess{}, fmt.Errorf("halting stopped after %d rotations; run it again: %w", halted, err)
+		}
+	}
 	var out MachineAccess
 	now := s.now()
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		out = MachineAccess{}
-		// Refuses a mistyped id, and holds off a concurrent grant writer.
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		out = MachineAccess{Halted: halted}
+		// Refuses a mistyped id.
 		if err := az.LockTargetPrincipal(ctx, principal); err != nil {
 			return err
 		}
@@ -74,7 +97,7 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 		if err := hostDeveloperCredentials(ctx, az, principal, now, &out); err != nil {
 			return err
 		}
-		if err := hostRotations(ctx, r, az, principal, halt, now, &out); err != nil {
+		if err := hostRotations(ctx, r, az, principal, &out); err != nil {
 			return err
 		}
 		credentials := 0
@@ -82,7 +105,7 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 			credentials += len(account.Credentials)
 		}
 		e, err := newAuditEvent(ctx, audit.EventIncidentHostMachineAccess, "",
-			audit.Object{Type: "principal", ID: string(principal)}, audit.OutcomeSuccess, "",
+			audit.Object{Type: "principal", ID: string(principal)}, audit.OutcomeSuccess, run,
 			audit.Payload{
 				"service_accounts": len(out.ServiceAccounts), "machine_credentials": credentials,
 				"developer_credentials": len(out.DeveloperCredentials),
@@ -101,7 +124,75 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 	return out, nil
 }
 
-var errHostMachineAccessTooLarge = errors.New("service: the account has more machine access than one command lists; nothing was changed")
+// rotationPage walks one page of the principal's rotations, giving each the
+// break-glass proof of its own environment.
+func rotationPage(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, after string,
+	each func(authz.Proof, domain.Scope, store.RotationRecord) error) (next string, err error) {
+	listProof, err := authz.SystemAuthority(authz.SiteBreakGlass, az.Token())
+	if err != nil {
+		return "", err
+	}
+	page, err := r.Rotations().ListByAuthorityInInstance(ctx, listProof, principal, after, authz.MaxIncidentPage)
+	if err != nil {
+		return "", err
+	}
+	for _, ref := range page {
+		scope := domain.Scope{Org: domain.OrgID(ref.OrgID), Project: domain.ProjectID(ref.ProjectID), Env: domain.EnvID(ref.EnvironmentID)}
+		proof, err := az.ScopedSystemAuthority(ctx, authz.SiteBreakGlass, scope)
+		if err != nil {
+			return "", err
+		}
+		record, err := r.Rotations().Get(ctx, proof, ref.ID)
+		if err != nil {
+			return "", err
+		}
+		if err := each(proof, scope, record); err != nil {
+			return "", err
+		}
+	}
+	if len(page) < authz.MaxIncidentPage {
+		return "", nil
+	}
+	return page[len(page)-1].ID, nil
+}
+
+// haltRotationsOf halts every rotation under the principal's authority that a
+// restore does not hold, and records each in its tenant trail.
+func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID, run string) (int, error) {
+	total, after := 0, ""
+	for {
+		halted, next := 0, ""
+		now := s.now()
+		err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+			halted = 0
+			var err error
+			next, err = rotationPage(ctx, r, az, principal, after, func(proof authz.Proof, _ domain.Scope, record store.RotationRecord) error {
+				ok, err := r.Rotations().HaltForIncident(ctx, proof, record.ID, rotHaltIncident, now)
+				if err != nil || !ok {
+					return err
+				}
+				halted++
+				record.State, record.Generation = store.RotationStateHalted, record.Generation+1
+				e, err := rotationConfiguredEvent(ctx, "", rotationActionHalted, rotHaltIncident, record)
+				if err != nil {
+					return err
+				}
+				e.Actor.Class = audit.ActorBreakGlass
+				e.Origin, e.CorrelationID = audit.OriginCLI, run
+				return r.Audit().InsertTenant(ctx, proof, e)
+			})
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total += halted
+		if next == "" {
+			return total, nil
+		}
+		after = next
+	}
+}
 
 func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID, now time.Time, out *MachineAccess) error {
 	epoch, err := az.CredentialEpoch(ctx)
@@ -115,6 +206,10 @@ func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal 
 			return err
 		}
 		for _, sa := range page {
+			if len(out.ServiceAccounts) == hostMachineAccessRows {
+				out.Partial = true
+				return nil
+			}
 			account := HostServiceAccount{ID: sa.ID, Name: sa.Name, Scope: domain.Scope{Org: sa.Org, Project: sa.Project}}
 			credentials, err := az.MachineCredentialsFor(ctx, sa.ID)
 			if err != nil {
@@ -127,9 +222,6 @@ func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal 
 			}
 			out.ServiceAccounts = append(out.ServiceAccounts, account)
 		}
-		if len(out.ServiceAccounts) > hostMachineAccessRows {
-			return errHostMachineAccessTooLarge
-		}
 		if len(page) < authz.MaxIncidentPage {
 			return nil
 		}
@@ -137,83 +229,44 @@ func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal 
 	}
 }
 
-// A delegation lives only while its account holds a grant in the org, so the
-// orgs of the account's footprint are all that can hold a live one.
+// Delegations are read by the account that made them, not through its orgs: an
+// instance grant reaches every org, and removed grants leave the rows behind.
 func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID, now time.Time, out *MachineAccess) error {
-	orgs, err := az.PrincipalFootprintOrgs(ctx, principal)
+	epoch, err := az.CredentialEpoch(ctx)
 	if err != nil {
 		return err
 	}
-	for _, org := range orgs {
-		after := ""
-		for {
-			page, err := az.LiveDeveloperCredentialsInOrg(ctx, org, principal, after, authz.MaxIncidentPage, now)
-			if err != nil {
-				return err
-			}
-			for _, c := range page {
-				out.DeveloperCredentials = append(out.DeveloperCredentials, HostDeveloperCredential{ID: c.ID, Scope: c.Scope, ExpiresAt: c.ExpiresAt})
-			}
-			if len(out.DeveloperCredentials) > hostMachineAccessRows {
-				return errHostMachineAccessTooLarge
-			}
-			if len(page) < authz.MaxIncidentPage {
-				break
-			}
-			after = page[len(page)-1].ID
+	all, err := az.DeveloperCredentials(ctx, principal, domain.Scope{})
+	if err != nil {
+		return err
+	}
+	for _, c := range all {
+		if !c.Live(now, epoch) {
+			continue
 		}
+		if len(out.DeveloperCredentials) == hostMachineAccessRows {
+			out.Partial = true
+			return nil
+		}
+		out.DeveloperCredentials = append(out.DeveloperCredentials, HostDeveloperCredential{ID: c.ID, Scope: c.Scope, ExpiresAt: c.ExpiresAt})
 	}
 	return nil
 }
 
-func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, halt bool, now time.Time, out *MachineAccess) error {
-	listProof, err := authz.SystemAuthority(authz.SiteBreakGlass, az.Token())
-	if err != nil {
-		return err
-	}
+func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, out *MachineAccess) error {
 	after := ""
 	for {
-		page, err := r.Rotations().ListByAuthorityInInstance(ctx, listProof, principal, after, authz.MaxIncidentPage)
-		if err != nil {
+		next, err := rotationPage(ctx, r, az, principal, after, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
+			if len(out.Rotations) == hostMachineAccessRows {
+				out.Partial = true
+				return nil
+			}
+			out.Rotations = append(out.Rotations, HostRotation{ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold})
+			return nil
+		})
+		if err != nil || next == "" || out.Partial {
 			return err
 		}
-		for _, ref := range page {
-			scope := domain.Scope{Org: domain.OrgID(ref.OrgID), Project: domain.ProjectID(ref.ProjectID), Env: domain.EnvID(ref.EnvironmentID)}
-			proof, err := az.ScopedSystemAuthority(ctx, authz.SiteBreakGlass, scope)
-			if err != nil {
-				return err
-			}
-			record, err := r.Rotations().Get(ctx, proof, ref.ID)
-			if err != nil {
-				return err
-			}
-			if halt {
-				halted, err := r.Rotations().HaltForIncident(ctx, proof, ref.ID, rotHaltIncident, now)
-				if err != nil {
-					return err
-				}
-				if halted {
-					out.Halted++
-					record.State, record.Generation = store.RotationStateHalted, record.Generation+1
-					e, err := rotationConfiguredEvent(ctx, "", rotationActionHalted, rotHaltIncident, record)
-					if err != nil {
-						return err
-					}
-					e.Actor.Class = audit.ActorBreakGlass
-					e.Origin = audit.OriginCLI
-					if err := r.Audit().InsertTenant(ctx, proof, e); err != nil {
-						return err
-					}
-				}
-			}
-			out.Rotations = append(out.Rotations, HostRotation{ID: ref.ID, State: record.State, Scope: scope})
-		}
-		if len(out.Rotations) > hostMachineAccessRows {
-			return errHostMachineAccessTooLarge
-		}
-		if len(page) < authz.MaxIncidentPage {
-			return nil
-		}
-		after = page[len(page)-1].ID
+		after = next
 	}
 }

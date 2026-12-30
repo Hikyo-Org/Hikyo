@@ -434,9 +434,13 @@ no credential, session or delegation; `hikyo admin reset-credential` and the exi
 revocations do those.
 
 It is break-glass: local host authority with the database and root key, no network
-route. Every run records `incident.host_machine_access` in the instance trail with
-the break-glass actor class and counts only, and each halt records
-`rotation.configured` in the tenant trail the same way. A halted rotation is resumed
+route. Every successful run records `incident.host_machine_access` in the instance trail
+with the break-glass actor class and counts only, and each halt records
+`rotation.configured` in the tenant trail under the same correlation id. A refused
+run records nothing. The halt runs first, a page at a time, so a large account
+cannot prevent it; the listing says when it is partial. A rotation a restore holds
+is reported as not halted. A halt does not undo a run already past publishing, and
+deployment adapters running under the account are not covered. A halted rotation is resumed
 only by an explicit, ordinarily authorized resume.
 
 Not decided by this amendment: a host containment and release verb, and its O3

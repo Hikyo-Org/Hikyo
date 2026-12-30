@@ -284,7 +284,7 @@ SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,
 // A terminal invalidation of one person's delegations reads only that person's
 // rows (developer_credentials_authority), so its cost does not depend on the
 // table size and another person's row is never decoded.
-// hikyo:reason Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered.
+// hikyo:reason Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered.
 // hikyo:authn-resolution
 func (q *Queries) ListDeveloperCredentialsByAuthority(ctx context.Context, authority string) ([]DeveloperCredential, error) {
 	rows, err := q.db.QueryContext(ctx, listDeveloperCredentialsByAuthority, authority)
