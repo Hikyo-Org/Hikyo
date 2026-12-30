@@ -613,8 +613,8 @@ func (s *Incidents) ItemViews(ctx context.Context, actor Actor, id, afterID stri
 			}
 			out = append(out, v)
 		}
-		sources, err = wantedNames(ctx, az, caller, out)
-		return err
+		sources = wantedNames(ctx, az, caller, out)
+		return nil
 	})
 	if err != nil {
 		return nil, err

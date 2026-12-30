@@ -103,6 +103,35 @@ func TestIncidentListShowsOnlyWhatTheCallerMayRead(t *testing.T) {
 		if got := name(incLimited); got != "" {
 			t.Fatalf("name for a caller who may not list it = %q", got)
 		}
+		// A credential is named by its service account, through one audited
+		// listing; a caller who may not list it gets no name and no denial.
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		open(incResponder, service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: domain.Scope{Org: orgA, Project: prjA1}})
+		credential := func(actor domain.PrincipalID) string {
+			t.Helper()
+			views, err := w.svc.ItemViews(ctx, w.as(actor), inA, "", 500, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range views {
+				if v.ObjectKind == domain.ObjectKindMachineCredential && v.ObjectID == "mcr_it" {
+					return v.ObjectName
+				}
+			}
+			t.Fatalf("%s: no machine credential item", actor)
+			return ""
+		}
+		count := func(kind string) int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = '`+kind+`'`)
+		}
+		listed := count("identity.credentials_listed")
+		if got := credential(incResponder); got != "it-sa" || count("identity.credentials_listed") != listed+1 {
+			t.Fatalf("credential name = %q, listings recorded %d", got, count("identity.credentials_listed")-listed)
+		}
+		denied := count("grant.denied")
+		if got := credential(incLimited); got != "" || count("grant.denied") != denied || count("identity.credentials_listed") != listed+1 {
+			t.Fatalf("unauthorized caller saw %q or left a record", got)
+		}
 
 		// An incident outlives its organisation: instance authority reads it by
 		// id, so the instance list shows it.
