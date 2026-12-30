@@ -217,7 +217,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 
 // lookupOnlyRevision is the first API revision that answers an apply lookup. An
 // older server would refuse the field, or worse create a job.
-const lookupOnlyRevision = 27
+const lookupOnlyRevision = 28
 
 // retriedHeadless reports a finished apply to a host that cannot run the
 // approval. Anything unfinished or unknown keeps the headless refusal.

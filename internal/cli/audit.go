@@ -20,6 +20,10 @@ import (
 
 // runAudit addresses the existing proof-scoped readers. Instance scope is
 // explicit, even when a context or environment selects a tenant by default.
+// auditFilterRevision is the first API revision with the audit `key` filter and
+// newest-first order.
+const auditFilterRevision = 28
+
 func runAudit(ctx context.Context, ios IO, args []string) error {
 	sub, rest, err := subverb("audit", args, "query", "export")
 	if err != nil {
@@ -121,6 +125,17 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	}
 	if instance && artifact.Kind() != AuthKindHumanSession {
 		return failf(ExitRefused, "instance audit requires a human session; project automation cannot collect the instance trail")
+	}
+	// An older server ignores these parameters and would answer with rows the
+	// caller asked to have left out.
+	if query.Has("key") || query.Has("order") {
+		meta, err := client.Meta(ctx)
+		if err != nil {
+			return err
+		}
+		if meta.ApiRevision < auditFilterRevision {
+			return failf(ExitRefused, "this instance is running %s (API revision %d); --key and --newest-first need revision %d. Upgrade the server.", meta.ServerVersion, meta.ApiRevision, auditFilterRevision)
+		}
 	}
 	if sub == "export" {
 		return client.ExportAudit(ctx, path+"/export?"+query.Encode(), ios.Stdout)

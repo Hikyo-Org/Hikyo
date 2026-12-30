@@ -6817,7 +6817,7 @@ paths:
         answers `404`.
       x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
-      x-hikyo-min-revision: 27
+      x-hikyo-min-revision: 28
       parameters:
         - name: org
           in: query

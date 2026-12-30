@@ -142,9 +142,11 @@ var SpecYAML []byte
 // `TrustDegraded` condition (#1676).
 // Revision 27 bounds the access-request queue by liveness instead of age and
 // adds its optional `history_truncated` and `live_total`.
-// Revision 27 also adds `lookup_only` to an instance configuration apply (#2320),
+// Revision 28 adds `lookup_only` to an instance configuration apply (#2320),
 // the list of open incidents and an incident item's `object_name` (#1835).
-const Revision = 27
+// Revision 28 also adds the audit `key` filter and, on a query, the
+// newest-first `order` (#1828). Older servers ignore both.
+const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.
