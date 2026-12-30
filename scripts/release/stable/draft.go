@@ -53,7 +53,7 @@ func verifyDraft(t publicTrust, directory, version, commit string, published boo
 	if candidate != expected {
 		return "", errors.New("draft is not the next authorized candidate")
 	}
-	if err := verifyInventory(t.snapshot, release, directory, true); err != nil {
+	if err := verifyInventory(t.snapshot, release, directory, true, ""); err != nil {
 		return "", err
 	}
 	if published {

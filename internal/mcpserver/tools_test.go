@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,15 @@ func (fakeRevisions) HistoryPage(context.Context, service.Actor, domain.Scope, i
 type fakeAdmission struct {
 	err        error
 	releaseErr error
+	recordErr  error
+	reads      *[]string
+}
+
+func (f fakeAdmission) RecordRead(_ context.Context, _ service.Actor, scope domain.Scope, tool string, keyCount int) error {
+	if f.reads != nil {
+		*f.reads = append(*f.reads, fmt.Sprintf("%s %s %d", tool, scope.Env, keyCount))
+	}
+	return f.recordErr
 }
 
 func (f fakeAdmission) Acquire(context.Context, service.Actor, authz.Operation, domain.Scope) (func() error, error) {
@@ -316,6 +326,59 @@ func TestUnknownArgumentFieldIsRejected(t *testing.T) {
 	}
 }
 
+// Every successful page is recorded with its tool, scope and key count, and a
+// page that cannot be recorded is not returned (#1825).
+func TestReadToolsRecordOrRefuse(t *testing.T) {
+	services := envServices(env("dev"))
+	services.Configuration = fakeConfiguration{cells: []service.ValueCell{
+		{KeyID: "k_cfg", Name: "CONFIG_KEY", Classification: string(schema.Config), Set: true, Value: "cfg-plaintext"},
+	}}
+	const envArgs = `{"org_id":"org_a","project_id":"prj_a","environment_id":"env_a"}`
+	const projectArgs = `{"org_id":"org_a","project_id":"prj_a"}`
+
+	var reads []string
+	services.Admission = fakeAdmission{reads: &reads}
+	h := toolHandler(t, services)
+	callTool(t, h, ToolInspectConfiguration, envArgs)
+	callTool(t, h, ToolListEnvironments, projectArgs)
+	want := []string{ToolInspectConfiguration + " env_a 1", ToolListEnvironments + "  0"}
+	if !slices.Equal(reads, want) {
+		t.Fatalf("recorded reads = %q, want %q", reads, want)
+	}
+
+	services.Admission = fakeAdmission{recordErr: errors.New("audit unavailable")}
+	registry := NewRegistry()
+	if err := RegisterProductionTools(registry, services); err != nil {
+		t.Fatal(err)
+	}
+	var logged string
+	failing, err := New(Options{
+		Registry: registry, ExternalOrigin: "https://hikyo.example.com", Version: "v-test", CursorSealer: testCursorSealer,
+		OnRecordFailure: func(tool string, _ error) { logged = tool },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := callTool(t, failing, ToolInspectConfiguration, envArgs)
+	raw, _ := json.Marshal(response, jsonwire.Stable)
+	if strings.Contains(string(raw), "cfg-plaintext") || !strings.Contains(string(raw), SafeOperationError) {
+		t.Fatalf("unrecorded read was returned: %s", raw)
+	}
+	if logged != ToolInspectConfiguration {
+		t.Fatalf("record failure reported for %q, want %q", logged, ToolInspectConfiguration)
+	}
+}
+
+func TestCountChangedKeysCountsEachKeyOnce(t *testing.T) {
+	got := countChangedKeys([]revisionElement{
+		{ChangedKeys: []changedKeyElement{{Name: "A"}, {Name: "B"}}},
+		{ChangedKeys: []changedKeyElement{{Name: "A"}}},
+	})
+	if got != 2 {
+		t.Fatalf("countChangedKeys = %d, want 2", got)
+	}
+}
+
 func TestInspectDropsSecretPlaintext(t *testing.T) {
 	// The service never opens a secret cell, but the mapping is defence in depth:
 	// even a cell that arrives carrying secret plaintext must emit none.
@@ -509,7 +572,7 @@ func TestProductionRegistryRowsArePinned(t *testing.T) {
 		if len(row.Artifacts) != 1 || row.Artifacts[0] != "machine-credential" {
 			t.Fatalf("%s artifacts = %v", row.Name, row.Artifacts)
 		}
-		if !row.ReadOnly || row.AuditDisposition != AuditDispositionNone || row.SecretPolicy != SecretPolicyNoSecretMaterial {
+		if !row.ReadOnly || row.AuditDisposition != AuditDispositionRead || row.SecretPolicy != SecretPolicyNoSecretMaterial {
 			t.Fatalf("%s policy = readOnly %v audit %q secret %q", row.Name, row.ReadOnly, row.AuditDisposition, row.SecretPolicy)
 		}
 		schema := string(row.InputSchema)

@@ -28,6 +28,10 @@ const (
 
 const unsizedSaves = " unsized-saves=270000000"
 
+// runnerReuseABIStep is the whole step of a seed that names its runner image. A skipped or failed one leaves the ABI
+// empty, and the seed would save a key that no reader asks for.
+var runnerReuseABIStep = map[string]any{"name": "Select runner cache ABI", "id": "runner-cache-abi", "run": "./scripts/ci/export-runner-cache-abi.sh"}
+
 func readWorkflowFile(t *testing.T, name string) (map[string]any, []byte) {
 	t.Helper()
 	workflow, raw := decodeWorkflow[map[string]any](t, name)
@@ -168,8 +172,12 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 			seedStep(w, 1)["env"] = map[string]any{"GOCACHE": "~/.cache/go-build"}
 		},
 		"module cache key changes": func(w map[string]any) { seedStep(w, 2)["with"].(map[string]any)["key"] = "go-mod-v2" },
-		"lookup restores entries":  func(w map[string]any) { delete(seedStep(w, 4)["with"].(map[string]any), "lookup-only") },
-		"lookup is skipped":        func(w map[string]any) { seedStep(w, 4)["if"] = "false" },
+		"ABI steps skipped in both jobs": func(w map[string]any) {
+			seedStep(w, 3)["if"] = false
+			headroomJob(w)["steps"].([]any)[1].(map[string]any)["if"] = false
+		},
+		"lookup restores entries": func(w map[string]any) { delete(seedStep(w, 4)["with"].(map[string]any), "lookup-only") },
+		"lookup is skipped":       func(w map[string]any) { seedStep(w, 4)["if"] = "false" },
 		"lookup key is per shard": func(w map[string]any) {
 			seedStep(w, 4)["with"].(map[string]any)["key"] = strings.Replace(sharedRaceReuseKey, "go-race-v2-", "go-race-v2-shard-0-", 1)
 		},
@@ -396,9 +404,8 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 	}) {
 		return fmt.Errorf("%s must read the shared module cache with the standard reader", spec.label)
 	}
-	abi := step(3)
-	if abi["id"] != "runner-cache-abi" || abi["run"] != "./scripts/ci/export-runner-cache-abi.sh" {
-		return fmt.Errorf("%s must select the runner cache ABI", spec.label)
+	if !reflect.DeepEqual(step(3), runnerReuseABIStep) {
+		return fmt.Errorf("%s must always select the runner cache ABI", spec.label)
 	}
 	if spec.generation != "" {
 		generation := step(4)

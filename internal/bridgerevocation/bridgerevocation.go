@@ -399,7 +399,7 @@ func (c Checker) check(ctx context.Context, snapshot releasetrust.Snapshot) (Res
 // error): the store is read again under the lock, which alone decides whether it is unusable,
 // and a newer list a concurrent run stored since this run read the directory is reported.
 func (c Checker) newest(snapshot releasetrust.Snapshot, result Result, unreachable error) (Result, error) {
-	release, err := c.lock()
+	release, err := c.Lock()
 	if err != nil {
 		return Result{}, err
 	}
@@ -537,7 +537,7 @@ func (c Checker) readStored() (list, signature []byte, found bool, err error) {
 // (lists are signed only when something is revoked), at or above a readable floor and, at the
 // floor's sequence, with the floor's digest.
 func (c Checker) persist(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedRevocations, list, signature []byte) (releasetrust.VerifiedRevocations, error) {
-	release, err := c.lock()
+	release, err := c.Lock()
 	if err != nil {
 		return releasetrust.VerifiedRevocations{}, err
 	}
@@ -674,7 +674,7 @@ func (c Checker) ensureFloor(snapshot releasetrust.Snapshot, known releasetrust.
 	if existing, found, err := c.readFloor(snapshot.RevocationRoot()); err == nil && found && existing.Sequence >= known.Sequence() {
 		return nil
 	}
-	release, err := c.lock()
+	release, err := c.Lock()
 	if err != nil {
 		return err
 	}
@@ -688,10 +688,10 @@ const (
 	lockInterval = 5 * time.Millisecond
 )
 
-// lock takes the state directory's persistence lock with an operating system file lock.
+// Lock takes the state directory's persistence lock with an operating system file lock.
 // The system releases it when its holder exits or dies, so there is no stale lock to take
 // over, and no path on which two runs both believe they hold it.
-func (c Checker) lock() (func(), error) {
+func (c Checker) Lock() (func(), error) {
 	file := flock.New(filepath.Join(c.Directory, lockFile))
 	wait := lockWait
 	if c.lockWait > 0 {

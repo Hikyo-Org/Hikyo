@@ -1,6 +1,7 @@
 package ci_test
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -94,7 +95,7 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		return fmt.Errorf("selection must read the merge commit and both parents without credentials")
 	}
 	pick := selection.Steps[1]
-	if pick.ID != "select" || pick.If != "" || pick.Continue || !strings.Contains(pick.Run, `test "$(git rev-parse HEAD^2)" = "$PR_HEAD"`) || !strings.Contains(pick.Run, "HEAD^1:scripts/ci/select-supply-chain-fixtures.sh") || strings.Contains(pick.Run, "./scripts/ci/select-supply-chain-fixtures.sh") || selection.Env["PR_HEAD"] != "${{ github.event.pull_request.head.sha }}" {
+	if pick.ID != "select" || pick.If != "" || pick.Continue || !strings.Contains(pick.Run, `test "$(git rev-parse HEAD^2)" = "$PR_HEAD"`) || !strings.Contains(pick.Run, "HEAD^1:scripts/ci/select-supply-chain-fixtures.sh") || strings.Contains(pick.Run, "./scripts/ci/select-supply-chain-fixtures.sh") || selection.Env["PR_HEAD"] != "${{ github.event.pull_request.head.sha }}" || selection.Env["PR_BASE_REF"] != "${{ github.event.pull_request.base.ref }}" {
 		return fmt.Errorf("selection must bind the merge commit to the PR head and run the base commit selector, not the PR copy")
 	}
 	if len(fixtures.Steps) < 3 || fixtures.Steps[0].With["ref"] != "${{ github.event.pull_request.head.sha }}" || fixtures.Steps[0].With["persist-credentials"] != "false" {
@@ -306,13 +307,17 @@ func TestSelectSupplyChainRunsTheBaseSelectorOrBootstraps(t *testing.T) {
 		}
 	}
 	const withJob = "jobs:\n  select-supply-chain:\n    name: x\n"
+	noFixtures := map[string]string{"scripts/ci/select-supply-chain-fixtures.sh": "echo run=false\n", ".github/workflows/ci-feedback.yml": withJob}
 	for name, tc := range map[string]struct {
 		base map[string]string
 		want string // "" means the step must fail
+		ref  string // the PR's base branch, dev when empty
 	}{
-		"base selector decides":            {map[string]string{"scripts/ci/select-supply-chain-fixtures.sh": "echo run=false\n", ".github/workflows/ci-feedback.yml": withJob}, "run=false\n"},
-		"bootstrap base runs the fixtures": {map[string]string{".github/workflows/ci-feedback.yml": "jobs:\n  feedback:\n    name: x\n"}, "run=true\n"},
-		"base job without its selector":    {map[string]string{".github/workflows/ci-feedback.yml": withJob}, ""},
+		"base selector decides":            {noFixtures, "run=false\n", ""},
+		"base selector decides on main":    {noFixtures, "run=false\n", "main"},
+		"a stacked layer runs them":        {noFixtures, "run=true\n", "feat/lower"},
+		"bootstrap base runs the fixtures": {map[string]string{".github/workflows/ci-feedback.yml": "jobs:\n  feedback:\n    name: x\n"}, "run=true\n", ""},
+		"base job without its selector":    {map[string]string{".github/workflows/ci-feedback.yml": withJob}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo, tmp := t.TempDir(), t.TempDir()
@@ -353,7 +358,7 @@ func TestSelectSupplyChainRunsTheBaseSelectorOrBootstraps(t *testing.T) {
 			output := filepath.Join(tmp, "output")
 			cmd := exec.CommandContext(t.Context(), "bash", "-c", step)
 			cmd.Dir = repo
-			cmd.Env = append(os.Environ(), "PR_HEAD="+head, "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+output, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary"))
+			cmd.Env = append(os.Environ(), "PR_HEAD="+head, "PR_BASE_REF="+cmp.Or(tc.ref, "dev"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+output, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary"))
 			out, err := cmd.CombinedOutput()
 			if tc.want == "" {
 				if err == nil {

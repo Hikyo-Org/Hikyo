@@ -78,7 +78,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: go run ./scripts/ci/ci-auto-retry toggle
 
-  rerun:
+  locate:
+    # Finds the opted-in PR of a failed run, so that the rerun job can join the
+    # group of that PR's comment writers. The run payload lists no PR for a fork.
     # Keep `run_attempt < 3` in step with maxAttempt in scripts/ci/autoretry.
     # ci-advisory is the top-level pull_request caller: its reusable ci-golangci,
     # ci-invariants and sibling workflows never produce runs of their own.
@@ -90,10 +92,34 @@ jobs:
       contains(fromJSON('[".github/workflows/ci-feedback.yml", ".github/workflows/ci-feedback-retarget.yml", ".github/workflows/ci-advisory.yml"]'), github.event.workflow_run.path)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      number: ${{ steps.locate.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Find the opted-in PR of the failed run
+        id: locate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./scripts/ci/ci-auto-retry locate
+
+  rerun:
+    needs: locate
+    if: needs.locate.outputs.number != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     concurrency:
-      # Shares the comment writers' group when the PR is known, so two writers never race.
-      # shortcut: fork PRs have no pull_requests entry and fall back to the comment re-read; give them the PR group if that race shows up.
-      group: ci-auto-retry-comment-${{ github.event.workflow_run.pull_requests[0].number || format('run-{0}-{1}', github.event.workflow_run.id, github.event.workflow_run.run_attempt) }}
+      # Shares the comment writers' group of the PR, so two writers never race.
+      group: ci-auto-retry-comment-${{ needs.locate.outputs.number }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -112,4 +138,5 @@ jobs:
       - name: Rerun the failed jobs of the current head
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.locate.outputs.number }}
         run: go run ./scripts/ci/ci-auto-retry rerun

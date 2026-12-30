@@ -504,6 +504,9 @@ func requireBackendSeed(workflow map[string]any) error {
 	if setup["cache"] != false || setup["go-version-file"] != "source/go.mod" {
 		return fmt.Errorf("seed must select pinned Go without implicit caches")
 	}
+	if !reflect.DeepEqual(steps[2], runnerReuseABIStep) {
+		return fmt.Errorf("seed must always select the runner cache ABI")
+	}
 	if steps[3].(map[string]any)["run"] != `echo "value=$(date -u +%F)" >> "$GITHUB_OUTPUT"` {
 		return fmt.Errorf("dev seeds must be named by UTC day, so a push storm cannot evict other caches")
 	}
@@ -581,6 +584,8 @@ func TestBackendSeedWorkflowTrustAndBounds(t *testing.T) {
 			m := job(w)["strategy"].(map[string]any)["matrix"].(map[string]any)
 			m["include"] = append(m["include"].([]any), map[string]any{"entry": "all", "roots": "./..."})
 		},
+		"ABI step skipped":                  func(w map[string]any) { step(w, 2)["if"] = false },
+		"ABI step runs another command":     func(w map[string]any) { step(w, 2)["run"] = "true" },
 		"linter dropped from tooling entry": func(w map[string]any) { step(w, 6)["if"] = "false" },
 		"shared concurrency":                func(w map[string]any) { w["concurrency"].(map[string]any)["group"] = "ci-feedback-backend-cache" },
 	} {

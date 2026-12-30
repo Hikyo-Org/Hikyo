@@ -715,9 +715,10 @@ local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] config status|recover
   hikyo backup [--dev] export --out DIR ((--recipient R)... | --passphrase-file PATH)
   hikyo backup [--dev] keygen [--hybrid]
+  hikyo backup custody-export --out FILE
   hikyo backup [--dev] upgrade-export|upgrade-drill
   hikyo escrow [--dev] verify --root-key-file FILE --assert-separate-custody
-  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
+  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH) [--custody FILE]
   hikyo restore [--dev] status
   hikyo restore [--dev] reconcile --principal ID
   hikyo restore [--dev] drill --from ARCHIVE

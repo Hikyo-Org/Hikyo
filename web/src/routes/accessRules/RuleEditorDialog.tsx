@@ -5,6 +5,7 @@ import { Button } from '../../ui/Button.tsx';
 import { ChoiceGroup } from '../../ui/ChoiceGroup.tsx';
 import { Dialog } from '../../ui/Dialog.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
+import { Input } from '../../ui/Input.tsx';
 import { Radio } from '../../ui/Radio.tsx';
 import { ToggleChip } from '../../ui/ToggleChip.tsx';
 import {
@@ -12,6 +13,7 @@ import {
   effective,
   bindEnvNames,
   envChoices,
+  envNameRefusal,
   pickEnvs,
   unmatchedEnvNames,
   folderChoices,
@@ -97,11 +99,9 @@ export function RuleEditorDialog({
   const draft = bindEnvNames(world, overProjects(seed, projects));
   const all = draft.projects === '*';
   const chosen = all ? projects : draft.projects;
-  // Without See no environment name is offered (#1447). Switching to Only…
-  // starts with no names, so it is closed from All, except…, and an Only…
-  // left with no names of its own could never be saved: both say why.
-  const onlyClosed = topologyOnly && draft.envs.mode === 'all';
-  const namesUnknown = onlyClosed || (topologyOnly && (draft.envs.names ?? []).length === 0);
+  // Without See the world's "names" are ids, so every name of the rule is loose.
+  const looseNames = topologyOnly ? (draft.envs.names ?? []) : unmatchedEnvNames(world, draft);
+  const [typed, setTyped] = useState('');
   const eff = effective(draft, machine);
   const saved = { ...draft, perms: eff };
   const where = hasWhere(draft);
@@ -114,7 +114,9 @@ export function RuleEditorDialog({
   // A rule the upgrade disabled lost its Where: saving it would grant over
   // what is left, so it is read-only and can only be removed (ADR D3).
   const faulted = rule.fault !== undefined;
-  const valid = !faulted && eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0);
+  const valid = !faulted && eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0)
+    // Text still in the name field is in neither the rule nor the save: add or clear it first.
+    && !(draft.envs.mode === 'only' && typed !== '');
   const dropped = draft.perms.filter((id) => machineRefusal(id, machine) === undefined && !availability(id, draft).ok);
   const editing = rule.source.kind === 'rule';
   const unreadable = chosen.filter((p) => projectById(world, p)?.keys === null);
@@ -183,12 +185,11 @@ export function RuleEditorDialog({
             <AxisEditor<EnvItem>
               title="Environments"
               hint={
-                namesUnknown
-                  ? 'Picking environments by name needs See on these projects, so Only… cannot be completed here. Ask someone with See to pick the environments.'
+                topologyOnly
+                  ? 'Environments match by name. None is listed here (listing them needs See): under Only…, type the names.'
                   : 'Environments match by name in every project the rule covers, including ones added later. All, except… leaves a name out; Only… covers just the names you tap.'
               }
               modes={machine === 'workload' ? ['only'] : undefined}
-              onlyDisabled={onlyClosed}
               axis={draft.envs}
               onChange={(envs) => setDraft(pickEnvs(world, draft, envs))}
               choices={(topologyOnly ? [] : envChoices(world, chosen)).map((c) => ({
@@ -202,13 +203,13 @@ export function RuleEditorDialog({
                 ),
               }))}
             >
-              {unmatchedEnvNames(world, draft).length > 0 ? (
+              {looseNames.length > 0 ? (
                 <>
                   <p className="access-hint">
                     {topologyOnly ? 'Names this rule selects; tap one to remove it:' : 'Also names, matching no environment yet; tap one to remove it:'}
                   </p>
                   <div className="access-picks">
-                    {unmatchedEnvNames(world, draft).map((name) => (
+                    {looseNames.map((name) => (
                       <ToggleChip
                         key={name}
                         mono
@@ -221,6 +222,16 @@ export function RuleEditorDialog({
                     ))}
                   </div>
                 </>
+              ) : null}
+              {/* Pending text keeps its field if the environments arrive meanwhile. */}
+              {(topologyOnly || typed !== '') && draft.envs.mode === 'only' ? (
+                <TypedEnvName
+                  name={typed}
+                  setName={setTyped}
+                  onAdd={(name) =>
+                    setDraft({ ...draft, envs: { ...draft.envs, names: [...new Set([...(draft.envs.names ?? []), name])].sort() } })
+                  }
+                />
               ) : null}
             </AxisEditor>
             {machine !== undefined ? (
@@ -321,11 +332,41 @@ function AxisChip<T extends EnvItem | KeyItem>({ axis, items, onChange, children
   );
 }
 
+/** An environment name typed by a manager who is listed none (#1712). The server decides whether they may name it. */
+function TypedEnvName({ name, setName, onAdd }: { name: string; setName: (name: string) => void; onAdd: (name: string) => void }) {
+  const refusal = envNameRefusal(name);
+  const add = () => {
+    if (name === '' || refusal !== undefined) return;
+    onAdd(name);
+    setName('');
+  };
+  return (
+    <div className="access-picks">
+      <Input
+        label="Environment name"
+        value={name}
+        error={refusal}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          // Enter also confirms an IME candidate: that one is not for us.
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          add();
+        }}
+      />
+      <Button type="button" disabled={name === '' || refusal !== undefined} onClick={add}>
+        Add name
+      </Button>
+    </div>
+  );
+}
+
 function AxisEditor<T extends EnvItem | KeyItem>({
   title,
   hint,
   modes = ['all', 'only'],
-  onlyDisabled = false,
   axis,
   choices,
   onChange,
@@ -336,8 +377,6 @@ function AxisEditor<T extends EnvItem | KeyItem>({
   hint?: string;
   /** The ways this axis may be picked; one mode offers no choice. */
   modes?: readonly Axis<T>['mode'][];
-  /** Only… is shown but cannot be picked: nothing could be tapped for it. */
-  onlyDisabled?: boolean;
   axis: Axis<T>;
   choices: readonly { id: string; items: readonly T[]; label: ReactNode }[];
   onChange: (axis: Axis<T>) => void;
@@ -359,7 +398,7 @@ function AxisEditor<T extends EnvItem | KeyItem>({
         modes.length > 1 ? (
           <ChoiceGroup legend="How to pick" layout="wrap">
             <Radio name={group} label="All, except…" checked={axis.mode === 'all'} onChange={() => onChange(setMode(axis, 'all'))} />
-            <Radio name={group} label="Only…" checked={axis.mode === 'only'} disabled={onlyDisabled} aria-describedby={onlyDisabled ? hintId : undefined} onChange={() => onChange(setMode(axis, 'only'))} />
+            <Radio name={group} label="Only…" checked={axis.mode === 'only'} onChange={() => onChange(setMode(axis, 'only'))} />
           </ChoiceGroup>
         ) : undefined
       }

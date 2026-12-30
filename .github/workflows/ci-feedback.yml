@@ -254,6 +254,7 @@ jobs:
   # Whether the fixtures run is decided by the BASE commit's selector and input
   # list (scripts/ci/supply-chain-fixture-inputs.txt) over the PR's diff: an exact
   # fixture input, or a change to the steps of ci.yml's supply-chain-checks job.
+  # A PR on a branch other than dev or main (a layer of a stack) always runs them.
   # The PR cannot rewrite the rule that judges it. Scheduling only: scripts/ci/pr-gate
   # recomputes the selection from trusted inputs before accepting a skipped
   # fixtures job. TestSupplyChainInputListCoversEveryInput
@@ -268,6 +269,7 @@ jobs:
       run: ${{ steps.select.outputs.run }}
     env:
       PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
     steps:
       - name: Check out the merge commit and its parents without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -281,7 +283,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
-          if git cat-file -e HEAD^1:scripts/ci/select-supply-chain-fixtures.sh 2>/dev/null; then
+          # The gate judges a layer of a stack over dev...head, but HEAD^1 already holds the
+          # lower layers, so their fixture inputs are not in this diff. Run the fixtures.
+          if [ "$PR_BASE_REF" != dev ] && [ "$PR_BASE_REF" != main ]; then
+            echo run=true | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+          elif git cat-file -e HEAD^1:scripts/ci/select-supply-chain-fixtures.sh 2>/dev/null; then
             git show HEAD^1:scripts/ci/select-supply-chain-fixtures.sh > "$RUNNER_TEMP/select-supply-chain-fixtures.sh"
             sh "$RUNNER_TEMP/select-supply-chain-fixtures.sh" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
           # Bootstrap only: the PR that introduces this job has a base without the

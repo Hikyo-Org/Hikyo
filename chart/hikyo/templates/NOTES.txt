@@ -1,3 +1,11 @@
+{{- if not (include "hikyo.server.enabled" .) }}
+Operator-only installation: no Hikyo server is installed. Point each
+HikyoInstance at your server.
+  mode: {{ if empty .Values.operator.namespaces }}cluster-wide{{ else }}namespaced{{ end }}
+  namespaces: {{ if empty .Values.operator.namespaces }}all{{ else }}{{ join "," .Values.operator.namespaces }}{{ end }}
+  native Secret types: {{ .Values.operator.nativeSecretTypes }}
+  trigger rollouts: {{ .Values.operator.triggerRollouts }}
+{{- else }}
 The chart pins the Hikyo image by digest and contains release/trust/root.json,
 release/trust/primary.pub, and an optional Kyverno verification policy. Before
 Helm processes it, verify the chart digest with the primary key pinned by that
@@ -64,7 +72,7 @@ Operator: enabled
   trigger rollouts: {{ .Values.operator.triggerRollouts }}
   stamp root Secret: hikyo-operator-stamp-root (created by the operator in {{ .Release.Namespace }})
 {{- else }}
-Operator: disabled
+Operator: disabled (the default; set operator.enabled=true to deliver Secrets)
 {{- end }}
 
 Hikyo values land in native Kubernetes Secrets, which are plaintext at rest by default on K3s. Enable --secrets-encryption to encrypt them, and see the docs runbook.
@@ -116,5 +124,6 @@ To move the server to image.digest on purpose, run this one upgrade with
 --set securityMaintenance.keepLiveImage=false, then return to the default. The
 coordinator never installs an older image by itself, so check the direction first.
 Runbook: https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md#deliberate-upgrades-and-the-chart-image
+{{- end }}
 {{- end }}
 {{- end }}

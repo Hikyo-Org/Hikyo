@@ -3,15 +3,16 @@ import {
   closeIncidentOp,
   getIncidentOp,
   listIncidentItemsOp,
+  listOpenIncidentsOp,
   openIncidentOp,
   releaseIncidentPrincipalOp,
   resumeIncidentOp,
 } from '@hikyo/operations';
 import { zIncident, zIncidentItem, zIncidentItemList, zIncidentResumeResult } from '@hikyo/zod';
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { z } from 'zod';
 
-import { ok, parsed } from './client.ts';
+import { ApiError, ok, parsed } from './client.ts';
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { commonRefusalText, statusText } from './statusText.ts';
 
@@ -52,12 +53,63 @@ export class IncidentListTooLong extends Error {
   }
 }
 
+/** Thrown when the open incidents exceed the page cap: a half list is never shown as the whole. */
+export class OpenIncidentsTooLong extends Error {
+  constructor(org: string | undefined) {
+    const list = `GET /api/v1/incidents${org === undefined ? '' : `?org=${encodeURIComponent(org)}`}`;
+    super(`There are more than ${ITEM_PAGE_CAP * ITEM_PAGE} open incidents. Close some, or page through ${list} with its after parameter.`);
+  }
+}
+
 /** The incident with its outcome counts; a disabled query stays idle until an id is named. */
 export function useIncident(id: string): UseQueryResult<Incident> {
   return useQuery({
     queryKey: incidentKey(id),
     queryFn: () => parsed(getIncidentOp, { path: { incident: id } }),
     enabled: id !== '',
+  });
+}
+
+const openKey = (org: string) => ['open-incidents', org] as const;
+
+/** Refreshes the open lists, leaving a refused one alone: asking again records another denial. */
+function refreshOpen(queries: QueryClient) {
+  return queries.invalidateQueries({ queryKey: ['open-incidents'], predicate: (query) => query.state.data !== null });
+}
+
+/**
+ * One organisation's open incidents, or with no organisation those of the
+ * instance. A list the caller may not read is answered not found, which shows as
+ * nothing to list. The server records that refusal, so the instance list is read
+ * only when asked for.
+ */
+export function useOpenIncidents(org: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: openKey(org ?? ''),
+    enabled,
+    // null: the caller may not read this list. Asking again records another
+    // denial, so only a reload does.
+    refetchOnMount: (query) => query.state.data !== null,
+    refetchOnReconnect: (query) => query.state.data !== null,
+    queryFn: async (): Promise<readonly Incident[] | null> => {
+      const all: Incident[] = [];
+      let after: string | undefined;
+      try {
+        for (let n = 0; n <= ITEM_PAGE_CAP; n++) {
+          // One read past the cap, as listIncidentItems does.
+          const query = { limit: n === ITEM_PAGE_CAP ? 1 : ITEM_PAGE, ...(org === undefined ? {} : { org }), ...(after === undefined ? {} : { after }) };
+          const page = await parsed(listOpenIncidentsOp, { query });
+          if (n === ITEM_PAGE_CAP && page.items.length > 0) throw new OpenIncidentsTooLong(org);
+          all.push(...page.items);
+          if (page.next_after === undefined || page.items.length === 0) break;
+          after = page.next_after;
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+      return all;
+    },
   });
 }
 
@@ -116,6 +168,7 @@ export function useOpenIncident() {
       Promise.all([
         queries.invalidateQueries({ queryKey: incidentKey(incident.id) }),
         queries.invalidateQueries({ queryKey: itemsKey(incident.id) }),
+        refreshOpen(queries),
       ]),
   });
 }
@@ -138,6 +191,7 @@ export function useIncidentActions(id: string) {
     Promise.all([
       queries.invalidateQueries({ queryKey: incidentKey(id) }),
       queries.invalidateQueries({ queryKey: itemsKey(id) }),
+      refreshOpen(queries),
     ]);
   return {
     // The proof is the operator's TOTP code or password: it is held as sensitive
@@ -179,6 +233,7 @@ const CONFLICT_TEXT: Readonly<Record<'resume' | 'release' | 'close', string>> = 
 
 /** The refusal wording; a 404 is deliberately the same for an unknown and a forbidden incident. */
 export function incidentFailureText(error: unknown, action: 'resume' | 'release' | 'close' = 'resume'): string {
+  if (error instanceof OpenIncidentsTooLong) return error.message;
   if (error instanceof IncidentListTooLong) {
     return `${error.message} List them with the hikyo CLI: hikyo incident items ${error.incident} --open.`;
   }

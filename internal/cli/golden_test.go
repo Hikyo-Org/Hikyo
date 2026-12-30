@@ -1103,10 +1103,16 @@ func TestPinReleasePrintsServerRetentionConsequence(t *testing.T) {
 
 func definitionsTestIO(t *testing.T, handler http.Handler) (cli.IO, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
+	return testIOAtRevision(t, api.Revision, handler)
+}
+
+// testIOAtRevision targets a server that advertises the given API revision.
+func testIOAtRevision(t *testing.T, revision int, handler http.Handler) (cli.IO, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == api.PathPrefix+"/meta" {
 			w.Header().Set("Content-Type", "application/json")
-			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: revision})
 			return
 		}
 		handler.ServeHTTP(w, r)

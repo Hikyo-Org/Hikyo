@@ -10,6 +10,7 @@ import {
   useIncidentActions,
   useIncidentItems,
   useOpenIncident,
+  useOpenIncidents,
   type Incident,
   type IncidentItem,
   type IncidentScope,
@@ -83,6 +84,70 @@ const REASON_TEXT: Readonly<Record<string, string>> = {
   no_revoke_owner: 'Nothing here can revoke it.',
 };
 
+/** One answer for an unknown account and for missing authority, so it says nothing about which accounts exist. */
+const ACCOUNT_REFUSED =
+  'No such account, or you lack credential-reset where it holds access: its organisation, or the instance when it spans several. A session that did not pass multi-factor sign-in is answered the same way.';
+
+function IncidentLinks({ incidents, onSelect }: { incidents: readonly Incident[]; onSelect: (id: string) => void }) {
+  return (
+    <ul className="incident__resume-items">
+      {incidents.map((incident) => (
+        <li key={incident.id}>
+          <Button type="button" onClick={() => onSelect(incident.id)}>
+            {scopeLabel(incident.scope_kind)} <span className="mono">{incident.scope_id}</span>
+          </Button>
+          {' '}opened <time dateTime={incident.opened_at}>{formatWhen(incident.opened_at)}</time>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function OpenIncidents({ org, onSelect }: { org: string; onSelect: (id: string) => void }) {
+  const list = useOpenIncidents(org);
+  const [instanceAsked, setInstanceAsked] = useState(false);
+  const instance = useOpenIncidents(undefined, instanceAsked);
+  return (
+    <Panel id="incident-list" title="Open incidents">
+      {list.isPending ? <p role="status">Loading open incidents…</p> : null}
+      {list.isError ? <Alert>{incidentFailureText(list.error)}</Alert> : null}
+      {list.data === undefined || list.isError ? null : list.data === null || list.data.length === 0
+        ? <p role="status">No open incident in this organisation that you may work.</p>
+        : <IncidentLinks incidents={list.data} onSelect={onSelect} />}
+      {!instanceAsked ? (
+        <div className="actions">
+          <Button type="button" onClick={() => setInstanceAsked(true)}>Show instance-wide incidents</Button>
+        </div>
+      ) : (
+        <>
+          <h3>Instance-wide</h3>
+          {instance.isPending ? <p role="status">Loading instance-wide incidents…</p> : null}
+          {instance.isError ? <Alert>{incidentFailureText(instance.error)}</Alert> : null}
+          {instance.data === undefined || instance.isError ? null : instance.data === null || instance.data.length === 0
+            ? <p role="status">No instance-wide incident that you may work.</p>
+            : <IncidentLinks incidents={instance.data} onSelect={onSelect} />}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** What to do about values already delivered, which nothing here can recall. */
+function RotationSteps() {
+  return (
+    <section aria-labelledby="incident-rotate">
+      <h3 id="incident-rotate">Rotate delivered values</h3>
+      <p>Nothing recalls a value already delivered. For each secret the scope could read:</p>
+      <ol>
+        <li>List the keys of every environment in scope, and check deliveries and reveals in the audit log.</li>
+        <li>Issue a new value at the system that accepts it, and revoke the old one there.</li>
+        <li>Store the new value and publish it, or run the key&apos;s scheduled rotation now.</li>
+        <li>Restart the consumers so they fetch it.</li>
+      </ol>
+    </section>
+  );
+}
+
 function OpenForm({ org, onOpened }: { org: string; onOpened: (id: string) => void }) {
   const open = useOpenIncident();
   const [scope, setScope] = useState<IncidentScope>('account');
@@ -109,7 +174,7 @@ function OpenForm({ org, onOpened }: { org: string; onOpened: (id: string) => vo
         {scope === 'project' || scope === 'adapter' ? <Input label="Project" mono value={project} onChange={(event) => setProject(event.target.value)} required /> : null}
         {scope === 'adapter' ? <Input label="Adapter" mono value={adapter} onChange={(event) => setAdapter(event.target.value)} required /> : null}
         {scope === 'account' ? null : <p className="field__hint">Organisation: <span className="mono">{org}</span></p>}
-        {open.isError ? <Alert>{incidentFailureText(open.error)}</Alert> : null}
+        {open.isError ? <Alert>{scope === 'account' && open.error instanceof ApiError && open.error.status === 404 ? ACCOUNT_REFUSED : incidentFailureText(open.error)}</Alert> : null}
         <div className="actions">
           <Button type="submit" variant="primary" disabled={open.isPending}>{open.isPending ? 'Opening…' : 'Open incident'}</Button>
         </div>
@@ -243,7 +308,7 @@ function Ledger({ id }: { id: string }) {
             <tbody>
               {items.data.map((item) => (
                 <tr key={item.id}>
-                  <td>{item.object_kind}<p className="field__hint mono" title={item.id}>{item.object_id}</p></td>
+                  <td>{item.object_kind}{item.object_name === undefined ? null : <p>{item.object_name}</p>}<p className="field__hint mono" title={item.id}>{item.object_id}</p></td>
                   <td><Badge tone={itemTone(item)}>{itemStateLabel(item)}</Badge></td>
                   <td>{item.object_state === undefined ? '' : <Badge tone={item.object_state === 'active' ? 'ok' : item.object_state === 'gone' ? 'neutral' : 'danger'} mono>{item.object_state}</Badge>}</td>
                   <td>{item.reason === undefined ? '' : (REASON_TEXT[item.reason] ?? item.reason)}</td>
@@ -265,6 +330,7 @@ function Ledger({ id }: { id: string }) {
           </table>
         </TableScroll>
       )}
+      {items.data.some((item) => item.object_kind === 'delivered_plaintext') ? <RotationSteps /> : null}
       {resuming === null ? null : (
         <ConsequencesDialog
           title="Resume these items?"
@@ -279,7 +345,7 @@ function Ledger({ id }: { id: string }) {
           <p>Resume runs each open item below through its owner function once. It contains the affected scope and cannot be undone.</p>
           <ul className="incident__resume-items">
             {resuming.map((item) => (
-              <li key={item.id}>{item.object_kind} <span className="mono">{item.object_id}</span>: {itemStateLabel(item)}</li>
+              <li key={item.id}>{item.object_kind} {item.object_name === undefined ? null : `${item.object_name} `}<span className="mono">{item.object_id}</span>: {itemStateLabel(item)}</li>
             ))}
           </ul>
           {signInProvider === null ? (
@@ -378,6 +444,7 @@ export function Incidents() {
         local secret removal are not full containment: unresolved items stay listed until an owner confirms them or you
         attest them.
       </p>
+      <OpenIncidents org={org} onSelect={(chosen) => setParams({ incident: chosen })} />
       <OpenForm org={org} onOpened={(opened) => setParams({ incident: opened })} />
       {id === '' ? null : <Ledger key={id} id={id} />}
     </div>

@@ -333,6 +333,10 @@ func TestEveryOperationCarriesItsContractExtensions(t *testing.T) {
 			t.Errorf("%s: a dynamic operation is secured, human-session only and names no operation (secured=%v artifacts=%v op=%q)",
 				id, op.Secured, artifacts, op.AuthzOp)
 		}
+		// The unauthenticated class has no foreign-tenant probe (#1863).
+		if op.Class == "unauthenticated" && strings.Contains(op.Path, "{org}") {
+			t.Errorf("%s: names an organisation in its path, so it is not unauthenticated class", id)
+		}
 		if len(artifacts) == 0 {
 			t.Errorf("%s: empty artifact eligibility set", id)
 		}
