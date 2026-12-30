@@ -2262,7 +2262,9 @@ export const zAccessRequest = z.object({
 
 export const zAccessQueue = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequest)
+    items: z.array(zAccessRequest),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 export const zRevisionDiffRequest = z.object({
@@ -2956,7 +2958,7 @@ export const zDeliveryTargetReportRequest = z.object({
     reported_at: zTimestamp,
     report_interval_seconds: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     lifecycle: zDeliveryTargetLifecycle,
-    conditions: z.array(zDeliveryTargetCondition).max(11),
+    conditions: z.array(zDeliveryTargetCondition).max(10),
     reporter: zDeliveryTargetReporter
 });
 
@@ -5652,7 +5654,9 @@ export const zAccessRequestWritable = z.object({
 
 export const zAccessQueueWritable = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequestWritable)
+    items: z.array(zAccessRequestWritable),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 /**

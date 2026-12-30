@@ -274,6 +274,8 @@ var wireErrorRules = []struct {
 	// An unreachable or untrusted receiver is the caller's to fix, and its
 	// detail is one of a fixed set of reasons (#1820).
 	{adapter.ErrReceiverUnreachable, apigen.ErrorCodeConflict},
+	// A test the receiver answered and did not pass, likewise (#2333).
+	{adapter.ErrConnectionRefused, apigen.ErrorCodeConflict},
 
 	// A session confined to factor enrolment is told so (#1853): the gate fires
 	// before authorization and for every path alike, so it reveals only the

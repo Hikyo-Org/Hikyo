@@ -140,7 +140,9 @@ var SpecYAML []byte
 // values (#1805).
 // Revision 26 also adds `delivery-target-report/2`, which admits the
 // `TrustDegraded` condition (#1676).
-const Revision = 26
+// Revision 27 bounds the access-request queue by liveness instead of age and
+// adds its optional `history_truncated` and `live_total`.
+const Revision = 27
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

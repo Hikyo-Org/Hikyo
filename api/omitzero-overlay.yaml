@@ -512,7 +512,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['AccessQueue']['properties']['offer']
+  - target: $['components']['schemas']['AccessQueue']['properties']['offer','history_truncated','live_total']
     update:
       x-omitempty: false
       x-omitzero: true

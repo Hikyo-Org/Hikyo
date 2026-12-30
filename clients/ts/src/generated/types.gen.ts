@@ -3151,6 +3151,14 @@ export type AccessRequest = {
 export type AccessQueue = {
     offer?: AccessOffer;
     items: Array<AccessRequest>;
+    /**
+     * True when older finished requests exist that this list leaves out.
+     */
+    history_truncated?: boolean;
+    /**
+     * How many live requests the environment has. Present only when not all of them are listed.
+     */
+    live_total?: number;
 };
 
 export type PublishResult = {
@@ -7727,6 +7735,14 @@ export type AccessRequestWritable = {
 export type AccessQueueWritable = {
     offer?: AccessOffer;
     items: Array<AccessRequestWritable>;
+    /**
+     * True when older finished requests exist that this list leaves out.
+     */
+    history_truncated?: boolean;
+    /**
+     * How many live requests the environment has. Present only when not all of them are listed.
+     */
+    live_total?: number;
 };
 
 /**

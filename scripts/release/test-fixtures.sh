@@ -249,7 +249,8 @@ HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://12
 	--metadata-signature "$trust_dir/metadata.sigstore.json" \
 	--bundle "$bundle_dir" \
 	--state "$state" \
-	--latest
+	--latest 2>"$fixture_dir/verify.log" || { cat "$fixture_dir/verify.log" >&2; exit 1; }
+grep '^release verification: artifact 1 of [0-9]*: ' "$fixture_dir/verify.log" >/dev/null
 
 printf 'release fixture: valid chain accepted\n'
 
@@ -327,6 +328,23 @@ expect_reject 'tampered artifact' 'artifact hash mismatch' "$(dirname "$0")/veri
 	--root "$trust_dir/root.json" --metadata "$trust_dir/metadata.json" \
 	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$bundle_dir" --state "$state" --latest
 cp "$fixture_dir/bundle-v1/hikyo_Linux_arm64.tar.gz" "$bundle_dir/hikyo_Linux_arm64.tar.gz"
+
+# A hostile artifact name is refused without its control bytes reaching the log.
+jq '(.artifacts[] | select(.kind == "sbom")).name = "evil\u001b[2J/x"' \
+	"$bundle_dir/release-manifest.json" >"$fixture_dir/manifest-hostile-name.json"
+mv "$fixture_dir/manifest-hostile-name.json" "$bundle_dir/release-manifest.json"
+sign_blob "$trust_dir/primary-1.key" "$bundle_dir/release-manifest.json" \
+	"$bundle_dir/release-manifest.sigstore.json"
+rebind_negative_metadata "$bundle_dir/release-manifest.json" "$trust_dir/metadata.json" \
+	"$fixture_dir/hostile-name-metadata.json"
+expect_reject 'hostile artifact name' 'unsafe artifact path evil2Jx' \
+	"$(dirname "$0")/verify-bundle.sh" \
+	--root "$trust_dir/root.json" --metadata "$fixture_dir/hostile-name-metadata.json" \
+	--metadata-signature "$fixture_dir/hostile-name-metadata.json.sigstore.json" \
+	--bundle "$bundle_dir" --state "$state" --latest
+[ "$(LC_ALL=C tr -d '\012\040-\176' <"$reject_log" | wc -c)" -eq 0 ]
+restore_bundle_file release-manifest.json
+restore_bundle_file release-manifest.sigstore.json
 
 printf 'sha256:%064d\n' 3 >"$bundle_dir/image-index.digest"
 sign_blob "$trust_dir/primary-1.key" "$bundle_dir/image-index.digest" "$bundle_dir/image-index.digest.sigstore.json"

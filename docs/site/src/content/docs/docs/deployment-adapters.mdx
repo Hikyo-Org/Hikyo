@@ -157,12 +157,49 @@ entries and creation time as well. `adapter adopt` takes every name of one
 artifact, and `--artifact <id>` when several match; its refusal lists the
 pending artifacts.
 
-A connection test that gets no usable answer from an encrypted-webhook receiver
-is refused as `receiver unreachable or untrusted`, with one reason: the host name
-did not resolve, this server's network policy does not allow the address, the
-certificate is not trusted, the connection was refused, it did not answer in
-time, or it gave no valid answer. The receiver's certificate must chain to the
-server's system roots.
+A connection test that fails at the provider or receiver is refused with HTTP
+`409`, both on `adapter test` and on the test that runs before an adapter or
+target is saved. The refusal is one of a fixed list:
+
+- `connection test refused`, with one reason: the provider refused the
+  credential (or it lacks permission for the destination), the destination was
+  not found or the credential lacks permission for it, the credential's type, scope or reach is not accepted, the provider version is
+  below the supported minimum, the destination
+  is not the one this target is bound to, the provider is rate limiting
+  requests, or the provider did not accept the test. An encrypted-webhook
+  receiver can also refuse the binding, reject the probe, or send an
+  acknowledgement that fails verification (check the endpoint's acknowledgement
+  key and pre-shared key).
+- `receiver unreachable or untrusted`, for every network and TLS failure. For
+  providers other than encrypted webhook it gives no further detail. The egress
+  policy already blocks private addresses unless the operator allows that exact
+  origin; the uniform network answer limits what a project user learns about an
+  allowed one. The server log holds the cause.
+- For an encrypted-webhook receiver, whose origin the instance admin sets, the
+  network answer adds one reason: the host name did not resolve, this server's
+  network policy does not allow the address, the certificate is not trusted, the
+  connection was refused, it did not answer in time, or it gave no valid answer.
+
+An encrypted-webhook receiver's certificate must chain to the server's system
+roots.
+
+A credential with the wrong format is refused before any request to the
+provider: a classic GitHub PAT, a Cloudflare Global API Key or malformed Vault
+credential JSON, for example. When you create an adapter, move its origin or
+resume that move, the answer is HTTP `400` with a fixed reason that never quotes
+the credential. A malformed GitLab `spki_pin` or `ca_bundle` gets the same
+answer.
+
+`adapter credential set` without `--move` does not check these formats. A wrong
+credential shows on the next `adapter test` or `adapter plan`, when you add a
+target, or when you change the visibility or repositories of a GitHub
+organization target: HTTP `409`, `connection test refused`, because the
+credential's type, scope or reach is not accepted.
+
+A malformed AWS access descriptor follows the same rule, but every one of these
+answers is `400`: `adapter credential set` without `--move` stores it, and the
+next test or plan, or adding a target, refuses it. The reason names the problem
+and can quote the region.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,

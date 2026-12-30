@@ -33,6 +33,7 @@ import {
   setOrgRetentionOp,
   setProjectRetentionOp,
 } from '@hikyo/operations';
+import { copyOutcomesKey } from './copyOutcomes.ts';
 import { WIDENING_REAUTH_OPENING, WideningReauthFailure, withWideningReauth } from './rules.ts';
 import {
   zEnvironmentList,
@@ -540,10 +541,14 @@ export function useProjectIdentityMutations(org: string, project: string) {
 
 export function useDeleteProject(org: string, onDeleted?: () => void) {
   const auth = useAuth();
+  const queries = useQueryClient();
   return useMutation({
     mutationFn: (input: { project: string }) =>
       ok(deleteProjectOp, { path: { org, project: input.project } }),
-    onSuccess: onDeleted,
+    onSuccess: (_result, input) => {
+      queries.removeQueries({ queryKey: copyOutcomesKey({ org, project: input.project }) });
+      onDeleted?.();
+    },
     onSettled: () => auth.refreshSession(),
   });
 }

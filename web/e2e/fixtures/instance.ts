@@ -19,6 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
+import { prepareRotationPostgres } from './rotation-postgres.ts';
 import { captureOutput, serverLogName } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
@@ -1397,7 +1398,10 @@ export async function startInstance(): Promise<void> {
   // A synchronous sibling build must not consume a running health probe's
   // deadline. Start the first instance, then reuse its exact binary for B.
   mailSink = await startMailSink();
-  const viewing = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'flows', process.env.HIKYO_E2E_BINARY, mailSink.environment);
+  const viewing = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'flows', process.env.HIKYO_E2E_BINARY, {
+    ...mailSink.environment,
+    ...(await prepareRotationPostgres()),
+  });
   // Model a TLS-terminating reverse proxy with a self-signed certificate. The
   // operator configures its public identity once, before server bootstrap;
   // invitation creation receives no URL or fingerprint from the browser.

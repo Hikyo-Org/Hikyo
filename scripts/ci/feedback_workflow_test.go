@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -87,7 +88,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if job.Needs != nil || job.If != supplyChainMetadataGuard {
 		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
 	}
-	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 12 {
+	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 20 {
 		return fmt.Errorf("all feedback runners include setup in their four-minute fast-feedback budgets; expected feedback, selection, replay and aggregate, with no eligibility job")
 	}
 	if err := requireSupplyChainFeedbackJobs(raw); err != nil {
@@ -100,14 +101,25 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if len(job.Steps) < 4 {
 		return fmt.Errorf("feedback lost its bootstrap or execution steps")
 	}
-	// The vet deferred by static-invariants.sh runs last, on the exact head, outside the 220 s deadline.
-	vetStep := job.Steps[len(job.Steps)-1]
+	// Generation for a generator update runs last, so a dev PR cannot merge stale generated code.
+	genStep := job.Steps[len(job.Steps)-1]
+	if genStep.Name != "Generated code is fresh after a generator update" || genStep.If != "${{ !cancelled() && matrix.lane == 'go' }}" || genStep.Continue || genStep.Timeout != 8 ||
+		!strings.Contains(genStep.Run, `git -C ../feedback-tools diff HEAD^1 HEAD -- go.mod`) ||
+		!strings.Contains(genStep.Run, `grep -Eq '^[+-].*(sqlc-dev/|oapi-codegen/oapi-codegen|getkin/kin-openapi |jinzhu/inflection |golang\.org/x/tools )' <<<"$changed" || exit 0`) ||
+		!strings.Contains(genStep.Run, "go tool sqlc generate\n") ||
+		!strings.Contains(genStep.Run, "go tool oapi-codegen --config api/oapi-codegen.yaml api/openapi.yaml\n") ||
+		!strings.Contains(genStep.Run, "git status --porcelain --untracked-files=all -- internal/store/sqlitegen internal/store/pggen api/apigen") ||
+		!strings.Contains(genStep.Run, "exit 1\n") {
+		return fmt.Errorf("a generator update must regenerate and refuse stale output on the exact head")
+	}
+	// The vet deferred by static-invariants.sh runs before it, on the exact head, outside the 220 s deadline.
+	vetStep := job.Steps[len(job.Steps)-2]
 	if vetStep.Name != "Run the scoped vet deferred from fast feedback" || vetStep.If != "steps.feedback.outputs.vet_deferred != ''" || vetStep.Continue || vetStep.Timeout != 8 ||
 		vetStep.Run != `go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint` ||
 		!reflect.DeepEqual(vetStep.Env, map[string]string{"HIKYO_VET_PACKAGES": "${{ steps.feedback.outputs.vet_deferred }}"}) {
 		return fmt.Errorf("a vet deferred from fast feedback must run, and fail the job, in the step after it; skipped only when nothing was deferred")
 	}
-	finalStep := job.Steps[len(job.Steps)-2]
+	finalStep := job.Steps[len(job.Steps)-3]
 	if finalStep.ID != "feedback" {
 		return fmt.Errorf("the fast-feedback step must be named feedback so the deferred vet can read its output")
 	}
@@ -353,7 +365,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 				}
 				// Keep final execution last and satisfy its independent reserve
 				// checks, isolating the unrecognized cache-reader escape.
-				last := len(steps) - 2
+				last := len(steps) - 3
 				j["steps"] = append(append(append([]any{}, steps[:last]...), reserve, restore), steps[last:]...)
 				return
 			}
@@ -445,8 +457,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"cache source override": func(j map[string]any) { mutateFeedbackReuseWith(j, "path", "source") },
 		"skip compile on cache hit": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["if"] = "steps.go-cache.outputs.cache-hit != 'true'"
+			mutateFeedbackNamedStep(j, "Run fast feedback", "if", "steps.go-cache.outputs.cache-hit != 'true'")
 		},
 		"missing explicit fail-fast": func(j map[string]any) { delete(j["strategy"].(map[string]any), "fail-fast") },
 		"cancel sibling lane":        func(j map[string]any) { j["strategy"].(map[string]any)["fail-fast"] = true },
@@ -463,30 +474,31 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 			j["strategy"].(map[string]any)["matrix"].(map[string]any)["lane"] = []any{"go", "frontend"}
 		},
 		"drop scope partition": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["run"] = `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`
+			mutateFeedbackNamedStep(j, "Run fast feedback", "run", `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`)
 		},
 		"serialize runners": func(j map[string]any) { j["strategy"].(map[string]any)["max-parallel"] = 1 },
 		"job fail open":     func(j map[string]any) { j["continue-on-error"] = true },
-		"skip final check": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["if"] = "false"
+		"skip final check":  func(j map[string]any) { mutateFeedbackNamedStep(j, "Run fast feedback", "if", "false") },
+		"step fail open": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Run fast feedback", "continue-on-error", true)
 		},
 		"deferred vet step removed": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			j["steps"] = steps[:len(steps)-1]
+			removeFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback")
 		},
 		"deferred vet step skipped": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["if"] = "false"
+			mutateFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback", "if", "false")
 		},
 		"deferred vet step fail open": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["continue-on-error"] = true
+			mutateFeedbackNamedStep(j, "Run the scoped vet deferred from fast feedback", "continue-on-error", true)
 		},
-		"step fail open": func(j map[string]any) {
-			steps := j["steps"].([]any)
-			steps[len(steps)-2].(map[string]any)["continue-on-error"] = true
+		"generator step removed": func(j map[string]any) {
+			removeFeedbackNamedStep(j, "Generated code is fresh after a generator update")
+		},
+		"generator step skipped": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Generated code is fresh after a generator update", "if", "false")
+		},
+		"generator step fail open": func(j map[string]any) {
+			mutateFeedbackNamedStep(j, "Generated code is fresh after a generator update", "continue-on-error", true)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -524,6 +536,10 @@ func feedbackShellcheckRun(j map[string]any) string {
 		}
 	}
 	return ""
+}
+
+func removeFeedbackNamedStep(j map[string]any, name string) {
+	j["steps"] = slices.DeleteFunc(j["steps"].([]any), func(step any) bool { return step.(map[string]any)["name"] == name })
 }
 
 func mutateFeedbackNamedStepWith(j map[string]any, name, key string, value any) {

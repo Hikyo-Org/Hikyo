@@ -120,12 +120,14 @@ var reviewedWireExtras = wireExtras{
 		"http:POST /api/v1/incidents/{incident}/items/{item}/attest": {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents/{incident}/close":               {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents/{incident}/release":             {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
-		"http:POST /api/v1/auth/cli-reauth/approve":                  {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/cli-reauth/redeem":                   {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/cli-reauth/start":                    {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/credential/establish":                {Events: []string{"EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventPersonalValueDeleted"}},
-		"http:POST /api/v1/auth/identities/link":                     {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/local/login":                         {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		// The image read admits the org listing's audience, or else reads org.get.
+		"http:GET /api/v1/orgs/{org}/identity/image":  {Ops: []string{"OpOrgGet"}, NoPrimary: "A member listed the organisation reads its image without org.get; OpenAPI has no single x-hikyo-operation."},
+		"http:POST /api/v1/auth/cli-reauth/approve":   {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/cli-reauth/redeem":    {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/cli-reauth/start":     {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/credential/establish": {Events: []string{"EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventPersonalValueDeleted"}},
+		"http:POST /api/v1/auth/identities/link":      {Events: []string{"EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/local/login":          {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// Login-challenge finish endpoints (#760). A browser password login on an
 		// account with an enrolled factor mints no session; these present the factor
 		// against the single-use challenge and mint. Unauthenticated-class like the
