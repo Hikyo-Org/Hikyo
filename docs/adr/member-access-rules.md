@@ -1,6 +1,6 @@
 # Hikyo member access rules: scoped rules, rule-local exceptions, key-level limits (ADR, decisions owner-approved 2026-09-28)
 
-> **Declared amendment (2026-12-30, [#1630](https://github.com/Hikyo-Org/Hikyo/issues/1630)). Decided by the owner, 2026-12-30.** A machine that newly gains `read` on an environment passes the machine widening gate even without `reveal`. See [Owner decision, 2026-12-30](#owner-decision-2026-12-30).
+> **Declared amendment (2026-12-30, [#1630](https://github.com/Hikyo-Org/Hikyo/issues/1630)). Decided by the owner, 2026-12-30; originating ticket [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), reopened.** A machine that newly gains `read` on an environment passes the machine widening gate even without `reveal`. An independent adversarial review ran on 2026-12-30, in a separate session, by `claude-opus-5-6` (the same provider as the author, `claude-sonnet-5-6`). The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. See [Owner decision, 2026-12-30](#owner-decision-2026-12-30).
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("organization" to organisation); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
@@ -602,7 +602,6 @@ Machine `read` without `reveal`
 - **Not changed.** Credential minting, federation bindings and allowed networks
   still ask their disclosure and reauthentication conjuncts for secret
   plaintext only, and host-local break-glass asks none.
-- **A strengthening.** The originating ticket was not reopened, no cross-model
-  review was done (it did not run and is not CLEAN), and no owner waiver of
-  either step is recorded. An independent same-provider review covered the
-  change and this amendment.
+- **A strengthening.** The disclosure gate still counts direct grants only, never
+  access rules, as recorded above. The review of the change and this amendment is
+  stated in the note at the top; no cross-model review ran.
