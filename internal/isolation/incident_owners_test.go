@@ -1,6 +1,7 @@
 package isolation
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Incident owner functions (#1039 S3, #1471): the real owners driven through
@@ -2060,6 +2062,32 @@ func TestIncidentReadsOnlyTheRowsItAsksAbout(t *testing.T) {
 		rule("rul_it_bad", alice, bad)
 		if v := w.openAccount(t, incResponder); v.Census.Rules != 1 {
 			t.Errorf("account census = %+v, want 1 rule", v.Census)
+		}
+	})
+}
+
+// A second item under one page prefix is refused, not left out in silence: the
+// insert ignores only a repeat of the same object (#2345).
+func TestIncidentItemPrefixCollisionFails(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		incident := w.openOrg(t, incResponder)
+		add := func(id, object string) error {
+			return tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				_, err := az.AddIncidentItem(ctx, authz.NewIncidentItem{ID: id, IncidentID: incident, OwnerFunction: domain.OwnerDeveloperRevoke, ObjectKind: domain.ObjectKindDeveloperCred, ObjectID: object,
+					Scope: "org_a", Outcome: domain.ItemPending, At: time.Now().UTC()})
+				return err
+			})
+		}
+		const prefix = "inci_00000000000000000000000"
+		if err := add(prefix+"-a", "one"); err != nil {
+			t.Fatal(err)
+		}
+		if err := add(prefix+"-b", "one"); err != nil {
+			t.Fatalf("repeat of the same object: %v", err)
+		}
+		if err := add(prefix+"-c", "two"); err == nil {
+			t.Fatal("a second object under the same prefix was accepted")
 		}
 	})
 }

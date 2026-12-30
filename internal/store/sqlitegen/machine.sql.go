@@ -882,8 +882,8 @@ LIMIT 100
 `
 
 // Aged-out windows holding refusals that got no event of their own, and windows
-// ahead of the clock: it stepped back, and the next refusal of that credential
-// would summarise them too (#2350).
+// ahead of the clock: it stepped back, and the sweep moves those to the current
+// minute (#2350).
 // hikyo:reason The system sweep lists windows still owing a summary; counters and owning ids only, bounded page.
 // hikyo:authn-resolution
 func (q *Queries) ListUnsealedNetworkRefusals(ctx context.Context, startedBefore int64) ([]NetworkRefusal, error) {
