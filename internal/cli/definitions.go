@@ -294,11 +294,11 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		"scaffold: %d keys emitted as secret. For each, set the classification and remove %q from its description; plan refuses the bundle until then\n",
 		len(entries), definitions.UnreviewedMarker)
 	if len(credentials) > 0 {
-		fmt.Fprintf(ios.Stderr, "scaffold: these values look like credentials, keep them secret: %s\n", strings.Join(credentials, ", "))
+		_, _ = fmt.Fprintf(ios.Stderr, "scaffold: these values look like credentials, keep them secret: %s\n", strings.Join(credentials, ", "))
 	}
 	// A hint never applies: the key stays secret until a person changes it.
 	if len(settings) > 0 {
-		fmt.Fprintf(ios.Stderr, "scaffold: these names look like settings, consider config after checking the value: %s\n", strings.Join(settings, ", "))
+		_, _ = fmt.Fprintf(ios.Stderr, "scaffold: these names look like settings, consider config after checking the value: %s\n", strings.Join(settings, ", "))
 	}
 	return nil
 }
