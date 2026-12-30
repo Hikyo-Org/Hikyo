@@ -1171,6 +1171,10 @@ export type Incident = {
 };
 
 export type IncidentItem = {
+    /**
+     * What the caller's own listings call the object; absent where none names it or the caller may not read it.
+     */
+    object_name?: string;
     id: Id;
     owner_function: string;
     object_kind: string;
@@ -1213,6 +1217,11 @@ export type IncidentItem = {
     attested_by?: Id;
     attested_at?: Timestamp;
     updated_at: Timestamp;
+};
+
+export type IncidentList = {
+    items: Array<Incident>;
+    next_after?: string;
 };
 
 export type IncidentItemList = {
@@ -4956,6 +4965,10 @@ export type InstanceConfigApplyRequest = {
      * Prepare and return the exact plan for review without committing or consuming reauthentication.
      */
     prepare_only?: boolean;
+    /**
+     * Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found.
+     */
+    lookup_only?: boolean;
     revision: number;
     expected_generation: number;
     idempotency_key: string;
@@ -7380,7 +7393,7 @@ export type AuditEvent = {
 
 export type AuditPage = {
     /**
-     * The events on this page that matched the filter, in seq order.
+     * The events on this page that matched the filter, in the requested seq order.
      */
     items: Array<AuditEvent>;
     /**
@@ -8100,8 +8113,9 @@ export type AuditFrom = string;
 export type AuditTo = string;
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export type AuditAfterSeq = number;
@@ -8139,6 +8153,25 @@ export type RevisionLimit = number;
  * Match only events whose acting principal has this id (exact).
  */
 export type AuditActor = string;
+
+/**
+ * Match only events about one configuration key, given by id or by name
+ * (exact): events whose object is the key, events whose payload records
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery or a restore recorded by an
+ * older server carries the name only, so filtering by id does not find it.
+ *
+ */
+export type AuditKey = string;
+
+/**
+ * Page order by sequence; `oldest` is the default. With `newest`,
+ * `after_seq` is the cursor of the previous page and the page continues
+ * with older events: keep passing back `next_after_seq` and `upper_seq`.
+ *
+ */
+export type AuditOrder = 'oldest' | 'newest';
 
 /**
  * Match only events whose acting principal's display name (or username)
@@ -21755,6 +21788,94 @@ export type ResetCredentialResponses = {
 
 export type ResetCredentialResponse = ResetCredentialResponses[keyof ResetCredentialResponses];
 
+export type ListOpenIncidentsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        org?: Id;
+        /**
+         * Maximum incidents on this page.
+         */
+        limit?: number;
+        /**
+         * The `next_after` a previous page returned. Absent reads the first page.
+         */
+        after?: string;
+    };
+    url: '/api/v1/incidents';
+};
+
+export type ListOpenIncidentsErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type ListOpenIncidentsError = ListOpenIncidentsErrors[keyof ListOpenIncidentsErrors];
+
+export type ListOpenIncidentsResponses = {
+    /**
+     * Incident page.
+     */
+    200: IncidentList;
+};
+
+export type ListOpenIncidentsResponse = ListOpenIncidentsResponses[keyof ListOpenIncidentsResponses];
+
 export type OpenIncidentData = {
     body: IncidentOpenRequest;
     path?: never;
@@ -35017,8 +35138,9 @@ export type QueryOrgAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35086,6 +35208,23 @@ export type QueryOrgAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/audit';
 };
@@ -35229,6 +35368,16 @@ export type ExportOrgAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35331,8 +35480,9 @@ export type QueryProjectAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35400,6 +35550,23 @@ export type QueryProjectAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/projects/{project}/audit';
 };
@@ -35547,6 +35714,16 @@ export type ExportProjectAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35653,8 +35830,9 @@ export type QueryEnvAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35722,6 +35900,23 @@ export type QueryEnvAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/audit';
 };
@@ -35873,6 +36068,16 @@ export type ExportEnvAuditData = {
          */
         correlation_id?: string;
         /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
          *
@@ -35966,8 +36171,9 @@ export type QueryInstanceAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -36035,6 +36241,23 @@ export type QueryInstanceAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
+        /**
+         * Page order by sequence; `oldest` is the default. With `newest`,
+         * `after_seq` is the cursor of the previous page and the page continues
+         * with older events: keep passing back `next_after_seq` and `upper_seq`.
+         *
+         */
+        order?: 'oldest' | 'newest';
     };
     url: '/api/v1/instance/audit';
 };
@@ -36172,6 +36395,16 @@ export type ExportInstanceAuditData = {
          *
          */
         correlation_id?: string;
+        /**
+         * Match only events about one configuration key, given by id or by name
+         * (exact): events whose object is the key, events whose payload records
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery or a restore recorded by an
+         * older server carries the name only, so filtering by id does not find it.
+         *
+         */
+        key?: string;
         /**
          * Opt in to the export completion receipt at this version. The stream
          * then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.

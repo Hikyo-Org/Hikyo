@@ -47,6 +47,7 @@ func run(args []string, output io.Writer) error {
 	published := fs.Bool("published", false, "verify publication evidence (does not publish)")
 	trustOnly := fs.Bool("trust-only", false, "authenticate current trust without selecting a release")
 	historical := fs.Bool("historical", false, "verify an authorized older release against current trust")
+	only := fs.String("artifact", "", "verify: authenticate only this release archive and the documents that authorize it")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -55,6 +56,9 @@ func run(args []string, output io.Writer) error {
 	}
 	if *historical && *latest {
 		return errors.New("latest and historical are mutually exclusive")
+	}
+	if *only != "" && (args[0] != "verify" || *trustOnly || *historical) {
+		return errors.New("artifact selection applies only to verification of a current release")
 	}
 	loaded, err := loadTrust(*trust)
 	if err != nil {
@@ -90,7 +94,7 @@ func run(args []string, output io.Writer) error {
 		if *trustOnly {
 			return verifyTrustOnly(loaded, *state, output)
 		}
-		return verifyDirectory(loaded, *directory, *version, *commit, *state, *latest, *published, *historical, output)
+		return verifyDirectory(loaded, *directory, *version, *commit, *state, *only, *latest, *published, *historical, output)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

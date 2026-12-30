@@ -28,6 +28,8 @@ const THROTTLED_RETRY_MS = 5_000;
  *     recover it, so it waits as told and tries again.
  *   - `refetchOnWindowFocus: false` because a focus event is not new
  *     information; the poller and explicit invalidations own freshness.
+ *   - mutations run while offline: the default pauses them silently and runs
+ *     them later, against whatever is showing when the network returns.
  */
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -38,6 +40,7 @@ export function makeQueryClient(): QueryClient {
         retry: (failures, error) => failures < MAX_THROTTLED_RETRIES && isThrottled(error),
         retryDelay: (_failures, error) => (isThrottled(error) ? error.retryAfterMs : undefined) ?? THROTTLED_RETRY_MS,
       },
+      mutations: { networkMode: 'always' },
     },
   });
 }

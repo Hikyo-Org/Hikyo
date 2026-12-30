@@ -144,6 +144,10 @@ var SpecYAML []byte
 // adds its optional `history_truncated` and `live_total`.
 // Revision 28 pages the certificate and SSH certificate lists: optional
 // `limit` and `after`, `next_after` and `history_truncated`.
+// Revision 28 adds `lookup_only` to an instance configuration apply (#2320),
+// the list of open incidents and an incident item's `object_name` (#1835).
+// Revision 28 also adds the audit `key` filter and, on a query, the
+// newest-first `order` (#1828). Older servers ignore both.
 const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

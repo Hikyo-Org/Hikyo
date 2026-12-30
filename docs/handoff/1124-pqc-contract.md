@@ -37,6 +37,11 @@ whose trigger is the #1126 or #1127 implementation becomes operative when #1158 
 merges, although those tickets stay open. Decisions still
 open are listed in the #1123 ledger, `1123-post-quantum-program.md`.
 
+**Update 2026-12-30.** The owner accepted the key identifiers and exception
+terms of each surface as built, as the scoped disposition that closes #1124
+([amendments 1 and 2](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
+Later work stays with [#1123](https://github.com/Hikyo-Org/Hikyo/issues/1123).
+
 ## What the maintainer approval covered
 
 Marc Went, the owner and sole maintainer, approved the contract text at

@@ -18,8 +18,7 @@ criteria:
     mode: auto
   - id: AC4
     text: "A developer-credential delivery of values produces an entry that names the person, not only a credential id."
-    mode: known-gap
-    issue: 1828
+    mode: auto
   - id: AC5
     text: "Browser export over 64 MiB is refused with the CLI command to use instead."
     mode: manual
@@ -62,3 +61,4 @@ As a reviewer, I want to filter the audit trail by key, actor and action (change
 - AC4 is narrowed to the broken case, a developer credential minted with `hikyo dev session` and used by `hikyo run`: its delivery entry carries `actor_class machine` and no actor name (#1828, which also asks for a key-name filter). AC6 covers the working cases: a person's reveal, a person's export with reveal, and a machine credential's fetch of secrets (the project's machine-reveal opt-in on, a reveal grant, `--reveal --output-file`) name the actor.
 - AC7 adds step 5 of the journey: reading the audit is recorded under the reader's name.
 - AC3 filters by operation, which the server applies. A filter by key name does not exist; it is part of #1828.
+- #1828 (2026-12-30): AC4 is covered; the entry reads "Name (developer credential devp_...)". The audit page and `hikyo audit` also filter by key id or name and can list newest first.

@@ -88,6 +88,17 @@
         "sqlite": "3ade01183bb0bb0ac66aff4d57abc6838620d0bc38644f6245e9c87fe1b04abb"
       }
     },
+    "PageInstanceAuditNewest": {
+      "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
+      "sql_hash": {
+        "postgres": "f2c370d4f71745ed93831c58b80db1963240a8531871ea16e1c6c772bceae66c",
+        "sqlite": "c5a2c23d8f76612c936cd096250a344a1bcae7a668ab528b1a54bdfb3c6dd708"
+      },
+      "api_hash": {
+        "postgres": "290404c01e41c9477b34599028219d4fb4cfe08c7a861853080432b41ce9ac11",
+        "sqlite": "d920512431d9eb32a5603e68dfd459741cf58db2a5b68258f5f5a026434fa690"
+      }
+    },
     "PageInstanceAuditExport": {
       "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
       "sql_hash": {
@@ -108,6 +119,17 @@
       "api_hash": {
         "postgres": "ee121e269adae270f6e83582437f884d7e4c708d73cdb31134b89e8366aed50d",
         "sqlite": "46cb9f667e8cd31a9530079c41c2e02fa56c8e7f2ef480ff6a89d9c4f616956f"
+      }
+    },
+    "PageTenantAuditEnvNewest": {
+      "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
+      "sql_hash": {
+        "postgres": "7d79dd020dbc53acee9c249ef69290a226bcdac95c237dbd25f9e07fc8a0a7c7",
+        "sqlite": "ccd5158a5903d8bf1483288b57044bfff7a287eabff51948ceb8f227286aa14b"
+      },
+      "api_hash": {
+        "postgres": "dd04185884dc5fdbb0b3be2f187df1b61ee165ff34087891e1477ada118431dd",
+        "sqlite": "a1cf59a9cbdac68baa2b87931eb5b32c30a87899df929f88840f2a98a422e835"
       }
     },
     "PageTenantAuditExportEnv": {
@@ -154,6 +176,17 @@
         "sqlite": "2f9fae1eb821bc2f0abea61210d1b3827d5548f95b764a51d4ac82a0d2a65194"
       }
     },
+    "PageTenantAuditOrgNewest": {
+      "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
+      "sql_hash": {
+        "postgres": "9b501044cb507cbc8c16b5414c5402aa2749b688eae2726bd267e3ceb80658ec",
+        "sqlite": "2c19ab3c28ec6a0fbc598ca8a809a18c0a07651e0167f62272a07b10d2ce17ea"
+      },
+      "api_hash": {
+        "postgres": "647b7acad282076357197b09aaea48289ab0fc822890c58fd76f9959f7eb331a",
+        "sqlite": "04026a2c59cf888650a1fe1cab2464ce957401b821180c90af30c06a90b38f9f"
+      }
+    },
     "PageTenantAuditProject": {
       "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
       "sql_hash": {
@@ -163,6 +196,17 @@
       "api_hash": {
         "postgres": "e377b4d0a316aad0fea10e87b9846ad13293b02c6cecf695249823e50b88b877",
         "sqlite": "669f2af73a4b3fa16d24ee59a93717c70e9a6a6ab09c615571428fb29e75f2fd"
+      }
+    },
+    "PageTenantAuditProjectNewest": {
+      "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
+      "sql_hash": {
+        "postgres": "4f43315ba95a0cb7e869dc19d393df182cce9560d7cee47cb4034ac98d1b247f",
+        "sqlite": "6a9d5011e4e65c4d539e143ff4a838f9f387eaa81ffe2127394a63bb0082f65e"
+      },
+      "api_hash": {
+        "postgres": "8b1344c35cc3c65a4ce92e54d6e4fdefa54993012240dc3a4b5ed1a26d52fbaf",
+        "sqlite": "e7ae57c5f7372b2c9c297d87f39489bb168238ab6a2b704ac27f1fa1ae2212e5"
       }
     },
     "ProjectSnapshotBytes": {

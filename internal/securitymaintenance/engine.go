@@ -193,14 +193,15 @@ func (s Status) ProtectionGap() bool {
 	if s.Operation != nil && s.Action != "" {
 		return true
 	}
-	if s.Phase != "blocked" || len(s.Applicable) == 0 {
+	if len(s.Applicable) == 0 || s.Reason == "manual_mode" {
 		return false
 	}
-	// A failure that keeps repeating is not an expected wait, even between attempts.
-	if s.Reason == "retry_backoff" {
-		return s.RetryAttempts >= gapAfterAttempts
+	// A failure that keeps repeating is not an expected wait, whatever the run
+	// that looked at it last was waiting for, or whether it only checked.
+	if (s.Phase == "blocked" || s.Phase == "applicable") && s.RetryAttempts >= gapAfterAttempts {
+		return true
 	}
-	return !slices.Contains([]string{"maintenance_window", "staged_rollout", "manual_mode"}, s.Reason)
+	return s.Phase == "blocked" && !slices.Contains([]string{"maintenance_window", "staged_rollout", "retry_backoff"}, s.Reason)
 }
 
 // noteUndone records a restore that put the source back. Only a restore that stopped
@@ -261,6 +262,18 @@ func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, dis
 	}
 	s.RetryAttempts++
 	s.RetryAfter = now.Add(delay)
+}
+
+// dropWithdrawnRetry forgets a failure whose target the catalog no longer
+// offers this installation: its cause and count do not describe what is being
+// waited for. Records for another platform or delivery kind can share a release
+// identity, so they do not count, as in selectForDelivery.
+func (s *Status) dropWithdrawnRetry(catalog Catalog, platform string, image bool) {
+	if s.RetryTarget != nil && !slices.ContainsFunc(catalog.Targets, func(t Target) bool {
+		return !t.Withdrawn && t.Identity == *s.RetryTarget && (t.Image != "") == image && slices.Contains(t.Platforms, platform)
+	}) {
+		s.clearRetry()
+	}
 }
 
 func (s *Status) clearRetry() {
@@ -424,6 +437,10 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 				}
 			}
 			state.Phase, state.Reason = phase, reason
+			// A scheduled wait is no failure of its own: it keeps saying why the last attempt failed.
+			if cause == nil && state.Detail == "" && (reason == "maintenance_window" || reason == "staged_rollout") {
+				state.Detail = state.publishableCause()
+			}
 			if cause != nil {
 				// A rollback earlier in this run left its own account in Detail (RunOnce clears it first); the
 				// failure that stopped the run must not hide that the earlier release is serving, and the
@@ -614,6 +631,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			return e.Store.Save(state)
 		}
 		if decision.Target == nil {
+			state.dropWithdrawnRetry(catalog, e.Platform, e.ImageDelivery)
 			return saveFailure("blocked", decision.Blocked, nil)
 		}
 		target := *decision.Target
@@ -631,6 +649,13 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			state.Detail = bounded(detail, maxDetailBytes)
 			return saveFailure("blocked", "retry_exhausted", nil)
 		}
+		if state.RetryTarget != nil && state.LastAttempt.Before(state.RetryAfter) {
+			// The published status must still say what is being retried, to a check too.
+			if state.Detail == "" {
+				state.Detail = state.publishableCause()
+			}
+			return saveFailure("blocked", "retry_backoff", nil)
+		}
 		state.Phase, state.Reason = "applicable", ""
 		// A check attempts nothing, so it keeps saying why the last attempt failed.
 		if !apply && state.Detail == "" {
@@ -638,13 +663,6 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 		}
 		if err := e.Store.Save(state); err != nil || !apply {
 			return err
-		}
-		if state.RetryTarget != nil && state.LastAttempt.Before(state.RetryAfter) {
-			// The published status must still say what is being retried.
-			if state.Detail == "" {
-				state.Detail = state.publishableCause()
-			}
-			return saveFailure("blocked", "retry_backoff", nil)
 		}
 		prepared, err := e.Driver.Prepare(ctx, target)
 		if err != nil {
@@ -697,6 +715,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 		// the staged artifact is applied only if it is still the one to install.
 		if newDecision.Target == nil || newDecision.Target.Identity != target.Identity || newDecision.Target.Image != target.Image || newDecision.Target.RuntimeImageSHA256 != target.RuntimeImageSHA256 {
 			state.Selected = nil
+			state.dropWithdrawnRetry(current, e.Platform, e.ImageDelivery)
 			// A window closing or a rollout slot is a wait, not a withdrawal.
 			if newDecision.Target == nil && slices.Contains([]string{"maintenance_window", "staged_rollout"}, newDecision.Blocked) {
 				return saveFailure("blocked", newDecision.Blocked, nil)

@@ -430,6 +430,7 @@ export function RemoteCard({
       {renaming ? (
         <RenameRemotePanel remote={remote} rename={rename} onClose={() => setRenaming(false)} />
       ) : null}
+      {remove.isError ? <Alert>The removal failed: the remote may still be listed. Reload and try again.</Alert> : null}
       {remove.isSuccess ? (
         <p role="status">
           Removed here. That does <strong>not</strong> revoke the credential. Revoke it in the
@@ -711,6 +712,9 @@ function OriginAllowlist() {
         ))}
       </ul>
 
+      {remove.isError ? (
+        <Alert>The removal failed: the origin may still be allowlisted and its sessions live. Try again.</Alert>
+      ) : null}
       {remove.isSuccess ? (
         <p role="status">
           Removed <span className="mono">{remove.data.origin}</span> and revoked{' '}
