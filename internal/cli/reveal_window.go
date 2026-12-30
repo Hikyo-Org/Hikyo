@@ -152,7 +152,7 @@ func totpPromptSubject(purpose, env string) string {
 	case "mint":
 		return fmt.Sprintf("Minting a credential over %s", env)
 	case "", "grant":
-		return fmt.Sprintf("Widening machine reveal access over %s", env)
+		return fmt.Sprintf("Widening machine access over %s", env)
 	case "access":
 		return fmt.Sprintf("Emergency access in %s", env)
 	case "publish":

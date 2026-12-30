@@ -590,14 +590,19 @@ Machine `read` without `reveal`
   `newly_reachable_config`.
 - **Why.** `read` delivers config values in plaintext. A machine could gain them
   with the widening confirmation alone.
-- **Replaces.** In the 2026-11-27 decisions, "Machines that gain": a gain of
+- **Replaces.** In the 2026-11-26 decisions, "Machines that gain": a gain of
   `read` without `reveal` or `reveal-history` no longer passes "the gate with
-  nothing to reauthenticate". A machine's `edit` still does. In "Widening gate",
-  the diff now has a config class beside the two secret classes.
+  nothing to reauthenticate". A machine's `edit` still does. In "Widening gate"
+  under the 2026-11-20 machine rules, and in the two reachability classes of
+  [machine-identities.md](./machine-identities.md) "Minting and widening" for the
+  widening row, the diff now has a config class beside the two secret classes.
+  That file is not edited here; minting is unchanged.
 - **Consequence, disclosed.** The create and clone limitation above now also
   covers a machine that would gain only `read` through an *only* rule.
 - **Not changed.** Credential minting, federation bindings and allowed networks
   still ask their disclosure and reauthentication conjuncts for secret
-  plaintext only.
-- **A strengthening.** No cross-model review was done; an independent
-  same-provider review covered the change and this amendment.
+  plaintext only, and host-local break-glass asks none.
+- **A strengthening.** The originating ticket was not reopened, no cross-model
+  review was done (it did not run and is not CLEAN), and no owner waiver of
+  either step is recorded. An independent same-provider review covered the
+  change and this amendment.

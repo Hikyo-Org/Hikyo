@@ -850,10 +850,9 @@ func TestEnvironmentNameWideningRefusesHistoricalPlaintextOnCreate(t *testing.T)
 	})
 }
 
-// A create or clone giving machines `read` without any disclosure capability,
-// or `edit`, through an only name reaches no secret plaintext (#1447): it
-// needs the confirmation and no reauthentication window, and audits no
-// machine widening. Config plaintext through `read` alone is #1630.
+// A create or clone giving machines `edit` through an only name reaches no
+// plaintext (#1447): it needs the confirmation and no reauthentication window,
+// and audits no machine widening. One giving `read` is refused (#1630).
 func TestEnvironmentNameWideningMachinesWithoutSecretPlaintext(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)

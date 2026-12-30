@@ -144,7 +144,7 @@ func TestMCPDeploymentFixture(t *testing.T) {
 				if err := grants.Revoke(t.Context(), actor, spec); err != nil {
 					t.Fatal(err)
 				}
-			} else if _, err := grants.Create(t.Context(), actor, spec); err != nil {
+			} else if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db), spec); err != nil {
 				t.Fatal(err)
 			}
 			return

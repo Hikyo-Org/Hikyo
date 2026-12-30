@@ -28,7 +28,9 @@ Record the returned stable ID. List its grants before minting a credential.
 A grant that lets the machine `read` an environment it could not read before
 delivers that environment's config values, so it needs `manage-identities` on
 the project, your own `read` there and a fresh reauthentication. The CLI asks
-for it inline.
+for an authenticator code inline where the environment's reauthentication window
+is above 0. Where it is 0 (the production default, and every protected
+environment), grant in the browser with a passkey.
 
 In the browser, Machine access offers the same acts: *Create service account*,
 *Add environment grant*, *Mint credential*, *Revoke*, and *Delete*

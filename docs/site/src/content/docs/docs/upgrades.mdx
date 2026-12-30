@@ -377,23 +377,29 @@ Giving a machine `read` on an environment where it had none now needs what
 giving it secret plaintext already needed: `manage-identities` on the project,
 `read` on each newly readable environment, and a fresh reauthentication over
 each. It applies to grants, access rules, and environment renames or definitions
-applies that widen a rule. The CLI and the browser's grant dialogs run the
-ceremony inline. A script or token that granted a machine `read` without a
-reauthentication is now refused. A script must do one of these:
+applies that widen a rule. Existing grants are unchanged.
 
-- Run `hikyo access grant add` in a signed-in human session and answer the code
-  it asks for.
-- Over the API, call `POST /api/v1/auth/reauth/totp` with `environment_id` and
-  `code`, then send the grant with the `session_token` it returns. Repeat for
-  each environment.
-- Grant while the project has no environments yet. There is nothing to read, so
-  nothing is asked.
+**Check your provisioning scripts before you upgrade.** A script or token that
+granted a machine `read` without a reauthentication is now refused, and
+automation and service-account tokens cannot reauthenticate. How you can grant
+depends on the environment's reauthentication window. It is **0 by default** on a
+production instance, and always 0 on a protected environment.
 
-Automation and service-account tokens cannot reauthenticate. Existing grants are
-unchanged. Creating or cloning an environment under a name that an `only` rule
-gives a machine `read` through is refused: create it under another name,
+- **Window 0:** grant in the browser, with a passkey. The CLI and the API with an
+  authenticator code cannot.
+- **Window above 0** (an unprotected environment; set it with
+  `hikyo project-settings set --env E --reauth-window-seconds 300`), with an
+  authenticator enrolled: run `hikyo access grant add` in a signed-in human
+  session and answer the code, or call `POST /api/v1/auth/reauth/totp` with
+  `environment_id` and `code` and send the grant with the returned
+  `session_token`, once per environment.
+- An automation identity's project-wide `read` granted while the project has no
+  environments asks for nothing: there is nothing to read yet. Workload
+  identities are granted per environment, so this does not apply to them.
+
+Creating or cloning an environment under a name that an `only` rule gives a
+machine `read` through is now refused: create it under another name,
 reauthenticate over it, then rename it.
-
 
 ## Bootstrap whitespace and mail password upgrade notes
 

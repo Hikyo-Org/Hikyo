@@ -884,7 +884,8 @@ export const listEnvironments = <ThrowOnError extends boolean = false>(options: 
  * name no `only` list names, reauthenticate over it, then rename it. A
  * machine newly gaining `read` without `reveal` or `reveal-history` is
  * refused the same way, with `read` as the disclosure capability, since
- * it receives the config values. A machine gaining only other
+ * it receives the config values. A machine gaining `read` and `reveal`
+ * together needs the caller to hold both. A machine gaining only other
  * permissions needs the confirmation alone. A rule
  * reaching every environment, or every one except other names, reaches
  * the new one without confirmation.
@@ -1017,7 +1018,8 @@ export const getEnvironment = <ThrowOnError extends boolean = false>(options: Op
  * with `confirm_widening` naming exactly those principals. A machine
  * that newly reaches secret plaintext (`read` with `reveal` or
  * `reveal-history`) also needs the caller's `manage-identities`, the
- * matching disclosure capability and a fresh reauthentication over the
+ * matching disclosure capability, `read` included, and a fresh
+ * reauthentication over the
  * environment. A machine that newly gains `read` alone receives config
  * values and needs the same, with `read` as the disclosure capability; a
  * machine gaining only other permissions needs the confirmation alone.
