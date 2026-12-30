@@ -38,7 +38,8 @@ sudo hikyo upgrade
 The coordinator verifies the signed nightly and forward route, stops writers,
 exports a backup, proves scratch restoration, migrates, and checks the exact
 running executable before reporting success. It manages root-owned encrypted
-local operator custody. Read its [custody and recovery behavior](/docs/upgrades/#one-command-nightly-upgrade)
+local operator custody, so a server that was first started with your own operator
+key needs the manual procedure below. Read its [custody and recovery behavior](/docs/upgrades/#one-command-nightly-upgrade)
 before selecting this mode.
 
 **The default config is not a discovery mechanism.** It expects `hikyo.service`,

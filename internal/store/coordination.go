@@ -32,12 +32,13 @@ func (d *DB) Coordination() *Coordination { return &Coordination{db: d} }
 // consecutive-failure count and the current delay deadline.
 var accountWindow = time.Unix(0, 0).UTC()
 
-// AccountBucket, IPBucket, MetaBucket, and IssuerBucket name the admission
+// AccountBucket, IPBucket, MetaBucket, PollBucket, and IssuerBucket name the admission
 // dimensions stored in admission_counters.
 const (
 	AccountBucket = "account"
 	IPBucket      = "ip"
 	MetaBucket    = "meta"
+	PollBucket    = "poll"
 	IssuerBucket  = "issuer"
 
 	// MCP admission is shared across replicas. One token is restored each

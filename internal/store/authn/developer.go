@@ -56,7 +56,16 @@ func (r *Resolver) DeveloperCredentialByVerifier(ctx context.Context, v []byte) 
 	return pgDeveloper(row)
 }
 func (r *Resolver) ListDeveloperCredentials(ctx context.Context) ([]DeveloperCredential, error) {
-	return r.listDeveloperCredentials(ctx, "")
+	return r.listDeveloperCredentials(ctx, "", "", "")
+}
+
+// DeveloperCredentialsByProject reads one project's delegations, revoked and
+// expired included.
+func (r *Resolver) DeveloperCredentialsByProject(ctx context.Context, org domain.OrgID, project domain.ProjectID) ([]DeveloperCredential, error) {
+	if org == "" || project == "" {
+		return nil, domain.ErrInvalid
+	}
+	return r.listDeveloperCredentials(ctx, "", org, project)
 }
 
 // DeveloperCredentialsByAuthority reads one authority's delegations, revoked and
@@ -65,18 +74,22 @@ func (r *Resolver) DeveloperCredentialsByAuthority(ctx context.Context, authorit
 	if authority == "" {
 		return nil, domain.ErrInvalid
 	}
-	return r.listDeveloperCredentials(ctx, authority)
+	return r.listDeveloperCredentials(ctx, authority, "", "")
 }
 
-// listDeveloperCredentials reads every delegation, or one authority's when given.
-func (r *Resolver) listDeveloperCredentials(ctx context.Context, authority domain.PrincipalID) ([]DeveloperCredential, error) {
+// listDeveloperCredentials reads one authority's delegations when given, else
+// one project's when given, else every delegation.
+func (r *Resolver) listDeveloperCredentials(ctx context.Context, authority domain.PrincipalID, org domain.OrgID, project domain.ProjectID) ([]DeveloperCredential, error) {
 	out := []DeveloperCredential{}
 	if r.sq != nil {
 		var rows []sqlitegen.DeveloperCredential
 		var err error
-		if authority != "" {
+		switch {
+		case authority != "":
 			rows, err = r.sq.ListDeveloperCredentialsByAuthority(ctx, string(authority))
-		} else {
+		case project != "":
+			rows, err = r.sq.ListDeveloperCredentialsByProject(ctx, sqlitegen.ListDeveloperCredentialsByProjectParams{OrgID: string(org), ProjectID: string(project)})
+		default:
 			rows, err = r.sq.ListDeveloperCredentials(ctx)
 		}
 		if err != nil {
@@ -92,9 +105,12 @@ func (r *Resolver) listDeveloperCredentials(ctx context.Context, authority domai
 	} else {
 		var rows []pggen.DeveloperCredential
 		var err error
-		if authority != "" {
+		switch {
+		case authority != "":
 			rows, err = r.pg.ListDeveloperCredentialsByAuthority(ctx, string(authority))
-		} else {
+		case project != "":
+			rows, err = r.pg.ListDeveloperCredentialsByProject(ctx, pggen.ListDeveloperCredentialsByProjectParams{OrgID: string(org), ProjectID: string(project)})
+		default:
 			rows, err = r.pg.ListDeveloperCredentials(ctx)
 		}
 		if err != nil {

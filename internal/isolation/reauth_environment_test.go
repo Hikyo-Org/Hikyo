@@ -10,10 +10,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// A federated reauthentication requires read on the environment it names, both
-// when it starts and when it opens the window. A missing and an unreadable
-// environment answer alike.
-func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
+// A federated reauthentication requires read, reveal or reveal-history on the
+// environment it names, both when it starts and when it opens the window. A
+// missing environment and one held with none of them answer alike.
+func runFederatedReauthEnvironmentAccess(t *testing.T, db *store.DB) {
 	ctx := t.Context()
 	administrator := oidcAdmin(t, db)
 	auth, admin, password := administrator.auth, administrator.boot.PrincipalID, administrator.password
@@ -124,8 +124,39 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 	if got := windows(); got != 2 {
 		t.Fatalf("windows with read = %d, want 2", got)
 	}
+
+	// reveal or reveal-history admits a federated session without read.
+	for _, capability := range []string{"reveal", "reveal-history"} {
+		execRaw(t, db, revoke)
+		execRaw(t, db, "DELETE FROM reauth_windows")
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_only_"+
+			capability+"', '"+string(admin)+"', '"+capability+"', 'org_a', 'prj_a1', 'env_prod', "+ts+")")
+		signIn, err := auth.SAMLStart(ctx, "saml-idp", "login", "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		saml, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, signIn, "_response_in_"+capability, "_assertion_in_"+capability),
+			samlAuditRelayState(t, signIn.RedirectURL), signIn.InitiatorCookie)
+		if err != nil {
+			t.Fatalf("SAML login: %v", err)
+		}
+		started, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", saml.SessionToken, "")
+		if err != nil {
+			t.Fatalf("SAML reauth start with only %s: %v", capability, err)
+		}
+		if _, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, started, "_response_"+capability, "_assertion_"+capability),
+			samlAuditRelayState(t, started.RedirectURL), started.InitiatorCookie); err != nil {
+			t.Fatalf("SAML reauth with only %s: %v", capability, err)
+		}
+		if err := reauthOn(t, auth, ctx, "strict", "env-user", oidcLogin(t, auth, ctx, "strict", "env-user").SessionToken); err != nil {
+			t.Fatalf("OIDC reauth with only %s: %v", capability, err)
+		}
+		if got := windows(); got != 2 {
+			t.Fatalf("windows with only %s = %d, want 2", capability, got)
+		}
+	}
 }
 
-func TestFederatedReauthEnvironmentRead(t *testing.T) {
-	forEngines(t, runFederatedReauthEnvironmentRead)
+func TestFederatedReauthEnvironmentAccess(t *testing.T) {
+	forEngines(t, runFederatedReauthEnvironmentAccess)
 }

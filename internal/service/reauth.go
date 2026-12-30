@@ -265,19 +265,47 @@ func (s *Auth) consumeReauthWindow(ctx context.Context, az *authz.TxAuthorizer, 
 // exactly what this does — and the lookup's own miss is indistinguishable from
 // a refusal, which is the property the uniform nonexistent rule wants.
 func authorizeEnvironmentRead(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, envID string) error {
-	chain, missing := az.EnvironmentChainByID(ctx, envID)
-	if missing != nil && !errors.Is(missing, domain.ErrNotFound) {
+	scope, missing := environmentScope(ctx, az, envID)
+	if scope == (domain.Scope{}) {
 		return missing
-	}
-	scope := domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project), Env: domain.EnvID(envID)}
-	// A missing environment still runs the check, against a project no row can
-	// match, so the work done does not say whether the ID exists. Its denial
-	// record therefore carries these placeholder org and project ids.
-	if missing != nil {
-		scope.Org, scope.Project = "org_absent", "prj_absent"
 	}
 	_, err := az.Authorize(ctx, caller, authz.OpRevealWindowRead, scope)
 	return cmp.Or(err, missing)
+}
+
+// authorizeEnvironmentWindow is authorizeEnvironmentRead for a disclosure
+// window: reveal or reveal-history there admits its holder without `read`.
+func authorizeEnvironmentWindow(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, envID string) error {
+	scope, missing := environmentScope(ctx, az, envID)
+	if scope == (domain.Scope{}) {
+		return missing
+	}
+	_, _, err := authorizeRevealWindow(ctx, az, caller, scope)
+	return cmp.Or(err, missing)
+}
+
+// authorizeRevealWindow admits to one environment's window the holders of
+// `read`, `reveal` or `reveal-history` there; everyone else meets the uniform
+// nonexistent. It grants nothing: each disclosure and widening checks its own
+// capability before it consumes a window.
+func authorizeRevealWindow(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) (authz.Proof, authz.Operation, error) {
+	return az.AuthorizeFirst(ctx, caller, scope,
+		authz.OpRevealWindowRead, authz.OpRevealWindowReadReveal, authz.OpRevealWindowReadHistory)
+}
+
+// A missing environment still gets a scope, against a project no row can match,
+// so the caller's check runs and the work done does not say whether the ID
+// exists. Its denial record therefore carries these placeholder org and project
+// ids. The caller returns the lookup's error after that check.
+func environmentScope(ctx context.Context, az *authz.TxAuthorizer, envID string) (domain.Scope, error) {
+	chain, err := az.EnvironmentChainByID(ctx, envID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Scope{Org: "org_absent", Project: "prj_absent", Env: domain.EnvID(envID)}, err
+	}
+	if err != nil {
+		return domain.Scope{}, err
+	}
+	return domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project), Env: domain.EnvID(chain.Env)}, nil
 }
 
 // CanonicalKeySet is the one spelling of an enumerated key set: sorted and
@@ -500,7 +528,7 @@ func (s *Auth) reauthTOTP(ctx context.Context, presented string, intent ReauthIn
 		// code is verified, so a signed-in principal with no access to an
 		// environment could tell a protected one (409) from an unreachable or
 		// nonexistent one (401) by presenting nonsense. Resolving the chain and
-		// requiring `read(E)` first collapses both into the same refusal, and
+		// requiring `read(E)`, `reveal(E)` or `reveal-history(E)` first collapses both into the same refusal, and
 		// the chokepoint's own uniform nonexistent outcome does the collapsing.
 		for _, environmentID := range environmentIDs {
 			if intent.isDeveloperCredential() {
@@ -520,7 +548,7 @@ func (s *Auth) reauthTOTP(ctx context.Context, presented string, intent ReauthIn
 				windowEnvironments = append(windowEnvironments, environmentID)
 				continue
 			}
-			if err := authorizeEnvironmentRead(ctx, az, id, environmentID); err != nil {
+			if err := authorizeEnvironmentWindow(ctx, az, id, environmentID); err != nil {
 				return err
 			}
 			// THE ENVIRONMENT'S POLICY BEFORE THE CALLER'S FACTORS. Legacy
@@ -597,7 +625,7 @@ func (s *Auth) reauthTOTP(ctx context.Context, presented string, intent ReauthIn
 				effectiveWindows[environmentID] = 5 * time.Minute
 				continue
 			}
-			if err := authorizeEnvironmentRead(ctx, az, live, environmentID); err != nil {
+			if err := authorizeEnvironmentWindow(ctx, az, live, environmentID); err != nil {
 				return err
 			}
 			effWin, err := s.effectiveReauthWindow(ctx, az, environmentID)

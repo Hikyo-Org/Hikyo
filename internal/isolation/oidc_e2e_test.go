@@ -162,7 +162,7 @@ func oidcAdmin(t *testing.T, db *store.DB) admin {
 }
 
 // grantReauthRead lets a principal reauthenticate on a fixture environment of
-// org_a: a reauthentication requires read on the environment it names.
+// org_a: a reauthentication needs access to the environment it names.
 func grantReauthRead(t *testing.T, db *store.DB, principal domain.PrincipalID, environment string) {
 	t.Helper()
 	execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_reauth_"+

@@ -1017,8 +1017,10 @@ func (s *Grants) Revoke(ctx context.Context, actor Actor, spec GrantSpec) error 
 		}
 
 		// Lock first, read second — the whole revoke is a read-then-write over
-		// the target's grant rows.
-		if err := az.LockTargetPrincipal(ctx, spec.Target); err != nil {
+		// the target's grant rows. Only the list of managers to lock is read
+		// before (see lockForRevoke).
+		manager := spec.Capability == domain.CapManageMembers && spec.Scope.Project == ""
+		if err := lockForRevoke(ctx, az, spec.Target, manager, spec.Scope.Org); err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return ErrNoSuchGrant
 			}
@@ -1045,9 +1047,9 @@ func (s *Grants) Revoke(ctx context.Context, actor Actor, spec GrantSpec) error 
 		// would refuse an act that takes nothing away and leave the
 		// administrator unable to tidy their own origin off a row that stays.
 		//
-		// The census locks every current holder's principal row in a
-		// deterministic order first, so two concurrent revokes of the last two
-		// holders cannot each count the other as remaining.
+		// Every current holder's principal row is locked by now, so two
+		// concurrent revokes of the last two holders cannot each count the
+		// other as remaining.
 		if wouldEmptyRow(origins) {
 			if err := s.checkLockout(ctx, az, spec); err != nil {
 				return err
@@ -1351,6 +1353,28 @@ type Membership struct {
 	Scope         domain.Scope
 	Origins       []authz.Origin
 	CreatedAt     time.Time
+}
+
+// CanResetCredential says whether the caller holds credential-reset at an
+// organisation or instance scope, so a membership page offers the reset only
+// to them. An affordance: ResetCredential authorizes against its target.
+func (s *Grants) CanResetCredential(ctx context.Context, actor Actor, scope domain.Scope) (bool, error) {
+	var held bool
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		now := s.now()
+		caller, err := actor.resolve(ctx, az, now)
+		if err != nil {
+			return err
+		}
+		az.SetClock(now)
+		if scope.Org == "" {
+			held, err = az.HoldsInstanceCapability(ctx, caller, authz.OpCredentialResetInstance)
+		} else {
+			held, err = az.CallerHolds(ctx, caller, authz.OpCredentialReset, scope)
+		}
+		return err
+	})
+	return held, err
 }
 
 // List returns the membership surface for the addressed scope: every grant

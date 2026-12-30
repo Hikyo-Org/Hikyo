@@ -19,6 +19,13 @@ export type ScanWarnItem = {
   readonly finding: ScanFinding;
 };
 
+/** Thrown by `onDismiss` when the cell no longer holds the warned value. */
+export class ChangedValueError extends Error {
+  constructor() {
+    super('This value has changed since. Open the key to check it.');
+  }
+}
+
 const rowKey = (item: ScanWarnItem): string =>
   `${item.environmentId}\u0000${item.finding.rule_id}`;
 
@@ -85,7 +92,13 @@ export function ScanWarnDialog({
           return next;
         });
       })
-      .catch(() => setError('Keeping this value as config failed. Try again, or reclassify instead.'))
+      .catch((error: unknown) =>
+        setError(
+          error instanceof ChangedValueError
+            ? error.message
+            : 'Keeping this value as config failed. Try again, or reclassify instead.',
+        ),
+      )
       .finally(() => setBusy(null));
   };
 

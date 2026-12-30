@@ -380,7 +380,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 112, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112, 114 and 115, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -420,16 +420,17 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// 00105 (authority index on rotations, which goes with that table) and 00106
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
 	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
-	// rights) and 00112 (allowed networks) are on both engines.
+	// rights), 00112 (allowed networks), 00114 (principal delete indexes) and
+	// 00115 (remote connection kind) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
 	// 00113 (row-level security policies) is PostgreSQL-only.
 	if engine == releaseidentity.Postgres {
 		versions = append(versions, 113)
 	}
-	// 00116 (SAML reauth windows, on the empty reauth_windows) is on both engines.
-	versions = append(versions, 116)
+	// 00118 (SAML reauth windows, on the empty reauth_windows) is on both engines.
+	versions = append(versions, 114, 115, 118)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (and 113 on PostgreSQL), and 116 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115 and 118 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -452,6 +453,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		`SELECT COUNT(*) FROM auth_refusal_window WHERE window_start <> 0 OR state <> '{"counts":[0,0,0,0,0],"samples":[]}'`,
 		"SELECT COUNT(*) FROM audit_retention_policy",
 		"SELECT COUNT(*) FROM principals WHERE privacy_state <> 'active'",
+		"SELECT COUNT(*) FROM remotes WHERE connection_kind <> 'unknown'",
 		"SELECT COUNT(*) FROM self_config_binding",
 		"SELECT COUNT(*) FROM self_config_jobs",
 		"SELECT COUNT(*) FROM self_config_nodes",
@@ -575,7 +577,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
-	// Reverse 00116 on the empty reauth_windows.
+	// Reverse 00118 on the empty reauth_windows.
 	reverseSAMLReauthWindow(t, db)
 	// Reverse 00113: PostgreSQL only.
 	if db.Engine() == store.EnginePostgres {
@@ -596,6 +598,11 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			drillExec(t, db, "ALTER FUNCTION "+name+"() SECURITY INVOKER RESET search_path")
 		}
 	}
+	// Reverse 00115.
+	drillExec(t, db, "ALTER TABLE remotes DROP COLUMN connection_kind")
+	// Reverse 00114: indexes only.
+	drillExec(t, db, "DROP INDEX adapter_outbox_authority")
+	drillExec(t, db, "DROP INDEX dynamic_leases_principal")
 	// Reverse 00110: indexes only. Those on rotation_runs and pki_certificates go
 	// with their tables.
 	drillExec(t, db, "DROP INDEX adapter_effects_open")
@@ -907,10 +914,10 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,116)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,118)")
 }
 
-// reverseSAMLReauthWindow undoes 00116. On SQLite the table is recreated from
+// reverseSAMLReauthWindow undoes 00118. On SQLite the table is recreated from
 // its immutable legacy declaration and ALTER statements, so the stored schema
 // text matches the legacy genesis byte for byte.
 func reverseSAMLReauthWindow(t *testing.T, db *store.DB) {

@@ -27,12 +27,12 @@ criteria:
     mode: todo
   - id: AC7
     text: "Changing the public origin after first boot works."
-    mode: known-gap
-    issue: 1786
+    mode: manual
+    reason: "Go tests in internal/service cover the origin change and the unset origin; no browser harness boots without an origin."
   - id: AC8
     text: "An abandoned apply does not block further applies for five minutes."
-    mode: known-gap
-    issue: 1786
+    mode: manual
+    reason: "Go, CLI and component tests cover the cancel; the browser harness cannot abandon a preparation."
 ---
 As an operator, I want to change mail and notification settings in the web UI and apply them live so that I do not have to edit env files and restart containers for routine config.
 
@@ -57,5 +57,5 @@ As an operator, I want to change mail and notification settings in the web UI an
 - AC4: WORKS (minor CONFUSING): `HIKYO_MAIL_TLS=lots` refused at publish: `value is not one of the 2 declared enum members` (does not list `implicit`/`starttls`).
 - AC5: CONFUSING: Third key with capacity 2: `a structural bound was reached: a project holds at most 50 environments, declares keys within its effective project key capacity, ...`; no setting or `project capacity set` named. Deliberate single message (`internal/server/errors.go:41-57`).
 - AC6: WORKS (partial): Projects page: `This is the Hikyo system organisation: it holds this instance's own configuration and no other project. Create an organisation of your own under Instance settings`. Machine access and adapters are not mentioned.
-- AC7: BROKEN: On an instance that booted without `HIKYO_EXTERNAL_ORIGIN`, publishing `HIKYO_EXTERNAL_ORIGIN=https://localhost:18122` cannot be applied: CLI `the request does not satisfy the API contract (Origin changes require explicit current and target origins before applying)`; the UI shows only `The owner refused this configuration or authorization. Check the selected revision and try again.` and has no origin fields. Source: `internal/service/self_config_origin.go:150-157` (absent old origin is "unknown"). Workaround: restart with the env var before adoption. Blocks pairing (US-OPS-09). Also `Instance references could not be loaded.` on `/instance/config` when `/instance/remotes` returns 403 (needs `instance-directory`), with no reason shown. (gap: #1786)
-- AC8: CONFUSING: CLI `apply`/`test-email` authorize through a browser launched with `open` (macOS) and never print the URL (`internal/cli/self_config.go:129`, `internal/clientauth/browser.go:34`); on a headless Mac session the command just waits. An abandoned apply (CLI interrupted, or UI dialog left) keeps a `preparing` job that blocks every apply for 5 minutes: CLI `hikyo: the current state of this resource refuses the request`, UI `Apply selected revision` disabled; no cancel; the job ends `preparation_timeout`. (gap: #1786)
+- AC7: WORKS: an origin can be changed, and set where none was managed (fresh authenticator code, current password and confirmed TOTP). The UI shows the owner's reason on a refusal. `Instance references could not be loaded.` still shows with no reason when `/instance/remotes` returns 403 (needs `instance-directory`).
+- AC8: CONFUSING: CLI `apply`/`test-email` authorize through a browser launched with `open` (macOS) and never print the URL (`internal/cli/self_config.go:129`, `internal/clientauth/browser.go:34`); on a headless Mac session the command just waits. An abandoned apply is named with its start and expiry, and anyone who may apply can cancel it (`hikyo instance-config cancel`, or Cancel pending apply).

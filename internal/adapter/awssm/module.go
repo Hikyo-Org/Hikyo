@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,11 +83,11 @@ func (m *Module) verifyAccount(ctx context.Context, destination adapter.Destinat
 		return 0, err
 	}
 	if identity.Account != destination.Owner {
-		return 0, fmt.Errorf("%w: configured account %s, credential acts in %s", adapter.ErrDestinationID, destination.Owner, identity.Account)
+		return 0, fmt.Errorf("%w: credential acts in another account than the configured %s", adapter.ErrDestinationID, destination.Owner)
 	}
 	id, err := strconv.ParseInt(identity.Account, 10, 64)
 	if err != nil || id <= 0 {
-		return 0, fmt.Errorf("%w: account id %q is not numeric", adapter.ErrDestinationID, identity.Account)
+		return 0, fmt.Errorf("%w: account id is not numeric", adapter.ErrDestinationID)
 	}
 	if destination.NumericID != 0 && destination.NumericID != id {
 		return 0, fmt.Errorf("%w: configured %d, resolved %d", adapter.ErrDestinationID, destination.NumericID, id)
@@ -130,10 +131,10 @@ func verifyARN(arn, account, region string) error {
 		return fmt.Errorf("%w: provider returned an unrecognized secret ARN", adapter.ErrDestinationID)
 	}
 	if parts[4] != account {
-		return fmt.Errorf("%w: secret lives in account %s, configured %s", adapter.ErrDestinationID, parts[4], account)
+		return fmt.Errorf("%w: secret lives in another account than the configured %s", adapter.ErrDestinationID, account)
 	}
 	if region != "" && parts[3] != region {
-		return fmt.Errorf("%w: secret lives in region %s, configured %s", adapter.ErrDestinationID, parts[3], region)
+		return fmt.Errorf("%w: secret lives in another region than the configured %s", adapter.ErrDestinationID, region)
 	}
 	return nil
 }
@@ -450,7 +451,7 @@ func decide(meta SecretMetadata, found bool, state adapter.LedgerState, adoption
 	// when its ownership tag landed but the response was lost. Owned authority
 	// alone cannot override evidence of an earlier Hikyo value version.
 	if current != "" && !ours && (written || meta.Tags[VersionTag] != "" || (tagged && state != adapter.Owned)) {
-		return writePlan{conflict: "AWSCURRENT version " + current + " was written outside Hikyo; tag the secret " + VersionTag + "=" + current + " to let Hikyo overwrite it"}
+		return writePlan{conflict: foreignVersionConflict(current)}
 	}
 	if adoptionPending && state == adapter.Owned && current != "" && !ours {
 		// Persist the approved predecessor even if an earlier interrupted
@@ -465,6 +466,19 @@ func decide(meta SecretMetadata, found bool, state adapter.LedgerState, adoption
 	}
 	return plan
 }
+
+// foreignVersionConflict tells the operator how to consent to overwriting a
+// version. The id is the provider's text, so only an id shaped like one is
+// quoted; otherwise the operator reads it from AWS.
+func foreignVersionConflict(id string) string {
+	if !versionIDShape.MatchString(id) {
+		return "AWSCURRENT was written outside Hikyo; read its version id with `aws secretsmanager list-secret-version-ids` and tag the secret " + VersionTag + " with it to let Hikyo overwrite it"
+	}
+	return "AWSCURRENT version " + id + " was written outside Hikyo; tag the secret " + VersionTag + "=" + id + " to let Hikyo overwrite it"
+}
+
+// versionIDShape bounds a secret version id to what AWS and its emulators issue.
+var versionIDShape = regexp.MustCompile(`^[0-9A-Za-z-]{1,64}$`)
 
 func (m *Module) converge(ctx context.Context, req adapter.SyncRequest, journal adapter.Journal, ledger map[adapter.LedgerKey]adapter.LedgerEntry, row adapter.DesiredRow) (adapter.Change, rowStatus, error) {
 	key := adapter.NewLedgerKey(adapter.Secret, row.EffectiveName)

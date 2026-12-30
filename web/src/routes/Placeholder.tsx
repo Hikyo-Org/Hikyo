@@ -35,7 +35,7 @@ function Placeholder({
 }
 
 export function Overview() {
-  const { activeOrgId } = useOutletContext<{ readonly activeOrgId: string }>();
+  const { activeOrgId, orgPending } = useOutletContext<{ readonly activeOrgId: string; readonly orgPending?: boolean }>();
   const projects = useProjects(activeOrgId);
   const readable = activeOrgId !== '' && projects.isSuccess && projects.data !== null;
   const items = activeOrgId !== '' && projects.isSuccess && projects.data !== null ? projects.data.items : [];
@@ -57,7 +57,9 @@ export function Overview() {
         </> : 'Your organisation’s projects and environment matrices.'
       }
     >
-      {activeOrgId === '' ? (
+      {orgPending === true ? (
+        <p role="status">Loading your organisation…</p>
+      ) : activeOrgId === '' ? (
         <p role="status">Ask an instance administrator to invite you to an organisation.</p>
       ) : (
         <ProjectQueryFeedback query={projects} empty="No projects yet." />

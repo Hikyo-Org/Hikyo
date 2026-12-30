@@ -800,6 +800,7 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	var adapterID, moveID string
 	var source adapterCredentialSource
 	var awsAuth adapterAWSAuth
+	var abandonCleanup bool
 	st, flags, err := parseCommon("adapter credential "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&adapterID, "adapter", "", "adapter id")
 		if sub == "set" {
@@ -807,6 +808,9 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 			fs.BoolVar(&source.stdin, "stdin", false, "read credential from stdin")
 			fs.StringVar(&source.file, "value-file", "", "read credential from file")
 			awsAuth.flags(fs)
+		}
+		if sub == "revoke" {
+			fs.BoolVar(&abandonCleanup, "abandon-cleanup", false, "clear the credential even while scrubs or route moves still need it")
 		}
 	})
 	if err != nil {
@@ -835,6 +839,12 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	}
 	path := adapterBase(org, project) + "/adapters/" + url.PathEscape(adapterID) + "/credential"
 	if sub == "revoke" {
+		if abandonCleanup {
+			if err := requireCleanupAbandon(ctx, client); err != nil {
+				return err
+			}
+			path += "?abandon_cleanup=true"
+		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
 	if err := runAdapterCeremony(ctx, ios, client, st, artifact, adapterBase(org, project), adapterID, "adapter.credential-set"); err != nil {
@@ -861,6 +871,23 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, FormatTable, adapterMoveTable(out))
 	}
 	return client.Do(ctx, http.MethodPut, path, apigen.SetAdapterCredentialRequest{Credential: string(credential)}, nil)
+}
+
+// abandonCleanupRevision is the first API revision whose credential revocations
+// read abandon_cleanup. An older server ignores the parameter and clears the
+// credential without recording what was abandoned (#1039).
+const abandonCleanupRevision = 26
+
+func requireCleanupAbandon(ctx context.Context, client *Client) error {
+	meta, err := client.Meta(ctx)
+	if err != nil {
+		return err
+	}
+	if meta.ApiRevision < abandonCleanupRevision {
+		return failf(ExitRefused, "this instance is running %s (API revision %d) and does not record an abandoned cleanup, which needs revision %d. Upgrade the server.",
+			meta.ServerVersion, meta.ApiRevision, abandonCleanupRevision)
+	}
+	return nil
 }
 
 func resumeAdapterOriginBody(origin string, credential []byte) apigen.ResumeAdapterMoveRequest {
@@ -1150,7 +1177,12 @@ func runAdapterAdopt(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 	if len(eligible) != 1 {
-		return failf(ExitRefused, "adoption requires exactly one eligible exact-match artifact; found %d (use --artifact <id> to select)", len(eligible))
+		conflicts := "none (run `hikyo adapter plan --target " + shellWord(target) + flags.Targeting() + "` to see what a sync would do)"
+		if len(detail.Conflicts) > 0 {
+			conflicts = strings.Join(adapterConflictNames(detail.Conflicts), ", ")
+		}
+		return failf(ExitRefused, "adoption requires exactly one artifact whose entries are exactly the names given; found %d. "+
+			"Give every name of one artifact, and --artifact <id> when several match. This target's conflicts: %s", len(eligible), conflicts)
 	}
 	if err := runAdapterCeremony(ctx, ios, client, st, artifactSession, prepared.base, string(detail.Target.AdapterId), "adapter.adopt"); err != nil {
 		return err
@@ -1241,14 +1273,18 @@ func adapterDetailTable(in apigen.Adapter) Table {
 	return Table{Columns: []string{"ADAPTER", "ORIGIN", "CREDENTIAL EXPIRES", "TARGET", "ENVIRONMENT", "DESTINATION", "STATUS", "REVISION", "ERROR", "ATTENTION", "FAILURES", "WARNINGS", "CONFLICTS"}, Rows: rows, JSON: in}
 }
 
+// adapterConflictNames renders each pending artifact as its id and entries,
+// which is what `adapter adopt` needs to be told.
 func adapterConflictNames(artifacts []apigen.AdapterConflictArtifact) []string {
-	var names []string
+	out := make([]string, 0, len(artifacts))
 	for _, artifact := range artifacts {
+		entries := make([]string, 0, len(artifact.Entries))
 		for _, entry := range artifact.Entries {
-			names = append(names, string(entry.Surface)+":"+entry.EffectiveName)
+			entries = append(entries, string(entry.Surface)+":"+entry.EffectiveName)
 		}
+		out = append(out, string(artifact.Id)+"("+strings.Join(entries, " ")+")")
 	}
-	return names
+	return out
 }
 func teardownTable(out apigen.AdapterTeardown) Table {
 	return Table{Columns: []string{"ORPHANED"}, Rows: [][]string{{strings.Join(out.Orphaned, ",")}}, JSON: out}

@@ -179,7 +179,7 @@ func (s *Auth) OIDCStart(ctx context.Context, slug, purpose, intent, signupOrg, 
 			return domain.ErrUnauthenticated
 		}
 		if purpose == purposeReauth {
-			if e := authorizeEnvironmentRead(ctx, az, identity, environmentID); e != nil {
+			if e := authorizeEnvironmentWindow(ctx, az, identity, environmentID); e != nil {
 				return e
 			}
 		}
@@ -879,8 +879,8 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		if authz.AssuranceRank(id.Assurance) > authz.AssuranceRank(evidence) {
 			return reject(causeDowngrade)
 		}
-		// Read can be revoked between start and callback.
-		if e := authorizeEnvironmentRead(ctx, az, id, txn.EnvironmentID); errors.Is(e, domain.ErrNotFound) {
+		// Access can be revoked between start and callback.
+		if e := authorizeEnvironmentWindow(ctx, az, id, txn.EnvironmentID); errors.Is(e, domain.ErrNotFound) {
 			return reject(causeBinding)
 		} else if e != nil {
 			return e

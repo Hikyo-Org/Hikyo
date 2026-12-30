@@ -158,7 +158,7 @@ func (a *API) SetDynamicProviderCredential(ctx context.Context, req apigen.SetDy
 }
 
 func (a *API) RevokeDynamicProviderCredential(ctx context.Context, req apigen.RevokeDynamicProviderCredentialRequestObject) (apigen.RevokeDynamicProviderCredentialResponseObject, error) {
-	if err := a.Dynamic.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Provider)); err != nil {
+	if err := a.Dynamic.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Provider), req.Params.AbandonCleanup != nil && *req.Params.AbandonCleanup); err != nil {
 		return nil, err
 	}
 	return apigen.RevokeDynamicProviderCredential204Response{}, nil

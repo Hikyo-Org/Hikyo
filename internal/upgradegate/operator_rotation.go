@@ -162,7 +162,7 @@ func InstalledOperator(ctx context.Context, directory, instance string, configur
 	}
 	defer f.close()
 	if f.value.InstanceID == "" {
-		return backupreceipt.PinnedOperator{}, errors.New("operator pin is not bound to an installation yet")
+		return backupreceipt.PinnedOperator{}, ErrOperatorUnbound
 	}
 	return f.value.pin(instance)
 }
@@ -236,7 +236,8 @@ func WithInstalledOperator(ctx context.Context, directory string, configured []b
 }
 
 // WithInstalledOperatorOwnedBy is WithInstalledOperator for custody owned by another
-// user, such as the service account read by the root native rollback. It only reads.
+// user, such as the service account read by the root native rollback. It only reads,
+// and it holds nothing when that user's lock file is missing.
 func WithInstalledOperatorOwnedBy(ctx context.Context, directory string, owner int, configured []byte, fn func(OperatorCustody) error) error {
 	if fn == nil {
 		return errors.New("missing operator custody operation")
@@ -247,7 +248,7 @@ func WithInstalledOperatorOwnedBy(ctx context.Context, directory string, owner i
 	}
 	defer f.close()
 	if f.value.InstanceID == "" {
-		return errors.New("operator pin is not bound to an installation yet")
+		return ErrOperatorUnbound
 	}
 	if _, err := f.value.pin(f.value.InstanceID); err != nil {
 		return err

@@ -224,6 +224,7 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 		return renderKey(ios, f, key)
 
 	case "rename":
+		printRenameImpact(ctx, client, ios.Stderr, strings.TrimSuffix(base, "/keys"), keyRef)
 		var key apigen.Key
 		if err := client.Do(ctx, http.MethodPut, target+"/name", apigen.RenameKeyRequest{Name: name, Acknowledgements: acksPtr(acknowledge)}, &key); err != nil {
 			return err

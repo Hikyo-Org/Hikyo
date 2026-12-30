@@ -311,6 +311,10 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, base+"/access-requests", nil, &queue); err != nil {
 			return err
 		}
+		noteHistoryTruncated(ios, queue.HistoryTruncated, "finished requests")
+		if queue.LiveTotal != nil {
+			_, _ = fmt.Fprintf(ios.Stderr, "only the oldest 1000 of %d open requests and unexpired grants are listed, plus your own\n", *queue.LiveTotal)
+		}
 		return Render(ios.Stdout, f, accessRequestTable(queue.Items, &queue))
 	case "create":
 		body := accessRequestBody(caps, reason, duration)

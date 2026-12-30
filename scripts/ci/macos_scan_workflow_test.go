@@ -112,8 +112,8 @@ func checkMacOSScan(workflow yamlMap) error {
 	if err := onlyKeys(scan, "runs-on", "timeout-minutes", "env", "steps"); err != nil {
 		return fmt.Errorf("scan: %w", err)
 	}
-	if scan["runs-on"] != "macos-latest" || !reflect.DeepEqual(scan["env"], yamlMap{"REVISION": revision}) {
-		return fmt.Errorf("scan must test the titled revision on the free macOS runner")
+	if scan["runs-on"] != macFallback("latest") || !reflect.DeepEqual(scan["env"], yamlMap{"REVISION": revision}) {
+		return fmt.Errorf("scan must test the titled revision on the free macOS runner except on attempt 3")
 	}
 	steps := stepsOf(scan)
 	if len(steps) != 5 {
@@ -180,6 +180,7 @@ func TestMacOSScanWorkflow(t *testing.T) {
 		"tested revision differs":    func(w yamlMap) { job(w, "scan")["env"] = yamlMap{"REVISION": "${{ github.sha }}"} },
 		"weekly instead of daily":    func(w yamlMap) { asMap(asList(asMap(w["on"])["schedule"])[0])["cron"] = "11 5 * * 1" },
 		"pull request trigger":       func(w yamlMap) { asMap(w["on"])["pull_request"] = yamlMap{} },
+		"scan always paid":           func(w yamlMap) { job(w, "scan")["runs-on"] = "blacksmith-6vcpu-macos-latest" },
 		"scan on Linux":              func(w yamlMap) { job(w, "scan")["runs-on"] = "ubuntu-latest" },
 		"scan may fail":              func(w yamlMap) { job(w, "scan")["continue-on-error"] = true },
 		"scan is conditional":        func(w yamlMap) { job(w, "scan")["if"] = "github.event_name == 'schedule'" },

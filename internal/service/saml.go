@@ -275,7 +275,7 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 			return domain.ErrUnauthenticated
 		}
 		if purpose == purposeReauth {
-			if readErr = authorizeEnvironmentRead(ctx, az, identity, environmentID); readErr != nil {
+			if readErr = authorizeEnvironmentWindow(ctx, az, identity, environmentID); readErr != nil {
 				return readErr
 			}
 		}
@@ -699,8 +699,8 @@ func (s *Auth) completeSAMLReauth(ctx context.Context, az *authz.TxAuthorizer, c
 	if authz.AssuranceRank(initiating.Assurance) > authz.AssuranceRank(evidence) {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseDowngrade)
 	}
-	// Read can be revoked between start and callback.
-	if err := authorizeEnvironmentRead(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) {
+	// Access can be revoked between start and callback.
+	if err := authorizeEnvironmentWindow(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
 	} else if err != nil {
 		return LoginResult{}, err

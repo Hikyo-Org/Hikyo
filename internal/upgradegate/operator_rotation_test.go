@@ -399,4 +399,15 @@ func TestInstalledOperatorOwnedByReadsAnotherOwnersCustody(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "requires owned") {
 		t.Fatalf("custody owned by the service account accepted for root: %v", err)
 	}
+	// A copy put back without its lock file is read, and no root-owned lock is left behind.
+	lock := filepath.Join(dir, ".operator-custody.lock")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := WithInstalledOperatorOwnedBy(t.Context(), dir, service, prior.PrimaryPublic, func(OperatorCustody) error { return nil }); err != nil {
+		t.Fatalf("custody without its lock file was refused: %v", err)
+	}
+	if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+		t.Fatal("root created the service account's lock file", err)
+	}
 }

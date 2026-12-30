@@ -725,6 +725,11 @@ export function useAuth(): AuthContextValue {
   return value;
 }
 
+/** The signed-in principal's id, null before it resolves or outside any provider. */
+export function usePrincipalId(): string | null {
+  return useContext(AuthContext)?.identity?.principal.id ?? null;
+}
+
 /**
  * The disclosure-safe operator hint from the live session: null while the
  * provider has not yet resolved a session, so a caller can wait rather than
