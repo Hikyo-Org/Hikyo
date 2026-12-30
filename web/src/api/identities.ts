@@ -494,22 +494,25 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
  * A `read` grant newly delivers the environment's config values (#1630), so it
  * is listed even with neither secret class, and it can newly activate either
  * disclosure capability. Current and historical deltas are separate even when
- * they share an environment.
+ * they share an environment. `ruleReads` names the environments the account
+ * already reads through an access rule: the server counts those as reached too.
  */
 export function grantWideningReach(
   scope: readonly MachineEnvScope[],
   environmentId: string,
   capability: MachineGrantCapability,
+  ruleReads: readonly string[] = [],
 ): MachineDisclosureReach[] {
   return scope.flatMap((environment) => {
     const selected = environment.id === environmentId;
-    const read = environment.read || (selected && capability === 'read');
+    const reads = environment.read || ruleReads.includes(environment.id);
+    const read = reads || (selected && capability === 'read');
     const reveal = environment.reveal || (selected && capability === 'reveal');
     // Diff the classes independently. Existing historical reach does not make
     // a newly added current-plaintext path (or vice versa) vacuous.
-    const current = read && reveal && !(environment.read && environment.reveal);
-    const historical = read && environment.revealHistory && !(environment.read && environment.revealHistory);
-    const config = read && !environment.read;
+    const current = read && reveal && !(reads && environment.reveal);
+    const historical = read && environment.revealHistory && !(reads && environment.revealHistory);
+    const config = read && !reads;
     return config || current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
   });
 }

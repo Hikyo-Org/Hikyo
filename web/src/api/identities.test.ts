@@ -147,6 +147,14 @@ describe('postStateReach', () => {
 });
 
 describe('grantWideningReach', () => {
+  it('counts a read the account already holds through an access rule', () => {
+    const scope = scopeOf([], 'mp_a', ENVS);
+    expect(grantWideningReach(scope, 'env_dev', 'read', ['env_dev'])).toEqual([]);
+    expect(grantWideningReach(scope, 'env_dev', 'reveal', ['env_dev'])).toEqual([
+      { id: 'env_dev', name: 'development', current: true, historical: false },
+    ]);
+  });
+
   it('restoring read newly reaches historical-only plaintext', () => {
     const scope = scopeOf([grant('mp_a', 'reveal-history', { environment_id: 'env_dev' })], 'mp_a', ENVS);
     expect(grantWideningReach(scope, 'env_dev', 'read')).toEqual([

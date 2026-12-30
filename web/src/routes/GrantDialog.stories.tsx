@@ -79,6 +79,7 @@ const meta = {
     project: { org: ORG, project: PRJ },
     account,
     scope,
+    ruleReads: [],
     machineReveal: false,
     // whoami's grant hint: off unless the story is about an org member manager.
     mayGrantReporting: false,

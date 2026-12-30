@@ -53,6 +53,7 @@ export function GrantDialog({
   project,
   account,
   scope,
+  ruleReads,
   machineReveal,
   mayGrantReporting,
   liveCredentials,
@@ -62,6 +63,8 @@ export function GrantDialog({
   project: ProjectRef;
   account: ServiceAccount;
   scope: readonly MachineEnvScope[];
+  /** Environments the account already reads through an access rule. */
+  ruleReads: readonly string[];
   /** The project's machine-reveal opt-in: reveal is grantable only while it is on. */
   machineReveal: boolean;
   /** whoami's grant hint covers this project's organisation. */
@@ -127,6 +130,7 @@ export function GrantDialog({
           project={project}
           account={account}
           scope={scope}
+          ruleReads={ruleReads}
           machineReveal={machineReveal}
           reportGrantable={reportGrantable}
           liveCredentials={liveCredentials}
@@ -150,6 +154,7 @@ function GrantBody({
   project,
   account,
   scope,
+  ruleReads,
   machineReveal,
   reportGrantable,
   liveCredentials,
@@ -161,6 +166,7 @@ function GrantBody({
   project: ProjectRef;
   account: ServiceAccount;
   scope: readonly MachineEnvScope[];
+  ruleReads: readonly string[];
   machineReveal: boolean;
   /** A workload account, and a caller the server lets grant report-delivery-status. */
   reportGrantable: boolean;
@@ -245,7 +251,7 @@ function GrantBody({
   const submittable = grantSubmittable(scope, effectiveEnvironment, effectiveCapability, machineReveal);
   // The mint formula's conjunct for a WIDENING is the delta, not the whole
   // post-state, which is what the server computes in checkMachineWidening.
-  const widening = grantWideningReach(scope, effectiveEnvironment, effectiveCapability);
+  const widening = grantWideningReach(scope, effectiveEnvironment, effectiveCapability, ruleReads);
 
   const submit = async () => {
     setBusy(true);

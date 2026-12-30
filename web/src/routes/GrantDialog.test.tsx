@@ -34,6 +34,7 @@ describe('GrantDialog with nothing to widen', () => {
         project={{ org: 'org_acme', project: 'prj_payments' }}
         account={ACCOUNT}
         scope={[]}
+        ruleReads={[]}
         machineReveal={false}
         mayGrantReporting={false}
         liveCredentials={1}
@@ -83,6 +84,7 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   const { container, unmount } = await renderForm(<GrantDialog
     project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
     scope={[{ id: environment, name: 'production', read: false, reveal: current, revealHistory: true, report: false, origins: [] }]}
+    ruleReads={[]}
     machineReveal mayGrantReporting={false} liveCredentials={1} onClose={vi.fn()} onGranted={vi.fn()}
   />);
   await settleTask();
@@ -152,6 +154,7 @@ describe('GrantDialog while a grant is in flight', () => {
           project={{ org: 'org_acme', project: 'prj_payments' }}
           account={ACCOUNT}
           scope={scope}
+          ruleReads={[]}
           machineReveal={false}
           mayGrantReporting
           liveCredentials={1}
