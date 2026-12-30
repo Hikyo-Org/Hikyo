@@ -305,9 +305,8 @@ With another setup, use the file in your own state directory. Then:
   Otherwise use explicit operator recovery.
 - **`write-intent` or any other phase:** leave the file where it is, and start the same new image
   once more. It goes on if the interruption came before or after the database change. If it stops
-  again, for example with `migration failed; service remains stopped` or
-  `maintenance transport requires saved managed configuration`, the database change itself failed,
-  and more restarts do not help. Never start the old image on this database. Follow the next
+  again with `migration failed; service remains stopped`, the database change itself failed, and
+  more restarts do not help. Never start the old image on this database. Follow the next
   section.
 
 ### After a failed database change
