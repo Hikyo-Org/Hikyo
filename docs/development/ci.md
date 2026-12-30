@@ -2158,14 +2158,20 @@ instrumentation from std and Hikyo code (see the cut).
 
 Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
 race invocations all passed (their timings check may be red), named by
-`raceWeightsSource` in the planner (currently `ci-dev-race` run 51864384727 on dev
-d511af99e, whose files main 8d5b6ad46 also holds, applied over merge queue run
-51895207079 of #2173, both 19 shards). The queue run only supplies the two tests that
-#2173 adds and the dev run lacks: targets a later run does not observe keep their
-weights. When main's tests are slower than dev's, dev's run would drop targets that
-stay slow on main, so then apply a main run last. The dev run races every test, SQLite
-ones included, so the weights bound the full race run; the merge queue's shards, which
-skip SQLite-engine tests under race, finish below them.
+`raceWeightsSource` in the planner (currently `ci-dev-race` run 52649622481 on dev
+2fb9ef982, applied over `ci-main` run 52152795974 on main 643b33609, both 19 shards).
+The main run supplies the test that only main still has: targets a later run does not
+observe keep their weights, so a few entries are older than both runs. When main's
+tests are slower than dev's, dev's run would drop targets that stay slow on main, so
+then apply a main run last. This time that breaks the 600-second invocation budget
+below: `internal/store/migrate`, one unsplit package, took 690 seconds in the main run.
+Its 575 seconds in the dev run is a low sample: the four full runs from 2026-12-26 to
+2026-12-29, that main run included, took 671 to 705. Split that package before the next
+regeneration, which will otherwise probably fail the budget test. Applying dev last
+also leaves some targets that took over a second in the main run without a weight,
+because they took at most one second in the dev run. The dev run
+races every test, SQLite ones included; the merge queue's shards, which skip
+SQLite-engine tests under race, finish below these weights.
 Regenerate them with the planner itself, never by hand:
 
 ```sh
@@ -2189,8 +2195,8 @@ untimed package, listing them with the
 regenerate command. It also fails when the stream ends with no package result while
 untimed work was still running, because nothing says how long that ran (#1758). The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 19 shards schedule at most 781 seconds, 1291 seconds with the margin
-below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 758 seconds on main's tree and 768 on dev's,
+1257 and 1272 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no
