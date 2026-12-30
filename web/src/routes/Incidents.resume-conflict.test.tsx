@@ -9,6 +9,11 @@ import { resumeBody, type Incident, type IncidentItem } from '../api/incidents.t
 import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
 import { Incidents } from './Incidents.tsx';
 
+// These pages render without an auth provider: no OIDC session.
+vi.mock('../api/account.ts', async (importActual) => ({
+  ...(await importActual<typeof import('../api/account.ts')>()), useSessionOIDCProvider: () => null,
+}));
+
 const mocks = vi.hoisted(() => ({ parsed: vi.fn() }));
 vi.mock('../api/client.ts', async (importActual) => ({
   ...(await importActual<typeof import('../api/client.ts')>()), parsed: mocks.parsed,

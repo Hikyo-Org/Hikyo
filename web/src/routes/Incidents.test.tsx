@@ -1,8 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Incident } from '../api/incidents.ts';
 import { Counts, scopeLabel } from './Incidents.tsx';
+
+// These pages render without an auth provider: no OIDC session.
+vi.mock('../api/account.ts', async (importActual) => ({
+  ...(await importActual<typeof import('../api/account.ts')>()), useSessionOIDCProvider: () => null,
+}));
 
 describe('scopeLabel', () => {
   it('labels the known scope kinds', () => {
