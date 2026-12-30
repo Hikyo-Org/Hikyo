@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -546,11 +547,17 @@ func personalHolders(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	return key, out, nil
 }
 
+// memberIDForm is the form of a principal id: a prefix newID mints principals
+// with, plus a UUID. A member reference in this form is only ever matched as an
+// id, because a username can have the same form. It is narrower than the API's
+// id grammar, which also fits the `scim_` usernames SCIM provisioning generates.
+var memberIDForm = regexp.MustCompile(`^(usr|prn|mch|devp)_[0-9a-fA-F-]{36}$`)
+
 // DeleteMember removes another person's value and leaves them a notice.
-// member names a username or principal id; a person who holds neither a value
-// nor a notice for this key is answered exactly as a nonexistent one. A
-// person holding only a notice succeeds with nothing to delete: they hold no
-// value, and their notice stays until they dismiss it.
+// member names a username or principal id (see memberIDForm); a person who
+// holds neither a value nor a notice for this key is answered exactly as a
+// nonexistent one. A person holding only a notice succeeds with nothing to
+// delete: they hold no value, and their notice stays until they dismiss it.
 func (s *PersonalValues) DeleteMember(ctx context.Context, actor Actor, scope domain.Scope, keyName, member string) error {
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, err := s.caller(ctx, az, actor)
@@ -565,9 +572,14 @@ func (s *PersonalValues) DeleteMember(ctx context.Context, actor Actor, scope do
 		if err != nil {
 			return err
 		}
+		byID := memberIDForm.MatchString(member)
 		var target *PersonalMember
 		for i := range holders {
-			if member != "" && (holders[i].Username == member || string(holders[i].Principal) == member) {
+			ref := holders[i].Username
+			if byID {
+				ref = string(holders[i].Principal)
+			}
+			if member != "" && ref == member {
 				target = &holders[i]
 				break
 			}
