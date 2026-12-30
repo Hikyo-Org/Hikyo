@@ -233,7 +233,9 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrSuperseded) {
 			return true, w.Store.Fail(ctx, job, 0, w.now(), err)
 		}
-		if errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrConflict) || errors.Is(err, ErrAckForged) || errors.Is(err, ErrOperatorReview) {
+		// A refusal by shape never succeeds on a later try.
+		var input InputError
+		if errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrConflict) || errors.Is(err, ErrAckForged) || errors.Is(err, ErrOperatorReview) || errors.As(err, &input) {
 			return true, w.Store.Fail(ctx, job, 0, w.now(), err)
 		}
 		due := retryDue(w.now(), job.Attempt, w.Jitter, err)

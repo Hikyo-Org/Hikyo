@@ -866,7 +866,12 @@ func (s *Adapters) ApplyTargetMutation(ctx context.Context, actor Actor, scope d
 		return nil, err
 	}
 	var rateCharged bool
-	if !preparedMove {
+	if preparedMove {
+		// Before the move scrubs the old route.
+		if err := s.preflightTargetRouting(ctx, actor, scope, request, nil); err != nil {
+			return nil, err
+		}
+	} else {
 		if keepRemote {
 			return nil, fmt.Errorf("%w: keep_remote applies only to a destination move", domain.ErrInvalid)
 		}
@@ -1003,11 +1008,19 @@ func (s *Adapters) applyTargetUpdate(ctx context.Context, r store.Repos, az *aut
 	return updated.Target, nil
 }
 
+// errDestinationShapeAccepted stops a connection test at its first gate.
+var errDestinationShapeAccepted = errors.New("service: adapter destination shape accepted")
+
+// preflightTargetRouting asks the provider module about a changed destination
+// before the mutation commits. A nil rateCharged is a destination move: only
+// the shape is checked, every module does that before its first gate, and no
+// request is made.
 func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, rateCharged *bool) error {
 	var current store.AdapterTarget
 	var record store.AdapterRecord
 	var ciphertext []byte
 	var sealer *crypto.ProjectSealer
+	move := rateCharged == nil
 	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		// A record left by a discarded attempt would ask for provider work.
 		current, record, ciphertext, sealer = store.AdapterTarget{}, store.AdapterRecord{}, nil, nil
@@ -1019,10 +1032,11 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		if err != nil {
 			return err
 		}
-		if current.Generation != request.ExpectedGeneration {
+		// A replaced pending move carries no generation; its transaction fences it.
+		if !move && current.Generation != request.ExpectedGeneration {
 			return adapter.ErrSuperseded
 		}
-		if current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization) || (current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs)) {
+		if !move && (current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization) || (current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs))) {
 			return nil
 		}
 		record, ciphertext, err = r.Adapters().Configuration(ctx, proof, current.AdapterID)
@@ -1032,8 +1046,10 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		// Recipient verification is provider work even when the later ceremony
 		// refuses the mutation. Charge before any provider request, once across
 		// preflight and the transaction/provider-fence retry loops.
-		if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
-			return err
+		if !move {
+			if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
+				return err
+			}
 		}
 		sealer, err = projectSealer(proof)
 		return err
@@ -1059,6 +1075,19 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 	}
 	defer lease.ReleaseContext(ctx)
 	destination := adapterDestination(request.Target)
+	if move {
+		if destination.Scope == "" {
+			destination.Scope = current.DestinationScope
+		}
+		_, err = lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+			Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)},
+			Gate: func(context.Context) error { return errDestinationShapeAccepted },
+		})
+		if errors.Is(err, errDestinationShapeAccepted) {
+			return nil
+		}
+		return invalidInput(err)
+	}
 	destination.NumericID = current.DestinationID
 	destination.RepositoryID = current.RepositoryID
 	_, err = testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{
@@ -1285,6 +1314,9 @@ func (s *Adapters) ResumeTargetMove(ctx context.Context, actor Actor, scope doma
 	if scope.Project == "" || scope.Env != "" || moveID == "" || request.TargetID == "" || len(request.Target.KeyIDs) == 0 {
 		return store.AdapterMove{}, fmt.Errorf("%w: pending target replacement requires project, move, target, and full keys", domain.ErrInvalid)
 	}
+	if err := s.preflightTargetRouting(ctx, actor, scope, request, nil); err != nil {
+		return store.AdapterMove{}, err
+	}
 	var out store.AdapterMove
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := store.CanonTime(s.now())
@@ -1303,7 +1335,8 @@ func (s *Adapters) ResumeTargetMove(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return err
 		}
-		if err := s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environments), authz.OpAdapterConfigure, now); err != nil {
+		// A moving target is not listed, so name its environment here.
+		if err := s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environments, request.Target.EnvironmentID), authz.OpAdapterConfigure, now); err != nil {
 			return err
 		}
 		current, err := r.Adapters().Target(ctx, proof, request.TargetID)

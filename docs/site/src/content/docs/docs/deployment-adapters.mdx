@@ -205,8 +205,11 @@ The reason of the `400` can quote the region.
 A destination or origin that can never work is refused in the same way, before any
 request: `selected` visibility without repository ids on GitHub, an invalid mount or
 path on Vault, an invalid account id on Cloudflare, or an encrypted-webhook origin
-that the instance administrator did not configure, for example. Creating an adapter
-or adding a target then answers `400` with the reason.
+that the instance administrator did not configure, for example. Creating an adapter,
+adding a target, moving a target or replacing its pending route then answers `400`
+with the reason, before anything is scrubbed. Moving a target therefore needs the
+adapter's stored credential. A pending route that an earlier release accepted stops
+at activation in `attention_required`; replace it or cancel the move.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,

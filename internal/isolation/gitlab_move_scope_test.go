@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	storetx "github.com/Hikyo-Org/hikyo/internal/store/tx"
+	"github.com/Hikyo-Org/hikyo/internal/testutil/sealfixture"
 )
 
 func TestGitLabPendingReservationUsesExactDestinationScope(t *testing.T) {
@@ -126,6 +127,23 @@ func seedGitLabMoves(t *testing.T, db *store.DB, secondScope string) {
 	execRealAdoption(t, db, `INSERT INTO adapter_targets(id,org_id,project_id,environment_id,adapter_id,destination_kind,destination_owner,destination_name,destination_id,name_prefix,generation,state,sync_status,created_at,destination_scope) VALUES ('tgt_gitlab_b','org_gitlab','prj_gitlab','env_gitlab_second','adp_gitlab','repository','team','api-b',43,'P_',1,'active','never','2026-08-17T00:00:00Z',$1)`, secondScope)
 	execRealAdoption(t, db, `INSERT INTO adapter_target_keys(org_id,project_id,environment_id,target_id,adapter_id,key_id) VALUES ('org_gitlab','prj_gitlab','env_gitlab_second','tgt_gitlab_b','adp_gitlab','key_gitlab_move')`)
 }
+
+// gitLabMoveService is a service with a readable stored credential, which the
+// destination shape check of a move needs.
+func gitLabMoveService(t *testing.T, db *store.DB) *service.Adapters {
+	t.Helper()
+	keyring := probeKeyring(t, db)
+	sealer, err := keyring.ForProject(t.Context(), "org_gitlab", "prj_gitlab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	execRealAdoption(t, db, `UPDATE adapters SET credential_ciphertext=$1 WHERE id='adp_gitlab'`,
+		sealfixture.Field(t, sealer, adapter.CredentialAAD("org_gitlab", "prj_gitlab", "adp_gitlab"), []byte("glpat-fixture")))
+	return &service.Adapters{DB: db, Keyring: keyring, ModuleFactory: func(adapter.Provider, adapter.Config, string) (*adapter.ModuleLease, error) {
+		return adapter.NewModuleLease(shapeModule{}, func() {})
+	}}
+}
+
 func gitLabMoveWrite(t *testing.T, db *store.DB, fn func(context.Context, store.Repos, authz.Proof) error) error {
 	t.Helper()
 	return storetx.Write(t.Context(), db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -222,7 +240,7 @@ func TestGitLabTargetMovesScopeClaimsAndResume(t *testing.T) {
 		}
 		gitLabAttention(t, db, "arm_a")
 		replace := func(scope string) error {
-			m, err := (&service.Adapters{DB: db}).ResumeTargetMove(t.Context(), service.LocalPrincipal("usr_gitlab"), domain.Scope{Org: "org_gitlab", Project: "prj_gitlab"}, "arm_a", service.UpdateAdapterTargetRequest{
+			m, err := gitLabMoveService(t, db).ResumeTargetMove(t.Context(), service.LocalPrincipal("usr_gitlab"), domain.Scope{Org: "org_gitlab", Project: "prj_gitlab"}, "arm_a", service.UpdateAdapterTargetRequest{
 				TargetID: "tgt_gitlab_a", Target: service.AdapterTargetInput{EnvironmentID: "env_gitlab_e2e", DestinationKind: "repository", DestinationOwner: "team", DestinationName: "retry-api", DestinationScope: scope, NamePrefix: "P_", VariableProtected: true, KeyIDs: []string{"key_gitlab_move"}},
 			})
 			if err == nil {
@@ -320,7 +338,7 @@ func TestGitLabMovesRejectFlagChangesAndPreservePendingState(t *testing.T) {
 			assertPending()
 		}
 		disabled := false
-		svc := &service.Adapters{DB: db}
+		svc := gitLabMoveService(t, db)
 		req := service.UpdateAdapterTargetRequest{TargetID: target.ID, Target: service.AdapterTargetInput{EnvironmentID: target.EnvironmentID, DestinationKind: target.DestinationKind, DestinationOwner: target.DestinationOwner, DestinationName: "retry-api", DestinationScope: "production", NamePrefix: "P_", KeyIDs: target.KeyIDs}, Flags: &service.AdapterTargetFlagPatch{VariableProtected: &disabled}}
 		scope := domain.Scope{Org: "org_gitlab", Project: "prj_gitlab"}
 		if _, err := svc.ResumeTargetMove(t.Context(), service.LocalPrincipal("usr_gitlab"), scope, "arm_flags", req); !errors.Is(err, domain.ErrInvalid) {
