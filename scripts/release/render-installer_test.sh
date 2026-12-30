@@ -197,7 +197,13 @@ run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixtu
 [ -e "$fixture_dir/synced" ]
 [ "$("$install_dir/hikyo")" = fixture-hikyo ] || { printf 'installed executable is not the archive payload\n' >&2; exit 1; }
 [ "$(wc -l <"$fixture_dir/curl-args")" -gt 0 ]
-awk '!/--max-filesize [0-9]+/ || !/--max-time [0-9]+/ || !/--connect-timeout [0-9]+/ || !/--proto-redir =https/ {bad=1; print}
+for line in 'downloading the release trust documents' 'downloading the release verifier' \
+	'downloading the release manifest' "downloading artifact 1 of 1: $archive" \
+	'verifying the release and its 1 artifacts' 'unpacking and installing the verified executable'; do
+	grep -F "hikyo install: $line" "$fixture_dir/install-error" >/dev/null \
+		|| { printf 'installer fixture failed: missing progress line: %s\n' "$line" >&2; exit 1; }
+done
+awk '!/--globoff / || !/--max-filesize [0-9]+/ || !/--max-time [0-9]+/ || !/--connect-timeout [0-9]+/ || !/--proto-redir =https/ {bad=1; print}
 	END {exit bad}' "$fixture_dir/curl-args" \
 	|| { printf 'installer fixture failed: unbounded curl invocation above\n' >&2; exit 1; }
 awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 && $3 == dir "/hikyo" {found=1}
@@ -205,6 +211,28 @@ awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 
 	|| { printf 'installer fixture failed: executable was not published by rename\n' >&2; exit 1; }
 [ "$(ls -A "$install_dir")" = hikyo ] || { printf 'staged file left behind after install\n' >&2; exit 1; }
 printf 'installer fixture: downloads bounded; executable published by rename\n'
+
+# Our progress lines must not stop the install when the stderr pipe breaks.
+# The verifier is a stub here: real cosign also writes to stderr and dies if
+# that pipe breaks.
+rm -rf "$install_dir"
+{ env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" 2>&1 >&3 | head -n 1 >/dev/null; } 3>/dev/null || :
+[ -x "$install_dir/hikyo" ] \
+	|| { printf 'installer fixture failed: broken stderr stopped the install\n' >&2; exit 1; }
+# Compat stops when its warning cannot be written, rather than install without
+# saying what it trusted. A read-only stderr fails the write in every shell,
+# where a closed one differs between them.
+rm -rf "$install_dir"
+if env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" >/dev/null 2<"$fixture_dir/root.json" || [ -e "$install_dir/hikyo" ]; then
+	printf 'installer fixture failed: installed without the compat warning\n' >&2; exit 1
+fi
+mkdir -p "$install_dir"
 
 # Archive refusal must preserve an existing executable and never publish a stage.
 cp "$fixture_dir/$archive" "$fixture_dir/valid.tar.gz"
@@ -306,6 +334,19 @@ for inventory in \
 done
 printf 'installer fixture: publish failures leave no staged file; oversized and duplicate inventories refused\n'
 
+# A file name from unverified metadata never writes control bytes to the
+# terminal, neither in a progress line nor in a refusal.
+for name in '"evil\u001b[2J\u009bx"' '"evil\u001b[2J/x"'; do
+	jq -nc "{artifacts: [{name: $name, kind: \"sbom\", sha256: \"0\"}]}" >"$fixture_dir/release-manifest.json"
+	if run_installer; then
+		printf 'installer fixture failed: hostile artifact name installed\n' >&2; exit 1
+	fi
+	grep -F 'evil2J' "$fixture_dir/install-error" >/dev/null
+	[ "$(LC_ALL=C tr -d '\012\040-\176' <"$fixture_dir/install-error" | wc -c)" -eq 0 ] \
+		|| { printf 'installer fixture failed: control bytes reached the terminal\n' >&2; exit 1; }
+done
+printf 'installer fixture: progress lines on stderr, free of control bytes\n'
+
 # Strict release trust (DEC-14): only an operator-supplied manifest digest
 # installs, and it never moves the remembered release sequence backwards.
 # Assignments before an earlier function call persist in POSIX sh.
@@ -331,6 +372,14 @@ grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-er
 [ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
 exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+# Strict trust prints no warning, so an unwritable stderr meets only progress lines.
+rm -rf "$install_dir"
+env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" >/dev/null 2<"$fixture_dir/root.json" || :
+[ -x "$install_dir/hikyo" ] \
+	|| { printf 'installer fixture failed: unwritable stderr stopped the install\n' >&2; exit 1; }
 case "$(ls -l "$fixture_dir/state/hikyo/release-trust-installed.lock")" in
 	-rw-------*) ;;
 	*) printf 'installer fixture failed: the install lock is not private\n' >&2; exit 1 ;;

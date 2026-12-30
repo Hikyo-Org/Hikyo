@@ -262,6 +262,66 @@ minute. CI jobs sharing one egress address share that allowance; see
 [Rate limits](/docs/cli-reference/#rate-limits) for how to spread calls and
 reuse one export per job.
 
+## GitHub Actions example
+
+This job signs in by federation, so the repository stores no Hikyo credential.
+First register the GitHub issuer and create the
+[binding](#oidc-federation) for one service account, then grant that account
+read access to the environment. If the environment holds any secret, also grant
+`reveal`, with the
+[machine-reveal opt-in](#secret-delivery-the-machine-reveal-opt-in), or run
+`hikyo run --config-only`: `run` refuses a delivery it cannot complete.
+
+On a machine that already trusts the instance, print its trust bundle with
+`hikyo context export-trust <name> | jq -c .` and save the one line as the
+repository secret `HIKYO_TRUST_BUNDLE`. Set the variables `HIKYO_AUDIENCE` (the binding's
+audience), `HIKYO_INSTANCE_URL` (the bundle's `origin`), `HIKYO_ORG`,
+`HIKYO_PROJECT` and `HIKYO_ENV` (identifiers).
+
+```yaml
+name: deploy
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for its identity token
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<pinned-sha>
+      # Install a released hikyo CLI here; see the installation guide.
+      - name: Run the deployment with its configuration
+        env:
+          BUNDLE: ${{ secrets.HIKYO_TRUST_BUNDLE }}
+          AUDIENCE: ${{ vars.HIKYO_AUDIENCE }}
+          HIKYO_INSTANCE: ${{ vars.HIKYO_INSTANCE_URL }}
+          HIKYO_ORG: ${{ vars.HIKYO_ORG }}
+          HIKYO_PROJECT: ${{ vars.HIKYO_PROJECT }}
+          HIKYO_ENV: ${{ vars.HIKYO_ENV }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BUNDLE" > "$RUNNER_TEMP/hikyo-trust.json"
+          export HIKYO_TRUST_BUNDLE="$RUNNER_TEMP/hikyo-trust.json"
+          HIKYO_TOKEN="$(curl --fail --silent --show-error --get \
+            --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$AUDIENCE" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)"
+          echo "::add-mask::$HIKYO_TOKEN"
+          export HIKYO_TOKEN
+          # The deployment gets the values, not the job's right to request tokens.
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          hikyo run -- ./deploy.sh
+```
+
+The binding's `job_workflow_ref` must name this workflow file and ref, and its
+`event_name` and `ref_protected` pins must match the trigger. `./deploy.sh`
+receives the values as environment variables; do not print them. For a
+self-hosted runner that keeps its state between jobs, delete the old trust entry
+when the server's identity changes.
+
 ## Keep production secrets out of CI
 
 Federation narrows which runs receive a credential, but a compromised job can
@@ -285,6 +345,11 @@ See [Deployment adapters](/docs/deployment-adapters/).
 hikyo sa credential revoke --sa <service-account-id> --id <credential-id>
 hikyo sa delete --id <service-account-id>
 ```
+
+Both commands confirm on stderr. Revoking the same credential again says
+`already revoked`, with the time, if you can list that account's credentials and
+the list shows it revoked. Every other refusal stays `not found`, and the exit
+code of a repeat is `5` either way.
 
 Deletion is not a substitute for incident rotation. Revoke exposed credentials
 immediately, then investigate their audit history.

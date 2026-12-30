@@ -77,8 +77,7 @@ DELETE FROM projects WHERE org_id = sqlc.arg(chain_org_id) AND id = sqlc.arg(cha
 -- without a project lock keep the server's setting: some scan large tables, and
 -- through a poor index that takes many times longer. The exception is
 -- PostgresTransaction.PreferIndexes, for the few reads of drafts, values and
--- approvals that authorization makes before the lock, or without one for a vote
--- that an access rule allows.
+-- approvals that a write makes before the lock, or without one.
 -- name: LockProject :one
 SELECT id, set_config('enable_seqscan', 'off', true)::text AS enable_seqscan FROM projects WHERE org_id = sqlc.arg(chain_org_id) AND id = sqlc.arg(chain_project_id) FOR NO KEY UPDATE;
 

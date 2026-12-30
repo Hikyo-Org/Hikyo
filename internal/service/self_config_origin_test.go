@@ -22,6 +22,7 @@ func TestSelfConfigOriginRecovery(t *testing.T) {
 				name, factor, target                               string
 				password, totp, unconfirmed, removed, wrongAccount bool
 				passwordStale, totpStale, staleReview, unknownOld  bool
+				unreadableOld                                      bool
 				age                                                time.Duration
 				want                                               error
 			}{
@@ -37,7 +38,14 @@ func TestSelfConfigOriginRecovery(t *testing.T) {
 				{name: "password_stale_epoch", factor: "totp", password: true, totp: true, passwordStale: true, want: domain.ErrInvalid},
 				{name: "totp_stale_epoch", factor: "totp", password: true, totp: true, totpStale: true, want: domain.ErrInvalid},
 				{name: "stale_exact_proof", factor: "totp", password: true, totp: true, age: 5 * time.Minute, want: ErrReauthWindowExpired},
-				{name: "unknown_old_origin", factor: "totp", password: true, totp: true, unknownOld: true, want: domain.ErrInvalid},
+				// An instance that booted without a managed origin can be given
+				// one, under the proof a hostname change needs (#1786).
+				{name: "unset_old_origin", factor: "totp", password: true, totp: true, unknownOld: true},
+				{name: "unset_old_origin_passkey", factor: "webauthn", password: true, totp: true, unknownOld: true, want: domain.ErrInvalid},
+				{name: "unset_old_origin_password_missing", factor: "totp", totp: true, unknownOld: true, want: domain.ErrInvalid},
+				{name: "unset_old_origin_totp_missing", factor: "totp", password: true, unknownOld: true, want: domain.ErrInvalid},
+				{name: "origin_removed", factor: "totp", password: true, totp: true, target: "unset", want: domain.ErrInvalid},
+				{name: "unreadable_old_origin", factor: "totp", password: true, totp: true, unreadableOld: true, want: domain.ErrInvalid},
 				{name: "stale_worker_review", factor: "totp", password: true, totp: true, staleReview: true, want: domain.ErrConflict},
 			} {
 				t.Run(test.name, func(t *testing.T) {
@@ -59,6 +67,12 @@ func TestSelfConfigOriginRecovery(t *testing.T) {
 					}
 					if test.unknownOld {
 						review.oldOrigin = ""
+					}
+					if test.unreadableOld {
+						review.oldOrigin = "old.example"
+					}
+					if test.target == "unset" {
+						review.candidateOrigin = ""
 					}
 					if test.staleReview {
 						review.generation++
@@ -209,6 +223,31 @@ func TestSelfConfigOriginReviewUsesStillActiveRPAfterInstallationFailure(t *test
 	review := s.originReview.Load()
 	if review == nil || review.oldOrigin != "https://old.example" || review.candidateOrigin != "https://new.example" || review.generation != 2 {
 		t.Fatal("retry forgot the RP hostname still serving the applying administrator")
+	}
+}
+
+// A replica that never installed the committed first origin must not let a
+// repair drop it (#1786).
+func TestSelfConfigOriginReviewRefusesRemovalFromALaggingReplica(t *testing.T) {
+	t.Parallel()
+	s, local := selfConfigFixtureConfig(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "lagging.db")}, map[string]string{"HIKYO_EXTERNAL_ORIGIN": "https://committed.example"})
+	actor, _ := selfConfigSession(t, s, local)
+	binding, err := s.bindingForActor(t.Context(), actor, authz.OpSelfConfigApply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := runtimeconfig.Prepare(map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.installed.Store(&selfConfigActive{owner: binding.OwnerInstanceID, incarnation: binding.Incarnation, generation: binding.Generation - 1, snapshotID: "behind", bundle: without})
+	job := store.SelfConfigJob{SnapshotID: binding.DesiredSnapshotID, Revision: binding.DesiredRevision}
+	if err := s.prepareOriginReview(t.Context(), binding, job, without); err != nil {
+		t.Fatal(err)
+	}
+	intent := ReauthIntent{}
+	if _, err := s.requireOriginRecovery(t.Context(), nil, authz.Identity{}, binding, job, intent, time.Now()); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("lagging replica dropped the committed origin: %v", err)
 	}
 }
 

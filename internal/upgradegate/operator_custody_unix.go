@@ -52,14 +52,19 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		lockFlags |= unix.O_CREAT
 	}
 	lockfd, err := unix.Openat(fd, ".operator-custody.lock", lockFlags, 0600)
-	if err != nil {
+	// A missing lock has no holder, and custody is replaced by rename, so another
+	// owner's copy that was put back without it is still safe to read.
+	unlocked := errors.Is(err, os.ErrNotExist) && owner != os.Geteuid()
+	if err != nil && !unlocked {
 		return fail(err)
 	}
-	f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")
-	if err := operatorSecureOwnedBy(f.lock, false, owner); err != nil {
-		return fail(err)
+	if !unlocked {
+		f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")
+		if err := operatorSecureOwnedBy(f.lock, false, owner); err != nil {
+			return fail(err)
+		}
 	}
-	for {
+	for !unlocked {
 		err = unix.Flock(lockfd, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
 			break
@@ -113,7 +118,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		}
 		installed, _ := backupreceipt.PinOperator("ins_00000000000000000000000000000000", f.value.PublicKey)
 		if configured.KeyID() != installed.KeyID() {
-			return fail(errors.New("configured operator public key differs from durable installation pin; use explicit rotation"))
+			return fail(ErrOperatorKeyDiffers)
 		}
 	}
 	return f, nil

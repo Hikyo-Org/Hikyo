@@ -211,6 +211,9 @@ export function useRestoreRevision(env: EnvRef) {
   const queries = useQueryClient();
   const transport = useTransport();
   return useMutation({
+    // Never paused while offline: a paused write would run with whatever
+    // environment is showing when the network returns.
+    networkMode: 'always',
     mutationFn: async (input: { readonly revision: bigint; readonly key?: string }) =>
       zHistoryRollbackResult.parse(
         await parsed(rollbackRevisionOp, {
@@ -234,6 +237,9 @@ export function useSetRevisionPin(env: EnvRef) {
   const queries = useQueryClient();
   const transport = useTransport();
   return useMutation({
+    // Never paused while offline: a paused write would run with whatever
+    // environment is showing when the network returns.
+    networkMode: 'always',
     mutationFn: (input: {
       readonly workloadPrincipalID: string;
       readonly revision: bigint;
@@ -258,6 +264,9 @@ export function useReleaseRevisionPin(env: EnvRef) {
   const queries = useQueryClient();
   const transport = useTransport();
   return useMutation({
+    // Never paused while offline: a paused write would run with whatever
+    // environment is showing when the network returns.
+    networkMode: 'always',
     mutationFn: (workloadPrincipalID: string) =>
       parsed(releaseRevisionPinOp, { path: { ...env, workloadPrincipal: workloadPrincipalID }, ...transport }),
     onSuccess: () =>

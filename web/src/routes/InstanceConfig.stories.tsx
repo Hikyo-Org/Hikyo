@@ -79,6 +79,7 @@ const remotes: RemoteList = {
       spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       created_at: '2026-08-01T00:00:00Z',
       created_by: 'prn_123e4567-e89b-12d3-a456-426614174010',
+      connection_kind: 'static',
       state: 'ok',
       last_attempt_at: '2026-09-22T09:00:00Z',
       observed_at: '2026-09-22T09:00:00Z',
@@ -203,5 +204,27 @@ export const TestMailCeremony: Story = {
     await expect(dialog).toHaveTextContent(/test email with revision r3/i);
     await expect(dialog).toHaveTextContent(/send one message to ops@acme\.example/i);
     await expect(canvas.getByRole('button', { name: 'Authorize with code' })).toBeDisabled();
+  },
+};
+
+// A refused apply shows the owner's own reason.
+export const RefusedApply: Story = {
+  parameters: {
+    app: {
+      ...app({ body: active }),
+      responses: [
+        {
+          url: `${CONFIG_URL}/apply`,
+          method: 'POST',
+          status: 409,
+          body: { error: { code: 'conflict', message: 'the current state of this resource refuses the request', detail: 'an apply is being prepared (started 2026-09-06T12:30:00Z, expires 2026-09-06T12:35:00Z); retry after it expires' } },
+        },
+        ...app({ body: active }).responses,
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Apply selected revision' }));
+    await expect(await canvas.findByText(/an apply is being prepared/i)).toBeVisible();
   },
 };

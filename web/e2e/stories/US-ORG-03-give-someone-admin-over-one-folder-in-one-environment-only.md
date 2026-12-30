@@ -9,8 +9,7 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "The lead can edit and publish in scope and sees no edit actions outside it."
-    mode: known-gap
-    issue: 1803
+    mode: todo
   - id: AC2
     text: "Who-can answers in the UI and the CLI."
     mode: known-gap
@@ -41,7 +40,7 @@ As an org admin, I want to give a team lead edit and publish rights on one folde
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN (UI) (gap: #1803)
+- AC1: BROKEN (UI). Fixed by #1803: the matrix editor offers edit, clear and declaration actions only where the server says the caller holds them.
 - AC2: BROKEN (UI incomplete) / MISSING (CLI, #1474)
 - AC3: NOT-TESTED (no protected env set up; #1541 for machines)
 - AC4: WORKS (404)

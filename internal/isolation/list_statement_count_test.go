@@ -369,8 +369,8 @@ func TestBatchedListReadsMatchTheirPerRowReads(t *testing.T) {
 		}
 		if paged := pageAllString(t, 5, func(after string, limit int) ([]service.ValueCell, error) {
 			return values.ListPage(t.Context(), actor, env, after, limit)
-		}, func(c service.ValueCell) string { return c.Name }); !reflectx.Equal(paged, cells) {
-			t.Errorf("values: paged %+v, unpaged %+v", paged, cells)
+		}, func(c service.ValueCell) string { return c.Name }); !reflectx.Equal(paged, withoutAffordances(cells)) {
+			t.Errorf("values: paged %+v, unpaged %+v", paged, withoutAffordances(cells))
 		}
 
 		keys := keySvc(t, db)

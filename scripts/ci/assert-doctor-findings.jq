@@ -4,6 +4,7 @@
 def expected_codes:
   ["adapter-targets", "admin-channel", "argon2-floor", "backup-retention", "backup-rpo", "data-volume",
    "database-durability", "instance-step-up", "pairing-protocol", "pin-expiry", "pki", "project-storage", "reencrypt",
+   "remote-pairing-protocol",
    "restore-drill", "retention-prune", "root-escrow", "root-rotation", "rotation"] | sort;
 
 (.status == (if $volume_severity == "error" then "error" else "warning" end)) and

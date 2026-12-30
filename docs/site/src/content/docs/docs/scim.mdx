@@ -72,6 +72,47 @@ that widest scope. `--org-scope` and project or environment flags conflict.
 Adding or updating a mapping applies its grants and reports affected members.
 Removing a row releases grants created from that mapping in the same transaction.
 
+## Identity providers without hybrid TLS
+
+A native TLS listener on the `strict` [profile](/docs/configuration/#tls-profile)
+refuses a client that cannot negotiate `X25519MLKEM768`. If your identity
+provider cannot, its provisioning requests fail in the TLS handshake and never
+reach Hikyo.
+
+The profile applies to the whole listener; there is no per-route setting. Put a
+TLS-terminating reverse proxy in front of Hikyo that accepts the provider's
+classical handshake and re-encrypts to Hikyo's listener. Hikyo stays `strict`,
+and the proxy must offer `X25519MLKEM768` on that leg, which needs OpenSSL 3.5
+or later.
+
+The proxy must also verify Hikyo's certificate and name on that leg, or an
+impostor can collect the SCIM credential. nginx does not do this by default:
+set `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`
+and `proxy_ssl_server_name on`, as in the
+[MCP proxy example](https://github.com/Hikyo-Org/Hikyo/blob/main/deploy/mcp/nginx.conf).
+
+A terminating proxy changes things for every client that connects through it:
+
+- The classical key exchange is open to all of them, not only to the provider.
+- CLI entries with `spki` or `pq-ca` trust meet the proxy's certificate instead
+  of Hikyo's.
+- [Remote pairing](/docs/self-hosting/#remote-pairing-behind-a-proxy) protocol v2
+  stops working.
+
+Before you trust the proxy, make it replace any `X-Forwarded-For` the client
+sent with the address it saw, or append that address (nginx:
+`$proxy_add_x_forwarded_for`). A proxy
+that passes the header through lets clients forge the audited source address and
+satisfy allowed networks. The
+[ingress chain checks](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/public-deployment-acceptance.md)
+show how to confirm it. Then add the proxy's address to
+`HIKYO_TRUSTED_PROXY_CIDRS`. After the instance has
+adopted its configuration, which a new instance does when its first
+administrator is created, change this and `HIKYO_TLS_PROFILE` through
+[managed configuration](/docs/managed-configuration/); editing the environment
+no longer has an effect. Setting the profile to `compat` there also works and
+lowers the key exchange on Hikyo's own listener.
+
 ## Rotate a credential
 
 Mint another credential for the binding. Existing authority stays live, so this

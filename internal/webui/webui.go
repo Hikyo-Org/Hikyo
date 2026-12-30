@@ -9,7 +9,8 @@
 // a stale one ships silently.
 //
 // So: default builds get an empty asset tree and serve the API alone (the
-// serving rules answer 404 for the document, loudly). `go build -tags ui`
+// serving rules answer a browser at `/` with a page that says so, and 404
+// everything else). `go build -tags ui`
 // embeds the real `dist`, which CI produces with `pnpm --dir web build`
 // before it builds the binary.
 package webui

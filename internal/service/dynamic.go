@@ -320,7 +320,10 @@ func (s *Dynamic) ReplaceCredential(ctx context.Context, actor Actor, scope doma
 	})
 }
 
-func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, providerID string) error {
+// RevokeCredential clears the provider's admin credential. It refuses while a
+// lease or a rotation run still needs that credential to drop its role, unless
+// abandonCleanup accepts that Hikyo can then no longer do so (ADR O6).
+func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, providerID string, abandonCleanup bool) error {
 	if err := requireProjectScope(scope, "credential revocation requires project scope and provider id", providerID); err != nil {
 		return err
 	}
@@ -330,8 +333,32 @@ func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domai
 		if err != nil {
 			return err
 		}
+		provider, err := r.Dynamic().GetProvider(ctx, proof, providerID)
+		if err != nil {
+			return err
+		}
 		if err := r.Dynamic().RevokeProviderCredential(ctx, proof, providerID, now); err != nil {
 			return err
+		}
+		// Checked after the revoke so an unknown provider stays not found; a
+		// refusal rolls the revoke back.
+		leases, err := r.Dynamic().ActiveLeaseIDsForProvider(ctx, proof, providerID)
+		if err != nil {
+			return err
+		}
+		runs, err := r.Rotations().ProviderLiveRuns(ctx, proof, providerID)
+		if err != nil {
+			return err
+		}
+		payload := audit.Payload{"credential_present": false}
+		if provider.CredentialPresent && (len(leases) > 0 || runs > 0) {
+			if !abandonCleanup {
+				return cleanupPending{fmt.Sprintf("%d lease(s) and %d rotation run(s) still need this credential to drop their database roles; to replace the credential set the new one over it, otherwise revoke the leases and let them finish, or abandon cleanup (abandon_cleanup)", len(leases), runs)}
+			}
+			payload["abandoned_lease_count"], payload["abandoned_rotation_run_count"] = int64(len(leases)), int64(runs)
+			if err := recordCleanupAbandoned(ctx, az, caller.Principal, domain.ObjectKindDynamicProvider, providerID, scope, now); err != nil {
+				return err
+			}
 		}
 		// A rotation that mints from this provider can no longer mint: pause it
 		// in the same transaction rather than let it fail every cycle (#148).
@@ -339,7 +366,7 @@ func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domai
 			return err
 		}
 		ev, err := domainEvent(ctx, audit.EventDynamicProviderCredentialRevoke, caller.Principal,
-			audit.Object{Type: "dynamic-provider", ID: providerID}, audit.Payload{"credential_present": false})
+			audit.Object{Type: "dynamic-provider", ID: providerID}, payload)
 		if err != nil {
 			return err
 		}

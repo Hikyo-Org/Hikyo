@@ -475,7 +475,7 @@ test.describe('revision history', () => {
 
       // Restore reads a superseded secret, so it takes a purpose-bound
       // ceremony over exactly that key before anything is staged.
-      await expect(page.getByRole('heading', { name: /restore an earlier revision of/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: new RegExp(`restore an earlier revision of .+ · r${String(facts.secretEdit)}$`) })).toBeVisible();
       // The ceremony modal enumerates KEYS, never values: assert it on the
       // ceremony state too, or a secret leaking only there would go unnoticed.
       await expectNoFixtureSecret(page.getByRole('dialog', { name: /restore an earlier revision of|pin a historical revision of/ }));
@@ -645,7 +645,7 @@ test.describe('revision history', () => {
           response.ok(),
       );
       await sheet.getByRole('button', { name: /^Stage the restore from r/ }).click();
-      await expect(page.getByRole('heading', { name: /restore an earlier revision of/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: new RegExp(`restore an earlier revision of .+ · r${String(facts.tightened)}$`) })).toBeVisible();
       // The ceremony modal enumerates KEYS, never values: assert it on the
       // ceremony state too, or a secret leaking only there would go unnoticed.
       await expectNoFixtureSecret(page.getByRole('dialog', { name: /restore an earlier revision of|pin a historical revision of/ }));
@@ -686,7 +686,7 @@ test.describe('revision history', () => {
     await expectNoFixtureSecret(drawer);
     await openRevision(page, facts.tightened);
 
-    // Only WORKERS is staged, so the failed publish leaves exactly the invalid
+    // Only WORKERS is staged, so the blocked publish leaves exactly the invalid
     // draft the next viewport's drift repair is specified to supersede.
     await drawer.getByRole('button', { name: new RegExp(`^Restore ${seed.history.tightenedKey} to r\\d+$`) }).click();
     const sheet = page.getByRole('dialog');
@@ -727,18 +727,25 @@ test.describe('revision history', () => {
     await page.getByRole('button', { name: /unpublished edit/ }).click();
     const publishSheet = page.getByRole('region', { name: 'Publish drafts' });
     await expectNoFixtureSecret(publishSheet);
-    await publishSheet.getByRole('button', { name: /Publish selected/ }).click();
-    const refusal = publishSheet.getByRole('alert');
-    await expect(refusal).toHaveAttribute('role', 'alert');
-    await expect(refusal).toContainText(`value for "${seed.history.tightenedKey}" is invalid (`);
-    await expect(page.getByText(/Published atomically/)).toHaveCount(0);
+    // The sheet judges the draft before a publish is sent and names the key.
+    await expect(publishSheet.getByRole('alert')).toContainText(
+      `Publish blocked: ${seed.history.tightenedKey} in development`,
+    );
+    await expect(publishSheet.getByRole('button', { name: /Publish selected/ })).toBeDisabled();
     await expectNoFixtureSecret(publishSheet);
+    // The server refuses the same draft when a client publishes it anyway.
+    await expect(
+      api(page, 'POST', `${DEV}/publish`, zPublishResult, {
+        version_ids: [restoredDraft?.version_id],
+        preview_token: rollback.preview.token,
+      }),
+    ).rejects.toThrow(new RegExp(`value for \\\\"${seed.history.tightenedKey}\\\\" is invalid \\(`));
 
     const pending = await api(page, 'GET', `${DEV}/pending`, zPendingDraftList);
     const pendingRestoredDraft = pending.items.find(
       (draft) => draft.version_id === restoredDraft?.version_id,
     );
-    expect(pendingRestoredDraft, 'the refused draft must be the one returned by restore').toMatchObject({
+    expect(pendingRestoredDraft, 'the blocked draft must be the one returned by restore').toMatchObject({
       key_id: seed.history.tightenedKeyId,
       name: seed.history.tightenedKey,
       classification: 'config',
