@@ -420,3 +420,32 @@ changes.
   every test package in every context. Vet needs 161 of the module's 517 package
   variants compiled. The test variants among those, and the roughly 200
   third-party packages only tests import, now compile inside the lint test.
+
+### Results shared between checkouts (proposed, 2026-12-30)
+
+- **Problem.** The vet cache key held the checkout's directory: in the compile
+  action of every package, in the vet tool's own build and in the literal
+  `-root` flags. Every new worktree therefore vetted the whole module cold.
+- **Decision.** Outside GitHub Actions the contexts build with `-trimpath`, and
+  the driver passes the repository's own root as `-<analyzer>.root=env` with the
+  path in `LINTVET_ROOT`, which vet does not key on. GitHub Actions checks out at
+  one path and shares its seeds with plain builds, so it keeps its flags.
+- **Why a shared result is still valid.** What the analyzers read under the root
+  stays in the key: Go files through the package, declared inputs through the
+  `-inputs` digest. An unset `LINTVET_ROOT` is a missing root, which every
+  analyzer refuses. Fixture runs keep literal roots, so the foreign-root refusal
+  is tested as before.
+- **Accepted limit.** Go hashes a source file before the vet tool reads it, so
+  a file edited during a run can store its result under the earlier content's
+  key. That was already so within one checkout; now other local checkouts with
+  the earlier content would replay it too. GitHub Actions never shares a cache
+  with a developer machine, so the required checks are not affected.
+- **Reported paths.** `gofile` summaries are relative to the root. A finding
+  replayed from another checkout is reported at this checkout's path, in its
+  position and in its message.
+- **Same findings.** The previous driver and this one reported the same 15,385
+  findings and summaries over the four contexts, byte for byte, and so did a
+  second worktree that replayed the first one's results. A planted `encoding/json`
+  import was reported in both, each at its own path.
+- **Measured time.** On a loaded 12-core laptop, the four contexts took 1,596 s
+  (1,736 s of CPU) in the first worktree and 64 s (35 s of CPU) in the second.

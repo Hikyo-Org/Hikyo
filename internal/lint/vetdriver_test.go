@@ -99,8 +99,9 @@ type vetOutcome struct {
 // decodeVetOutput parses vet's concatenated JSON trees. go prefixes a package's
 // output with a "# pkg" header line, and warns "ignoring symlink" for each
 // symlinked directory under the pattern (such as pnpm's node_modules); anything
-// else that is not JSON is a tool failure and fails the decode.
-func decodeVetOutput(raw []byte) (*vetOutcome, error) {
+// else that is not JSON is a tool failure and fails the decode. root is the
+// run's -jsonv1.root: a result replayed from another checkout is reported there.
+func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 	var kept []byte
 	for line := range bytes.Lines(raw) {
 		// `go: downloading` is the go command's progress on a cold module cache, not vet JSON (#1870).
@@ -120,6 +121,7 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 			return nil, fmt.Errorf("decode vet output: %w\nnear offset %d:\n%s", err, off, kept[max(0, off-1500):min(len(kept), off+500)])
 		}
 		for pkg, analyzers := range tree {
+			checkout := checkoutRoot(analyzers[JSONv1.Name].Diagnostics)
 			for analyzer, result := range analyzers {
 				if result.Err != "" {
 					return nil, fmt.Errorf("analyzer %s failed on %s: %s", analyzer, pkg, result.Err)
@@ -127,6 +129,9 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 				for _, d := range result.Diagnostics {
 					if d.Category != SummaryCategory {
 						finding := formatFinding(d.Posn, analyzer, d.Message)
+						if checkout != "" && root != "" { // messages can hold paths too
+							finding = strings.ReplaceAll(finding, checkout+"/", root+"/")
+						}
 						out.Findings = append(out.Findings, finding)
 						continue
 					}
@@ -150,6 +155,24 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 	}
 	slices.Sort(out.Findings)
 	return out, nil
+}
+
+// checkoutRoot is the root of the checkout that produced a package's results,
+// which vet may replay from another one: every gofile summary is positioned at
+// the package's first file and one of them names that file relative to the root.
+// It is "" when jsonv1 did not run.
+func checkoutRoot(diagnostics []vetDiagnostic) string {
+	for _, d := range diagnostics {
+		summary, err := parseSummary(d.Message)
+		if err != nil || d.Category != SummaryCategory || summary.Kind != summaryGoFile {
+			continue
+		}
+		file, _, _ := strings.Cut(filepath.ToSlash(d.Posn), ".go:")
+		if root, ok := strings.CutSuffix(file+".go", "/"+summary.Subject); ok {
+			return root
+		}
+	}
+	return ""
 }
 
 // feedbackGcflags is the feedback lanes' compiler flag. On the command line it
@@ -226,16 +249,24 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 		args = append(args, "-overlay="+overlay)
 	}
 	flags = append(slices.Clone(flags), "-rawsql.context="+pinContext(ctx, flags))
-	args = append(append(args, flags...), patterns...)
+	// The repository's own root goes through the environment, which vet does not
+	// key on, so every checkout with the same sources shares one cached result.
+	for _, flag := range flags {
+		if name, ok := strings.CutSuffix(flag, ".root="+moduleRoot()); ok {
+			flag = name + ".root=" + rootFromEnv
+		}
+		args = append(args, flag)
+	}
+	args = append(args, patterns...)
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = moduleRoot()
-	cmd.Env = append(ctx.Env(), env...)
+	cmd.Env = append(append(ctx.Env(), env...), rootEnv+"="+moduleRoot())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...))
+	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...), flagValue(flags, "-"+JSONv1.Name+".root="))
 	if err != nil {
 		t.Fatalf("go %s under %s: %v", strings.Join(args, " "), ctx.Name, err)
 	}
@@ -384,10 +415,10 @@ type vetFixture struct {
 
 func TestDecodeVetOutputIgnoresDownloadProgressAndShowsTheFailure(t *testing.T) {
 	ok := []byte("go: downloading golang.org/x/term v0.48.0\n{}\ngo: downloading k8s.io/client-go v0.37.3\n{}\n")
-	if _, err := decodeVetOutput(ok); err != nil {
+	if _, err := decodeVetOutput(ok, ""); err != nil {
 		t.Fatalf("download progress broke decoding: %v", err)
 	}
-	_, err := decodeVetOutput([]byte("{}\nnot json here\n"))
+	_, err := decodeVetOutput([]byte("{}\nnot json here\n"), "")
 	if err == nil || !strings.Contains(err.Error(), "not json here") {
 		t.Fatalf("decode error does not show the failing input: %v", err)
 	}

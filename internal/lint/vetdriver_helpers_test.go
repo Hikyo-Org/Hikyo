@@ -91,7 +91,7 @@ func TestDecodeVetOutput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := decodeVetOutput([]byte(tc.raw))
+			out, err := decodeVetOutput([]byte(tc.raw), "")
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
@@ -172,4 +172,36 @@ func normalizeRules(rules []RecoveryRule) []RecoveryRule {
 		}
 	}
 	return out
+}
+
+// A result vet replays from another checkout names that checkout's files; the
+// finding must name this one's, or it sends the reader to the wrong tree.
+func TestDecodeVetOutputRebasesAReplayedFinding(t *testing.T) {
+	raw := `{"` + Module + `/internal/x": {
+		"jsonv1": [{"category":"summary","posn":"/other/internal/x/a.go:1:1","end":"","message":"gofile internal/x/b.go"},
+			{"category":"summary","posn":"/other/internal/x/a.go:1:1","end":"","message":"gofile internal/x/a.go"}],
+		"handles": [{"category":"","posn":"/other/internal/x/b.go:7:2","end":"","message":"/other/internal/x/b.go:7:2: m"}]}}`
+	out, err := decodeVetOutput([]byte(raw), "/this")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "/this/internal/x/b.go:7:2: handles: /this/internal/x/b.go:7:2: m"; len(out.Findings) != 1 || out.Findings[0] != want {
+		t.Fatalf("findings = %v, want %q", out.Findings, want)
+	}
+}
+
+// The environment names the root only when the flag asks for it, and an unset
+// variable is a missing root, which every analyzer refuses.
+func TestResolveRoot(t *testing.T) {
+	t.Setenv(rootEnv, "")
+	if got := resolveRoot(rootFromEnv); got != "" {
+		t.Fatalf("unset environment root = %q", got)
+	}
+	t.Setenv(rootEnv, "/repo")
+	if got := resolveRoot(rootFromEnv); got != "/repo" {
+		t.Fatalf("environment root = %q", got)
+	}
+	if got := resolveRoot("/flag"); got != "/flag" {
+		t.Fatalf("flag root = %q", got)
+	}
 }

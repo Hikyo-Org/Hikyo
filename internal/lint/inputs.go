@@ -456,14 +456,32 @@ func inputAnalyzers() []string {
 	return names
 }
 
+// rootFromEnv is the -root value that reads the root from rootEnv. Flag values
+// are part of the vet cache key, so a literal root keeps one checkout from
+// using another's results. What the analyzers read under the root stays in the
+// key: the declared inputs through their digest, Go files through the package.
+const (
+	rootFromEnv = "env"
+	rootEnv     = "LINTVET_ROOT"
+)
+
+// resolveRoot is the root a -root value names; an unset rootEnv is no root.
+func resolveRoot(value string) string {
+	if value == rootFromEnv {
+		return os.Getenv(rootEnv)
+	}
+	return value
+}
+
 // flagInputs registers -root and -inputs on the analyzer and returns the
-// provider that opens its declared inputs against them. Both are part of the
-// vet cache key; a missing flag is a refusal, never a default.
+// provider that opens its declared inputs against them. The digest and a literal
+// root are part of the vet cache key; a missing flag is a refusal, never a default.
 func flagInputs(a *analysis.Analyzer) inputProvider {
 	var root, digest string
 	a.Flags.StringVar(&root, "root", "", "repository root the declared inputs live under (set by the driver)")
 	a.Flags.StringVar(&digest, "inputs", "", "digest of the declared inputs (set by the driver; part of the vet cache key)")
-	return inputProvider{root: func() string { return root }, open: func() (source, string, error) {
+	return inputProvider{root: func() string { return resolveRoot(root) }, open: func() (source, string, error) {
+		root := resolveRoot(root)
 		if root == "" || digest == "" {
 			return nil, "", errors.New("the driver did not pass -root and -inputs")
 		}

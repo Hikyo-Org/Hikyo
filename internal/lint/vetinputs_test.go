@@ -168,10 +168,11 @@ func TestVetDriverRefusesBadInputs(t *testing.T) {
 // encoding/json.
 func analyzedGoFiles(out *vetOutcome) (files map[string]bool, exception bool) {
 	files = map[string]bool{}
+	root := flagValue(out.Flags, "-"+JSONv1.Name+".root=")
 	for _, s := range out.Summaries[JSONv1.Name] {
 		switch s.Kind {
 		case summaryGoFile:
-			files[canonicalPath(s.Subject)] = true
+			files[canonicalPath(filepath.Join(root, filepath.FromSlash(s.Subject)))] = true
 		case summaryException:
 			exception = true
 		}
