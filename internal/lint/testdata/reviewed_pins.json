@@ -1699,8 +1699,8 @@
       ]
     },
     "internal/store/store.go:DB.provePostgresSource": {
-      "hash": "10a0cd158a9ab39174df14cd68dea8676557558f38e5f45215210409f81a11b3",
-      "reason": "Pool replacement source-identity protocol reads database/schema names and tries mutually exclusive source/candidate advisory transaction locks to prove distinct owners refer to the same datastore.",
+      "hash": "4d59f79875e9471d404dd22917a28f950be301aee49166c710bbc5a542803ed6",
+      "reason": "Pool replacement source-identity protocol reads database/schema names and lets proveSharedPostgresLocks prove that distinct owners refer to the same datastore.",
       "dependencies": [
         "internal/store/admission.go:DB.BeginPostgres",
         "internal/store/admission.go:DB.beginPostgresOn",
@@ -1762,6 +1762,10 @@
         "internal/store/store.go:postgresPool.retireLocked",
         "internal/store/store.go:sqliteReadDSN"
       ]
+    },
+    "internal/store/store.go:proveSharedPostgresLocks": {
+      "hash": "e4e3a4a53806ae943ca45d025e398638f0312e0d93543d6141eefd04b853fbcf",
+      "reason": "Called only by provePostgresSource, in its two read-only transactions: tries the same random advisory transaction locks first in the source and then in the candidate, and refuses a candidate that can take them. It reads no table and the locks end with the transactions."
     },
     "internal/store/store.go:verifyPGDurability": {
       "hash": "949be900316e810c91b45adbf2168a2515fd5c094470c2eff9e51afecae1be00",
@@ -1865,8 +1869,8 @@
       }
     },
     "internal/store/upgrade/admission.go:Session.Admit": {
-      "hash": "2cc5c5eb682cc533b65020c64a5ff6b69e78601df127389f3c8ada5bb402cba2",
-      "reason": "Upgrade custody protocol checks exact durable control identity, incarnation, generation and maintenance state before runtime admission, retaining the PostgreSQL control-row/advisory locks or SQLite host exclusion.",
+      "hash": "f2a054040916824a060a3a20d3346cf973f4bd63e3aa825b20587038359b7840",
+      "reason": "Upgrade custody protocol checks exact durable control identity, incarnation, generation and maintenance state before runtime admission, records which PostgreSQL database it checked, and retains the PostgreSQL control-row/advisory locks or SQLite host exclusion.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
         "internal/releaseidentity/identity.go:Digest.Validate",
@@ -1927,8 +1931,8 @@
       }
     },
     "internal/store/upgrade/admission.go:readAdmissionState": {
-      "hash": "6480cdf02cff407a2e4e1b4f90bf6cc6290115b1dfb09d2f56ee452f13f76139",
-      "reason": "Upgrade custody protocol reads the exact durable control identity, instance identity and credential epochs in one statement on the caller-owned transaction. The caller already holds the maintenance fence table lock, which must precede the snapshot this read fixes.",
+      "hash": "85b23d5ec40e250ccb91d780315cd1f51cce8d54eef6bbfd0eab2abfcb68887e",
+      "reason": "Upgrade custody protocol reads the exact durable control identity, instance identity, credential epochs and, on PostgreSQL, the database OID and the system identifier of the server in one statement on the caller-owned transaction. The caller already holds the maintenance fence table lock, which must precede the snapshot this read fixes.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
         "internal/releaseidentity/identity.go:Digest.Validate",
@@ -2666,7 +2670,7 @@
       }
     },
     "internal/store/upgrade/preparation.go:PreparationAdmission.GuardPostgres": {
-      "hash": "d04a71a8a2d51fa717e826d44d533786dfe456985eaeb9d78f33114423f035a9",
+      "hash": "376544e4ce56d9f8f980b260e7530bc72b009f4e12ace5cc40403744efcfcfc1",
       "reason": "Prepared backup/source capability protocol rechecks exact source schema/lineage/control generation and retains source locks before archive export; it admits historical/frozen sources without granting ordinary runtime access.",
       "dependencies": [
         "internal/store/upgrade/preparation.go:PreparationAdmission.Valid",
@@ -3558,7 +3562,7 @@
     "internal/store/upgrade/admission.go:Admission.CheckTarget": "44cf9f112831d34ab6a76149f7a02031df842785b935f834a9d8df4fc838fa5f",
     "internal/store/upgrade/admission.go:Admission.LockSQLite": "1ade230167630084b38e202e998653bfa96e3f9809ef20c9371146b09c8cf99b",
     "internal/store/upgrade/admission.go:Admission.Valid": "58082f20394b138763d955fb5f86d3d4ebd4034d14cfe17e5ff31719b63e787d",
-    "internal/store/upgrade/admission.go:Admission.checkPostgres": "5c7e8569f72537f794bfe5050f5cc84c2d3fa679b4a531ad2473a586b957c4f9",
+    "internal/store/upgrade/admission.go:Admission.checkPostgres": "b5b5b11577f47e8524a373cd2f6a3e21d7e7ab2ef2ea7edb1d7d7e0ead61ed28",
     "internal/store/upgrade/admission.go:Admission.matches": "ead2dac036eee8f3cb89d1b7bf222d8a82d1cf61043b8162aed2f9f4e233f7a2",
     "internal/store/upgrade/admission.go:SQLiteGuard.Close": "24331efb62f1939a9aa3f09f936f7308f3999b8e6fd9f03af7130177e5f384f8",
     "internal/store/upgrade/candidate_keys.go:Session.CandidateKeys": "63a6c8bf787439d2d220763aa0f796bbc4aedb89857c1f552e0d72afdb79bd48",

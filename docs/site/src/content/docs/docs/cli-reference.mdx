@@ -456,6 +456,10 @@ not spell out.
   the server host. It ends every browser, CLI and workspace session and every
   developer delegation. It changes no password, factor or grant, and does not
   touch machine, SCIM or remote-instance credentials.
+- **Custody bundle.** `hikyo backup custody-export --out FILE` packs the public
+  part of `HIKYO_UPGRADE_STATE_DIR`, for `hikyo restore run --custody FILE` on a
+  host that replaces a lost one. See
+  [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See

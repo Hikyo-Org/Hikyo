@@ -393,6 +393,85 @@ func TestAdmissionRefusesChangedIdentityOrEpoch(t *testing.T) {
 	}
 }
 
+// A running server stays with the database it started on. The next start admits
+// the copy without any other step: that is the way on after a move or a restore.
+func TestPostgresAdmissionBelongsToOneDatabase(t *testing.T) {
+	cfg := testConfig(t, releaseidentity.Postgres)
+	state, node, admission := signedAdmissionFixture(t, cfg)
+	admit := func(admission Admission, dsn string) error {
+		t.Helper()
+		conn, err := pgx.Connect(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close(t.Context()) }()
+		tx, err := admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return err
+		}
+		return tx.Rollback(t.Context())
+	}
+
+	source, err := url.Parse(cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(source.Path, "/")
+	maintenance := *source
+	maintenance.Path = "/postgres"
+	admin, err := pgx.Connect(t.Context(), maintenance.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name + "_copy"}.Sanitize()+" TEMPLATE "+pgx.Identifier{name}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{name + "_copy"}.Sanitize()+" WITH (FORCE)")
+	})
+	moved := *source
+	moved.Path += "_copy"
+	if err := admit(admission, moved.String()); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "restart Hikyo to admit it") {
+		t.Fatalf("copy admitted by the running server: %v", err)
+	}
+	var restarted Admission
+	if err := WithLock(t.Context(), Config{Engine: releaseidentity.Postgres, DSN: moved.String()}, func(s *Session) error {
+		var err error
+		restarted, err = s.Admit(t.Context(), state, node)
+		return err
+	}); err != nil {
+		t.Fatalf("start on the copy: %v", err)
+	}
+	if err := admit(restarted, moved.String()); err != nil {
+		t.Fatalf("copy refused after the start: %v", err)
+	}
+	if err := admit(restarted, cfg.DSN); !errors.Is(err, ErrConflict) {
+		t.Fatalf("first database still admitted after the move: %v", err)
+	}
+
+	// Another server can give a database the same OID. Shadowing the function
+	// stands in for one.
+	owner, err := pgx.Connect(t.Context(), cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(context.Background()) }()
+	if _, err := owner.Exec(t.Context(), "CREATE FUNCTION public.pg_control_system(OUT system_identifier bigint) LANGUAGE sql AS 'SELECT 1::bigint'"); err != nil {
+		t.Fatal(err)
+	}
+	other := *source
+	query := other.Query()
+	query.Set("search_path", "public,pg_catalog")
+	other.RawQuery = query.Encode()
+	if err := admit(admission, other.String()); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "restart Hikyo to admit it") {
+		t.Fatalf("another server admitted: %v", err)
+	}
+	if err := admit(admission, cfg.DSN); err != nil {
+		t.Fatalf("admitted database refused: %v", err)
+	}
+}
+
 // While a transaction outlasts a fence attempt, the fence steps aside and the
 // transactions queued behind it proceed. It still completes afterwards.
 func TestFenceStepsAsideForLongTransactions(t *testing.T) {

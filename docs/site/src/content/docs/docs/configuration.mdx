@@ -277,6 +277,14 @@ fingerprint, a timeout above 10 seconds, or a response bound above 64 KiB
 refuse startup. A private receiver address still needs an entry in
 `HIKYO_ADAPTER_EGRESS_POLICY_FILE`.
 
+A receiver whose certificate comes from a private CA needs `ca_bundle_file` in its
+target: the path (relative to this file) of a PEM file with that CA's
+certificates. This target then trusts only those, no public CA; every other target
+keeps the system roots. The file holds CA certificates only, up to 64 KiB, and an
+unreadable, empty or invalid file refuses startup. It is read at startup, so
+restart after you replace it. During a CA change, put the old and the new CA in
+the file. It does not change the fingerprint.
+
 Protocol 2 (hybrid post-quantum encryption and Ed25519 plus ML-DSA-65
 signatures), shown above, needs `"protocol": 2`, an `age1pq1...`
 `recipient_key`, `ack_key_mldsa65`, and a top-level `signing_key_file_mldsa65`
