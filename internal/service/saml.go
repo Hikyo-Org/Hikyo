@@ -700,7 +700,7 @@ func (s *Auth) completeSAMLReauth(ctx context.Context, az *authz.TxAuthorizer, c
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseDowngrade)
 	}
 	// Access can be revoked between start and callback.
-	if err := authorizeEnvironmentWindow(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) {
+	if err := authorizeEnvironmentWindow(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrUnauthorized) {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
 	} else if err != nil {
 		return LoginResult{}, err

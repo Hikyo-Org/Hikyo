@@ -1,6 +1,8 @@
 package isolation
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"testing"
 	"time"
@@ -71,6 +73,20 @@ func runFederatedReauthEnvironmentAccess(t *testing.T, db *store.DB) {
 		t.Fatalf("denial records for a missing environment = %d, want 2", got)
 	}
 
+	// The CLI handoff start answers a missing environment the same way, with the
+	// same work.
+	cliStart := func(environment string) func() error {
+		return func() error {
+			digest := sha256.Sum256([]byte("cli-reauth"))
+			challenge := base64.RawURLEncoding.EncodeToString(digest[:])
+			_, err := auth.StartCLIReauth(ctx, local.SessionToken, disclosureReauthIntent(t, service.PurposeReveal, environment, []string{"key_a"}), challenge, "http://127.0.0.1:40128/callback")
+			return err
+		}
+	}
+	if unreadable, missing := serviceQueryCount(t, cliStart("env_prod")), serviceQueryCount(t, cliStart("env_absent")); unreadable != missing {
+		t.Fatalf("CLI reauth start queries: unreadable %d, missing %d", unreadable, missing)
+	}
+
 	grant := func() { grantReauthRead(t, db, admin, "env_prod") }
 	revoke := "DELETE FROM grants WHERE principal_id = '" + string(admin) + "' AND env_id = 'env_prod'"
 	windows := func() int64 {
@@ -103,7 +119,7 @@ func runFederatedReauthEnvironmentAccess(t *testing.T, db *store.DB) {
 	// With read, both flows open a window, one per session.
 	grant()
 	// Only a session the provider opened may use it, so that deleting the
-	// provider ends every window it opened.
+	// provider ends that session and its windows.
 	if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, ""); !errors.Is(err, domain.ErrUnauthenticated) {
 		t.Errorf("SAML reauth start from a password session = %v, want unauthenticated", err)
 	}
@@ -158,5 +174,6 @@ func runFederatedReauthEnvironmentAccess(t *testing.T, db *store.DB) {
 }
 
 func TestFederatedReauthEnvironmentAccess(t *testing.T) {
-	forEngines(t, runFederatedReauthEnvironmentAccess)
+	// Sequential: it counts queries through a process-wide observer.
+	forEnginesSequential(t, runFederatedReauthEnvironmentAccess)
 }

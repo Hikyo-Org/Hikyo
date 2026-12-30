@@ -880,7 +880,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 			return reject(causeDowngrade)
 		}
 		// Access can be revoked between start and callback.
-		if e := authorizeEnvironmentWindow(ctx, az, id, txn.EnvironmentID); errors.Is(e, domain.ErrNotFound) {
+		if e := authorizeEnvironmentWindow(ctx, az, id, txn.EnvironmentID); errors.Is(e, domain.ErrNotFound) || errors.Is(e, domain.ErrUnauthorized) {
 			return reject(causeBinding)
 		} else if e != nil {
 			return e
