@@ -35,10 +35,12 @@ nothing about the configuration. Ask whoever runs the instance:
 - On an instance that has not adopted managed configuration, the person who
   runs the server sets the environment variable and restarts it.
 - After adoption, which first-administrator setup does by itself, an instance
-  administrator with access to the protected `Hikyo` project changes
+  administrator with access to the protected project in the `Hikyo` organisation changes
   `HIKYO_MCP_ENABLED` in
   [managed configuration](/docs/managed-configuration/), publishes it and applies
-  it with a fresh authenticator code or passkey.
+  it with a fresh authenticator code or passkey. If the public origin also has
+  to change, [that change](/docs/managed-configuration/) needs an
+  authenticator code and a password.
 
 `HIKYO_EXTERNAL_ORIGIN` has no path or trailing slash. The endpoint appends
 `/mcp`. Leave the browser-origin list empty for Go, Inspector, Codex, Claude
@@ -501,7 +503,7 @@ duration. Trace and log exporters must not capture request headers or bodies.
 
 | Symptom | Cause and fix |
 | --- | --- |
-| `404` at `/mcp` | MCP is off (`HIKYO_MCP_ENABLED` is false), or the proxy rewrote the path. Have it [switched on](#enable-the-endpoint) and forward exact `POST /mcp`. |
+| `404` at `/mcp` or `/mcp/codex` | MCP is off (`HIKYO_MCP_ENABLED` is false), or the proxy rewrote the path. Have it [switched on](#enable-the-endpoint) and forward exact `POST /mcp` and `POST /mcp/codex`. |
 | `401` with `WWW-Authenticate: Bearer` | The tool call supplied no single bearer header, or the token is invalid, expired, or revoked. Repair the client's runtime secret channel or rotate the credential. |
 | `Hikyo operation refused` | The token is live but is the wrong principal class or lacks scope. Check credential metadata and grants without logging the bearer. If the server logged that a read event was not written, repair the datastore. |
 | `unsupported protocol version`, or `unsupported protocol; /mcp/codex supports 2025-06-18` | On `/mcp` the client did not negotiate `2026-07-28`; upgrade it or use `/mcp/codex`. On `/mcp/codex` it asked for a version older than `2025-06-18`. |
