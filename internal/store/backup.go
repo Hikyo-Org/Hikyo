@@ -619,6 +619,90 @@ func ReadManifest(archive io.Reader) (Manifest, error) {
 	return m, err
 }
 
+// ArchivedReleaseTrust reads the release root and trust domain the archived
+// installation recorded, without touching any datastore, so a restore can be
+// refused before it writes. found is false for an archive that records none
+// (taken before the upgrade ledger). The SQLite payload is staged beside target
+// exactly as the restore stages it, and removed again before returning.
+func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string) (root releaseidentity.Digest, domain upgrade.TrustDomain, found bool, retErr error) {
+	tr, m, err := openArchive(archive)
+	if err != nil {
+		return "", "", false, err
+	}
+	member := sqliteMember
+	if m.Engine == EnginePostgres {
+		if !slices.Contains(m.Tables, "upgrade_control") {
+			return "", "", false, nil
+		}
+		member = pgMemberPrefix + "upgrade_control"
+	}
+	for {
+		header, err := tr.Next()
+		if err != nil {
+			return "", "", false, fmt.Errorf("%w: member %q: %w", ErrArchiveFormat, member, err)
+		}
+		if header.Name == member {
+			break
+		}
+	}
+	if m.Engine == EnginePostgres {
+		// One COPY text row. The archive records no column names, so this relies on
+		// upgrade_control's order, unchanged since 1.0.0: singleton, format,
+		// floor_json, release_root_digest [3], instance_id, trust_domain [5], ...
+		// Neither value needs escaping.
+		raw, err := io.ReadAll(io.LimitReader(tr, (1<<20)+1))
+		if err != nil {
+			return "", "", false, err
+		}
+		// The restore loads every member of this name, so a second one could carry
+		// a row this check never saw.
+		for {
+			header, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil || header.Name == member {
+				return "", "", false, fmt.Errorf("%w: repeated or unreadable member %q", ErrArchiveFormat, member)
+			}
+		}
+		if len(raw) == 0 {
+			return "", "", false, nil
+		}
+		// The ledger is one bounded row, checked before the schema is written: a
+		// second row would fail the load only afterwards. COPY reads backslash
+		// plus tab as part of a value, which would move the columns under a plain
+		// split. A genuine row holds neither.
+		row := strings.TrimSuffix(string(raw), "\n")
+		fields := strings.Split(row, "\t")
+		if len(raw) > 1<<20 || len(fields) < 6 || strings.ContainsAny(row, "\r\n") || strings.Contains(row, "\\\t") {
+			return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		}
+		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
+	} else {
+		staging, err := createSQLiteRestoreStaging(target, defaultSQLiteRestoreOperations())
+		if err != nil {
+			return "", "", false, err
+		}
+		defer func() { retErr = errors.Join(retErr, staging.cleanup()) }()
+		_, copyErr := io.Copy(staging.file, tr)
+		if err := errors.Join(copyErr, staging.close()); err != nil {
+			return "", "", false, err
+		}
+		state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.SQLite, Path: staging.database})
+		if errors.Is(err, upgrade.ErrAbsent) {
+			return "", "", false, nil
+		}
+		if err != nil {
+			return "", "", false, err
+		}
+		root, domain = state.ReleaseRootDigest, state.TrustDomain
+	}
+	if root.Validate() != nil || domain.Validate() != nil {
+		return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+	}
+	return root, domain, true, nil
+}
+
 // openArchive consumes the manifest member and hands back the live tar
 // reader positioned on it. One reader for the whole archive is not a detail:
 // a second tar.Reader over the same stream would start mid-member.

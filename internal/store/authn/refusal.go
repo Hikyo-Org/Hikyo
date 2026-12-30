@@ -36,6 +36,10 @@ func RefusalDeadlineError(err error) error {
 	return fmt.Errorf("%w: %w", context.DeadlineExceeded, err)
 }
 
+// windowStart is the datastore minute a window opens in. It is never 0, which
+// marks "no window": counts stored under it would be refused for good.
+func windowStart(now int64) int64 { return max(now/60*60, 60) }
+
 // UpdateRequestRefusals is the #1034-only enumerated writer. A nil sample is
 // the system sealer. The caller owns a write transaction and commits every
 // event, staging reset and increment together, or none of them.
@@ -66,7 +70,7 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 		}
 		start, now, encoded = row.WindowStart, row.NowSeconds, row.State
 	}
-	if len(encoded) > audit.RefusalStateBytes || start < 0 || start%60 != 0 || now < start {
+	if len(encoded) > audit.RefusalStateBytes || start < 0 || start%60 != 0 {
 		return 0, fmt.Errorf("authn: invalid refusal staging state")
 	}
 	var window audit.RefusalWindow
@@ -84,6 +88,12 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 		return 0, fmt.Errorf("authn: refusal counts have no window")
 	}
 	changed := false
+	// A start ahead of now is a clock that stepped back. The window keeps its
+	// counts and moves to the current minute: left ahead, nothing would publish
+	// it until the clock caught up, while accounting reported healthy.
+	if start > now {
+		start, changed = windowStart(now), true
+	}
 	if start != 0 && now-start >= 60 && !window.Empty() {
 		for _, stage := range audit.RefusalStages() {
 			payload := window.RefusalPayload(stage, start)
@@ -105,7 +115,7 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 	}
 	if sample != nil {
 		if start == 0 || window.Empty() {
-			start = now / 60 * 60
+			start = windowStart(now)
 		}
 		if err := window.Add(*sample); err != nil {
 			return 0, err

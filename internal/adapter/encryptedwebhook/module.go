@@ -133,6 +133,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	ack, err := m.API.Deliver(ctx, sealed)
+	if errors.Is(err, ErrNoAck) {
+		return adapter.Connection{}, adapter.ReceiverUnreachable(err)
+	}
 	if err != nil {
 		return adapter.Connection{}, err
 	}

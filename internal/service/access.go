@@ -178,6 +178,10 @@ type AccessRequestView struct {
 type AccessQueue struct {
 	Offer    *AccessOffer
 	Requests []AccessRequestView
+	// HistoryTruncated says older finished requests were left out.
+	HistoryTruncated bool
+	// LiveTotal is the number of live requests when not all are listed, else 0.
+	LiveTotal int
 }
 
 // AccessRequestInput is a request from the requester.
@@ -392,7 +396,8 @@ func (s *Access) ListPolicies(ctx context.Context, actor Actor, scope domain.Sco
 
 // --- requests ---
 
-// Queue returns up to 200 of an environment's requests, newest first, and its
+// Queue returns an environment's live requests, at most 1000 oldest first plus
+// the caller's own, the 200 most recently finished ones, newest first, and its
 // covering offer. Offer is nil when no policy covers the environment; a disabled
 // environment policy still takes precedence over a project-wide policy.
 // Approval counts are recomputed for open requests without resolving stale ones.
@@ -421,10 +426,12 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 				CallerMayBypass: bypasser && covering.Enabled,
 			}
 		}
-		requests, err := r.Access().ListRequests(ctx, p)
+		listed, err := r.Access().ListRequests(ctx, p, string(caller.Principal))
 		if err != nil {
 			return err
 		}
+		requests := listed.Requests
+		out.HistoryTruncated, out.LiveTotal = listed.HistoryTruncated, listed.LiveTotal
 		out.Requests = make([]AccessRequestView, 0, len(requests))
 		views := newAccessRequestViews()
 		if ok {

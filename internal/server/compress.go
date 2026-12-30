@@ -45,7 +45,7 @@ func compressListed(next http.Handler) http.Handler {
 		}
 		// Not addVary: it would drop the separate `Vary: Origin` line.
 		w.Header().Add("Vary", "Accept-Encoding")
-		if contentCodingQuality(r.Header.Get("Accept-Encoding"), "gzip") <= 0 {
+		if contentCodingQuality(headerList(r.Header, "Accept-Encoding"), "gzip") <= 0 {
 			next.ServeHTTP(w, r)
 			return
 		}

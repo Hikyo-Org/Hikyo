@@ -505,7 +505,7 @@ func (c *Client) send(ctx context.Context, op operation, params map[string]strin
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("vault-kv: provider response could not be read")
+		return fmt.Errorf("vault-kv: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("vault-kv: provider response exceeded 1 MiB")
@@ -705,3 +705,6 @@ func (c *Client) WriteCAS(ctx context.Context, mount, path, value string, cas in
 func (c *Client) DeleteVersion(ctx context.Context, mount, path string, version int64) error {
 	return c.do(ctx, "soft-delete-data", map[string]string{"mount": mount, "path": path}, map[string][]int64{"versions": {version}}, nil)
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

@@ -21,12 +21,10 @@ criteria:
     mode: todo
   - id: AC5
     text: "Copy, import, bulk set and multi-environment publish into a covered environment are refused with a named reason."
-    mode: known-gap
-    issue: 1833
+    mode: todo
   - id: AC6
     text: "A request expires after the policy TTL and says so."
-    mode: known-gap
-    issue: 1833
+    mode: todo
 ---
 As an org admin, I want production publishes to need another person's approval, with a logged emergency bypass, so that no single person can change production alone.
 
@@ -50,7 +48,7 @@ As an org admin, I want production publishes to need another person's approval, 
 
 - AC1: WORKS (`202 … state:open`, "Submitted for approval in production")
 - AC2: WORKS (vote list shows an ID ending, minor)
-- AC3: WORKS, but message misleading.
+- AC3: WORKS, but message misleading. #1833 hides Approve on one's own request and says why.
 - AC4: WORKS (reason required, `approval.bypassed` with reason); "cannot change policy" NOT-TESTED.
-- AC5: BROKEN (refused, reason not named) (gap: #1833)
-- AC6: BROKEN. (gap: #1833)
+- AC5: BROKEN (refused, reason not named). Fixed by #1833: the multi-environment publish refusal names the covered environment.
+- AC6: BROKEN. Fixed by #1833: a request past its lifetime is listed and refused as expired.

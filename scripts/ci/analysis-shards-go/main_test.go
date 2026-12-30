@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -20,7 +21,7 @@ func TestCompletePlanMatchesIndividualModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := planAll(packages, 12, 3)
+	plan, err := planAll(packages, packages, 12, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +626,7 @@ func TestPlanCoverageRefusesMissingAndDuplicateTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := planAll(packages, 19, 7)
+	plan, err := planAll(packages, packages, 19, 7)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -667,5 +668,114 @@ func TestPlanCoverageRefusesMissingAndDuplicateTargets(t *testing.T) {
 	}
 	if err := checkPlanCoverage(packages, fuzz, isolation, clone()); err != nil {
 		t.Fatalf("the real plan was refused: %v", err)
+	}
+}
+
+// Cut 8 of docs/adr/ci-coverage-cuts.md: a narrowed merge group races only the
+// named packages, but every one of their targets, in as few shards as the budget
+// allows, and leaves the other families alone.
+func TestRacePackagesPlanEveryTargetOfOnlyThosePackages(t *testing.T) {
+	const module = "github.com/Hikyo-Org/hikyo/"
+	// One real inventory, replayed for every plan below.
+	listing, err := exec.CommandContext(t.Context(), "go", "list", "-json", "../../../...").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(t.TempDir(), "go")
+	if err := os.WriteFile(stub+".json", listing, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\ncat \"$0.json\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GO_BIN", stub)
+	plan := func(args ...string) (completePlan, error) {
+		var output bytes.Buffer
+		var result completePlan
+		if err := run(append([]string{"all", "--root", "../../..", "--race-shards", "19", "--shards", "7"}, args...), &output); err != nil {
+			return result, err
+		}
+		return result, json.Unmarshal(output.Bytes(), &result)
+	}
+	full, err := plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := func(p completePlan, only []string) []string {
+		var all []string
+		for _, shard := range p.RacePlan {
+			for _, line := range shard {
+				pkg, filter, split := strings.Cut(line, "\t")
+				if only != nil && !slices.Contains(only, pkg) {
+					continue
+				}
+				if !split {
+					all = append(all, pkg)
+					continue
+				}
+				for _, name := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(filter, "^("), ")$"), "|") {
+					all = append(all, pkg+" "+name)
+				}
+			}
+		}
+		slices.Sort(all)
+		return all
+	}
+	for name, tt := range map[string]struct {
+		packages []string
+		split    bool
+	}{
+		"small":       {[]string{module + "scripts/ci/pr-gate", module + "scripts/ci/queue-report"}, false},
+		"split suite": {[]string{module + "scripts/ci", module + "scripts/ci/pr-gate"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			narrowed, err := plan("--race-packages", strings.Join(tt.packages, ","))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := targets(narrowed, nil), targets(full, tt.packages); len(want) == 0 || !reflect.DeepEqual(got, want) {
+				t.Fatalf("raced targets differ from the full plan's:\n got %v\nwant %v", got, want)
+			}
+			if len(narrowed.RaceShards) != len(narrowed.RacePlan) || (len(narrowed.RacePlan) > 1) != tt.split || len(narrowed.RacePlan) >= 19 {
+				t.Fatalf("planned %d race shards with indices %v, want more than one: %v", len(narrowed.RacePlan), narrowed.RaceShards, tt.split)
+			}
+			packages, err := listPackages("../../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if packages, err = selectPackages(packages, tt.packages); err != nil {
+				t.Fatal(err)
+			}
+			if tt.split {
+				fewer, err := planRace(packages, len(narrowed.RacePlan)-1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(fewer, func(shard raceShard) bool { return shard.cost() > raceInvocationBudgetSeconds }) {
+					t.Fatalf("planned %d race shards, but one fewer fits the budget", len(narrowed.RacePlan))
+				}
+				if count, err := raceShardsNeeded(packages, len(fewer)); err != nil || count > len(fewer) {
+					t.Fatalf("planned %d race shards over the limit of %d: %v", count, len(fewer), err)
+				}
+			}
+			if !reflect.DeepEqual(narrowed.FuzzPlan, full.FuzzPlan) || !reflect.DeepEqual(narrowed.IsolationPlan, full.IsolationPlan) {
+				t.Fatal("narrowing race changed another family")
+			}
+		})
+	}
+	for name, packages := range map[string]string{
+		"unknown":   module + "scripts/ci,example.com/none",
+		"duplicate": module + "scripts/ci," + module + "scripts/ci",
+		// A package the detector never runs would leave an empty shard.
+		"race excluded": module + "internal/lint",
+	} {
+		if _, err := plan("--race-packages", packages); err == nil {
+			t.Errorf("%s package list was accepted", name)
+		}
+	}
+	racePackageSeconds["over/budget"] = 2 * raceInvocationBudgetSeconds
+	defer delete(racePackageSeconds, "over/budget")
+	if count, err := raceShardsNeeded([]packageInfo{{ImportPath: "x", relativePath: "over/budget"}}, 19); err != nil || count != 1 {
+		t.Fatalf("a package no shard can fit needs one shard, got %d (%v)", count, err)
 	}
 }

@@ -13,7 +13,7 @@ import {
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
 import { requireBrowser } from '../app/shell.ts';
-import { ApiError, parsed } from './client.ts';
+import { ApiError, parsed, TransportError } from './client.ts';
 import type { WhoAmI } from './session.ts';
 import { requestOptions, toBase64URL } from './values.ts';
 
@@ -72,6 +72,39 @@ export function passkeyFailureText(error: unknown): string {
     stepUpFailureText(error),
     (error) => stepUpFailureText(error),
   );
+}
+
+const PASSKEY_HOSTNAME = ' Passkeys work only when this instance is opened by its hostname, not an IP address.';
+
+/**
+ * passkeySignInFailureText says "sign-in": a step-up refusal's wording means
+ * nothing before a session exists. The hostname requirement is named only when
+ * it can be the cause: the page is open on an IP address, or the browser says
+ * the relying party does not fit (SecurityError).
+ */
+export function passkeySignInFailureText(error: unknown, hostname: string = globalThis.location.hostname): string {
+  const byAddress = /^[\d.]+$|^\[/.test(hostname) ? PASSKEY_HOSTNAME : '';
+  if (error instanceof ApiError) {
+    return statusText(
+      error,
+      {
+        400: `No passkey can be used here: passkeys are not configured on this instance, or the account holds none.${byAddress}`,
+        401: 'That passkey was not accepted. Sign in another way, then remove and add it again under Account & security.',
+        429: commonRefusalText.attempts,
+      },
+      `Sign-in could not be completed (server error ${error.status}). Try again shortly.`,
+    );
+  }
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return `The passkey prompt was dismissed. Nothing changed.${byAddress}`;
+  }
+  if (error instanceof Error && error.name === 'SecurityError') {
+    return `The browser refused the passkey for this address.${PASSKEY_HOSTNAME}`;
+  }
+  // No HTTP response at all; anything else failed in the browser.
+  return error instanceof TransportError
+    ? 'Sign-in could not be completed: the server could not be reached.'
+    : 'Sign-in with a passkey could not be completed.';
 }
 
 /**

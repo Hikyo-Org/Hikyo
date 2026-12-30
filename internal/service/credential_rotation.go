@@ -49,6 +49,11 @@ func (e *rotationRefusal) Error() string      { return "service: " + e.msg }
 func (e *rotationRefusal) Unwrap() error      { return e.base }
 func (e *rotationRefusal) SafeDetail() string { return e.msg }
 
+// rotationConflict is a rotationRefusal for a conflict that names the state it met.
+func rotationConflict(format string, args ...any) error {
+	return &rotationRefusal{fmt.Sprintf(format, args...), domain.ErrConflict}
+}
+
 var (
 	// ErrRotationKeyInUse refuses a second live rotation for a key, whichever
 	// role the key plays, so two rotations never fight over one value.
@@ -804,7 +809,7 @@ func (s *CredentialRotations) RunNow(ctx context.Context, actor Actor, scope dom
 			return ErrRotationStale
 		}
 		if cur.State != store.RotationStateActive {
-			return fmt.Errorf("%w: only an active rotation can run now (state is %s)", domain.ErrConflict, cur.State)
+			return rotationConflict("only an active rotation can run now (state is %s)", cur.State)
 		}
 		if cur.RestoreHold {
 			return ErrRotationRestoreHeld
@@ -994,14 +999,14 @@ func (s *CredentialRotations) transition(ctx context.Context, actor Actor, scope
 		switch action {
 		case rotationActionPaused:
 			if cur.State != store.RotationStateActive {
-				return fmt.Errorf("%w: only an active rotation can be paused (state is %s)", domain.ErrConflict, cur.State)
+				return rotationConflict("only an active rotation can be paused (state is %s)", cur.State)
 			}
 			next.State = store.RotationStatePaused
 		case rotationActionResumed:
 			// A halted rotation (the executor's named stop after a failed gate) is
 			// resumed exactly like a paused one: the full resume authorization below.
 			if cur.State != store.RotationStatePaused && cur.State != store.RotationStateHalted {
-				return fmt.Errorf("%w: only a paused or halted rotation can be resumed (state is %s)", domain.ErrConflict, cur.State)
+				return rotationConflict("only a paused or halted rotation can be resumed (state is %s)", cur.State)
 			}
 			if cur.RestoreHold {
 				return ErrRotationRestoreHeld
@@ -1030,7 +1035,7 @@ func (s *CredentialRotations) transition(ctx context.Context, actor Actor, scope
 				}
 			}
 			if cur.State == store.RotationStateDisabled {
-				return fmt.Errorf("%w: the rotation is already deleted", domain.ErrConflict)
+				return rotationConflict("the rotation is already deleted")
 			}
 			// A delete disables the row, which clears the hold, and an abandon turns
 			// minting and minted runs into quarantine. The reconciler would then
@@ -1045,7 +1050,7 @@ func (s *CredentialRotations) transition(ctx context.Context, actor Actor, scope
 			}
 			if open > 0 {
 				if !req.Abandon {
-					return fmt.Errorf("%w: the rotation has a run in flight; let it finish or abandon it", domain.ErrConflict)
+					return rotationConflict("the rotation has a run in flight; let it finish or abandon it")
 				}
 				// Abandon closes every unsettled run, loudly. A run before its
 				// publish becomes quarantine and keeps its candidate for the
@@ -1134,7 +1139,7 @@ func (s *CredentialRotations) ReleaseHold(ctx context.Context, actor Actor, scop
 			return ErrRotationStale
 		}
 		if cur.State == store.RotationStateDisabled {
-			return fmt.Errorf("%w: the rotation is deleted", domain.ErrConflict)
+			return rotationConflict("the rotation is deleted")
 		}
 		if !cur.RestoreHold {
 			return ErrRotationNotHeld

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 )
 
 func pairingTestIO(t *testing.T) IO {
@@ -177,5 +179,31 @@ func TestRemotePairingRefusesRetiredPhraseFlags(t *testing.T) {
 		if got := Run(t.Context(), pairingTestIO(t), args); got != ExitUsage {
 			t.Fatalf("retired preparation choice exit %d, want usage refusal", got)
 		}
+	}
+}
+
+func TestInvitationShapeNamesTheWrongArtifact(t *testing.T) {
+	code, err := pairing.NewCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{code, `{"phrase":"x"}`} {
+		if err := checkInvitationShape(wrong); err == nil || !strings.Contains(err.Error(), "saved by remote-invite create") {
+			t.Fatalf("checkInvitationShape(%q) = %v", wrong, err)
+		}
+	}
+	if err := checkInvitationShape("aW52aXRhdGlvbi1idW5kbGU"); err != nil {
+		t.Fatalf("a bundle was refused: %v", err)
+	}
+}
+
+func TestRemoteRefusalNamesTheGrantUnlessAlreadyHinted(t *testing.T) {
+	bare := explainRemoteRefusal(&Error{Code: ExitRefused, Status: http.StatusForbidden, Err: errors.New("not permitted")})
+	if !strings.Contains(bare.Error(), "instance-directory") {
+		t.Fatalf("bare refusal = %q", bare)
+	}
+	hinted := explainRemoteRefusal(&Error{Code: ExitRefused, Status: http.StatusForbidden, Err: errors.New("not permitted\nhint: step up")})
+	if strings.Contains(hinted.Error(), "instance-directory") {
+		t.Fatalf("hinted refusal = %q", hinted)
 	}
 }

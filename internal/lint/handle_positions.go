@@ -86,6 +86,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/adapter_timestamp_migration_test.go": true,
 	"internal/store/migrate/migrate.go":                          true,
 	"internal/store/migrate/pre_freeze_migration_test.go":        true,
+	"internal/store/migrate/principal_delete_indexes_test.go":    true, // migration-fixture handle reads plans to prove the 00114 principal delete indexes, both engines
 	"internal/store/migrate/saml_migration_test.go":              true,
 	"internal/store/migrate/upgrade_test.go":                     true,
 	"internal/store/pool_test.go":                                true,
@@ -184,6 +185,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
+	"internal/isolation/member_remove_generated_scope_test.go":           true, // binds the generated member-removal reads to the raw pools to prove they stay inside their org
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
@@ -194,6 +196,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
 	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
 	"internal/isolation/remote_pairing_replay_test.go":                   true, // writes replay-admission rows on the SQLite write pool to prove peers are isolated
+	"internal/isolation/rotation_authority_generated_scope_test.go":      true, // binds the generated org-wide rotation list to the raw pools to prove it stays inside its org
 	"internal/isolation/rotation_cascade_e2e_test.go":                    true, // binds generated rotation queries to the raw pools to read credential expiries after cascades
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain
