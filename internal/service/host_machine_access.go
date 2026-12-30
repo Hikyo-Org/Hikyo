@@ -116,6 +116,7 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 				"service_accounts": len(out.ServiceAccounts), "machine_credentials": credentials,
 				"developer_credentials": len(out.DeveloperCredentials),
 				"rotations":             len(out.Rotations), "rotations_halted": out.Halted, "halt": halt,
+				"partial": out.Partial,
 			})
 		if err != nil {
 			return err

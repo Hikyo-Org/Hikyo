@@ -87,13 +87,16 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		}
 		seedRotation(t, db, "rot_host_local", "org_a", "prj_a1", "env_a1", incHostLocal)
 		seedRotation(t, db, "rot_host_held", "org_a", "prj_a1", "env_a1", incHostLocal)
+		seedRotation(t, db, "rot_host_done", "org_a", "prj_a1", "env_a1", incHostLocal)
 		execRaw(t, db, `UPDATE rotations SET restore_hold = TRUE WHERE id = 'rot_host_held'`)
+		// Halted before the restore held it: nothing is passed over.
+		execRaw(t, db, `UPDATE rotations SET restore_hold = TRUE, state = 'halted', halt_reason = 'incident_contained', next_run_at = NULL WHERE id = 'rot_host_done'`)
 		local, err := auth.BreakGlassMachineAccess(ctx, incHostLocal, true)
-		if err != nil || local.Halted != 1 || local.Held != 1 || len(local.Rotations) != 2 {
+		if err != nil || local.Halted != 1 || local.Held != 1 || len(local.Rotations) != 3 {
 			t.Fatalf("instance capability holder = %+v, %v", local, err)
 		}
 		for _, r := range local.Rotations {
-			if held := r.ID == "rot_host_held"; r.RestoreHeld != held || (r.State == store.RotationStateHalted) == held {
+			if r.RestoreHeld != (r.ID != "rot_host_local") || (r.State == store.RotationStateHalted) == (r.ID == "rot_host_held") {
 				t.Fatalf("rotation %+v", r)
 			}
 		}

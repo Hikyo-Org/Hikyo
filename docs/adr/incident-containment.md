@@ -437,7 +437,9 @@ It is break-glass: local host authority with the database and root key, no netwo
 route. Each page of halts commits with its `rotation.configured` events in the tenant
 trail and one `incident.host_rotations_halted` record in the instance trail, and a
 completed listing records `incident.host_machine_access`, all with the break-glass
-actor class and one correlation id per run; the two instance records carry counts only. So a run that fails after
+actor class and one correlation id per run; the two instance records name the principal and
+carry counts, and the completed one whether a halt was asked for and whether the
+listing was partial. So a run that fails after
 halting has still recorded what it halted, and says so. A refused run records
 nothing. The halt runs first, a page at a time, so a large account
 cannot prevent it; the listing says when it is partial. A rotation a restore holds

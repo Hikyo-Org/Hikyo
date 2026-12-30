@@ -1659,6 +1659,8 @@ var registry = map[EventType]TypeSpec{
 			"rotations":             {Kind: KindInt, Required: true},
 			"rotations_halted":      {Kind: KindInt, Required: true},
 			"halt":                  {Kind: KindBool, Required: true},
+			// partial is true when a kind has more rows than were listed.
+			"partial": {Kind: KindBool, Required: true},
 		},
 	},
 	EventAuthInstanceSessionsRevoked: {
