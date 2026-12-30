@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { renderForm, typeInto } from '../../testkit/renderForm.tsx';
 import { IDS, makeWorld } from './fixture.ts';
-import { newRule, type Rule } from './model.ts';
+import { envNameRefusal, newRule, type Rule } from './model.ts';
 import { RuleWhere } from './parts.tsx';
 import { RuleEditorDialog } from './RuleEditorDialog.tsx';
 
@@ -167,4 +167,9 @@ it('lets a manager without See type the names of an Only… rule (#1712)', async
   await act(async () => addName()?.click());
   await act(async () => saveButton(root)?.click());
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: { mode: 'only', names: ['qa', 'staging'], items: [] } }));
+});
+
+it('refuses the edge whitespace the server refuses, and no other (#1712)', () => {
+  for (const name of [' prod', 'prod\u00a0', '\u2028prod']) expect(envNameRefusal(name)).toBeDefined();
+  expect(envNameRefusal('\ufeffprod')).toBeUndefined();
 });

@@ -349,7 +349,8 @@ function TypedEnvName({ name, setName, onAdd }: { name: string; setName: (name: 
         spellCheck={false}
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter') return;
+          // Enter also confirms an IME candidate: that one is not for us.
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
           event.preventDefault();
           add();
         }}
