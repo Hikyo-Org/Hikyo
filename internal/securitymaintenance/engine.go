@@ -619,6 +619,11 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			return e.Store.Save(state)
 		}
 		if decision.Target == nil {
+			// A failure belongs to its target: once that is no longer offered,
+			// its cause and count do not describe what is being waited for.
+			if state.RetryTarget != nil && !slices.ContainsFunc(catalog.Targets, func(t Target) bool { return t.Identity == *state.RetryTarget }) {
+				state.clearRetry()
+			}
 			return saveFailure("blocked", decision.Blocked, nil)
 		}
 		target := *decision.Target

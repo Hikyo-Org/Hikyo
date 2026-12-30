@@ -1894,6 +1894,21 @@ func TestSecurityCheckAndClosedWindowKeepThePendingFailure(t *testing.T) {
 			t.Fatalf("%s: phase=%s reason=%s detail=%q gap=%v", step.name, state.Phase, state.Reason, state.Detail, state.ProtectionGap())
 		}
 	}
+	// A target the catalog no longer offers takes its failure with it.
+	state, err := e.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.RetryTarget.Sequence += 1000
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(state) }); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = e.RunOnce(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if state.RetryTarget != nil || state.Detail != "" || state.ProtectionGap() {
+		t.Fatalf("a withdrawn target kept its failure: %+v", state)
+	}
 	if d.applies() != 0 {
 		t.Fatal("a check applied")
 	}
