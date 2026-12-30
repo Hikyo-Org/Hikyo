@@ -708,7 +708,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	if err := normalizeTargetInput(record.Provider, &input); err != nil {
 		return store.AdapterTarget{}, err
 	}
-	lease, err := s.buildModule(provider, record.Transport().Config(record.Origin), string(plain))
+	lease, err := s.buildStoredModule(provider, record.Transport().Config(record.Origin), string(plain))
 	if err != nil {
 		return store.AdapterTarget{}, err
 	}
@@ -1053,7 +1053,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		return err
 	}
 	defer crypto.Zero(plain)
-	lease, err := s.buildModule(provider, record.Transport().Config(record.Origin), string(plain))
+	lease, err := s.buildStoredModule(provider, record.Transport().Config(record.Origin), string(plain))
 	if err != nil {
 		return err
 	}
@@ -1644,7 +1644,7 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 		return adapter.Connection{}, err
 	}
 	defer crypto.Zero(credential)
-	lease, err := s.buildModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
+	lease, err := s.buildStoredModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
 	if err != nil {
 		return adapter.Connection{}, err
 	}
@@ -1828,11 +1828,30 @@ func pendingAdapterCleanup(ctx context.Context, r store.Repos, proof authz.Proof
 	return scrubs, len(open), err
 }
 
+// buildModule builds the module for a credential the caller sent, so input the
+// provider client refuses by shape is a malformed request.
 func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
 	if s.ModuleFactory == nil {
 		return nil, errors.New("service: adapter module factory is not configured")
 	}
-	return s.ModuleFactory(provider, config, credential)
+	lease, err := s.ModuleFactory(provider, config, credential)
+	var input adapter.InputError
+	if errors.As(err, &input) {
+		return nil, errors.Join(domain.ErrInvalid, err)
+	}
+	return lease, err
+}
+
+// buildStoredModule builds the module for a stored credential. Replacing one
+// does not check its shape, and a bad one is no fault of this request, so it is
+// refused the way a connection test is.
+func (s *Adapters) buildStoredModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
+	lease, err := s.buildModule(provider, config, credential)
+	var input adapter.InputError
+	if errors.As(err, &input) {
+		return nil, adapter.ConnectionRefusal(provider, input)
+	}
+	return lease, err
 }
 
 // testConnection runs a module's connection test and names its refusal. A
@@ -1965,7 +1984,7 @@ func (s *Adapters) Plan(ctx context.Context, actor Actor, scope domain.Scope, ta
 		return AdapterPlanResult{}, err
 	}
 	defer crypto.Zero(credential)
-	lease, err := s.buildModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
+	lease, err := s.buildStoredModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
 	if err != nil {
 		return AdapterPlanResult{}, err
 	}

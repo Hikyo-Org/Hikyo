@@ -44,6 +44,16 @@ func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 	}
 }
 
+func TestConnectionRefusalNamesInputRefusedByShape(t *testing.T) {
+	got := ConnectionRefusal(VaultKVProvider, InputError("fixture: malformed"))
+	if got.Error() != "connection test refused: the credential's type, scope or reach is not accepted" {
+		t.Errorf("refusal = %v", got)
+	}
+	if diagnosis, ok := ConnectionDiagnosis(got); !ok || diagnosis != "fixture: malformed" {
+		t.Errorf("diagnosis = %q", diagnosis)
+	}
+}
+
 // A refused private address, a host that does not answer and every other
 // network failure answer alike; only the server log tells them apart.
 func TestConnectionRefusalNetworkAnswerIsUniform(t *testing.T) {
