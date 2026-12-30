@@ -262,7 +262,7 @@ criterion('US-DEV-01/AC5', async () => {
 });
 
 criterion('US-DEV-01/AC6', async () => {
-  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
+  expect(stripeClassification, 'scaffold classifies a credential as secret, as the web wizard does').toBe('secret');
 });
 
 criterion('US-DEV-01/AC10', async () => {
