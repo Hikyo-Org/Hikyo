@@ -52,7 +52,7 @@ func TestRuleCreateRefusalHidesWhetherATypedEnvironmentNameExists(t *testing.T) 
 			audited := func() string {
 				var out []string
 				for _, table := range []string{"audit_tenant_events", "audit_instance_events"} {
-					columns := []string{"type", "actor_id", "outcome", "object_type", "object_id", "payload"}
+					columns := []string{"type", "actor_id", "actor_class", "actor_credential_id", "authority_id", "origin", "outcome", "object_type", "object_id", "payload"}
 					if table == "audit_tenant_events" {
 						columns = append(columns, "scope_class", "org_id", "project_id", "env_id")
 					}

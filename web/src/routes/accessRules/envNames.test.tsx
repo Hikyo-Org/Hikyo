@@ -169,6 +169,24 @@ it('lets a manager without See type the names of an Only… rule (#1712)', async
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: { mode: 'only', names: ['qa', 'staging'], items: [] } }));
 });
 
+it('keeps a name typed but not added when the environments arrive (#1712)', async () => {
+  const onSave = vi.fn();
+  const rule: Rule = { ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments], envs: { mode: 'only', names: ['prod'], items: [] } };
+  const editor = (topologyOnly: boolean) => (
+    <RuleEditorDialog world={makeWorld()} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly={topologyOnly} onSave={onSave} onCancel={vi.fn()} />
+  );
+  const view = await renderForm(editor(true));
+  unmount = view.unmount;
+  const root = view.container;
+  const input = () => [...root.querySelectorAll('input')].find((i) => i.labels?.[0]?.textContent === 'Environment name');
+  const field = input();
+  if (field === undefined) throw new Error('no name input');
+  await act(async () => typeInto(field, 'qa'));
+  await view.rerender(editor(false));
+  expect(input()?.value).toBe('qa');
+  expect(saveButton(root)?.disabled).toBe(true);
+});
+
 it('refuses the edge whitespace the server refuses, and no other (#1712)', () => {
   for (const name of [' prod', 'prod\u00a0', '\u2028prod']) expect(envNameRefusal(name)).toBeDefined();
   expect(envNameRefusal('\ufeffprod')).toBeUndefined();

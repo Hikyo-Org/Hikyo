@@ -116,7 +116,7 @@ export function RuleEditorDialog({
   const faulted = rule.fault !== undefined;
   const valid = !faulted && eff.length > 0 && where && whereRefusal === undefined && !allElsewhere && !(all && projects.length === 0)
     // Text still in the name field is in neither the rule nor the save: add or clear it first.
-    && !(topologyOnly && draft.envs.mode === 'only' && typed !== '');
+    && !(draft.envs.mode === 'only' && typed !== '');
   const dropped = draft.perms.filter((id) => machineRefusal(id, machine) === undefined && !availability(id, draft).ok);
   const editing = rule.source.kind === 'rule';
   const unreadable = chosen.filter((p) => projectById(world, p)?.keys === null);
@@ -223,7 +223,8 @@ export function RuleEditorDialog({
                   </div>
                 </>
               ) : null}
-              {topologyOnly && draft.envs.mode === 'only' ? (
+              {/* Pending text keeps its field if the environments arrive meanwhile. */}
+              {(topologyOnly || typed !== '') && draft.envs.mode === 'only' ? (
                 <TypedEnvName
                   name={typed}
                   setName={setTyped}
