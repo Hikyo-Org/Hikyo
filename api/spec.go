@@ -142,9 +142,9 @@ var SpecYAML []byte
 // `TrustDegraded` condition (#1676).
 // Revision 27 bounds the access-request queue by liveness instead of age and
 // adds its optional `history_truncated` and `live_total`.
-// Revision 27 also pages the certificate and SSH certificate lists: optional
+// Revision 28 pages the certificate and SSH certificate lists: optional
 // `limit` and `after`, `next_after` and `history_truncated`.
-const Revision = 27
+const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.
