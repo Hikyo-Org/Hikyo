@@ -1090,6 +1090,7 @@ export function AccountEntry({
           >
             Sign out
           </button>
+          {logout.isError ? <Alert>Sign-out failed. You are still signed in; try again.</Alert> : null}
         </div>
       ) : null}
     </div>
