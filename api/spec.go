@@ -142,9 +142,9 @@ var SpecYAML []byte
 // `TrustDegraded` condition (#1676).
 // Revision 27 bounds the access-request queue by liveness instead of age and
 // adds its optional `history_truncated` and `live_total`.
-// Revision 27 also adds `self_approval_refused` on a listed change-approval
+// Revision 28 adds `self_approval_refused` on a listed change-approval
 // request.
-const Revision = 27
+const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.
