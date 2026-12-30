@@ -12,6 +12,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
 )
 
 // AuthMethod is the closed set of Vault/OpenBao login methods the adapter
@@ -64,35 +66,35 @@ var authMountSyntax = regexp.MustCompile(`^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
 func ParseCredential(raw string) (Credential, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return Credential{}, errors.New("vault-kv: a token or an AppRole credential is required")
+		return Credential{}, adapter.InputError("vault-kv: a token or an AppRole credential is required")
 	}
 	if !strings.HasPrefix(trimmed, "{") {
 		if strings.ContainsAny(trimmed, " \t\r\n") {
-			return Credential{}, errors.New("vault-kv: a bare token must not contain whitespace")
+			return Credential{}, adapter.InputError("vault-kv: a bare token must not contain whitespace")
 		}
 		return Credential{Method: TokenAuth, Token: trimmed}, nil
 	}
 	decoder := jsontext.NewDecoder(strings.NewReader(trimmed))
 	var encoded credentialJSON
 	if err := json.UnmarshalDecode(decoder, &encoded, json.RejectUnknownMembers(true)); err != nil {
-		return Credential{}, errors.New("vault-kv: credential JSON is malformed or names an unknown field")
+		return Credential{}, adapter.InputError("vault-kv: credential JSON is malformed or names an unknown field")
 	}
 	if _, err := decoder.ReadToken(); !errors.Is(err, io.EOF) {
-		return Credential{}, errors.New("vault-kv: credential JSON has trailing content")
+		return Credential{}, adapter.InputError("vault-kv: credential JSON has trailing content")
 	}
 	out := Credential{Method: AuthMethod(encoded.Method), CAPEM: encoded.CAPEM, SPKISHA256: encoded.SPKISHA256}
 	switch out.Method {
 	case TokenAuth:
 		if encoded.Token == "" || encoded.RoleID != "" || encoded.SecretID != "" || encoded.Mount != "" {
-			return Credential{}, errors.New("vault-kv: token credential takes only token and trust fields")
+			return Credential{}, adapter.InputError("vault-kv: token credential takes only token and trust fields")
 		}
 		if strings.ContainsAny(encoded.Token, " \t\r\n") {
-			return Credential{}, errors.New("vault-kv: token must not contain whitespace")
+			return Credential{}, adapter.InputError("vault-kv: token must not contain whitespace")
 		}
 		out.Token = encoded.Token
 	case AppRoleAuth:
 		if encoded.Token != "" || encoded.RoleID == "" || encoded.SecretID == "" {
-			return Credential{}, errors.New("vault-kv: approle credential requires role_id and secret_id and takes no token")
+			return Credential{}, adapter.InputError("vault-kv: approle credential requires role_id and secret_id and takes no token")
 		}
 		out.RoleID, out.SecretID = encoded.RoleID, encoded.SecretID
 		out.Mount = encoded.Mount
@@ -100,22 +102,22 @@ func ParseCredential(raw string) (Credential, error) {
 			out.Mount = "approle"
 		}
 		if !authMountSyntax.MatchString(out.Mount) {
-			return Credential{}, errors.New("vault-kv: approle mount must be a plain auth mount path")
+			return Credential{}, adapter.InputError("vault-kv: approle mount must be a plain auth mount path")
 		}
 	default:
-		return Credential{}, errors.New("vault-kv: credential method must be token or approle")
+		return Credential{}, adapter.InputError("vault-kv: credential method must be token or approle")
 	}
 	if out.CAPEM != "" {
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(out.CAPEM)) {
-			return Credential{}, errors.New("vault-kv: ca_pem holds no PEM certificate")
+			return Credential{}, adapter.InputError("vault-kv: ca_pem holds no PEM certificate")
 		}
 		out.rootsPool = pool
 	}
 	if out.SPKISHA256 != "" {
 		pin, err := base64.StdEncoding.DecodeString(out.SPKISHA256)
 		if err != nil || len(pin) != sha256.Size {
-			return Credential{}, errors.New("vault-kv: spki_sha256 must be base64(sha256(SubjectPublicKeyInfo))")
+			return Credential{}, adapter.InputError("vault-kv: spki_sha256 must be base64(sha256(SubjectPublicKeyInfo))")
 		}
 		out.pinnedSPKI = pin
 	}
