@@ -68,6 +68,35 @@ worktree_has_key() {
 	[ -z "$env_files" ] || return 1
 }
 
+# A pass file holds one line per recorded pass, the newest 50, shared by every
+# worktree of the clone.
+has_pass() { # FILE KEY
+	[ -f "$1" ] && grep -Fx -- "$2" "$1" >/dev/null
+}
+record_pass() { # FILE KEY
+	{
+		grep -Fvx -- "$2" "$1" 2>/dev/null || :
+		printf '%s\n' "$2"
+	} | tail -n 50 >"$1.$$" || return 1
+	mv "$1.$$" "$1" || return 1
+}
+
+# Run a Go check unless it has passed for exactly this commit and merge base.
+# Git opens the connection before this hook, so a remote can drop it during a
+# long run; the next push of the same commit then goes straight through.
+once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
+	pass_key="$1 $2 $3"
+	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+	pass_file=$pass_file/hikyo-go-passes
+	if has_pass "$pass_file" "$pass_key"; then
+		printf 'pre-push: %s already passed for %s\n' "$1" "$2" >&2
+		return 0
+	fi
+	shift 3
+	"$@" || return 1
+	record_pass "$pass_file" "$pass_key"
+}
+
 # Require the Storybook suite to have passed for exactly the pushed frontend bytes.
 require_storybook() {
 	# CI executes the committed suite, and a core.fileMode=false clone would run
@@ -83,7 +112,7 @@ require_storybook() {
 	key=$(storybook_key "$1") || return 1
 	stamps=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
 	stamps=$stamps/hikyo-storybook-passes
-	if [ -f "$stamps" ] && grep -Fx -- "$key" "$stamps" >/dev/null; then
+	if has_pass "$stamps" "$key"; then
 		return 0
 	fi
 	worktree_has_key "$key" || {
@@ -197,11 +226,7 @@ require_storybook() {
 		printf 'pre-push: the frontend files changed while the Storybook suite ran; push again once they are stable\n' >&2
 		return 1
 	}
-	{
-		grep -Fvx -- "$key" "$stamps" 2>/dev/null || :
-		printf '%s\n' "$key"
-	} | tail -n 50 >"$stamps.$$" || return 1
-	mv "$stamps.$$" "$stamps" || return 1
+	record_pass "$stamps" "$key"
 }
 
 # Check import grouping of the Go files changed between merge base $2 and pushed
@@ -437,7 +462,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOLANGCI:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the golangci-lint ratchet for %s; the advisory PR check still runs it\n' "$local_ref" >&2
 		else
-			require_golangci "$local_oid" "$range_base" || exit 1
+			once_per_commit golangci-lint "$local_oid" "$merge_base" require_golangci "$local_oid" "$range_base" || exit 1
 		fi
 	fi
 
@@ -448,7 +473,8 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOTEST:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the affected Go tests for %s; CI still runs the full suites\n' "$local_ref" >&2
 		else
-			require_gotest "$local_oid" "$merge_base" || exit 1
+			# A run without PostgreSQL skips tests, so it does not count for one with it.
+			once_per_commit "affected Go tests${HIKYO_TEST_POSTGRES_DSN:+ with PostgreSQL}" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
 		fi
 	fi
 

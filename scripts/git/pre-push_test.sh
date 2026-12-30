@@ -5,7 +5,7 @@
 # The signature check, the suite and the ratchet are stubs in a throwaway repository.
 set -eu
 # The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT
+unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT HIKYO_TEST_POSTGRES_DSN
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -138,7 +138,12 @@ commit_change() { # FILE: make the commit that touches FILE with unique content
 	git add "$1"
 	git commit -q -m "change $1"
 }
+# The cases push one commit many times to reach the Go checks, so recorded passes
+# are dropped before each push; the case about them (19b) sets keep_passes.
+keep_passes=
+drop_passes() { [ -n "$keep_passes" ] || rm -f "$gitdir/hikyo-go-passes" 2>/dev/null || :; } # case 14 makes it unwritable
 push() { # BRANCH [dir]: feed the hook like git does; capture output in $out
+	drop_passes
 	oid=$(git rev-parse "$1")
 	printf 'refs/heads/%s %s refs/heads/%s %s\n' "$1" "$oid" "$1" "$zero" | (cd "${2:-$repo}" && sh .githooks/pre-push origin url) >"$out" 2>&1
 }
@@ -417,6 +422,7 @@ git switch -q -c gl-two gl
 commit_change internal/x.go
 oid_a=$(git rev-parse gl-two)
 oid_b=$(git rev-parse gl)
+drop_passes
 printf 'refs/heads/gl-two %s refs/heads/gl-two %s\nrefs/heads/gl %s refs/heads/gl %s\n' "$oid_a" "$zero" "$oid_b" "$zero" |
 	sh .githooks/pre-push origin url >"$out" 2>&1 || fail 'two-branch push was refused'
 expect_count golangci $((before + 2))
@@ -449,7 +455,7 @@ echo BAD >>internal/x.go
 git add internal/x.go
 git commit -q -m 'bad'
 git switch -q go
-lw_push() { (cd "$root/lw" && git push -q bare "$@") >"$out" 2>&1; }
+lw_push() { drop_passes; (cd "$root/lw" && git push -q bare "$@") >"$out" 2>&1; }
 last() { tail -n 1 "$logs/golangci.log" | cut -d' ' -f"$1"; }
 good_oid=$(git rev-parse other-good)
 if lw_push other-bad:other-bad; then fail 'bad commit pushed from a linked worktree was accepted'; fi
@@ -648,6 +654,48 @@ git add scripts/ci/go-affected-test.sh
 git commit -q -m 'commit the runner without its executable bit'
 expect_refused 'go-affected-test.sh as an executable file' gt-runner-mode
 expect_count gotest "$before"
+git switch -q gt
+
+# 19b. A passed Go check is not repeated for the same commit and merge base. Only
+# a pass is recorded, each check on its own, and signatures are always checked.
+keep_passes=1
+rm -f "$gitdir/hikyo-go-passes"
+lint_before=$(count golangci)
+test_before=$(count gotest)
+expect_runs() { # LINT TEST: runs since the start of this case
+	expect_count golangci $((lint_before + $1))
+	expect_count gotest $((test_before + $2))
+}
+echo 1 >"$logs/gotest-fail"
+expect_refused 'Go tests failed' gt
+expect_runs 1 1
+rm "$logs/gotest-fail"
+expect_ok gt
+grep -F "golangci-lint already passed for $(git rev-parse gt)" "$out" >/dev/null || fail 'the recorded lint pass was not reported'
+expect_runs 1 2
+expect_ok gt
+expect_runs 1 2
+: >"$logs/sig-fail"
+expect_refused 'unsigned commit' gt
+rm "$logs/sig-fail"
+# Tests that skipped PostgreSQL say nothing about a run with it.
+(HIKYO_TEST_POSTGRES_DSN=postgres://fixture.invalid && export HIKYO_TEST_POSTGRES_DSN && push gt) || fail 'push with a DSN was refused'
+expect_runs 1 3
+# Another commit, and another merge base for the same commit, are checked.
+expect_ok gt2
+expect_runs 2 4
+git update-ref refs/remotes/hikyo-upstream/main gt
+expect_ok gt2
+expect_runs 3 5
+git update-ref refs/remotes/hikyo-upstream/main "$base"
+# An opt-out records nothing.
+git switch -q -c gt3 gt
+commit_change internal/x.go
+(HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
+expect_runs 3 5
+expect_ok gt3
+expect_runs 4 6
+keep_passes=
 git switch -q gt
 
 # 20. The import check gets exactly the changed Go files at the pushed commit,
