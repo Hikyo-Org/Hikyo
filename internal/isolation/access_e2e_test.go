@@ -758,6 +758,9 @@ func TestAccessQueueSelfApprovalAffordance(t *testing.T) {
 		}
 		old := h.request("read")
 		check(old, false)
+		if _, err := h.access.Vote(t.Context(), h.session(reader, false), h.scope, old, "approve"); !errors.Is(err, service.ErrAccessSelfApproval) {
+			t.Fatalf("own approval = %v", err)
+		}
 		input.AllowSelfApproval = true
 		if _, err := h.access.UpdatePolicy(t.Context(), service.LocalPrincipal(orgAdmin), h.proj, policy.ID, input); err != nil {
 			t.Fatal(err)
@@ -1029,5 +1032,37 @@ func TestAccessFilingsAcrossEnvironmentsDoNotAbort(t *testing.T) {
 			}
 			done.Wait()
 		}
+	})
+}
+
+// A request past its time is listed as expired before the sweep runs, and a
+// vote on it says so (#1833).
+func TestAccessRequestPastItsTimeIsExpired(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(t.Context(), service.LocalPrincipal(orgAdmin), h.proj, h.policy(nil, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		lapsed, ended := h.request("read"), h.request("read")
+		if got := h.approve(ended); got.State != "granted" {
+			t.Fatalf("approve: %s", got.State)
+		}
+		past := pkiStamp(db, time.Now().UTC().Add(-time.Hour))
+		execRaw(t, db, "UPDATE access_requests SET review_expires_at = "+past+" WHERE id = '"+lapsed+"'")
+		execRaw(t, db, "UPDATE access_requests SET expires_at = "+past+" WHERE id = '"+ended+"'")
+		queue, err := h.access.Queue(t.Context(), h.session(custodian, false), h.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(queue.Requests) != 2 {
+			t.Fatalf("queue: %+v", queue.Requests)
+		}
+		for _, req := range queue.Requests {
+			if req.State != "expired" || req.CanApprove {
+				t.Fatalf("request past its time: %+v", req)
+			}
+		}
+		_, err = h.access.Vote(t.Context(), h.session(custodian, false), h.scope, lapsed, "approve")
+		wantSafeDetail(t, err, domain.ErrConflict, "expired")
 	})
 }
