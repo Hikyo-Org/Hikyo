@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,6 +64,18 @@ func pkiProfileTable(list apigen.PkiProfileList) Table {
 		Columns: []string{"NAME", "ISSUERS", "MAX TTL", "MACHINES", "BINDINGS", "ROW VERSION"},
 		Rows:    rows,
 		JSON:    list,
+	}
+}
+
+// followCertificatePages reads a certificate list to its end: get reads one
+// page and returns its next_after.
+func followCertificatePages(base string, get func(path string) (*string, error)) error {
+	for path := base; ; {
+		next, err := get(path)
+		if err != nil || next == nil {
+			return err
+		}
+		path = base + "?" + url.Values{"after": {*next}}.Encode()
 	}
 }
 
@@ -617,9 +630,23 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, Rows: rows, JSON: out})
 	case "list":
 		var out apigen.CertificateList
-		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.CertificateList
+			if err := client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if out.Certificates == nil {
+				out = apigen.CertificateList{Certificates: []apigen.Certificate{}, HistoryTruncated: page.HistoryTruncated}
+			}
+			out.Certificates = append(out.Certificates, page.Certificates...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		// Later pages hold newer rows than the first page's ended ones.
+		slices.SortStableFunc(out.Certificates, func(a, b apigen.Certificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, certificateTable(out))
 	case "show":
 		var out apigen.Certificate

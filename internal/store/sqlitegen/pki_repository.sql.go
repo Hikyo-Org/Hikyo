@@ -874,14 +874,117 @@ func (q *Queries) PKIListBindings(ctx context.Context, profileID string) ([]PKIL
 	return items, nil
 }
 
+const pKIListCertificateTies = `-- name: PKIListCertificateTies :many
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state IN ('issuing','issued','renewed','unknown') AND not_after>?4 AND created_at=?5 AND id<?6 ORDER BY id DESC LIMIT CAST(?7 AS BIGINT)
+`
+
+type PKIListCertificateTiesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	Now          string
+	At           string
+	BeforeID     string
+	PageLimit    int64
+}
+
+type PKIListCertificateTiesRow struct {
+	ID               string
+	EnvironmentID    string
+	ProfileID        string
+	ProfileName      string
+	IssuerID         string
+	Serial           string
+	State            string
+	KeySource        string
+	KeyAlgorithm     string
+	KeyFingerprint   string
+	CommonName       string
+	Sans             string
+	NotBefore        string
+	NotAfter         string
+	CertificateDer   []byte
+	PrincipalID      string
+	PrincipalClass   string
+	RenewedFrom      string
+	RenewedBy        string
+	RevokedAt        sql.NullString
+	RevocationReason string
+	IssuingDeadline  string
+	RowVersion       int64
+	CreatedAt        string
+	UpdatedAt        string
+}
+
+// The rest of the page boundary: rows created in the same instant.
+func (q *Queries) PKIListCertificateTies(ctx context.Context, arg PKIListCertificateTiesParams) ([]PKIListCertificateTiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, pKIListCertificateTies,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.Now,
+		arg.At,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PKIListCertificateTiesRow
+	for rows.Next() {
+		var i PKIListCertificateTiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ProfileID,
+			&i.ProfileName,
+			&i.IssuerID,
+			&i.Serial,
+			&i.State,
+			&i.KeySource,
+			&i.KeyAlgorithm,
+			&i.KeyFingerprint,
+			&i.CommonName,
+			&i.Sans,
+			&i.NotBefore,
+			&i.NotAfter,
+			&i.CertificateDer,
+			&i.PrincipalID,
+			&i.PrincipalClass,
+			&i.RenewedFrom,
+			&i.RenewedBy,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.IssuingDeadline,
+			&i.RowVersion,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pKIListCertificates = `-- name: PKIListCertificates :many
-SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 ORDER BY created_at DESC,id DESC LIMIT 500
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state IN ('issuing','issued','renewed','unknown') AND not_after>?4 AND created_at<?5 ORDER BY created_at DESC, id DESC LIMIT CAST(?6 AS BIGINT)
 `
 
 type PKIListCertificatesParams struct {
 	ChainOrg     string
 	ChainProject string
 	ChainEnv     string
+	Now          string
+	BeforeAt     string
+	PageLimit    int64
 }
 
 type PKIListCertificatesRow struct {
@@ -912,8 +1015,18 @@ type PKIListCertificatesRow struct {
 	UpdatedAt        string
 }
 
+// A certificate list is read in parts: the valid certificates in keyset pages,
+// newest first, and the most recently ended ones. A certificate past its expiry
+// is ended whether or not anything has marked it.
 func (q *Queries) PKIListCertificates(ctx context.Context, arg PKIListCertificatesParams) ([]PKIListCertificatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, pKIListCertificates, arg.ChainOrg, arg.ChainProject, arg.ChainEnv)
+	rows, err := q.db.QueryContext(ctx, pKIListCertificates,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.Now,
+		arg.BeforeAt,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -921,6 +1034,99 @@ func (q *Queries) PKIListCertificates(ctx context.Context, arg PKIListCertificat
 	var items []PKIListCertificatesRow
 	for rows.Next() {
 		var i PKIListCertificatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ProfileID,
+			&i.ProfileName,
+			&i.IssuerID,
+			&i.Serial,
+			&i.State,
+			&i.KeySource,
+			&i.KeyAlgorithm,
+			&i.KeyFingerprint,
+			&i.CommonName,
+			&i.Sans,
+			&i.NotBefore,
+			&i.NotAfter,
+			&i.CertificateDer,
+			&i.PrincipalID,
+			&i.PrincipalClass,
+			&i.RenewedFrom,
+			&i.RenewedBy,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.IssuingDeadline,
+			&i.RowVersion,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pKIListEndedCertificates = `-- name: PKIListEndedCertificates :many
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state IN ('revoked','failed','expired') ORDER BY CASE WHEN revoked_at IS NOT NULL THEN revoked_at WHEN state='failed' THEN updated_at ELSE not_after END DESC, id DESC LIMIT CAST(?4 AS BIGINT)
+`
+
+type PKIListEndedCertificatesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	PageLimit    int64
+}
+
+type PKIListEndedCertificatesRow struct {
+	ID               string
+	EnvironmentID    string
+	ProfileID        string
+	ProfileName      string
+	IssuerID         string
+	Serial           string
+	State            string
+	KeySource        string
+	KeyAlgorithm     string
+	KeyFingerprint   string
+	CommonName       string
+	Sans             string
+	NotBefore        string
+	NotAfter         string
+	CertificateDer   []byte
+	PrincipalID      string
+	PrincipalClass   string
+	RenewedFrom      string
+	RenewedBy        string
+	RevokedAt        sql.NullString
+	RevocationReason string
+	IssuingDeadline  string
+	RowVersion       int64
+	CreatedAt        string
+	UpdatedAt        string
+}
+
+func (q *Queries) PKIListEndedCertificates(ctx context.Context, arg PKIListEndedCertificatesParams) ([]PKIListEndedCertificatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, pKIListEndedCertificates,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PKIListEndedCertificatesRow
+	for rows.Next() {
+		var i PKIListEndedCertificatesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.EnvironmentID,
@@ -1036,6 +1242,101 @@ func (q *Queries) PKIListIssuers(ctx context.Context) ([]PKIListIssuersRow, erro
 			&i.CrlNextUpdate,
 			&i.RowVersion,
 			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pKIListLapsedCertificates = `-- name: PKIListLapsedCertificates :many
+SELECT id,environment_id,profile_id,profile_name,issuer_id,serial,state,key_source,key_algorithm,key_fingerprint,common_name,sans,not_before,not_after,certificate_der,principal_id,principal_class,COALESCE(renewed_from,'') AS renewed_from,COALESCE(renewed_by,'') AS renewed_by,revoked_at,COALESCE(revocation_reason,'') AS revocation_reason,issuing_deadline,row_version,created_at,updated_at FROM pki_certificates WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state IN ('issuing','issued','renewed','unknown') AND not_after<=?4 ORDER BY not_after DESC, id DESC LIMIT CAST(?5 AS BIGINT)
+`
+
+type PKIListLapsedCertificatesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	Now          string
+	PageLimit    int64
+}
+
+type PKIListLapsedCertificatesRow struct {
+	ID               string
+	EnvironmentID    string
+	ProfileID        string
+	ProfileName      string
+	IssuerID         string
+	Serial           string
+	State            string
+	KeySource        string
+	KeyAlgorithm     string
+	KeyFingerprint   string
+	CommonName       string
+	Sans             string
+	NotBefore        string
+	NotAfter         string
+	CertificateDer   []byte
+	PrincipalID      string
+	PrincipalClass   string
+	RenewedFrom      string
+	RenewedBy        string
+	RevokedAt        sql.NullString
+	RevocationReason string
+	IssuingDeadline  string
+	RowVersion       int64
+	CreatedAt        string
+	UpdatedAt        string
+}
+
+func (q *Queries) PKIListLapsedCertificates(ctx context.Context, arg PKIListLapsedCertificatesParams) ([]PKIListLapsedCertificatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, pKIListLapsedCertificates,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.Now,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PKIListLapsedCertificatesRow
+	for rows.Next() {
+		var i PKIListLapsedCertificatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EnvironmentID,
+			&i.ProfileID,
+			&i.ProfileName,
+			&i.IssuerID,
+			&i.Serial,
+			&i.State,
+			&i.KeySource,
+			&i.KeyAlgorithm,
+			&i.KeyFingerprint,
+			&i.CommonName,
+			&i.Sans,
+			&i.NotBefore,
+			&i.NotAfter,
+			&i.CertificateDer,
+			&i.PrincipalID,
+			&i.PrincipalClass,
+			&i.RenewedFrom,
+			&i.RenewedBy,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.IssuingDeadline,
+			&i.RowVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {

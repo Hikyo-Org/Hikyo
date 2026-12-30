@@ -41,8 +41,6 @@ const (
 	sshMaxOverlap = 30 * 24 * time.Hour
 	// sshMaxRequesters bounds one profile's requester list.
 	sshMaxRequesters = 256
-	// sshCertificateListLimit bounds one certificate listing.
-	sshCertificateListLimit = 500
 	// sshSweepPage is the sweeper's page size.
 	sshSweepPage     = 200
 	maxSSHNameLength = 64
@@ -1110,29 +1108,34 @@ func (s *SSH) issueCeremony(ctx context.Context, az *authz.TxAuthorizer, caller 
 	return nil
 }
 
-func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope) ([]SSHCertificateView, error) {
+// ListCertificates returns one page of an environment's certificates, newest
+// first: after is a previous page's NextAfter, limit the most valid ones wanted.
+// The first page also carries the most recently ended certificates.
+func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[SSHCertificateView], error) {
 	if err := requireEnvScope(scope, "ssh certificate list requires environment scope"); err != nil {
-		return nil, err
+		return store.CertificatePage[SSHCertificateView]{}, err
 	}
 	now := s.now()
-	var out []SSHCertificateView
+	var out store.CertificatePage[SSHCertificateView]
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		_, proof, err := authorize(ctx, az, actor, authz.OpSSHCertInspect, scope, now)
 		if err != nil {
 			return err
 		}
-		rows, err := r.SSH().ListCertificates(ctx, proof, sshCertificateListLimit)
+		rows, err := r.SSH().ListCertificates(ctx, proof, store.CertificatePageRequest{Now: now, After: after, Limit: limit})
 		if err != nil {
 			return err
 		}
-		out = make([]SSHCertificateView, 0, len(rows))
+		out = store.CertificatePage[SSHCertificateView]{
+			Items: make([]SSHCertificateView, 0, len(rows.Items)), NextAfter: rows.NextAfter, HistoryTruncated: rows.HistoryTruncated,
+		}
 		names := newPrincipalNames()
-		for _, c := range rows {
+		for _, c := range rows.Items {
 			view := certificateView(c, now)
 			if view.RequesterPrincipalName, err = names.label(ctx, az, domain.PrincipalID(c.RequesterPrincipalID)); err != nil {
 				return err
 			}
-			out = append(out, view)
+			out.Items = append(out.Items, view)
 		}
 		return nil
 	})

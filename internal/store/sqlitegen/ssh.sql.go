@@ -726,16 +726,112 @@ func (q *Queries) SSHListCAs(ctx context.Context, arg SSHListCAsParams) ([]SSHLi
 	return items, nil
 }
 
+const sSHListCertificateTies = `-- name: SSHListCertificateTies :many
+SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
+JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=?1 AND c.project_id=?2 AND c.environment_id=?3 AND c.state IN ('issued') AND c.valid_before>?4 AND c.created_at=?5 AND c.id<?6 ORDER BY c.id DESC LIMIT CAST(?7 AS BIGINT)
+`
+
+type SSHListCertificateTiesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	Now          string
+	At           string
+	BeforeID     string
+	PageLimit    int64
+}
+
+type SSHListCertificateTiesRow struct {
+	ID                   string
+	CaID                 string
+	CaKeyID              string
+	ProfileID            string
+	Serial               int64
+	KeyID                string
+	Principals           string
+	PublicKeyFingerprint string
+	KeyAlgorithm         string
+	KeyOrigin            string
+	ValidAfter           string
+	ValidBefore          string
+	RequesterPrincipalID string
+	RequesterClass       string
+	State                string
+	RevokedAt            sql.NullString
+	RevocationReason     sql.NullString
+	CreatedAt            string
+	CaKeyState           string
+	CaKeyRetireAfter     sql.NullString
+	CaState              string
+}
+
+// The rest of the page boundary: rows created in the same instant.
+func (q *Queries) SSHListCertificateTies(ctx context.Context, arg SSHListCertificateTiesParams) ([]SSHListCertificateTiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, sSHListCertificateTies,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.Now,
+		arg.At,
+		arg.BeforeID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SSHListCertificateTiesRow
+	for rows.Next() {
+		var i SSHListCertificateTiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CaID,
+			&i.CaKeyID,
+			&i.ProfileID,
+			&i.Serial,
+			&i.KeyID,
+			&i.Principals,
+			&i.PublicKeyFingerprint,
+			&i.KeyAlgorithm,
+			&i.KeyOrigin,
+			&i.ValidAfter,
+			&i.ValidBefore,
+			&i.RequesterPrincipalID,
+			&i.RequesterClass,
+			&i.State,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.CreatedAt,
+			&i.CaKeyState,
+			&i.CaKeyRetireAfter,
+			&i.CaState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sSHListCertificates = `-- name: SSHListCertificates :many
 SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
 JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
-JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=?1 AND c.project_id=?2 AND c.environment_id=?3 ORDER BY c.created_at DESC, c.id DESC LIMIT ?4
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=?1 AND c.project_id=?2 AND c.environment_id=?3 AND c.state IN ('issued') AND c.valid_before>?4 AND c.created_at<?5 ORDER BY c.created_at DESC, c.id DESC LIMIT CAST(?6 AS BIGINT)
 `
 
 type SSHListCertificatesParams struct {
 	ChainOrg     string
 	ChainProject string
 	ChainEnv     string
+	Now          string
+	BeforeAt     string
 	PageLimit    int64
 }
 
@@ -763,11 +859,16 @@ type SSHListCertificatesRow struct {
 	CaState              string
 }
 
+// A certificate list is read in parts: the valid certificates in keyset pages,
+// newest first, and the most recently ended ones. A certificate past its expiry
+// is ended whether or not anything has marked it.
 func (q *Queries) SSHListCertificates(ctx context.Context, arg SSHListCertificatesParams) ([]SSHListCertificatesRow, error) {
 	rows, err := q.db.QueryContext(ctx, sSHListCertificates,
 		arg.ChainOrg,
 		arg.ChainProject,
 		arg.ChainEnv,
+		arg.Now,
+		arg.BeforeAt,
 		arg.PageLimit,
 	)
 	if err != nil {
@@ -777,6 +878,93 @@ func (q *Queries) SSHListCertificates(ctx context.Context, arg SSHListCertificat
 	var items []SSHListCertificatesRow
 	for rows.Next() {
 		var i SSHListCertificatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CaID,
+			&i.CaKeyID,
+			&i.ProfileID,
+			&i.Serial,
+			&i.KeyID,
+			&i.Principals,
+			&i.PublicKeyFingerprint,
+			&i.KeyAlgorithm,
+			&i.KeyOrigin,
+			&i.ValidAfter,
+			&i.ValidBefore,
+			&i.RequesterPrincipalID,
+			&i.RequesterClass,
+			&i.State,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.CreatedAt,
+			&i.CaKeyState,
+			&i.CaKeyRetireAfter,
+			&i.CaState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sSHListEndedCertificates = `-- name: SSHListEndedCertificates :many
+SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
+JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=?1 AND c.project_id=?2 AND c.environment_id=?3 AND c.state IN ('revoked') ORDER BY c.revoked_at DESC, c.id DESC LIMIT CAST(?4 AS BIGINT)
+`
+
+type SSHListEndedCertificatesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	PageLimit    int64
+}
+
+type SSHListEndedCertificatesRow struct {
+	ID                   string
+	CaID                 string
+	CaKeyID              string
+	ProfileID            string
+	Serial               int64
+	KeyID                string
+	Principals           string
+	PublicKeyFingerprint string
+	KeyAlgorithm         string
+	KeyOrigin            string
+	ValidAfter           string
+	ValidBefore          string
+	RequesterPrincipalID string
+	RequesterClass       string
+	State                string
+	RevokedAt            sql.NullString
+	RevocationReason     sql.NullString
+	CreatedAt            string
+	CaKeyState           string
+	CaKeyRetireAfter     sql.NullString
+	CaState              string
+}
+
+func (q *Queries) SSHListEndedCertificates(ctx context.Context, arg SSHListEndedCertificatesParams) ([]SSHListEndedCertificatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, sSHListEndedCertificates,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SSHListEndedCertificatesRow
+	for rows.Next() {
+		var i SSHListEndedCertificatesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.CaID,
@@ -844,6 +1032,95 @@ func (q *Queries) SSHListKeysForReencrypt(ctx context.Context, arg SSHListKeysFo
 	for rows.Next() {
 		var i SSHListKeysForReencryptRow
 		if err := rows.Scan(&i.ID, &i.PrivateKeyCiphertext); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const sSHListLapsedCertificates = `-- name: SSHListLapsedCertificates :many
+SELECT c.id,c.ca_id,c.ca_key_id,c.profile_id,c.serial,c.key_id,c.principals,c.public_key_fingerprint,c.key_algorithm,c.key_origin,c.valid_after,c.valid_before,c.requester_principal_id,c.requester_class,c.state,c.revoked_at,c.revocation_reason,c.created_at,k.state AS ca_key_state,k.retire_after AS ca_key_retire_after,a.state AS ca_state FROM ssh_certificates c
+JOIN ssh_ca_keys k ON k.id=c.ca_key_id AND k.org_id=c.org_id AND k.project_id=c.project_id AND k.environment_id=c.environment_id
+JOIN ssh_cas a ON a.id=c.ca_id AND a.org_id=c.org_id AND a.project_id=c.project_id AND a.environment_id=c.environment_id WHERE c.org_id=?1 AND c.project_id=?2 AND c.environment_id=?3 AND c.state IN ('issued') AND c.valid_before<=?4 ORDER BY c.valid_before DESC, c.id DESC LIMIT CAST(?5 AS BIGINT)
+`
+
+type SSHListLapsedCertificatesParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+	Now          string
+	PageLimit    int64
+}
+
+type SSHListLapsedCertificatesRow struct {
+	ID                   string
+	CaID                 string
+	CaKeyID              string
+	ProfileID            string
+	Serial               int64
+	KeyID                string
+	Principals           string
+	PublicKeyFingerprint string
+	KeyAlgorithm         string
+	KeyOrigin            string
+	ValidAfter           string
+	ValidBefore          string
+	RequesterPrincipalID string
+	RequesterClass       string
+	State                string
+	RevokedAt            sql.NullString
+	RevocationReason     sql.NullString
+	CreatedAt            string
+	CaKeyState           string
+	CaKeyRetireAfter     sql.NullString
+	CaState              string
+}
+
+func (q *Queries) SSHListLapsedCertificates(ctx context.Context, arg SSHListLapsedCertificatesParams) ([]SSHListLapsedCertificatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, sSHListLapsedCertificates,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.Now,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SSHListLapsedCertificatesRow
+	for rows.Next() {
+		var i SSHListLapsedCertificatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CaID,
+			&i.CaKeyID,
+			&i.ProfileID,
+			&i.Serial,
+			&i.KeyID,
+			&i.Principals,
+			&i.PublicKeyFingerprint,
+			&i.KeyAlgorithm,
+			&i.KeyOrigin,
+			&i.ValidAfter,
+			&i.ValidBefore,
+			&i.RequesterPrincipalID,
+			&i.RequesterClass,
+			&i.State,
+			&i.RevokedAt,
+			&i.RevocationReason,
+			&i.CreatedAt,
+			&i.CaKeyState,
+			&i.CaKeyRetireAfter,
+			&i.CaState,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

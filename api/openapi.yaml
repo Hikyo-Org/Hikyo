@@ -16283,19 +16283,31 @@ paths:
     get:
       operationId: listSshCertificates
       tags: [ssh]
-      summary: List an environment's most recent certificates with derived status.
+      summary: List an environment's certificates with derived status.
       x-hikyo-class: tenant
       x-hikyo-operation: ssh-cert.inspect
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -16813,13 +16825,25 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first: valid certificates, and on the first page the 200 most recently ended ones.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -19019,6 +19043,8 @@ components:
         certificates:
           type: array
           items: {$ref: "#/components/schemas/Certificate"}
+        next_after: {type: string, description: "Set when more valid certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the first page when older ended certificates exist that no page lists."}
 
     CertificateIssueRequest:
       type: object
@@ -20264,6 +20290,8 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/SSHCertificate"}}
+        next_after: {type: string, description: "Set when more valid certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the first page when older ended certificates exist that no page lists."}
 
     IssueSSHCertificateRequest:
       type: object

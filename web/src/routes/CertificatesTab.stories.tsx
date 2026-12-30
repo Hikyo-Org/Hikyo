@@ -48,6 +48,9 @@ export const PhoneCompactTable: Story = {
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
   },
 };
+export const HistoryTruncated: Story = {
+  args: { view: { rows: [], isPending: false, isError: false, historyTruncated: true } },
+};
 export const Empty: Story = { args: { view: { rows: [], isPending: false, isError: false } } };
 export const Loading: Story = { args: { view: { rows: [], isPending: true, isError: false } } };
 export const Incomplete: Story = { args: { view: { rows: [], isPending: false, isError: true } } };

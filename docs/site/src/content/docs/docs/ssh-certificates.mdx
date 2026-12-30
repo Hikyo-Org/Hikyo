@@ -124,6 +124,9 @@ apart:
 | `expired` | Past its `valid_before`. Leaves the KRL: there is nothing left to refuse. | Refuse it on their own. |
 | `untrusted` | Its signing key was retired, or its CA deleted. | Refuse it once they refresh the trust bundle. |
 
+`hikyo ssh-cert list` and the web app show every certificate that has not
+expired or been revoked, plus the 200 that ended most recently.
+
 Revocation happens when:
 
 - the requester or a `manage-identities` holder runs `hikyo ssh-cert revoke`;
