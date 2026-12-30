@@ -27,10 +27,14 @@ type configurationBinding struct {
 	version, generation, revision, latest, jobs     int64
 	snapshot, previous, latestSnapshot, environment string
 	suspended                                       bool
-	// unconverged is a desired snapshot that an Apply made its target and never
+	// unconverged is a configuration whose last Apply made its target and never
 	// completed. The Apply can still be open, or a repair or restore ended it. Only
 	// a restore aborts an Apply after it set its target: any other aborted one never
 	// did, but holds the same generation as a host recovery that followed it.
+	// Each migration hop raises the generation and adds no job, so the last Apply
+	// stays the one that answers after any number of hops. At the present
+	// generation it must name the desired snapshot; a 'preparing' one below it
+	// never set a target.
 	unconverged bool
 	// restored is a row on another recovery incarnation: a restore or an operator
 	// key rotation, nothing else changes it. Both invalidate the pending operation,
@@ -49,8 +53,10 @@ func (s *Session) configurationBinding(ctx context.Context, expected State, proj
 	}
 	err = s.conn.QueryRowContext(ctx, `SELECT b.migration_version,b.generation,b.desired_revision,b.desired_snapshot_id,b.previous_snapshot_id,b.environment_id,b.incarnation<>$1,b.suspended,l.revision,l.id,
  (SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial')),
- EXISTS(SELECT 1 FROM self_config_jobs WHERE generation=b.generation AND snapshot_id=b.desired_snapshot_id AND (status<>'aborted' OR error_code='restored'))
-  AND NOT EXISTS(SELECT 1 FROM self_config_jobs WHERE generation=b.generation AND status='applied')
+ COALESCE((SELECT NOT EXISTS(SELECT 1 FROM self_config_jobs a WHERE a.generation=j.generation AND a.status='applied')
+  FROM self_config_jobs j WHERE (j.status<>'aborted' OR j.error_code='restored')
+  AND (j.generation<b.generation AND j.status<>'preparing' OR j.generation=b.generation AND j.snapshot_id=b.desired_snapshot_id)
+  ORDER BY j.generation DESC LIMIT 1),FALSE)
  FROM self_config_binding b JOIN snapshots l ON l.org_id=b.org_id AND l.project_id=b.project_id AND l.environment_id=b.environment_id
  WHERE b.id=1 AND b.owner_instance_id=$2 AND b.org_id=$3 AND b.project_id=$4 ORDER BY l.revision DESC LIMIT 1`, string(incarnation), expected.InstanceID, projection.OrgID, projection.ProjectID).Scan(
 		&b.version, &b.generation, &b.revision, &b.snapshot, &b.previous, &b.environment, &b.restored, &b.suspended, &b.latest, &b.latestSnapshot, &b.jobs, &b.unconverged)

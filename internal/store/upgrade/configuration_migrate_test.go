@@ -1039,6 +1039,32 @@ func restoredConfiguration(t *testing.T, apply string) {
 			if !ok {
 				t.Error("the binding, the open Apply, the audit trail or the accounted storage is wrong")
 			}
+			// A second hop of the same route, as a later release with another
+			// setting would write it. No server started in between.
+			var first string
+			if err := s.conn.QueryRowContext(ctx, "SELECT desired_snapshot_id FROM self_config_binding").Scan(&first); err != nil {
+				return err
+			}
+			exec("DELETE FROM snapshot_entries WHERE snapshot_id=$1 AND key_name='HIKYO_TLS_PROFILE'", first)
+			exec("DELETE FROM value_entries WHERE key_id IN (SELECT id FROM keys WHERE name='HIKYO_TLS_PROFILE')")
+			exec("UPDATE self_config_binding SET migration_version=$1", runtimeconfig.MigrationVersion-1)
+			if err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check); err != nil {
+				return err
+			}
+			// An Apply that never completed keeps the last completed target.
+			// Otherwise the first hop's snapshot is it, as before.
+			want2 := first
+			if committed && previous == "snapshot" {
+				want2 = previous
+			}
+			if err := s.conn.QueryRowContext(ctx, `SELECT generation=$1 AND previous_snapshot_id=$2
+				AND (SELECT snapshot_id FROM self_config_retention WHERE slot='previous')=$2
+				FROM self_config_binding`, generation+1, want2).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				t.Error("the second hop lost the last completed target")
+			}
 			return nil
 		}); err != nil {
 			t.Fatal(err)
