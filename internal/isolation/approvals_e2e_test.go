@@ -193,7 +193,8 @@ func runApprovalLifecycle(t *testing.T, db *store.DB) {
 		mixed = append(mixed, staged.VersionID)
 	}
 	_, err = revisions.PublishPlanned(ctx, service.LocalPrincipal(alice), envScope, service.PublishRequest{VersionIDs: mixed})
-	wantSafeDetail(t, err, service.ErrApprovalGatedMultiEnv, envID)
+	// The web sheet reads this wording to split the publish.
+	wantSafeDetail(t, err, service.ErrApprovalGatedMultiEnv, "environment "+envID+" is covered by an approval policy ")
 
 	// 10. Emergency bypass: alice is added as a bypasser, the quorum is raised
 	// out of reach, and she force-merges a fresh request with a reason through a
