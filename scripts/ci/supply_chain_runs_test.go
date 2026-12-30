@@ -42,6 +42,11 @@ func supplyChainSegments(line string) [][2]int {
 	for i := 0; i < len(masked); i++ {
 		c := masked[i]
 		switch {
+		case c == '\\' && quote != '\'' && i+1 < len(masked):
+			// An escaped quote opens or closes nothing.
+			if i++; quote != 0 && strings.IndexByte(";&|", masked[i]) >= 0 {
+				masked[i] = '_'
+			}
 		case quote == 0 && (c == '\'' || c == '"'):
 			quote = c
 		case quote != 0 && c == quote:

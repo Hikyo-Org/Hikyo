@@ -399,6 +399,7 @@ func dequeued(sha string) event {
 }
 
 func queueFake(t *testing.T, s state, entry, reasons string) *fake {
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1") // CI may itself be a re-run
 	f := newFake(t, s)
 	f.gqlOut["pullRequest(number:7)"] = `{"data":{"repository":{"pullRequest":{"id":"PR_1","state":"OPEN","merged":false,"headRefOid":"` + head + `","mergeQueueEntry":` + entry + `,"timelineItems":{"nodes":` + reasons + `}}}}}`
 	return f

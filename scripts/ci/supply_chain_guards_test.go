@@ -1139,6 +1139,8 @@ func TestSupplyChainDirMentionExemptsOnlyItsOwnOccurrence(t *testing.T) {
 		"quoted expectation then cat": {`require_line "$s" 'docs/site'; cat docs/site`, "docs/site"},
 		"mkdir of a substitution":     {`mkdir -p "$tmp/$(find docs/site -type d | head -n 1)"`, "docs/site"},
 		"mkdir of backticks":          {"mkdir -p `ls docs/site`", "docs/site"},
+		"mkdir of an escaped quote":   {`mkdir -p "$tmp/a\""; ls docs/site`, "docs/site"},
+		"mkdir of a bare escape":      {`mkdir -p a\"; ls docs/site`, "docs/site"},
 		"string test, substitution":   {`[ "$x" = "$(ls docs/site)" ]`, "docs/site"},
 	} {
 		t.Run(name, func(t *testing.T) {
