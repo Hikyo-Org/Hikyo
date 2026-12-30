@@ -379,9 +379,21 @@ giving it secret plaintext already needed: `manage-identities` on the project,
 each. It applies to grants, access rules, and environment renames or definitions
 applies that widen a rule. The CLI and the browser's grant dialogs run the
 ceremony inline. A script or token that granted a machine `read` without a
-reauthentication is now refused; run that grant from a signed-in session.
-Existing grants are unchanged. Renaming an environment in the browser cannot run
-the ceremony: use `hikyo env rename`.
+reauthentication is now refused. A script must do one of these:
+
+- Run `hikyo access grant add` in a signed-in human session and answer the code
+  it asks for.
+- Over the API, call `POST /api/v1/auth/reauth/totp` with `environment_id` and
+  `code`, then send the grant with the `session_token` it returns. Repeat for
+  each environment.
+- Grant while the project has no environments yet. There is nothing to read, so
+  nothing is asked.
+
+Automation and service-account tokens cannot reauthenticate. Existing grants are
+unchanged. Creating or cloning an environment under a name that an `only` rule
+gives a machine `read` through is refused: create it under another name,
+reauthenticate over it, then rename it.
+
 
 ## Bootstrap whitespace and mail password upgrade notes
 
