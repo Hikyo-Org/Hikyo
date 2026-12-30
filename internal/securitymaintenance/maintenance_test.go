@@ -1967,3 +1967,21 @@ func TestSecurityWithdrawalBeforeApplyDropsThePendingFailure(t *testing.T) {
 		t.Fatalf("reason=%s retry=%v applies=%d", state.Reason, state.RetryTarget, d.applies())
 	}
 }
+
+func TestSecurityRetryIsKeptOnlyByARecordThisInstallationCouldInstall(t *testing.T) {
+	identity := releaseidentity.Identity{Version: "1.5.0", Sequence: 5}
+	offered := Target{Identity: identity, Platforms: []string{"linux/amd64"}}
+	image, elsewhere := offered, offered
+	image.Image = "registry.example/hikyo@sha256:0"
+	elsewhere.Platforms = []string{"linux/arm64"}
+	for name, tc := range map[string]struct {
+		target Target
+		kept   bool
+	}{"same kind and platform": {offered, true}, "image sibling": {image, false}, "other platform": {elsewhere, false}} {
+		status := Status{RetryTarget: &identity, RetryAttempts: 1}
+		status.dropWithdrawnRetry(Catalog{Targets: []Target{tc.target}}, "linux/amd64", false)
+		if (status.RetryTarget != nil) != tc.kept {
+			t.Errorf("%s: retry kept = %v, want %v", name, status.RetryTarget != nil, tc.kept)
+		}
+	}
+}
