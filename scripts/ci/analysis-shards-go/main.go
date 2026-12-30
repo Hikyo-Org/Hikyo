@@ -474,9 +474,11 @@ func planRace(packages []packageInfo, shardCount int) ([]raceShard, error) {
 		// CI total so split suites and whole packages share one unit. The
 		// denominator is every weighted target, present here or not, so targets
 		// this tree lacks cannot inflate the ones it has.
+		// Added in name order: a float sum in map order differs in its last
+		// bits between runs, and nearly equal shards would then swap.
 		measured := 0.0
-		for _, seconds := range weights {
-			measured += seconds
+		for _, name := range slices.Sorted(maps.Keys(weights)) {
+			measured += weights[name]
 		}
 		// With no weights left (every target measured at a second or less),
 		// the discovered targets keep the one-second fallback.
