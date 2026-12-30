@@ -27,6 +27,7 @@ const peer = {
   spki_pin: 'peer-pin',
   created_at: '2026-01-01T00:00:00Z',
   created_by: 'principal-1',
+  connection_kind: 'unknown',
   state: 'ok',
   last_attempt_at: '2026-01-01T00:00:00Z',
   stale: false,
@@ -305,14 +306,53 @@ describe('RemoteCard', () => {
     expect(card?.querySelectorAll('.values__absent')).toHaveLength(3);
   });
 
+  it.each([
+    { prerelease: false, latest: '1.4.0' },
+    { prerelease: true, latest: '1.4.0-nightly.20261227.1.gabc' },
+  ])('calls a release offered on the nightly channel a prerelease only when it is one: $prerelease', async ({ prerelease, latest }) => {
+    rememberWorkspace({ origin: 'https://peer.example', value: 'bearer-1', session: 'session-1', idleExpiresAt: '2099-01-01T00:00:00Z', absoluteExpiresAt: '2099-01-01T01:00:00Z' });
+    cleanups.push(() => {
+      forgetWorkspace('https://peer.example');
+      return Promise.resolve();
+    });
+    vi.stubGlobal('fetch', (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/instance/update-status') {
+        return Promise.resolve(Response.json({ channel: 'nightly', current_version: '1.3.0', latest_version: latest, available: true, prerelease, apply_supported: false }));
+      }
+      return Promise.resolve(Response.json(path === '/api/v1/instance/remotes' ? { items: [{ ...peer, identity: 'inst-a' }], count: 1 } : { items: [], count: 0 }));
+    });
+    const rendered = await renderForm(<MemoryRouter><Remotes /></MemoryRouter>);
+    cleanups.push(rendered.unmount);
+    await settleTask();
+    await settleTask();
+    const notice = rendered.container.querySelector('.remote__update')?.textContent;
+    expect(notice).toContain(latest);
+    expect(notice?.includes('Prerelease builds')).toBe(prerelease);
+  });
+
   it('gives a rejected credential its own recovery sentence naming the peer', async () => {
     const container = await renderRemotes([{ ...peer, state: 'credential-rejected' }]);
     expect(container.querySelector('.badge[data-state="credential-rejected"]')?.textContent).toBe(
       'Credential rejected',
     );
     expect(container.querySelector('.remote [role="alert"]')?.textContent).toContain(
-      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. If none does, remove it and pair again: a new connection credential does not restore a pairing. For any other remote, mint a new connection credential on production and replace it here.',
+      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. If none does, remove it and pair again: a new connection credential does not restore a pairing. For any other remote, mint a new connection credential on production, then remove this entry and add it again.',
     );
+  });
+
+  it.each([
+    ['static', 'To fix it, mint a new connection credential on production', 'Static credential'],
+    ['pairing-v2', 'check that no proxy terminates TLS in front of it', 'Pairing v2'],
+    ['pairing-v1', 'remove it and pair again', 'Pairing v1, not post-quantum: pair again'],
+    ['pairing-v3', 'remove it and pair again', 'pairing-v3'],
+  ])('names the recovery for a rejected %s remote', async (kind, recovery, label) => {
+    const container = await renderRemotes([{ ...peer, connection_kind: kind, state: 'credential-rejected' }]);
+    const alert = container.querySelector('.remote [role="alert"]')?.textContent;
+    expect(alert).toContain(recovery);
+    expect(alert).not.toContain('For any other remote');
+    expect(alert?.includes('Manage connection credentials')).toBe(kind === 'static');
+    expect(container.querySelector('.remote__facts')?.textContent).toContain(label);
   });
 
   it('offers Continue in browser for a remote without a live workspace in the desktop app', async () => {

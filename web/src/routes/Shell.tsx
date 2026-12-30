@@ -120,6 +120,28 @@ function writeLastProjects(last: Record<string, string>): void {
   }
 }
 
+// The organisation last used in this browser, so signing in returns to it. An
+// id only, honoured only while the signed-in account still lists it. A leading
+// `?` marks an id stored unchecked against the instance's system organisation:
+// it is honoured only once that organisation has been read.
+const LAST_ORG_KEY = 'hikyo.lastOrg';
+
+function readLastOrg(): string {
+  try {
+    return localStorage.getItem(LAST_ORG_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeLastOrg(org: string): void {
+  try {
+    if (org !== '') localStorage.setItem(LAST_ORG_KEY, org);
+  } catch {
+    // Storage refused: the choice lives for this page only.
+  }
+}
+
 /** Human-readable GiB for the storage high-water banner. */
 function formatGiB(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
@@ -181,6 +203,7 @@ export function Shell({ session }: { session: WhoAmI }) {
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [chosenOrgId, setChosenOrgId] = useState('');
+  const [restoredOrgId] = useState(readLastOrg);
   const [chosenProjectId, setChosenProjectId] = useState('');
   const [projectSidebar, setProjectSidebar] = useState<ProjectSidebarState | null>(null);
   const [, setIdentityRevision] = useState(0);
@@ -206,7 +229,20 @@ export function Shell({ session }: { session: WhoAmI }) {
   // The system scope is this instance's; a remote workspace's config read
   // would be an audited denial on the remote, and its project links are
   // disabled here anyway.
-  const systemScope = useSystemScope(isInstanceOperator && remote === '').scope;
+  const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
+
+  // A member is never listed the system organisation, so only an operator has to check.
+  const unchecked = isInstanceOperator && !systemScopeKnown;
+  // An operator's choice is stored once the system organisation has been read. A remote page
+  // never reads it, so the choice is marked unchecked there.
+  const rememberable = chosenOrgId !== '' && chosenOrgId !== systemScope?.org &&
+    (!isInstanceOperator || systemScopeKnown || remote !== '');
+  useEffect(() => {
+    // An id already stored checked stays checked.
+    if (rememberable && !(unchecked && readLastOrg() === chosenOrgId)) {
+      writeLastOrg(unchecked ? `?${chosenOrgId}` : chosenOrgId);
+    }
+  }, [rememberable, unchecked, chosenOrgId]);
 
   /**
    * The active organisation is the ROUTE's when the route names one, and the
@@ -219,7 +255,15 @@ export function Shell({ session }: { session: WhoAmI }) {
    * a lie in the one place a human checks for it.
    */
   const chosenOrg = items.find((org) => org.id === chosenOrgId);
-  const fallbackOrg = chosenOrg === undefined ? items[0] : chosenOrg;
+  // With nothing chosen, prefer the person's own organisation over the
+  // instance's system one; wait to learn which is which before landing.
+  const defaultOrg = systemScopePending && items.length > 1
+    ? undefined
+    : items.find((org) => org.id !== systemScope?.org &&
+        (org.id === restoredOrgId || (!unchecked && `?${org.id}` === restoredOrgId))) ??
+      items.find((org) => org.id !== systemScope?.org) ??
+      items[0];
+  const fallbackOrg = chosenOrg ?? defaultOrg;
   const routedOrg = items.find((org) => org.id === routeOrgId || org.name === routeOrgId);
   // A deep link is a selection too. Persist it only after the organisation
   // listing confirms the id, then unscoped destinations keep the same tenant.
@@ -764,7 +808,8 @@ export function Shell({ session }: { session: WhoAmI }) {
         <main className="content veil" id="content" tabIndex={0}>
           <StepUpBanner session={session} />
           <ProjectSidebarPublisher.Provider value={setProjectSidebar}>
-            <Outlet context={{ activeOrgId }} />
+            {/* No organisation is picked until the system one is known; `orgPending` keeps a page from saying "you have none". */}
+            <Outlet context={{ activeOrgId, orgPending: activeOrgId === '' && items.length > 1 }} />
           </ProjectSidebarPublisher.Provider>
         </main>
       </div>
@@ -1088,6 +1133,8 @@ function rememberDismissal(key: string): void {
   }
 }
 
+const UPGRADE_GUIDE = { href: 'https://hikyo.app/docs/upgrades/', label: 'Upgrade guide' };
+
 export function FleetUpdateNotice({
   local,
   remotes,
@@ -1103,7 +1150,11 @@ export function FleetUpdateNotice({
   const key = fleetDismissalKey(availableLocal, availableRemotes, principalId);
   const message =
     count === 1 && availableLocal !== null
-      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel.`
+      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel.${
+          // Bare `sudo hikyo upgrade` installs a nightly, so it is named only when a nightly is on
+          // offer. The nightly channel also offers stables; only nightlies are prereleases.
+          availableLocal.prerelease ? ' On a Linux systemd host with SQLite, run sudo hikyo upgrade.' : ''
+        }`
       : count === 1
         ? `Hikyo ${availableRemotes[0]?.status.latest_version} is available for ${availableRemotes[0]?.origin}.`
         : `${count} Hikyo environments have updates available.`;
@@ -1112,12 +1163,13 @@ export function FleetUpdateNotice({
       ? availableLocal.release_url
       : surfaceById('remotes').path;
   const label = availableRemotes.length === 0 ? 'View release' : 'Review updates';
+  const guide = count === 1 && availableLocal !== null ? UPGRADE_GUIDE : undefined;
   useEffect(() => {
     if (key === null || wasDismissed(key)) {
       return;
     }
-    notifyUpdate(message, href, () => rememberDismissal(key), label);
-  }, [href, key, label, message]);
+    notifyUpdate(message, href, () => rememberDismissal(key), label, guide);
+  }, [guide, href, key, label, message]);
   return null;
 }
 

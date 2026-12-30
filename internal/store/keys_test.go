@@ -313,7 +313,7 @@ func keyTestTime() time.Time {
 	return time.Date(2026, time.August, 23, 12, 0, 0, 0, time.UTC)
 }
 
-func openKeyTestDB(t *testing.T, cfg store.Config) *store.DB {
+func openKeyTestDB(t testing.TB, cfg store.Config) *store.DB {
 	t.Helper()
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
@@ -332,7 +332,7 @@ func openKeyTestDB(t *testing.T, cfg store.Config) *store.DB {
 // postgresTestDB opens a fresh, migrated postgres store for the store package's
 // postgres legs: it fails loud under CI when the DSN is unset and skips
 // otherwise. The fixture makes and drops the database.
-func postgresTestDB(t *testing.T) *store.DB {
+func postgresTestDB(t testing.TB) *store.DB {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {

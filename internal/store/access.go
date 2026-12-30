@@ -147,9 +147,30 @@ type DueAccessRequest struct {
 	State                AccessRequestState
 }
 
+// ActiveAccessRequest is one member's open or granted request somewhere in the
+// org. ExpiresAt is set once it is granted.
+type ActiveAccessRequest struct {
+	ID            string
+	ProjectID     string
+	EnvironmentID string
+	Capabilities  []string
+	State         AccessRequestState
+	ExpiresAt     *time.Time
+}
+
 // AccessReader exposes only label-free operational counts to read transactions.
 type AccessReader interface {
 	OperationalCounts(ctx context.Context, p authz.Proof, now time.Time) (open, active int64, err error)
+}
+
+// AccessRequestList is one bounded reading of an environment's request queue.
+type AccessRequestList struct {
+	Requests []AccessRequest
+	// HistoryTruncated says older finished requests were left out.
+	HistoryTruncated bool
+	// LiveTotal is how many live requests there are when not all are listed,
+	// else zero.
+	LiveTotal int
 }
 
 // AccessRepo is the proof-bound surface of the temporary-access engine. The
@@ -177,7 +198,12 @@ type AccessRepo interface {
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewAccessRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (AccessRequest, error)
-	ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error)
+	// ListRequests returns the bounded request queue; requester's own live
+	// requests are kept beyond the bound.
+	ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error)
+	// ActiveRequestsInOrg returns requester's open and granted requests in the
+	// proof's org.
+	ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error)
 	// GrantRequest moves an open request to granted; false when it was no
 	// longer open.
 	GrantRequest(ctx context.Context, p authz.Proof, id string, grantedAt, expiresAt time.Time) (bool, error)

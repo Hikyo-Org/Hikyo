@@ -384,6 +384,9 @@ type Remote struct {
 	SPKIPin   string
 	CreatedAt time.Time
 	CreatedBy domain.PrincipalID
+	// Kind is what the stored credential is (remotefetch.Kind*), recorded so
+	// that a listing need not unseal it. Information only.
+	Kind string
 }
 
 // NewRemote is one entry insert. It is the only carrier that names the sealed
@@ -396,6 +399,7 @@ type NewRemote struct {
 	CredentialSealed []byte
 	CreatedAt        time.Time
 	CreatedBy        domain.PrincipalID
+	Kind             string
 }
 
 // RemoteSnapshot is one entry's last-known directory listing.
@@ -463,6 +467,8 @@ type RemoteRepo interface {
 	Delete(ctx context.Context, p authz.Proof, id string) error
 	// WriteSnapshot records a SUCCESSFUL fetch, listing and all.
 	WriteSnapshot(ctx context.Context, p authz.Proof, s RemoteSnapshot) error
+	// RecordConnectionKind fills in the kind of an entry still 'unknown'.
+	RecordConnectionKind(ctx context.Context, p authz.Proof, remoteID, kind string) error
 	// RecordFetchFailure records the attempt and its outcome and PRESERVES the
 	// last known listing — that preservation is what makes "unreachable 2h,
 	// last known state shown" possible, and it is why failure is its own
@@ -1106,6 +1112,7 @@ type DB struct {
 	sqRead  *sql.DB // sqlite only
 	pool    *postgresPool
 
+	rowSecurity     sync.Map // PostgreSQL login to whether policies bind it
 	networkRefusals WriteBatcher
 }
 
@@ -1672,7 +1679,7 @@ func (d *DB) PreparePostgresPool(ctx context.Context, maximum int32) (*PreparedP
 }
 
 // checkPostgresPool checks actual settings and the original migration admission
-// under its transaction fence. GuardPostgres compares owner, recovery
+// under its transaction fence. Admission compares owner, recovery
 // incarnation, release, schema/migration digests, and maintenance generation.
 func (d *DB) checkPostgresPool(ctx context.Context, pool *pgxpool.Pool) (postgresPoolIdentity, error) {
 	tx, err := d.beginPostgresOn(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -1999,7 +2006,7 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 			case "goose_db_version", "upgrade_nonces", "audit_prune_floor":
 				privileges = []string{"SELECT"}
 			case "upgrade_control", "upgrade_pending":
-				// Admission's FOR SHARE and every boot's trust refresh need UPDATE.
+				// Admission's ROW SHARE table lock and every boot's trust refresh need UPDATE.
 				privileges = []string{"SELECT", "UPDATE"}
 			}
 		}

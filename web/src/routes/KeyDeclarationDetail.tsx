@@ -53,6 +53,7 @@ import { JsonSchemaBuilder } from './JsonSchemaBuilder.tsx';
 import { PersonalMembers } from './PersonalMembers.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
 import { NamedId } from '../ui/NamedId.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { TypedNameConfirm } from './Sections.tsx';
 import { selectOption } from './selectOption.ts';
 
@@ -85,6 +86,7 @@ export function KeyDeclarationDetail({
   impact,
   impactReady,
   openerRef,
+  canEditDeclaration = true,
 }: {
   refData: MatrixRef;
   keyId: string;
@@ -102,6 +104,8 @@ export function KeyDeclarationDetail({
   impact: KeyImpact;
   impactReady: boolean;
   openerRef: RefObject<HTMLAnchorElement | null>;
+  /** The server's per-key `definitions-edit` answer from the listed cells. */
+  canEditDeclaration?: boolean;
 }) {
   const navigate = useNavigate();
   const workspace = useWorkspaceContext();
@@ -139,7 +143,7 @@ export function KeyDeclarationDetail({
   // `definitions-edit` alone; every other editor republishes each environment.
   const permitted = definitions.data?.can_declare_keys === true;
   const dbManaged =
-    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged;
+    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged && canEditDeclaration;
   const editable = dbManaged && permitted;
   const metadataEditable = dbManaged && definitions.data?.can_edit_definitions === true;
   const gitManaged = source === 'git';
@@ -174,6 +178,8 @@ export function KeyDeclarationDetail({
         <KeyLoadError error={key.error} matrixPath={matrixPath} />
       ) : (
         <KeyDeclarationBody
+          // Drafts and a pending scanner override belong to one key.
+          key={keyId}
           refData={refData}
           keyId={keyId}
           record={key.data}
@@ -186,6 +192,7 @@ export function KeyDeclarationDetail({
           gitManaged={gitManaged}
           sourceResolved={definitions.isSuccess}
           permitted={permitted}
+          keyRefused={!canEditDeclaration}
           sourceFailed={sourceUntrusted}
           gitProvenance={definitions.data?.last_apply}
           historyPath={historyPath}
@@ -235,6 +242,7 @@ function KeyDeclarationBody({
   gitManaged,
   sourceResolved,
   permitted,
+  keyRefused,
   sourceFailed,
   gitProvenance,
   historyPath,
@@ -252,6 +260,7 @@ function KeyDeclarationBody({
   gitManaged: boolean;
   sourceResolved: boolean;
   permitted: boolean;
+  keyRefused: boolean;
   sourceFailed: boolean;
   gitProvenance:
     | { commit?: string; ref?: string; actor?: string; applied_by: string; applied_by_name?: string }
@@ -375,7 +384,7 @@ function KeyDeclarationBody({
       ) : gitManaged ? (
         <section className="key-detail__section" aria-labelledby="key-detail-git">
           <h3 id="key-detail-git">Declarations are read-only</h3>
-          <Alert>{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
           {gitProvenance === undefined ? null : (
             <p className="key-detail__provenance">
               Last applied by <NamedId id={gitProvenance.applied_by} name={gitProvenance.applied_by_name} />
@@ -400,7 +409,9 @@ function KeyDeclarationBody({
             <p className="key-detail__state" role="status">
               {!sourceResolved
                 ? 'Checking whether declarations can be edited…'
-                : permitted
+                : keyRefused
+                  ? 'You do not have permission to edit this key\'s declaration.'
+                  : permitted
                   ? 'Declaration editing is unavailable for this project.'
                   : metadataEditable
                     ? 'Renaming, reclassifying, deleting or changing the rules of a key republishes every environment, and you do not have permission to publish to all of them.'

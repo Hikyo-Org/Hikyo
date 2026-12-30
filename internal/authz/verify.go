@@ -74,6 +74,7 @@ func verifyProof(p Proof, op StoreOp, tok *TxToken) (*proof, error) {
 			return nil, fmt.Errorf("authz: proof minted for %q may not invoke %q", c.op, op)
 		}
 	}
+	tok.org = string(c.chain.Org)
 	return c, nil
 }
 

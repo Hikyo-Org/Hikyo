@@ -25,7 +25,7 @@ import (
 
 // Remote apply is retired at configuration admission as well as runtime. Keep
 // the shared refusal vocabulary here: config is a leaf package.
-const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. Use the manual signed-bundle upgrade procedure at https://hikyo.app/docs/upgrades/."
+const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. For a nightly on a Linux systemd host with SQLite, run sudo hikyo upgrade. For stable releases and other installs, follow https://hikyo.app/docs/upgrades/."
 
 var ErrRemoteApplyDisabled = errors.New(RemoteApplyDisabledReason)
 
@@ -110,7 +110,8 @@ type ProxySettings struct{ HTTP, HTTPS, None string }
 type Config struct {
 	// ManagedInputs are unvalidated one-time seed inputs. The owning service
 	// consults them only after the database confirms no managed binding exists.
-	// In particular, stale file paths must never be read after adoption.
+	// In particular, a stale file must never decide or stop anything after
+	// adoption: the boot reads one only to report that it is superseded.
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration
@@ -273,6 +274,10 @@ type Config struct {
 	Argon2Time         uint32
 	Argon2Parallelism  uint8
 	AdmissionBudgetMiB int
+	// ContainerMemoryBytes is the memory limit the server, or `hikyo upgrade` on
+	// a host, detected at startup, never an operator input. Zero means none, or
+	// another command.
+	ContainerMemoryBytes int64
 
 	// Backup export configuration (#76, ops spec section 11). Recipients are
 	// PUBLIC age recipients; the private backup identity never touches this

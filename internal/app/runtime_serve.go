@@ -3,11 +3,31 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 )
+
+// bannerOrigin swaps a derived port 0, never a place to open, for the bound
+// port. An explicit origin is the operator's own.
+func bannerOrigin(origin string, explicit bool, address string) string {
+	if _, port, err := net.SplitHostPort(address); err == nil && !explicit && strings.HasSuffix(origin, ":0") {
+		return strings.TrimSuffix(origin, "0") + port
+	}
+	return origin
+}
+
+// writeDevBanner tells a first-time evaluator what the structured logs do not:
+// where to go, and how to get an account.
+func writeDevBanner(w io.Writer, origin, dir, binary string) {
+	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? Create the administrator in another terminal, from this server's directory %s\nand with the same HIKYO_* settings (datastore, root key):\n  %s admin --dev create --username <name>\n\n", origin, dir, binary)
+}
 
 func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	defer o.server.db.Close()
@@ -30,6 +50,7 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 		}()
 	}
 	address, operationalAddress := o.publicEndpoint.listener.Addr().String(), o.operationalEndpoint.listener.Addr().String()
+	cfg := o.current.graph.cfg
 	o.mu.Unlock()
 	o.changeMu.Unlock()
 	configCtx, stopConfig := context.WithCancel(ctx)
@@ -37,6 +58,10 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	go func() { defer close(configDone); o.selfConfig.Run(configCtx) }()
 	o.server.log.Info("server ready", "version", Version, "addr", address, "operational_addr", operationalAddress)
 	diagnostics.Printf(ctx, 1, "Server is accepting requests")
+	if cfg.Dev {
+		dir, _ := os.Getwd() // shortcut: an unreadable cwd leaves the path blank, the sentence still names it.
+		writeDevBanner(os.Stderr, bannerOrigin(cfg.ExternalOrigin, cfg.ExternalOriginExplicit, address), dir, os.Args[0])
+	}
 	if ready != nil {
 		ready()
 	}

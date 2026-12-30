@@ -83,11 +83,13 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 	if err != nil {
 		return cleanup, err
 	}
-	root, err := resolveRootKey(cfg, Logger(cfg.Dev))
+	log := Logger(cfg.Dev)
+	root, err := resolveRootKey(cfg, log)
 	if err != nil {
 		return cleanup, err
 	}
 	defer crypto.Zero(root)
+	log.Info("unattended upgrade: checking the running release before serving", "version", declaration.Version)
 	if options.Progress != nil {
 		options.Progress("preparing")
 	}
@@ -122,6 +124,7 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 		target, cached = cachedSecurityStageImage(ctx, cfg, directory, claim, pinned, installer)
 	}
 	if !cached {
+		log.Info("unattended upgrade: downloading and verifying the signed release of the running image; the server starts after this", "version", declaration.Version)
 		release, err := source.ReleaseByVersion(ctx, declaration.Version)
 		if err != nil {
 			return cleanup, err
@@ -159,6 +162,7 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 			return cleanup, err
 		}
 	}
+	log.Info("unattended upgrade: running image matches its signed release; preparing the database", "version", declaration.Version)
 	if err := runPreparedUnattended(ctx, cfg, options, directory, root, pinned, installer, source, target); err != nil {
 		return cleanup, err
 	}
@@ -210,6 +214,11 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 		if err != nil || inspection.Genesis != releaseidentity.FreshGenesisV1 {
 			return errors.New("unattended enrollment requires a fresh database; legacy adoption is unsupported")
 		}
+		// Before the first write: a refused input then leaves nothing behind that
+		// ties the operator to this image.
+		if err := checkCandidateConfiguration(ctx, cfg, nil, nil); err != nil {
+			return fmt.Errorf("configuration refused; correct it and start again: %w", err)
+		}
 		if cfg.Store.Engine == config.EnginePostgres {
 			_, cleanup, err := prepareUnattendedScratch(ctx, cfg, directory, inspection.CatalogDigest)
 			if err != nil {
@@ -237,6 +246,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	if enrollment.Instance == "" {
 		if enrollment.Target != target.Identity {
+			// Only for this enrollment's own datastore; another one keeps the refusal below.
+			if stateErr == nil && upgradegate.NeverStarted(state) && state.Pending.Phase == upgrade.RestoreRequired && state.Pending.Target == enrollment.Target {
+				return upgradegate.ErrNeverStarted
+			}
 			return errors.New("unfinished fresh enrollment requires its original exact image")
 		}
 		if stateErr == nil && (state.Generation != 1 || state.Pending.RouteSource.Genesis != releaseidentity.FreshGenesisV1 || state.Pending.Target != target.Identity || state.Pending.Invalidated) {
@@ -324,7 +337,8 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	// Refuse before ANY state is written, and only where this run would export:
 	// the journal pins the target image, so a refusal after it would leave the
-	// previous image unable to start ("requires its original exact image"). A
+	// previous image unable to start ("requires its original exact image"), also
+	// where the recorded release does not refuse it already (#2245). A
 	// source already frozen for backup (backup-preparing) cannot be undone here
 	// and is the one case that keeps refusing; see the operator guide.
 	exports := (state.Pending.Phase == upgrade.Healthy && !state.Maintenance || state.Pending.Phase == upgrade.BackupPreparing) &&
@@ -403,6 +417,10 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			// A retry on a frozen source makes fresh bounded proof, including
 			// after an earlier attestation expired while the container was down.
 			if err := prepareUnattendedEvidence(ctx, cfg, options, directory, route, vault, journal, scratch); err != nil {
+				return abort(err)
+			}
+			// Output saved for an earlier operation must not be named for this one.
+			if err := os.Remove(filepath.Join(directory, migrationErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return abort(err)
 			}
 			journal.Phase, journal.Aborted = "write-intent", ""

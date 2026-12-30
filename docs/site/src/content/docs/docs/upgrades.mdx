@@ -7,6 +7,19 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## PostgreSQL row-level security upgrade notes
+
+These apply only to PostgreSQL. The upgrade adds row-level security to
+`value_entries`, `pending_changes`, `personal_values`, `snapshots`,
+`snapshot_entries`, `keys` and `audit_tenant_events`.
+
+- If a reporting, export or monitoring job reads one of these tables with a login
+  that does not own them, it gets **no rows and no error** after the upgrade. Change
+  it to the role that owns the tables before you upgrade. `pg_dump` with such a
+  login fails.
+- Hikyo itself needs no change, with or without
+  [a separate database role](/docs/configuration/#separate-database-role).
+
 ## Rekor shard rotation upgrade notes
 
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
@@ -30,6 +43,23 @@ unattended starts, image swaps and rollbacks.
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
+
+## Container memory upgrade notes
+
+The server now fits its sign-in memory budget to the container memory limit. No
+action is needed with 512 MiB or more, or without a container limit.
+
+- **Below 250 MiB** the server refuses to serve and names the minimum. Raise the
+  limit before you upgrade. If you already upgraded, raise it and start again.
+- **Between 250 and 490 MiB**, fewer sign-ins are verified at once and more of a
+  burst is answered `429`. This includes installations whose managed
+  configuration stores the default of `272`. Federated machine tokens share the
+  same places, so a burst can delay or refuse them too.
+- **If your managed configuration stores another budget**, it stays in effect. The
+  server warns at startup when it does not fit the container, and when
+  `HIKYO_ADMISSION_BUDGET_MIB` in the environment differs and is ignored.
+- **If you raised `HIKYO_ARGON2_MEMORY_KIB`**, the minimum is higher. See
+  [container memory](/docs/configuration/#container-memory).
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
@@ -143,6 +173,14 @@ If a target has not advanced after that interval, repair the `Synced` condition
 as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
+## Operator classical-trust condition upgrade notes
+
+**Upgrade the server before the operator.** The operator adds a
+`TrustDegraded` condition to each `HikyoSecret` of an instance with classical
+trust. With an older server, the status of those secrets stops updating in
+Hikyo until the server is upgraded. Delivery itself goes on. Rollback is covered
+in [the operator guide](/docs/kubernetes-operator/#upgrade-the-server-before-the-operator).
+
 ## Instance-admin step-up upgrade notes
 
 Upgraded instances keep their previous behaviour (`compat`) and log a warning at
@@ -194,10 +232,20 @@ proofs bound to that fetch's TLS connection. See
   instance, or a TLS-intercepting egress proxy, breaks v2 pairing and v2
   directory fetches. TCP passthrough and HTTPS `CONNECT` proxies work.
 - Existing connections keep working and log a warning. Pair them again before
-  2027-05-03: from that date the serving instance's `hikyo doctor` reports
-  `pairing-protocol` as degraded while any remain. Remove the remote on the
+  2027-05-03: from that date `hikyo doctor` reports them as degraded while any
+  remain, as `pairing-protocol` on the serving instance and
+  `remote-pairing-protocol` on the viewing instance, which counts only entries
+  already recorded as `pairing-v1` (see below). Remove the remote on the
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
+- To find those connections on the viewing instance, look at the `KIND` column
+  of `hikyo remote list` or **Connection** on the Remotes page: `pairing-v1` marks
+  one to pair again. A remote added before this was recorded shows `unknown`
+  until a list or show next reads its credential, which running the list or
+  opening the page does, also when the fetch budget skips the fetch. A stored
+  pairing of a form this release cannot read stays `unknown`; pair it again. Diagnostics on the
+  viewing instance report the v1 entries as `remote-pairing-protocol`. The kind
+  is information only and grants or refuses nothing.
 
 ## Configuration rollout upgrade notes
 
@@ -300,6 +348,13 @@ now refuses a key the CA has used before; restore runbooks must rotate to a new
 key. See [Dynamic secrets](/docs/dynamic-secrets/) and
 [SSH certificates](/docs/ssh-certificates/).
 
+## Credential revoke upgrade notes
+
+Revoking an adapter or dynamic provider credential is now refused with a conflict
+while cleanup still needs it (pending scrub jobs or route moves, live leases or
+unsettled rotation runs). Scripts that revoked in that state must finish the
+cleanup first, or pass `--abandon-cleanup` (API: `abandon_cleanup=true`).
+
 ## Social sign-in upgrade notes
 
 When upgrading across migration `00057_social_signin`, existing sessions survive
@@ -353,13 +408,17 @@ Intermediate releases stay in maintenance. The command reports success only
 after the exact final executable and database state pass health checks.
 
 The first run creates `/etc/hikyo/upgrade.json` for the standard `hikyo.service`
-installation and the encrypted operator keys, wrapped with a secret derived
+installation and, if the server has no operator key yet, the encrypted operator keys, wrapped with a secret derived
 from the root key file, so no prompt is needed then or later and the command
 can run unattended. Custom deployments can supply
 a root-owned config with `--config FILE`; unsupported unit settings fail before
 the service stops. This command currently supports nightly releases on a single
 Linux systemd host with SQLite. Compose, Kubernetes, PostgreSQL and stable
 deployment upgrades use the manual procedure below.
+
+A server that was first started with an operator key you made yourself also uses
+the manual procedure. The command cannot sign with that key, so it refuses
+before it stops the service.
 
 Older nightlies, including the pre-ledger releases, do not contain this command.
 After a signed release containing it is published, bootstrap the new coordinator
@@ -673,6 +732,9 @@ retired. They could automatically restore a database after schema writes had
 started; the Flux adapter also used ambient Git credentials. Remote platform
 application remains disabled. The operator-invoked systemd command and manual
 installation use the same mandatory signed-release gate as server startup.
+The refusal and the update notice name `sudo hikyo upgrade` for nightly releases
+on a Linux systemd host with SQLite; stable releases and other installs follow
+this page.
 
 `HIKYO_UPDATER_SOCKET` now prevents server startup. Remove that setting to start
 the server with release notifications. `hikyo updater` refuses before reading
@@ -909,9 +971,14 @@ health response alone does not prove authentication, authorization, or delivery.
 
 ## Roll back
 
+Take a `hikyo backup export` archive before the upgrade. The archive from
+`hikyo backup upgrade-export` belongs to the upgrade itself, and
+`hikyo restore run` does not accept it.
+
 Stop the failed instance. Restore the pre-upgrade archive into an empty target
 with a binary that supports its schema, then follow the full reconciliation
-procedure.
+procedure. Keep the current `HIKYO_UPGRADE_STATE_DIR` and never put an older copy
+of it back.
 
 Restoring invalidates all old authenticators. Include human recovery and machine
 credential redistribution in the rollback time estimate.

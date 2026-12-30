@@ -22,7 +22,7 @@ type callbackGate struct {
 func TestGateCallbacksFollowTheRealEventSequencePerAttempt(t *testing.T) {
 	for _, gate := range []callbackGate{
 		{"ci-queue-gate.yml", []string{"publish", "group"}},
-		{"ci-dev-gate.yml", []string{"discover"}},
+		{"ci-dev-gate.yml", []string{"publish"}},
 	} {
 		t.Run(gate.file, func(t *testing.T) {
 			w, _ := decodeWorkflow[struct {

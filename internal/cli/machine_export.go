@@ -58,7 +58,7 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 		if reveal && key.Classification == apigen.KeyClassificationSecret && key.Presence == apigen.DeliveredKeyPresenceSet && key.Value == nil {
 			return apigen.ExportedValues{}, failf(ExitRefused, "machine export cannot reveal all delivered secrets; check reveal grants and project machine-reveal settings")
 		}
-		out.Items = append(out.Items, apigen.ExportedValue{Name: key.Name, Classification: key.Classification, Value: key.Value, Revealed: key.Value != nil})
+		out.Items = append(out.Items, apigen.ExportedValue{Name: key.Name, Classification: key.Classification, Value: key.Value, Revealed: key.Value != nil, Deprecated: key.Deprecated})
 	}
 	if !reveal {
 		_, _ = fmt.Fprintln(stderr, "secret keys are not included without --reveal (needs a reveal grant and project machine-reveal)")

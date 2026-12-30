@@ -264,7 +264,7 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
-			events, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+			events, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 			if err != nil {
 				return nil, err
 			}
@@ -552,7 +552,7 @@ func (s *SCIM) mutateUser(
 				if err != nil {
 					return nil, err
 				}
-				evs, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+				evs, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 				if err != nil {
 					return nil, err
 				}
@@ -617,6 +617,9 @@ func (s *SCIM) deprovision(
 	// identity provider is still asserting through the other resource.
 	keep, err := s.originsJustifiedElsewhere(ctx, r, c, user)
 	if err != nil {
+		return nil, err
+	}
+	if err := lockMembers(ctx, az, c, scimMembers{principals: map[string]domain.PrincipalID{user.AccountID: principal}}); err != nil {
 		return nil, err
 	}
 	outcome, events, err := s.releaseAndSettle(ctx, r, az, c, principal, releaseArgs{
