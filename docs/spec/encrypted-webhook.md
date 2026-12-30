@@ -700,9 +700,9 @@ SHA-256 of the **version 3** request body), `mac` (base64 of 32 bytes).
 - An **existing install** keeps protocol 1, logs a warning naming the targets at
   every activation, and reports the diagnostic
   `encrypted-webhook-protocol-1`: severity `warn`, then `error` with "degraded"
-  from 2027-06-02. DEC-05 counts 180 days from the first release that contains
-  the rule, for every install alike; the date is set no later than that and is
-  moved to the release date plus 180 days when the release is cut.
+  from 2027-06-02, for every install alike. The owner fixed this date on
+  2026-12-30; it does not move when the release is cut
+  ([DEC-05 amendment](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
 
 ### 12.9 Published vectors
 

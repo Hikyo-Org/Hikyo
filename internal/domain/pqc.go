@@ -12,4 +12,6 @@ import "time"
 // rules. That release does not exist yet, so this counts from 2026-12-04, which
 // can only be early; set it to the release date plus 180 days when the release
 // is cut. Docs and chart values quote the date too (grep 2027-06-02).
+// Webhook protocol 1 is the exception: the owner fixed its date at 2027-06-02
+// (2026-12-30), so give it its own constant before moving this one.
 var PQCompatDegradedFrom = time.Date(2027, time.June, 2, 0, 0, 0, 0, time.UTC)

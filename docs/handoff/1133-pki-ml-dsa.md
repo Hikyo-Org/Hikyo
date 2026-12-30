@@ -50,6 +50,12 @@ Where it differs, this section replaces the older text below.
 - SSH CA: not implemented, see
   [external compatibility](../security/pqc/external-compatibility.md).
 
+**Decided by the owner, 2026-12-30:** ML-DSA for private certificates stays off
+(`MLDSAEnabled` false) until the relying-party matrix has been run
+([amendment 6](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
+This replaces the recommendation above to confirm the five choices and enable.
+The matrix (G4) is the next step of #1133.
+
 ## The finding that shapes this PR
 
 `v1.0.0` exists and `/api/v1` is additive-only. The PKI `key_algorithm` enum on
