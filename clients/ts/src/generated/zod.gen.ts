@@ -5998,8 +5998,9 @@ export const zAuditFrom = z.iso.datetime();
 export const zAuditTo = z.iso.datetime();
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export const zAuditAfterSeq = z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' });
@@ -6041,9 +6042,10 @@ export const zAuditActor = z.string().max(64);
 /**
  * Match only events about one configuration key, given by id or by name
  * (exact): events whose object is the key, events whose payload records
- * its id, and delivery events that record its name. A delivery recorded
- * by an older server carries the name only, so filtering by id does not
- * find it.
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery recorded by an older server
+ * carries the name only, so filtering by id does not find it.
  *
  */
 export const zAuditKey = z.string().min(1).max(256);

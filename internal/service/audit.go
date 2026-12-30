@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -126,9 +127,9 @@ func filterPageMatching(scanned []store.AuditEvent, f store.AuditFilter, ceiling
 	page.Events = matched
 	limit := min(f.Limit, store.AuditMaxPageSize)
 	// End of the run: the scan hit a row past the ceiling, the store returned a
-	// short page, or the cursor has reached the ceiling and no row remains
-	// between it and the pinned top.
-	page.Exhausted = reachedCeiling || len(scanned) < limit || page.NextSeq >= ceiling
+	// short page, or an ascending cursor has reached the pinned top. A newest
+	// first run starts at that top, so only the first two end it.
+	page.Exhausted = reachedCeiling || len(scanned) < limit || !f.Newest && page.NextSeq >= ceiling
 	return page
 }
 
@@ -159,7 +160,7 @@ func fillPage(ctx context.Context, f store.AuditFilter, ceiling int64, read func
 	// Newest first pages downward from an exclusive cursor, so the first page
 	// starts just above the pinned ceiling and no cursor can start higher.
 	if f.Newest && (out.NextSeq == 0 || out.NextSeq > ceiling) {
-		out.NextSeq = ceiling + 1
+		out.NextSeq = min(ceiling, math.MaxInt64-1) + 1
 	}
 	matched := make([]store.AuditEvent, 0, limit)
 	cf := f

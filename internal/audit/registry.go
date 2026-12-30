@@ -1960,7 +1960,9 @@ var registry = map[EventType]TypeSpec{
 		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
 		Trails:        map[Trail]bool{TrailTenant: true},
 		Schema: Schema{
-			"key":                {Kind: KindFreeText, Required: true},
+			"key": {Kind: KindFreeText, Required: true},
+			// Optional because rows written before it existed carry only the name.
+			"key_id":             {Kind: KindString},
 			"owner_principal_id": {Kind: KindString, Required: true},
 			"credential_id":      {Kind: KindString, Required: true},
 			"scope":              {Kind: KindString, Required: true},

@@ -164,6 +164,8 @@ func TestAuditFilterKey(t *testing.T) {
 	}{
 		"key object by id":           {row("key", "key_1", `{}`), "key_1", true},
 		"payload key id":             {row("environment", "env_1", `{"key_id":"key_1"}`), "key_1", true},
+		"rotation username key":      {row("rotation", "rot_1", `{"username_key_id":"key_1"}`), "key_1", true},
+		"renamed key by old name":    {row("key", "key_1", `{"name":"NEW","previous_name":"DB_PASSWORD"}`), "DB_PASSWORD", true},
 		"delivery by name":           {row("environment", "env_1", `{"key":"DB_PASSWORD"}`), "DB_PASSWORD", true},
 		"key event by name":          {row("key", "key_1", `{"name":"DB_PASSWORD"}`), "DB_PASSWORD", true},
 		"another object's name":      {row("environment", "env_1", `{"name":"DB_PASSWORD"}`), "DB_PASSWORD", false},

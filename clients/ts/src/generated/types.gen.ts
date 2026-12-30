@@ -8084,8 +8084,9 @@ export type AuditFrom = string;
 export type AuditTo = string;
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export type AuditAfterSeq = number;
@@ -8127,9 +8128,10 @@ export type AuditActor = string;
 /**
  * Match only events about one configuration key, given by id or by name
  * (exact): events whose object is the key, events whose payload records
- * its id, and delivery events that record its name. A delivery recorded
- * by an older server carries the name only, so filtering by id does not
- * find it.
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery recorded by an older server
+ * carries the name only, so filtering by id does not find it.
  *
  */
 export type AuditKey = string;
@@ -35019,8 +35021,9 @@ export type QueryOrgAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35091,9 +35094,10 @@ export type QueryOrgAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35249,9 +35253,10 @@ export type ExportOrgAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35358,8 +35363,9 @@ export type QueryProjectAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35430,9 +35436,10 @@ export type QueryProjectAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35592,9 +35599,10 @@ export type ExportProjectAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35705,8 +35713,9 @@ export type QueryEnvAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -35777,9 +35786,10 @@ export type QueryEnvAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -35943,9 +35953,10 @@ export type ExportEnvAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -36043,8 +36054,9 @@ export type QueryInstanceAuditData = {
          */
         to?: string;
         /**
-         * Resume cursor: return events whose seq is strictly greater. Pass the
-         * previous page's `next_after_seq` to page forward.
+         * Resume cursor: return events whose seq is strictly greater, or strictly
+         * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+         * to continue.
          *
          */
         after_seq?: number;
@@ -36115,9 +36127,10 @@ export type QueryInstanceAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;
@@ -36268,9 +36281,10 @@ export type ExportInstanceAuditData = {
         /**
          * Match only events about one configuration key, given by id or by name
          * (exact): events whose object is the key, events whose payload records
-         * its id, and delivery events that record its name. A delivery recorded
-         * by an older server carries the name only, so filtering by id does not
-         * find it.
+         * its id, and delivery events that record its name. By name, an event
+         * that records no name (a denial on the key, for example) is not found,
+         * so the id is the fuller search. A delivery recorded by an older server
+         * carries the name only, so filtering by id does not find it.
          *
          */
         key?: string;

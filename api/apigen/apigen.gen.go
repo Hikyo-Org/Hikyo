@@ -14265,8 +14265,9 @@ type QueryInstanceAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14316,9 +14317,10 @@ type QueryInstanceAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14381,9 +14383,10 @@ type ExportInstanceAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14427,8 +14430,9 @@ type QueryOrgAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14478,9 +14482,10 @@ type QueryOrgAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14543,9 +14548,10 @@ type ExportOrgAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14609,8 +14615,9 @@ type QueryProjectAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14660,9 +14667,10 @@ type QueryProjectAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14725,9 +14733,10 @@ type ExportProjectAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
@@ -14808,8 +14817,9 @@ type QueryEnvAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14859,9 +14869,10 @@ type QueryEnvAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Order Page order by sequence; `oldest` is the default. With `newest`,
@@ -14924,9 +14935,10 @@ type ExportEnvAuditParams struct {
 
 	// Key Match only events about one configuration key, given by id or by name
 	// (exact): events whose object is the key, events whose payload records
-	// its id, and delivery events that record its name. A delivery recorded
-	// by an older server carries the name only, so filtering by id does not
-	// find it.
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery recorded by an older server
+	// carries the name only, so filtering by id does not find it.
 	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream

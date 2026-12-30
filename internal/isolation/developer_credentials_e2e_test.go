@@ -186,6 +186,13 @@ func assertDeveloperAuditRead(t *testing.T, db *store.DB, devp domain.PrincipalI
 		t.Fatalf("key id filter found %v, want the delivery and the key's own events", types)
 	}
 
+	// An unfiltered one-row page reads exactly one row, the shape that once
+	// ended a newest-first run at its first page.
+	first := query(store.AuditFilter{Newest: true, Limit: 1})
+	if first.Exhausted || len(query(store.AuditFilter{Newest: true, Limit: 1, AfterSeq: first.NextSeq, ToSeq: first.UpperSeq}).Events) != 1 {
+		t.Fatalf("newest-first one-row paging ended early: %+v", first)
+	}
+
 	oldest := query(store.AuditFilter{Key: keyID})
 	var walked []int64
 	f := store.AuditFilter{Key: keyID, Newest: true, Limit: 1, ToSeq: oldest.UpperSeq}

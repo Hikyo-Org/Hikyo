@@ -13871,7 +13871,7 @@ paths:
       summary: One bounded page of the organisation's audit trail.
       description: |
         Reads one bounded page of the append-only trail in stable
-        commit-sequence order, oldest first. Filtering by principal,
+        commit-sequence order, oldest first unless `order=newest`. Filtering by principal,
         operation, outcome and resource identifiers is applied to the page
         after it is read, so a page SCANS `limit` rows and RETURNS the subset
         that matched: `next_after_seq` is the seq of the last row scanned (the
@@ -18171,8 +18171,9 @@ components:
       in: query
       required: false
       description: |
-        Resume cursor: return events whose seq is strictly greater. Pass the
-        previous page's `next_after_seq` to page forward.
+        Resume cursor: return events whose seq is strictly greater, or strictly
+        smaller with `order=newest`. Pass the previous page's `next_after_seq`
+        to continue.
       schema:
         type: integer
         format: int64
@@ -18239,9 +18240,10 @@ components:
       description: |
         Match only events about one configuration key, given by id or by name
         (exact): events whose object is the key, events whose payload records
-        its id, and delivery events that record its name. A delivery recorded
-        by an older server carries the name only, so filtering by id does not
-        find it.
+        its id, and delivery events that record its name. By name, an event
+        that records no name (a denial on the key, for example) is not found,
+        so the id is the fuller search. A delivery recorded by an older server
+        carries the name only, so filtering by id does not find it.
       schema:
         type: string
         minLength: 1
