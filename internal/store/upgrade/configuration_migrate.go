@@ -21,20 +21,18 @@ import (
 )
 
 // configurationBinding is the managed configuration row and what an upgrade
-// must know about it, read in one statement so that a server which still runs
-// cannot change one half between two reads.
+// must know about it. What the early check uses is read in one statement, so
+// that a server which still runs cannot change one half between two reads;
+// unconverged is read after it and counts only under migration exclusion.
 type configurationBinding struct {
 	version, generation, revision, latest, jobs     int64
 	snapshot, previous, latestSnapshot, environment string
 	suspended                                       bool
 	// unconverged is a configuration whose last Apply made its target and never
-	// completed. The Apply can still be open, or a repair or restore ended it. Only
-	// a restore aborts an Apply after it set its target: any other aborted one never
-	// did, but holds the same generation as a host recovery that followed it.
-	// Each migration hop raises the generation and adds no job, so the last Apply
-	// stays the one that answers after any number of hops. At the present
-	// generation it must name the desired snapshot; a 'preparing' one below it
-	// never set a target.
+	// completed, with nothing since but migration hops, which raise the
+	// generation and add no job. Anything else that raises it, a host recovery
+	// above all, chose a new target and ends the carry-over. A hop is known by
+	// its audit event.
 	unconverged bool
 	// restored is a row on another recovery incarnation: a restore or an operator
 	// key rotation, nothing else changes it. Both invalidate the pending operation,
@@ -52,15 +50,68 @@ func (s *Session) configurationBinding(ctx context.Context, expected State, proj
 		return b, err
 	}
 	err = s.conn.QueryRowContext(ctx, `SELECT b.migration_version,b.generation,b.desired_revision,b.desired_snapshot_id,b.previous_snapshot_id,b.environment_id,b.incarnation<>$1,b.suspended,l.revision,l.id,
- (SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial')),
- COALESCE((SELECT NOT EXISTS(SELECT 1 FROM self_config_jobs a WHERE a.generation=j.generation AND a.status='applied')
-  FROM self_config_jobs j WHERE (j.status<>'aborted' OR j.error_code='restored')
-  AND (j.generation<b.generation AND j.status<>'preparing' OR j.generation=b.generation AND j.snapshot_id=b.desired_snapshot_id)
-  ORDER BY j.generation DESC LIMIT 1),FALSE)
+ (SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial'))
  FROM self_config_binding b JOIN snapshots l ON l.org_id=b.org_id AND l.project_id=b.project_id AND l.environment_id=b.environment_id
  WHERE b.id=1 AND b.owner_instance_id=$2 AND b.org_id=$3 AND b.project_id=$4 ORDER BY l.revision DESC LIMIT 1`, string(incarnation), expected.InstanceID, projection.OrgID, projection.ProjectID).Scan(
-		&b.version, &b.generation, &b.revision, &b.snapshot, &b.previous, &b.environment, &b.restored, &b.suspended, &b.latest, &b.latestSnapshot, &b.jobs, &b.unconverged)
-	return b, err
+		&b.version, &b.generation, &b.revision, &b.snapshot, &b.previous, &b.environment, &b.restored, &b.suspended, &b.latest, &b.latestSnapshot, &b.jobs)
+	if err != nil {
+		return b, err
+	}
+	hops := map[int64]bool{}
+	events, err := s.conn.QueryContext(ctx, "SELECT payload FROM audit_instance_events WHERE type='self_config.migrated'")
+	if err != nil {
+		return b, err
+	}
+	defer func() { _ = events.Close() }()
+	for events.Next() {
+		var raw []byte
+		var payload struct {
+			Generation int64 `json:"generation"`
+		}
+		if err := events.Scan(&raw); err != nil {
+			return b, err
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return b, err
+		}
+		hops[payload.Generation] = true
+	}
+	if err := events.Err(); err != nil {
+		return b, err
+	}
+	// The newest Apply that made its target. A restore aborts one after it did,
+	// every other abort happens before. At the present generation the target
+	// must be the desired snapshot; an older generation that a hop produced
+	// shows that the job holding it never committed.
+	jobs, err := s.conn.QueryContext(ctx, "SELECT generation,snapshot_id,status,error_code FROM self_config_jobs WHERE generation<=$1 ORDER BY generation DESC", b.generation)
+	if err != nil {
+		return b, err
+	}
+	defer func() { _ = jobs.Close() }()
+	var last int64
+	applied := map[int64]bool{}
+	for jobs.Next() {
+		var generation int64
+		var snapshot, status, code string
+		if err := jobs.Scan(&generation, &snapshot, &status, &code); err != nil {
+			return b, err
+		}
+		applied[generation] = applied[generation] || status == "applied"
+		if last != 0 || status == "aborted" && code != "restored" {
+			continue
+		}
+		if generation == b.generation && snapshot == b.snapshot || generation < b.generation && status != "preparing" && !hops[generation] {
+			last = generation
+		}
+	}
+	if err := jobs.Err(); err != nil {
+		return b, err
+	}
+	b.unconverged = last != 0 && !applied[last]
+	for generation := last + 1; b.unconverged && generation <= b.generation; generation++ {
+		b.unconverged = hops[generation]
+	}
+	return b, nil
 }
 
 // checkSuspended refuses a configuration whose own server suspended it: that

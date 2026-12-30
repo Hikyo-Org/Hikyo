@@ -2184,8 +2184,8 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.configurationBinding": {
-      "hash": "79faadafce6e9bb9cfa8524b4cd3530413c9d4d0be2dc90218e8b1aa8f9d655d",
-      "reason": "Reads the owner-bound managed configuration row, its newest revision, its open Apply count and whether the Apply that set its target completed, in one statement under migration exclusion, against source schemas older than the runtime queries. It returns no secret value and writes nothing.",
+      "hash": "e9064cd7ec9c10d80d25020cfadc39e5381c76fb30301fd0d2c25c4945a77df7",
+      "reason": "Reads the owner-bound managed configuration row, its newest revision, its open Apply count, the Apply jobs and the migration audit events that tell whether the last Apply that set a target completed, against source schemas older than the runtime queries. It returns no secret value and writes nothing.",
       "dependencies": [
         "internal/store/upgrade/state.go:Incarnation.MarshalText"
       ]

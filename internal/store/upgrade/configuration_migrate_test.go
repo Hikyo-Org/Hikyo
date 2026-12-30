@@ -1114,3 +1114,91 @@ func TestAddsConfigurationMatchesThePlan(t *testing.T) {
 		}
 	}
 }
+
+// Which configurations count as unconverged, by the Apply jobs and the
+// generations that migration hops produced. A generation above the last job
+// that no hop produced is a host recovery.
+func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
+	type job struct {
+		generation             int
+		snapshot, status, code string
+	}
+	// Jobs need an existing snapshot: "ahead" stands for any other target.
+	const desired, other = "snapshot", "ahead"
+	for name, tt := range map[string]struct {
+		generation int
+		hops       []int
+		jobs       []job
+		want       bool
+	}{
+		"no job":                              {generation: 1},
+		"no job, two hops":                    {generation: 3, hops: []int{2, 3}},
+		"applied":                             {generation: 2, jobs: []job{{2, desired, "applied", ""}}},
+		"applied, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "applied", ""}}},
+		"partial":                             {generation: 2, jobs: []job{{2, desired, "partial", ""}}, want: true},
+		"applying":                            {generation: 2, jobs: []job{{2, desired, "applying", ""}}, want: true},
+		"partial, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "partial", ""}}, want: true},
+		"restored":                            {generation: 2, jobs: []job{{2, desired, "aborted", "restored"}}, want: true},
+		"restored, then two hops":             {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "aborted", "restored"}}, want: true},
+		"preparation failed":                  {generation: 1, jobs: []job{{2, other, "aborted", "preparation_failed"}}},
+		"preparing, never committed":          {generation: 1, jobs: []job{{2, other, "preparing", ""}}},
+		"preparing, then two hops":            {generation: 3, hops: []int{2, 3}, jobs: []job{{2, other, "preparing", ""}}},
+		"applied, restored prepare, two hops": {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "applied", ""}, {3, other, "aborted", "restored"}}},
+		"superseded under repair":             {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, desired, "partial", ""}}, want: true},
+		"superseded, prepare restored, hops":  {generation: 4, hops: []int{3, 4}, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "restored"}}, want: true},
+		"superseded, then recovered":          {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "recovered"}}},
+		"superseded, recovered, then a hop":   {generation: 4, hops: []int{4}, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "recovered"}}},
+		"superseded, failed, then recovered":  {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}, {3, other, "aborted", "preparation_failed"}}},
+		"partial recovered":                   {generation: 3, jobs: []job{{2, other, "aborted", "recovered"}}},
+		"recovered without an open job":       {generation: 3, jobs: []job{{2, other, "superseded", "superseded"}}},
+		"recovered, then two hops":            {generation: 5, hops: []int{4, 5}, jobs: []job{{2, other, "superseded", "superseded"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			both(t, func(t *testing.T, cfg Config) {
+				if err := WithLock(t.Context(), cfg, func(s *Session) error {
+					ctx := t.Context()
+					state, root, _ := seedConfigurationMigration(t, s, "old-tls-profile-catalogue")
+					exec := func(query string, args ...any) {
+						t.Helper()
+						if _, err := s.conn.ExecContext(ctx, query, args...); err != nil {
+							t.Fatal(err)
+						}
+					}
+					exec(publishAhead)
+					exec("UPDATE self_config_binding SET generation=$1", tt.generation)
+					for i, j := range tt.jobs {
+						id := fmt.Sprintf("job%d", i)
+						row := strings.NewReplacer("'job','job'", "'"+id+"','"+id+"'",
+							"'snapshot',1,1,1,2", fmt.Sprintf("'snapshot',1,1,%d,%d", j.generation-1, j.generation),
+							"'preparing'", "'"+j.status+"'").Replace(unfinishedApply)
+						exec(row)
+						exec("UPDATE self_config_jobs SET error_code=$1,snapshot_id=$2 WHERE id=$3", j.code, j.snapshot, id)
+					}
+					for _, generation := range tt.hops {
+						exec("INSERT INTO audit_instance_events(id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload) VALUES($1,'self_config.migrated',1,'2026-09-20T00:00:00Z',FALSE,'2026-09-20T00:00:00Z','system','success','system',$2)",
+							fmt.Sprintf("hop%d", generation), fmt.Sprintf(`{"generation":%d}`, generation))
+					}
+					keys, err := s.CandidateKeys(ctx, state)
+					if err != nil {
+						return err
+					}
+					defer clear(root)
+					projection, err := keys.Configuration(ctx)
+					if err != nil {
+						return err
+					}
+					binding, err := s.configurationBinding(ctx, state, projection)
+					if err != nil {
+						return err
+					}
+					if binding.unconverged != tt.want {
+						t.Errorf("unconverged = %v, want %v", binding.unconverged, tt.want)
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+}
