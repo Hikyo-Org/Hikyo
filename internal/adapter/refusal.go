@@ -13,6 +13,10 @@ var ErrConnectionRefused = errors.New("connection test refused")
 // refuses, for its type, scope or reach.
 var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
 
+// ErrNoStoredCredential marks an adapter without a credential, after a revoke or
+// a restore.
+var ErrNoStoredCredential = errors.New("adapter: no stored credential")
+
 // InputError is a provider module's refusal of its own input by shape, before
 // any request: the credential, a transport option, the origin or the
 // destination. Its text is fixed and never quotes the input, so it is safe to
@@ -58,6 +62,8 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason    string
 	)
 	switch {
+	case errors.Is(cause, ErrNoStoredCredential):
+		reason = "the adapter has no stored credential; set one first"
 	// The encrypted-webhook module names these itself, for its admin's origin.
 	case errors.Is(cause, ErrReceiverUnreachable):
 		return cause

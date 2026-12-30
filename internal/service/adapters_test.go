@@ -2112,6 +2112,13 @@ func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
 				t.Errorf("%s() with %s = %v, want a refused connection test", name, credential, err)
 			}
 		}
+		// A revoke leaves the adapter without a credential, and so does a restore.
+		if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(); !errors.Is(err, adapter.ErrConnectionRefused) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: the adapter has no stored credential; set one first" {
+			t.Errorf("%s() without a credential = %v, want a refused connection test", name, err)
+		}
 	}
 
 	moved, err := svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("good"), false)

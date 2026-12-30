@@ -23,6 +23,7 @@ func (e statusError) HTTPStatus() int { return int(e) }
 func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 	const marker = "10.0.0.7:8443"
 	for want, cause := range map[string]error{
+		"the adapter has no stored credential; set one first":                             fmt.Errorf("%w: %s", ErrNoStoredCredential, marker),
 		"the provider refused the credential":                                             fmt.Errorf("%w: %s", ErrProviderAuth, marker),
 		"the provider is rate limiting requests; try again later":                         &RateLimitError{},
 		"the provider version is below the supported minimum":                             fmt.Errorf("%w: %s", ErrVersionFloor, marker),

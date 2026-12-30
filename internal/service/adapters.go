@@ -698,7 +698,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 		return store.AdapterTarget{}, err
 	}
 	if len(ciphertext) == 0 {
-		return store.AdapterTarget{}, adapter.ErrProviderAuth
+		return store.AdapterTarget{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	plain, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), ciphertext)
 	if err != nil {
@@ -1046,7 +1046,7 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		return err
 	}
 	if len(ciphertext) == 0 {
-		return adapter.ErrProviderAuth
+		return adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	plain, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), current.AdapterID), ciphertext)
 	if err != nil {
@@ -1637,7 +1637,7 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 		return adapter.Connection{}, err
 	}
 	if len(material.CredentialCiphertext) == 0 {
-		return adapter.Connection{}, adapter.ErrProviderAuth
+		return adapter.Connection{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	credential, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), material.Target.AdapterID), material.CredentialCiphertext)
 	if err != nil {
@@ -1988,7 +1988,7 @@ func (s *Adapters) Plan(ctx context.Context, actor Actor, scope domain.Scope, ta
 		return AdapterPlanResult{}, err
 	}
 	if len(material.CredentialCiphertext) == 0 {
-		return AdapterPlanResult{}, adapter.ErrProviderAuth
+		return AdapterPlanResult{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	credential, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), material.Target.AdapterID), material.CredentialCiphertext)
 	if err != nil {
