@@ -940,7 +940,7 @@ func testEmergencyPassesStuckLock(t *testing.T, db *store.DB, stuck string) {
 	defer func() {
 		close(release)
 		// The holder's own commit may lose to what passed it.
-		<-finished
+		_ = <-finished
 	}()
 	input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "outage"}
 	bounded, cancel := context.WithTimeout(ctx, time.Second)
