@@ -2260,7 +2260,7 @@ test.describe('browser-only lifecycle', () => {
       await page.goto(`/orgs/${org.id}/members`);
       await page.getByRole('button', { name: 'Invite', exact: true }).click();
       const invite = page.getByRole('dialog');
-      await invite.getByLabel('Username').fill(`lc-viewer-${tag}`);
+      await invite.getByLabel('Display name').fill(`lc-viewer-${tag}`);
       await invite.getByLabel('Role template').selectOption('viewer');
       await invite.getByRole('button', { name: 'Invite', exact: true }).click();
       await expect(invite.getByRole('heading', { level: 2 })).toContainText('Invitation for');

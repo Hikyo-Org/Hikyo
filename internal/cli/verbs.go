@@ -802,7 +802,7 @@ access:
   hikyo access rule remove <rule>
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
-  hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
+  hikyo access member invite <name> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
   hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
@@ -925,7 +925,7 @@ oidc federation:
 
   Bindings are listed and revoked through "sa credential".
 scim provisioning (org scope; the identity provider's own wire is not a CLI surface):
-  hikyo scim binding create --org O --provider <provider> --kind oidc|saml
+  hikyo scim binding create --org O --provider <provider> --kind oidc|saml   needs an instance administrator
       [--subject-source ATTR]                      default externalId; userName is refused
       [--nameid-format URI] [--nameid-qualifier Q] [--nameid-qualifier-present]
       [--nameid-sp-qualifier Q] [--nameid-sp-qualifier-present]   SAML only
@@ -1642,7 +1642,7 @@ func runResetCredential(ctx context.Context, ios IO, args []string) (returnErr e
 		return failf(ExitRefused, "disclosing the reset authority: %v", err)
 	}
 	fmt.Fprintf(ios.Stderr,
-		"credential reset for %s; its sessions are revoked. Hand the authority above to the account holder out of band.\n", principal)
+		"credential reset for %s (username %s); its sessions are revoked. Hand the authority above to the account holder out of band.\n", principal, result.Username)
 	return nil
 }
 

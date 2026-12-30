@@ -63,8 +63,11 @@ type LeaseProviderMaterial struct {
 // dynamicTransaction opened postgres with the pool default (READ COMMITTED)
 // while a comment claimed parity with the adapter runtime's SERIALIZABLE
 // transaction; the two now share one helper and one isolation level.
+//
+// A serialization conflict reruns fn on a fresh transaction, so fn must assign,
+// not accumulate, whatever it hands out.
 func (r *DynamicRuntime) transaction(ctx context.Context, fn func(adapterDBTX) error) error {
-	return dbTransaction(ctx, r.db, fn)
+	return retryPostgresSerialization(ctx, func() error { return dbTransaction(ctx, r.db, fn) })
 }
 
 func dynamicClaimTime(value string) time.Time {
@@ -74,7 +77,8 @@ func dynamicClaimTime(value string) time.Time {
 
 // ClaimDueLease leases one due lease for a transition term. Due = a transient
 // state past its next_attempt_at, or an active lease past its expiry (a natural
-// expiry the worker completes by dropping the now-dead role). A per-org cap and
+// expiry the worker completes by dropping the now-dead role). The org with the
+// fewest running leases goes first, oldest lease first within it. A per-org cap and
 // SKIP LOCKED keep concurrent workers off each other; the claim stamps
 // lease_owner + lease_expires_at, which every settle re-asserts.
 func (r *DynamicRuntime) ClaimDueLease(ctx context.Context, worker string, now, leaseUntil time.Time) (ClaimedLease, bool, error) {

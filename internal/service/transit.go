@@ -235,10 +235,6 @@ func checkRotationPeriod(seconds int64) error {
 	return nil
 }
 
-// transitPrincipalIDGrammar is the API's ID grammar (api/openapi.yaml ID).
-// A caller entry naming anything else could never match a principal.
-var transitPrincipalIDGrammar = regexp.MustCompile(`^[a-z]{2,8}_[0-9a-fA-F-]{36}$`)
-
 // checkTransitCallers validates the entry limit, principal ID grammar and
 // uniqueness, and nonempty operation subsets, then copies entries for storage.
 // It does not check principal existence. An empty list imposes no per-key
@@ -250,7 +246,8 @@ func checkTransitCallers(callers []TransitCallerEntry, allowed []string) ([]stor
 	seen := map[string]bool{}
 	out := make([]store.TransitCaller, 0, len(callers))
 	for _, c := range callers {
-		if !transitPrincipalIDGrammar.MatchString(c.PrincipalID) {
+		// Anything else could never match a principal.
+		if !idGrammar.MatchString(c.PrincipalID) {
 			return nil, invalidTransit("a caller entry needs a principal id (a prefixed UUIDv7)")
 		}
 		if seen[c.PrincipalID] {
@@ -299,6 +296,15 @@ func transitVersion(m store.TransitVersionMaterial) transit.Version {
 	return transit.Version{Sealed: m.Sealed, ExternalRef: m.ExternalRef, PublicKey: m.PublicKey}
 }
 
+// projectSealer resolves the sealer software custody needs. Call it with no
+// transaction open: it can read the key store.
+func (s *Transit) projectSealer(ctx context.Context, org, project string) (*crypto.ProjectSealer, error) {
+	if s.Keyring == nil {
+		return nil, errors.New("service: software custody requires a keyring")
+	}
+	return s.Keyring.ForProject(ctx, org, project)
+}
+
 // createVersion makes material for one new version at the key's custody
 // provider. The returned cleanup destroys external material when the
 // transaction that should record it does not commit. Cleanup is best effort
@@ -312,6 +318,11 @@ func (s *Transit) createVersion(ctx context.Context, custodyKind string, t trans
 	p, err := s.Custody.Resolve(kind)
 	if err != nil {
 		return transit.Version{}, nil, ErrTransitCustodyUnavailable
+	}
+	if kind == transit.CustodySoftware {
+		if t.Sealer, err = s.projectSealer(ctx, t.Binding.OrgID, t.Binding.ProjectID); err != nil {
+			return transit.Version{}, nil, err
+		}
 	}
 	v, err := p.Create(ctx, t)
 	if errors.Is(err, transit.ErrUnavailable) {

@@ -26,14 +26,15 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 		{87, false},
 		{89, true},
 		// Credential rows do not repeat their project before 117: the drill must
-		// mint its trial credential there too. 113 is PostgreSQL-only.
+		// mint its trial credential there too. 113 and 116 are PostgreSQL-only.
 		{112, true},
 		{113, true},
 		{114, true},
 		{115, true},
+		{116, true},
 	} {
 		for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
-			if tc.version == 113 && engine == store.EngineSQLite {
+			if (tc.version == 113 || tc.version == 116) && engine == store.EngineSQLite {
 				continue
 			}
 			t.Run(fmt.Sprintf("%s/%d", engine, tc.version), func(t *testing.T) {

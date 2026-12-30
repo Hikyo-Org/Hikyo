@@ -485,10 +485,10 @@ test.describe('instance administration', () => {
   // to exist without host access. The invitee's lines are revoked afterwards;
   // the account itself stays (there is no account deletion), under a unique
   // name.
-  test('invites an operator at instance scope and refuses the same username twice', async ({
+  test('invites an operator at instance scope under a generated username', async ({
     page,
   }, testInfo) => {
-    const username = `operator-${testInfo.project.name}-${Date.now()}`;
+    const name = `operator-${testInfo.project.name}-${Date.now()}`;
     await page.goto('/instance/members');
     await page.getByRole('button', { name: 'Invite', exact: true }).click();
     const dialog = page.getByRole('dialog');
@@ -498,8 +498,7 @@ test.describe('instance administration', () => {
       'No initial grants',
       'Instance administrator',
     ]);
-    await dialog.getByLabel('Username').fill(username);
-    await dialog.getByLabel('Display name (optional)').fill('Second Operator');
+    await dialog.getByLabel('Display name').fill(name);
     await dialog.getByLabel('Role template').selectOption('operator');
     await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
     const principal = (await dialog.getByTestId('issued-principal').textContent()) ?? '';
@@ -510,27 +509,15 @@ test.describe('instance administration', () => {
       await expect(page.getByRole('dialog')).toBeHidden();
       await expectStatusIsTextAndAria(
         page,
-        page.locator('.notice').filter({ hasText: `Invited ${username} at Instance as Instance administrator` }),
+        page.locator('.notice').filter({ hasText: `Invited ${name} at Instance as Instance administrator` }),
       );
       // Every expanded line is the inviter's, at instance scope.
       const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });
-      await expect(row.locator('.member-name')).toHaveText('Second Operator');
+      await expect(row.locator('.member-name')).toHaveText(name);
       await expect(row).toContainText('manage-members');
       await expect(row).toContainText(`manual: ${ADMIN.displayName} (${seed.principal})`);
       const listed = await browserApi(page, 'GET', '/api/v1/instance/grants', zGrantList);
       expect(listed.items.filter((grant) => grant.principal_id === principal).length).toBeGreaterThan(1);
-
-      // The same username again is a conflict, said inline, with the form kept.
-      await page.getByRole('button', { name: 'Invite', exact: true }).click();
-      const again = page.getByRole('dialog');
-      await again.getByLabel('Username').fill(username);
-      await again.getByRole('button', { name: 'Invite', exact: true }).click();
-      const refusal = again.getByRole('alert');
-      await expectStatusIsTextAndAria(page, refusal);
-      await expect(refusal).toContainText('already taken');
-      await expect(again.getByLabel('Username')).toHaveValue(username);
-      await again.getByRole('button', { name: 'Cancel' }).click();
-      await expect(page.getByRole('dialog')).toBeHidden();
     } finally {
       const listed = await browserApi(page, 'GET', '/api/v1/instance/grants', zGrantList);
       for (const grant of listed.items.filter((item) => item.principal_id === principal)) {
@@ -860,7 +847,6 @@ test.describe('instance administration', () => {
     // flow exists to prove. The invitation runs on the
     // describe's stepped-up admin session (`manage-members` is itself MFA-mandatory).
     const suffix = `${testInfo.project.name}-${Date.now()}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const username = `weak-operator-${suffix}`;
     const displayName = `Weaker Operator ${suffix}`;
     const password = `correct horse battery staple ${suffix}`;
     const invitation = await browserApi(
@@ -868,8 +854,9 @@ test.describe('instance administration', () => {
       'POST',
       '/api/v1/instance/invitations',
       zInvitationResult,
-      { username, display_name: displayName, template: 'operator' },
+      { display_name: displayName, template: 'operator' },
     );
+    const { username } = invitation;
     const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

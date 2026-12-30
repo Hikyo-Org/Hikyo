@@ -233,6 +233,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/adapter_adoption_indexes_test.go":            true, // raw migration-fixture handle fills tables to prove the adoption indexes at scale
 	"internal/store/migrate/adapter_custody_move_repair_test.go":         true, // seeds custody-move rows through the migration fixture handle for the repair migration test
 	"internal/store/migrate/adapter_custody_repairs_test.go":             true, // migration-fixture handle seeds and checks rows before and after the custody repair migration, both engines
+	"internal/store/migrate/audit_retention_plan_test.go":                true, // migration-fixture handle reads the SQLite plan of the per-unit audit deletes
 	"internal/store/migrate/audit_scope_indexes_test.go":                 true, // migration-fixture handle checks the audit scope indexes after migration, both engines
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
 	"internal/store/migrate/binding_project_scope_test.go":               true, // migration-fixture handle seeds credentials to prove the 00117 rebuild and backfill, both engines

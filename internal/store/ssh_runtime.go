@@ -57,21 +57,23 @@ type sshRevokedPayload struct {
 // reports whether this call changed the row.
 func (r *SSHRuntime) RevokeForAuthority(ctx context.Context, c SSHSweepCandidate, at time.Time) (bool, error) {
 	var changed bool
-	err := dbTransaction(ctx, r.db, func(tx adapterDBTX) error {
-		changed = false
-		n, err := tx.sshQueries().sshRevokeForAuthority(ctx, c, at)
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return nil
-		}
-		changed = true
-		payload, err := json.Marshal(sshRevokedPayload{Serial: strconv.FormatInt(c.Serial, 10), Reason: "authority-withdrawn"}, jsonwire.Stable)
-		if err != nil {
-			return err
-		}
-		return tx.sshQueries().sshRevocationAudit(ctx, c, at, "sau_"+uuid.Must(uuid.NewV7()).String(), string(payload))
+	err := retryPostgresSerialization(ctx, func() error {
+		return dbTransaction(ctx, r.db, func(tx adapterDBTX) error {
+			changed = false
+			n, err := tx.sshQueries().sshRevokeForAuthority(ctx, c, at)
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return nil
+			}
+			changed = true
+			payload, err := json.Marshal(sshRevokedPayload{Serial: strconv.FormatInt(c.Serial, 10), Reason: "authority-withdrawn"}, jsonwire.Stable)
+			if err != nil {
+				return err
+			}
+			return tx.sshQueries().sshRevocationAudit(ctx, c, at, "sau_"+uuid.Must(uuid.NewV7()).String(), string(payload))
+		})
 	})
 	return changed, err
 }

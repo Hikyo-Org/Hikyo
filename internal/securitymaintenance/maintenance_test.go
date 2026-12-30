@@ -420,6 +420,60 @@ func TestSecurityRetryBackoffGrowsAndNewTargetResets(t *testing.T) {
 	}
 }
 
+// A cut through a credential must not leave a half that no longer looks like one.
+func TestSecurityFailureCauseIsRedactedBeforeItIsCut(t *testing.T) {
+	var s Status
+	cause := strings.Repeat("x ", maxDetailBytes/4-12) + "https://user:hunter2hunter2@registry.example/v2/"
+	s.noteFailure(fixtureIdentity("1.3.1", 8), fixtureTime, false, errors.New(cause))
+	s.Detail = s.RetryCause
+	if public := s.Public().Detail; strings.Contains(public, "hunter2") || len(s.RetryCause) > len(causeMarker)+maxDetailBytes/2 {
+		t.Fatalf("published %q", public)
+	}
+}
+
+// An earlier version cut a cause before redacting it, so what it recorded is
+// never copied into the published detail.
+func TestSecurityUnmarkedFailureCauseIsNotRepublished(t *testing.T) {
+	e, _, d := fixtureEngine(t)
+	enrollFixture(t, e)
+	d.beforeApply = func(Target) error { return ErrNotStarted }
+	state, err := e.RunOnce(t.Context(), true)
+	if err == nil {
+		t.Fatal("no failure recorded")
+	}
+	// The old format: cut at the bound, through the password, before the "@". The
+	// second one is an old message that happens to read like a published one.
+	cut := strings.Repeat("x ", maxDetailBytes/4-20) + "https://user:hunter2hu"
+	for _, legacy := range []string{cut, "last failure: " + cut} {
+		state.RetryCause = legacy
+		if err := e.Store.Save(state); err != nil {
+			t.Fatal(err)
+		}
+		for name, apply := range map[string]bool{"check": false, "backoff": true} {
+			if state, err = e.RunOnce(t.Context(), apply); err != nil || !strings.Contains(state.Detail, "the last attempt failed") || strings.Contains(state.Public().Detail, "hunter2") {
+				t.Fatalf("%s published %q: %v", name, state.Detail, err)
+			}
+		}
+	}
+	state.RetryDisruptive = maxDisruptiveAttempts
+	if err := e.Store.Save(state); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_exhausted" || strings.Contains(state.Detail, "hunter2") {
+		t.Fatalf("exhausted published %q: %v", state.Detail, err)
+	}
+}
+
+func TestSecurityEnrollDropsAStoredDetail(t *testing.T) {
+	e, _, _ := fixtureEngine(t)
+	if err := e.Store.Save(Status{Format: StatusFormat, Phase: "blocked", Applicable: []string{}, Detail: "https://user:hunter2hu"}); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := e.Enroll(t.Context()); err != nil || state.Detail != "" {
+		t.Fatalf("enroll kept %q: %v", state.Detail, err)
+	}
+}
+
 func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	e, f, d := fixtureEngine(t)
 	enrollFixture(t, e)
@@ -427,8 +481,11 @@ func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	if state, err := e.RunOnce(t.Context(), true); err == nil || state.RetryAttempts != 1 {
 		t.Fatalf("refusal did not record a retry: %+v %v", state, err)
 	}
-	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 {
-		t.Fatalf("failed target retried immediately: %+v %v", state, err)
+	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 || state.Detail != "last failure: "+ErrNotStarted.Error() {
+		t.Fatalf("failed target retried immediately, or backed off without its cause: %+v %v", state, err)
+	}
+	if state, err := e.RunOnce(t.Context(), false); err != nil || state.Detail != "last failure: "+ErrNotStarted.Error() || d.applies() != 1 {
+		t.Fatalf("a check dropped the cause: %+v %v", state, err)
 	}
 	d.beforeApply = nil
 	f.catalog.Sequence++

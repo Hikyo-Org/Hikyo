@@ -380,7 +380,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 112 (and 113 on PostgreSQL), 114, 115 and 117, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115, 116 (PostgreSQL), 117, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -423,14 +423,20 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// rights), 00112 (allowed networks), 00114 (principal delete indexes) and
 	// 00115 (remote connection kind) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
-	// 00113 (row-level security policies) is PostgreSQL-only.
+	// 00113 (row-level security policies) and 00116 (audit pruning by unit, which
+	// replaces two functions of 00111 that its reversal drops by name) are
+	// PostgreSQL-only.
 	if engine == releaseidentity.Postgres {
 		versions = append(versions, 113)
 	}
 	// 00117 (project-scoped bindings) is on both engines.
-	versions = append(versions, 114, 115, 117)
+	versions = append(versions, 114, 115)
+	if engine == releaseidentity.Postgres {
+		versions = append(versions, 116)
+	}
+	versions = append(versions, 117)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115 and 117 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115, 116 (PostgreSQL), 117 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -914,7 +920,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,117)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117)")
 }
 
 // reverseBindingProjectScope undoes 00117. SQLite cannot drop a column its

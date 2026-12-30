@@ -262,7 +262,7 @@ describe('membership rows', () => {
     const text = revokeOutcomeText(projectRead, survivor, NAMES, (id) => id);
     expect(text).toContain('remains effective');
     expect(text).toContain('scim: bnd_directory');
-    expect(text).not.toContain('sessions carrying that authority are gone');
+    expect(text).not.toContain('may have to sign in again');
   });
 });
 

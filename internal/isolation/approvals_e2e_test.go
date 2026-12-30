@@ -851,13 +851,7 @@ func runApprovalExpiryBatches(t *testing.T, db *store.DB) {
 	}
 	sweeper := &service.Approvals{DB: db, Auth: auth, Keyring: kr, Now: func() time.Time { return time.Now().UTC().Add(time.Hour) }}
 	if err := sweeper.ExpireDue(ctx); err != nil {
-		t.Fatalf("first expiry batch: %v", err)
-	}
-	if got := queryInt(t, db, "SELECT COUNT(*) FROM approval_requests WHERE environment_id = '"+env.ID+"' AND state = 'expired'"); got != 100 {
-		t.Fatalf("first expiry batch = %d, want 100", got)
-	}
-	if err := sweeper.ExpireDue(ctx); err != nil {
-		t.Fatalf("second expiry batch: %v", err)
+		t.Fatalf("expire backlog: %v", err)
 	}
 	if got := queryInt(t, db, "SELECT COUNT(*) FROM approval_requests WHERE environment_id = '"+env.ID+"' AND state = 'expired'"); got != 101 {
 		t.Fatalf("drained expiry backlog = %d, want 101", got)
