@@ -160,8 +160,7 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 	if err != nil {
 		return err
 	}
-	unfinished := journal != nil && journal.Phase != "complete"
-	if unfinished {
+	if journal != nil && journal.Phase != "complete" {
 		installer.RetainBundle(journal.Runtime.BundleDirectory)
 	}
 	recorded, err := readUnattendedImage(directory)
@@ -171,8 +170,10 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 	}
 	// The record stays on the installed image until this one is admitted, but the
 	// source may not start after "write-intent". So the target of an unfinished
-	// upgrade starts again from what its journal names, without a download.
-	if !cached && unfinished {
+	// upgrade starts again from what its journal names, without a download. While
+	// it is "preparing" the source may start, so the target asks for the current
+	// revocations first, unless it was aborted: then it only idles.
+	if !cached && journal != nil && (journal.Phase != "preparing" || journal.Aborted != "") {
 		target, cached = cachedUnattendedImage(ctx, cfg, selfupdate.PreparedNightly{
 			Identity:        journal.Target,
 			Directory:       selfupdate.CachedReleaseDirectory(downloadCache(directory), journal.Target),

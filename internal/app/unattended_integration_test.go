@@ -454,13 +454,44 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			// From "write-intent" on, the source may not start again, so the target must
 			// finish without the release source: image.json still names the source.
-			if image, _ := previousImage.state(t); image.Identity != identities[0] {
-				t.Fatalf("an interrupted upgrade replaced the installed image: %+v", image)
+			installed, record := previousImage.state(t)
+			if installed.Identity != identities[0] {
+				t.Fatalf("an interrupted upgrade replaced the installed image: %+v", installed)
+			}
+			record.Retained = ""
+			if err := record.write(previousImage.record); err != nil {
+				t.Fatal(err)
+			}
+			interrupted, err := readAutomaticJournal(filepath.Join(directory, "operation.json"))
+			if err != nil || interrupted.Phase != "write-intent" {
+				t.Fatalf("interrupted journal: %+v %v", interrupted, err)
+			}
+			// Before "write-intent" the source may start, so the target asks for the
+			// current revocations again. An aborted one only idles, also offline.
+			for aborted, want := range map[string]string{"": "release source unreachable", "stopped": ErrPreparationAborted.Error()} {
+				preparing := *interrupted
+				preparing.Phase, preparing.Aborted = "preparing", aborted
+				if err := writeAutomaticJournal(filepath.Join(directory, "operation.json"), &preparing); err != nil {
+					t.Fatal(err)
+				}
+				fixture.Image, fixture.Offline = true, true
+				if err := runChild(1); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("offline start while preparing, aborted %q: %v", aborted, err)
+				}
+			}
+			if err := writeAutomaticJournal(filepath.Join(directory, "operation.json"), interrupted); err != nil {
+				t.Fatal(err)
+			}
+			if err := record.write(previousImage.record); err != nil {
+				t.Fatal(err)
 			}
 			fixture.Image, fixture.Offline = true, true
 			// The server is killed once the migration is complete, before its health check.
 			if err := runCandidate("'" + original.BinaryPath + "' \"$@\" && kill -9 $PPID"); err == nil {
 				t.Fatal("the killed server finished the upgrade")
+			}
+			if _, record := previousImage.state(t); record.Retained != installed.BundleDirectory+"\n"+interrupted.Runtime.BundleDirectory {
+				t.Fatalf("bundles kept for the source and the journal: %q", record.Retained)
 			}
 			interruptedAt(upgrade.SchemaApplied)
 			journalPath := filepath.Join(directory, "operation.json")

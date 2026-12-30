@@ -31,7 +31,7 @@ type unattendedFixtureImages struct {
 type unattendedFixtureRecord struct {
 	Newest    uint64
 	Downloads int
-	Retained  string
+	Retained  string // one line per call
 }
 
 func (r unattendedFixtureRecord) write(path string) error {
@@ -82,6 +82,11 @@ func (f unattendedFixtureImages) PrepareRelease(_ context.Context, status update
 func (f unattendedFixtureImages) VerifyCachedRelease(_ context.Context, prepared selfupdate.PreparedNightly, _ releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error) {
 	for _, release := range f.releases {
 		if release.Identity == prepared.Identity {
+			// image.json holds the fixture's own directory; a journal leads to the cache.
+			cache := downloadCache(filepath.Join(filepath.Dir(f.record), "unattended"))
+			if prepared.Directory != release.Directory && prepared.Directory != selfupdate.CachedReleaseDirectory(cache, release.Identity) {
+				return selfupdate.PreparedNightly{}, errors.New("release directory not found")
+			}
 			release.BundleDirectory = prepared.BundleDirectory
 			return release, nil
 		}
@@ -91,7 +96,10 @@ func (f unattendedFixtureImages) VerifyCachedRelease(_ context.Context, prepared
 
 func (f unattendedFixtureImages) RetainBundle(directory string) {
 	record, err := readFixtureRecord(f.record)
-	record.Retained = directory
+	if record.Retained != "" {
+		record.Retained += "\n"
+	}
+	record.Retained += directory
 	if err := errors.Join(err, record.write(f.record)); err != nil {
 		panic(err)
 	}
