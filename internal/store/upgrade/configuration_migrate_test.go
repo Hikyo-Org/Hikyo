@@ -245,6 +245,10 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 	if scenario == "invalid-value" {
 		values["HIKYO_MCP_ENABLED"] = "invalid"
 	}
+	descriptions := map[string]string{}
+	for _, key := range runtimeconfig.Catalogue() {
+		descriptions[key.Name] = key.Description
+	}
 	for _, key := range migrationCatalogue(t).Catalogue {
 		if key.Name == "HIKYO_PAIRING_SPKI_PIN" && scenario == "old-pairing-catalogue" {
 			continue
@@ -258,7 +262,7 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 		if key.Name == "HIKYO_MCP_WRITE_ENABLED" && scenario != "missing-value" && scenario != "existing-true" && scenario != "existing-false" && scenario != "old-key-limit-catalogue" && scenario != "old-pairing-catalogue" && scenario != "existing-pairing-pin" && scenario != "old-tls-profile-catalogue" && scenario != "existing-strict-profile" {
 			continue
 		}
-		if _, err := s.conn.ExecContext(ctx, "INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) VALUES($1,'org','project',$1,'',$2,'',FALSE,'',$3,'none','none','2026-09-19T00:00:00Z')", key.Name, key.Classification, key.Declaration); err != nil {
+		if _, err := s.conn.ExecContext(ctx, "INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) VALUES($1,'org','project',$1,'',$2,$4,FALSE,'',$3,'none','none','2026-09-19T00:00:00Z')", key.Name, key.Classification, key.Declaration, descriptions[key.Name]); err != nil {
 			t.Fatal(err)
 		}
 		value, ok := values[key.Name]
@@ -769,6 +773,55 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An upgrade shows the descriptions of its own release, also when that release
+// adds no setting (#1562).
+func TestMigrationRefreshesStoredDescriptions(t *testing.T) {
+	both(t, func(t *testing.T, cfg Config) {
+		if err := WithLock(t.Context(), cfg, func(s *Session) error {
+			ctx := t.Context()
+			state, root, _ := seedConfigurationMigration(t, s, "existing-strict-profile")
+			for _, statement := range []string{
+				fmt.Sprintf("UPDATE self_config_binding SET migration_version=%d", runtimeconfig.MigrationVersion),
+				"UPDATE keys SET description='An older text.' WHERE name IN ('HIKYO_MAIL_PASSWORD','HIKYO_TLS_PROFILE')",
+				"INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) SELECT 'remote-key','remote','remote',name,'',classification,'Somebody else wrote this.',FALSE,'',declaration,'none','none',created_at FROM keys WHERE name='HIKYO_MAIL_PASSWORD'",
+			} {
+				if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+					return err
+				}
+			}
+			before := migrationStateCounts(t, s)
+			for range 2 { // A second run must change nothing.
+				if err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), func(context.Context, *CandidateConfiguration, map[string]string) error { return nil }); err != nil {
+					return err
+				}
+			}
+			before[7]++ // The schema revision, and nothing else.
+			if after := migrationStateCounts(t, s); !reflect.DeepEqual(before, after) {
+				t.Errorf("counts %v, want %v", after, before)
+			}
+			for _, key := range runtimeconfig.Catalogue() {
+				var stored string
+				if err := s.conn.QueryRowContext(ctx, "SELECT description FROM keys WHERE org_id='org' AND name=$1", key.Name).Scan(&stored); err != nil {
+					return err
+				}
+				if stored != key.Description {
+					t.Errorf("%s keeps %q", key.Name, stored)
+				}
+			}
+			var remote string
+			if err := s.conn.QueryRowContext(ctx, "SELECT description FROM keys WHERE org_id='remote'").Scan(&remote); err != nil {
+				return err
+			}
+			if remote != "Somebody else wrote this." {
+				t.Errorf("another project's key now says %q", remote)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 // A backup can hold a published revision nobody applied, or an Apply that was

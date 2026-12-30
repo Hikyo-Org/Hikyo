@@ -185,6 +185,9 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if err := binding.checkSuspended("restore the backup from before this upgrade, start it, Apply, then upgrade again"); err != nil {
 			return err
 		}
+		if err := s.refreshDescriptions(ctx, projection); err != nil {
+			return err
+		}
 		version, generation, snapshot, environment := binding.version, binding.generation, binding.snapshot, binding.environment
 		if version == runtimeconfig.MigrationVersion {
 			return nil
@@ -400,6 +403,30 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		}
 		return keys.check(ctx)
 	})
+}
+
+// refreshDescriptions gives each stored setting the description of this release.
+// Nobody can edit them, so a difference is always an older release's text. As
+// when a key's metadata is edited, that raises the schema revision and publishes
+// nothing.
+func (s *Session) refreshDescriptions(ctx context.Context, projection *CandidateConfiguration) error {
+	var refreshed int64
+	for _, key := range runtimeconfig.Catalogue() {
+		result, err := s.conn.ExecContext(ctx, "UPDATE keys SET description=$1 WHERE org_id=$2 AND project_id=$3 AND name=$4 AND description<>$1", key.Description, projection.OrgID, projection.ProjectID, key.Name)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		refreshed += n
+	}
+	if refreshed == 0 {
+		return nil
+	}
+	result, err := s.conn.ExecContext(ctx, "UPDATE project_schema_revisions SET revision=revision+1 WHERE org_id=$1 AND project_id=$2", projection.OrgID, projection.ProjectID)
+	return configurationOneRow(result, err)
 }
 
 func configurationOneRow(result sql.Result, err error) error {
