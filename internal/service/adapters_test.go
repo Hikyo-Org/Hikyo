@@ -122,8 +122,8 @@ func (s *Adapters) updateTarget(ctx context.Context, actor Actor, scope domain.S
 	return updated.Target, nil
 }
 
-// moveTarget wires what the destination shape check needs, then starts a move.
-func (s *Adapters) moveTarget(t *testing.T, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, keepRemote bool) (store.AdapterRouteMoveResult, error) {
+// withMoveCheck wires what the destination shape check before a move needs.
+func (s *Adapters) withMoveCheck(t *testing.T) *Adapters {
 	t.Helper()
 	ctx := t.Context()
 	if s.Keyring == nil {
@@ -141,7 +141,12 @@ func (s *Adapters) moveTarget(t *testing.T, actor Actor, scope domain.Scope, req
 			return fakeAdapterPlanModule{}, func() {}, nil
 		})
 	}
-	result, err := s.ApplyTargetMutation(ctx, actor, scope, request, keepRemote)
+	return s
+}
+
+func (s *Adapters) moveTarget(t *testing.T, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, keepRemote bool) (store.AdapterRouteMoveResult, error) {
+	t.Helper()
+	result, err := s.withMoveCheck(t).ApplyTargetMutation(t.Context(), actor, scope, request, keepRemote)
 	if err != nil {
 		return store.AdapterRouteMoveResult{}, err
 	}
@@ -242,7 +247,11 @@ type blockingRoutingPreflightModule struct {
 }
 
 func (blockingRoutingPreflightModule) ValidateConfig(adapter.Config) error { return nil }
-func (m blockingRoutingPreflightModule) TestConnection(context.Context, adapter.ConnectionRequest) (adapter.Connection, error) {
+func (m blockingRoutingPreflightModule) TestConnection(ctx context.Context, request adapter.ConnectionRequest) (adapter.Connection, error) {
+	// Like the real modules: a shape check ends at the gate, before provider work.
+	if err := request.Gate(ctx); err != nil {
+		return adapter.Connection{}, err
+	}
 	m.started <- struct{}{}
 	<-m.proceed
 	return adapter.Connection{Version: "github-actions", DestinationID: 42}, nil
@@ -565,7 +574,7 @@ func TestApplyTargetMutationClassifiesUpdateAndMove(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result, err := (&Adapters{DB: db}).ApplyTargetMutation(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+			result, err := (&Adapters{DB: db}).withMoveCheck(t).ApplyTargetMutation(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 				TargetID: "tgt_one", ExpectedGeneration: 1, Target: tt.target,
 			}, tt.keepRemote)
 			if err != nil {
@@ -666,7 +675,7 @@ func TestApplyTargetMutationRequiresCeremonyForUpdateAndMove(t *testing.T) {
 				}
 			}
 			bearer := adapterCLISession(t, db)
-			_, err := (&Adapters{DB: db, Auth: &Auth{DB: db}}).ApplyTargetMutation(t.Context(), Bearer(bearer), adapterScope, UpdateAdapterTargetRequest{
+			_, err := (&Adapters{DB: db, Auth: &Auth{DB: db}}).withMoveCheck(t).ApplyTargetMutation(t.Context(), Bearer(bearer), adapterScope, UpdateAdapterTargetRequest{
 				TargetID: "tgt_one", ExpectedGeneration: 1, Target: tt.target,
 			}, false)
 			if !errors.Is(err, ErrReauthRequired) {
