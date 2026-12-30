@@ -13,8 +13,17 @@ var ErrConnectionRefused = errors.New("connection test refused")
 // refuses, for its type, scope or reach.
 var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
 
-// InputError is a provider client's refusal of its own input by shape, before
-// any request. Its text is fixed and never quotes the input, so it is safe to
+// ErrNoStoredCredential marks an adapter without a credential, after a revoke or
+// a restore.
+var ErrNoStoredCredential = errors.New("adapter: no stored credential")
+
+// ErrServerIdentityDisabled marks a credential that borrows the server's own
+// identity where the instance administrator does not allow that.
+var ErrServerIdentityDisabled = errors.New("adapter: server identity is not allowed")
+
+// InputError is a provider module's refusal of its own input by shape, before
+// any request: the credential, a transport option, the origin or the
+// destination. Its text is fixed and never quotes the input, so it is safe to
 // return to the caller.
 type InputError string
 
@@ -57,6 +66,10 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason    string
 	)
 	switch {
+	case errors.Is(cause, ErrNoStoredCredential):
+		reason = "the adapter has no stored credential; set one first"
+	case errors.Is(cause, ErrServerIdentityDisabled):
+		reason = "the instance administrator does not allow the server's own identity; use static credentials"
 	// The encrypted-webhook module names these itself, for its admin's origin.
 	case errors.Is(cause, ErrReceiverUnreachable):
 		return cause
@@ -77,6 +90,9 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):
 		reason = "the provider refused the credential"
+	// Its credential has no shape to refuse, so this is about the origin.
+	case provider == EncryptedWebhookProvider && errors.As(cause, &input):
+		reason = "the origin is not an endpoint the instance administrator configured"
 	case errors.Is(cause, ErrCredentialUnsuitable), errors.As(cause, &input):
 		reason = "the credential's type, scope or reach is not accepted"
 	case errors.Is(cause, ErrVersionFloor):
