@@ -95,8 +95,8 @@ exists, is treated the same way.
 To end the remaining access, remove the member:
 `hikyo access member remove --principal <id> --org <org-id>`. That also ends
 their sessions. It is refused while a SCIM binding or the last-manager rule
-holds one of their grants: deactivate them in the other binding, or give another
-person `manage-members`, first.
+holds one of their grants: first deactivate every SCIM user of that account, in
+every binding, or give another person `manage-members`.
 
 Reactivation recreates grants from the current group memberships and mappings.
 

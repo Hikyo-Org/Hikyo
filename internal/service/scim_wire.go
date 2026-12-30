@@ -268,6 +268,18 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
+			digest, err := crypto.SCIMSubjectDigest(c.binding.OrgID, bindingID, c.binding.ProviderIssuer, subject)
+			if err != nil {
+				return nil, err // No unkeyed/plaintext fallback; roll back the mutation.
+			}
+			events = append(events, grantEventInput{
+				typ:    audit.EventSCIMUserProvisioned,
+				object: audit.Object{Type: "scim-user", ID: id},
+				payload: audit.Payload{
+					"binding": bindingID, "resource_id": id, "account_id": accountID,
+					"disposition": disposition, "subject_digest": digest,
+				},
+			})
 			// A provider may push an existing member as already disabled. That is
 			// a deactivation: without this, their developer credentials would
 			// survive every later `active:false` push.
@@ -282,18 +294,7 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
-			digest, err := crypto.SCIMSubjectDigest(c.binding.OrgID, bindingID, c.binding.ProviderIssuer, subject)
-			if err != nil {
-				return nil, err // No unkeyed/plaintext fallback; roll back the mutation.
-			}
-			return append(events, grantEventInput{
-				typ:    audit.EventSCIMUserProvisioned,
-				object: audit.Object{Type: "scim-user", ID: id},
-				payload: audit.Payload{
-					"binding": bindingID, "resource_id": id, "account_id": accountID,
-					"disposition": disposition, "subject_digest": digest,
-				},
-			}), nil
+			return events, nil
 		})
 	return out, err
 }
