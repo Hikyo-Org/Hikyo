@@ -238,10 +238,11 @@ While an upgrade is unfinished, its journal names the target and the bundle, and
 bundle also stays when another image starts in between. From `write-intent` on, the
 target starts again from its own verified release, without a release lookup or a
 download, also when that release was revoked in the meantime: the source may not start
-any more. Before `write-intent` it asks for the current release trust again. A route
-with an intermediate release, or an online revocation check, can still need the
-network. With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in
-between with a newer trust list can still block the unfinished target.
+any more. Before `write-intent` it asks for the current release trust again, unless it
+was aborted and only idles, or the security coordinator staged it. A route with an
+intermediate release, or an online revocation check, can still need the network. With
+strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between with a
+newer trust list can still block the unfinished target.
 
 This holds for a target from after 1.2.0, with any source. Limits:
 

@@ -160,7 +160,8 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 	if err != nil {
 		return err
 	}
-	if journal != nil && journal.Phase != "complete" {
+	// Also at "complete": a stop right after it leaves the record on the source.
+	if journal != nil {
 		installer.RetainBundle(journal.Runtime.BundleDirectory)
 	}
 	recorded, err := readUnattendedImage(directory)

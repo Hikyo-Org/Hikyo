@@ -267,7 +267,10 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			fixture := unattendedChildFixture{Config: *cfg, Directory: directory, Root: legacy.root, Pinned: pinned}
 			for _, identity := range identities {
-				fixture.Releases = append(fixture.Releases, route.Executables[identity])
+				release := route.Executables[identity]
+				release.Directory = filepath.Join(stateDir, "release-"+identity.Version)
+				route.Executables[identity] = release
+				fixture.Releases = append(fixture.Releases, release)
 			}
 			runChild := func(index int) error {
 				fixture.Target = route.Executables[identities[index]]
@@ -466,6 +469,12 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err != nil || interrupted.Phase != "write-intent" {
 				t.Fatalf("interrupted journal: %+v %v", interrupted, err)
 			}
+			// The fixture's releases share one bundle; a container's do not.
+			resumed := filepath.Join(stateDir, "resumed-bundle")
+			if err := os.CopyFS(resumed, os.DirFS(interrupted.Runtime.BundleDirectory)); err != nil {
+				t.Fatal(err)
+			}
+			interrupted.Runtime.BundleDirectory = resumed
 			// Before "write-intent" the source may start, so the target asks for the
 			// current revocations again. An aborted one only idles, also offline.
 			for aborted, want := range map[string]string{"": "release source unreachable", "stopped": ErrPreparationAborted.Error()} {
@@ -490,7 +499,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := runCandidate("'" + original.BinaryPath + "' \"$@\" && kill -9 $PPID"); err == nil {
 				t.Fatal("the killed server finished the upgrade")
 			}
-			if _, record := previousImage.state(t); record.Retained != installed.BundleDirectory+"\n"+interrupted.Runtime.BundleDirectory {
+			if _, record := previousImage.state(t); record.Retained != installed.BundleDirectory+"\n"+resumed {
 				t.Fatalf("bundles kept for the source and the journal: %q", record.Retained)
 			}
 			interruptedAt(upgrade.SchemaApplied)
@@ -506,6 +515,13 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
+			}
+			// As if it was killed between the completed journal and the image record.
+			if err := recordUnattendedImage(directory, installed); err != nil {
+				t.Fatal(err)
+			}
+			if err := runChild(1); err != nil {
+				t.Fatalf("offline start after the completed upgrade: %v", err)
 			}
 			fixture.Image, fixture.Offline = false, false
 			if image, _ := previousImage.state(t); image.Identity != identities[1] {
