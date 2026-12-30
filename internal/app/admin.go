@@ -309,6 +309,9 @@ func runAdminMachineAccess(ctx context.Context, cfg *config.Config, log *slog.Lo
 	defer closeDB()
 	access, err := auth.BreakGlassMachineAccess(ctx, domain.PrincipalID(*principal), *halt)
 	if err != nil {
+		if *halt {
+			_, _ = fmt.Fprintf(stderr, "halted %d rotations before the failure (%d held by a restore, not halted)\n", access.Halted, access.Held)
+		}
 		return err
 	}
 	printMachineAccess(stderr, *principal, *halt, access)
@@ -342,10 +345,10 @@ func printMachineAccess(w io.Writer, principal string, halt bool, access service
 		_, _ = fmt.Fprintf(w, "  %s %s %s%s\n", r.ID, scopeLabel(r.Scope), r.State, held)
 	}
 	if access.Partial {
-		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists. A halt still covered every rotation.")
+		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists.")
 	}
 	if halt {
-		_, _ = fmt.Fprintf(w, "halted %d rotations. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted)
+		_, _ = fmt.Fprintf(w, "halted %d rotations; %d are held by a restore and were NOT halted. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted, access.Held)
 	} else {
 		_, _ = fmt.Fprintln(w, "Nothing changed. Add --halt-rotations --confirm to stop the rotations.")
 	}

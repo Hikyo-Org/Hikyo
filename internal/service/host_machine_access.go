@@ -16,7 +16,10 @@ import (
 
 // hostMachineAccessRows caps each kind the listing shows. Past it the listing
 // says it is partial; the halt has no cap.
-const hostMachineAccessRows = 10_000
+const hostMachineAccessRows = 1_000
+
+// hostHaltPage is how many rotations one halt transaction covers.
+const hostHaltPage = 100
 
 // MachineAccess is what one account left behind that acts without it: ids, names
 // and states only, never a value, a token or a part of one.
@@ -26,6 +29,8 @@ type MachineAccess struct {
 	Rotations            []HostRotation
 	// Halted counts the rotations this call halted.
 	Halted int
+	// Held counts the rotations a halt passed over because a restore holds them.
+	Held int
 	// Partial is set when a kind has more rows than the listing shows.
 	Partial bool
 }
@@ -68,7 +73,8 @@ type HostRotation struct {
 // (incident-containment ADR O3, tenant-isolation ADR break-glass set).
 //
 // The halt runs first, a page of rotations per transaction, so nothing the
-// listing reads can stop it.
+// listing reads can stop it. On an error the result still carries what was
+// halted, which is recorded whatever happens afterwards.
 func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.PrincipalID, halt bool) (MachineAccess, error) {
 	if operation.IsNetwork(ctx) {
 		return MachineAccess{}, errors.New("service: machine access is a host command only")
@@ -77,16 +83,16 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 	if err != nil {
 		return MachineAccess{}, err
 	}
-	halted := 0
+	halted, held := 0, 0
 	if halt {
-		if halted, err = s.haltRotationsOf(ctx, principal, run); err != nil {
-			return MachineAccess{}, fmt.Errorf("halting stopped after %d rotations; run it again: %w", halted, err)
+		if halted, held, err = s.haltRotationsOf(ctx, principal, run); err != nil {
+			return MachineAccess{Halted: halted, Held: held}, fmt.Errorf("halting stopped; run it again: %w", err)
 		}
 	}
 	var out MachineAccess
 	now := s.now()
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		out = MachineAccess{Halted: halted}
+		out = MachineAccess{Halted: halted, Held: held}
 		// Refuses a mistyped id.
 		if err := az.LockTargetPrincipal(ctx, principal); err != nil {
 			return err
@@ -119,20 +125,20 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 		return az.RecordAuthEvent(ctx, e)
 	})
 	if err != nil {
-		return MachineAccess{}, err
+		return MachineAccess{Halted: halted, Held: held}, fmt.Errorf("listing failed: %w", err)
 	}
 	return out, nil
 }
 
 // rotationPage walks one page of the principal's rotations, giving each the
 // break-glass proof of its own environment.
-func rotationPage(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, after string,
+func rotationPage(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, after string, limit int,
 	each func(authz.Proof, domain.Scope, store.RotationRecord) error) (next string, err error) {
 	listProof, err := authz.SystemAuthority(authz.SiteBreakGlass, az.Token())
 	if err != nil {
 		return "", err
 	}
-	page, err := r.Rotations().ListByAuthorityInInstance(ctx, listProof, principal, after, authz.MaxIncidentPage)
+	page, err := r.Rotations().ListByAuthorityInInstance(ctx, listProof, principal, after, limit)
 	if err != nil {
 		return "", err
 	}
@@ -150,23 +156,32 @@ func rotationPage(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, pr
 			return "", err
 		}
 	}
-	if len(page) < authz.MaxIncidentPage {
+	if len(page) < limit {
 		return "", nil
 	}
 	return page[len(page)-1].ID, nil
 }
 
 // haltRotationsOf halts every rotation under the principal's authority that a
-// restore does not hold, and records each in its tenant trail.
-func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID, run string) (int, error) {
-	total, after := 0, ""
+// restore does not hold. Each page commits with its tenant events and one
+// instance record, so a run that fails later has recorded what it halted.
+func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID, run string) (total, heldTotal int, err error) {
+	after := ""
 	for {
-		halted, next := 0, ""
+		halted, held, next := 0, 0, ""
 		now := s.now()
 		err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-			halted = 0
+			halted, held = 0, 0
+			// Refuses a mistyped id before anything is written.
+			if err := az.LockTargetPrincipal(ctx, principal); err != nil {
+				return err
+			}
 			var err error
-			next, err = rotationPage(ctx, r, az, principal, after, func(proof authz.Proof, _ domain.Scope, record store.RotationRecord) error {
+			next, err = rotationPage(ctx, r, az, principal, after, hostHaltPage, func(proof authz.Proof, _ domain.Scope, record store.RotationRecord) error {
+				if record.RestoreHold {
+					held++
+					return nil
+				}
 				ok, err := r.Rotations().HaltForIncident(ctx, proof, record.ID, rotHaltIncident, now)
 				if err != nil || !ok {
 					return err
@@ -181,14 +196,25 @@ func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID
 				e.Origin, e.CorrelationID = audit.OriginCLI, run
 				return r.Audit().InsertTenant(ctx, proof, e)
 			})
-			return err
+			if err != nil || halted+held == 0 {
+				return err
+			}
+			e, err := newAuditEvent(ctx, audit.EventIncidentHostRotationsHalted, "",
+				audit.Object{Type: "principal", ID: string(principal)}, audit.OutcomeSuccess, run,
+				audit.Payload{"rotations_halted": halted, "rotations_held": held})
+			if err != nil {
+				return err
+			}
+			e.Actor.Class = audit.ActorBreakGlass
+			e.Origin = audit.OriginCLI
+			return az.RecordAuthEvent(ctx, e)
 		})
 		if err != nil {
-			return total, err
+			return total, heldTotal, err
 		}
-		total += halted
+		total, heldTotal = total+halted, heldTotal+held
 		if next == "" {
-			return total, nil
+			return total, heldTotal, nil
 		}
 		after = next
 	}
@@ -256,7 +282,7 @@ func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, princ
 func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, out *MachineAccess) error {
 	after := ""
 	for {
-		next, err := rotationPage(ctx, r, az, principal, after, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
+		next, err := rotationPage(ctx, r, az, principal, after, authz.MaxIncidentPage, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
 			if len(out.Rotations) == hostMachineAccessRows {
 				out.Partial = true
 				return nil
@@ -264,7 +290,7 @@ func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p
 			out.Rotations = append(out.Rotations, HostRotation{ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold})
 			return nil
 		})
-		if err != nil || next == "" || out.Partial {
+		if err != nil || next == "" || len(out.Rotations) == hostMachineAccessRows {
 			return err
 		}
 		after = next

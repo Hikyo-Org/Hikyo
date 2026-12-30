@@ -2,9 +2,11 @@ package isolation
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -64,6 +66,12 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		if n := events("incident.host_machine_access", "audit_instance_events"); n != 2 {
 			t.Fatalf("host access records = %d, want 2", n)
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events AS i JOIN audit_tenant_events AS t ON t.correlation_id = i.correlation_id WHERE i.type='incident.host_rotations_halted' AND i.actor_class='break-glass' AND t.type='rotation.configured'`); n != 1 {
+			t.Fatalf("halt records sharing the run's id = %d, want 1", n)
+		}
+		if _, err := auth.BreakGlassMachineAccess(operation.WithNetwork(ctx), incTarget, true); err == nil {
+			t.Fatal("a network context reached the host command")
+		}
 		if n := events("rotation.configured", "audit_tenant_events"); n != 1 {
 			t.Fatalf("halt records = %d, want 1", n)
 		}
@@ -81,7 +89,7 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		seedRotation(t, db, "rot_host_held", "org_a", "prj_a1", "env_a1", incHostLocal)
 		execRaw(t, db, `UPDATE rotations SET restore_hold = TRUE WHERE id = 'rot_host_held'`)
 		local, err := auth.BreakGlassMachineAccess(ctx, incHostLocal, true)
-		if err != nil || local.Halted != 1 || len(local.Rotations) != 2 {
+		if err != nil || local.Halted != 1 || local.Held != 1 || len(local.Rotations) != 2 {
 			t.Fatalf("instance capability holder = %+v, %v", local, err)
 		}
 		for _, r := range local.Rotations {
@@ -89,9 +97,16 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 				t.Fatalf("rotation %+v", r)
 			}
 		}
+		// A halt past one page covers them all.
+		for i := range 101 {
+			seedRotation(t, db, fmt.Sprintf("rot_bulk_%03d", i), "org_a", "prj_a1", "env_a1", incLimited)
+		}
+		if bulk, err := auth.BreakGlassMachineAccess(ctx, incLimited, true); err != nil || bulk.Halted != 101 || bulk.Partial {
+			t.Fatalf("bulk halt = %d partial %v, %v", bulk.Halted, bulk.Partial, err)
+		}
 		// A repeat halts nothing again.
 		again, err := auth.BreakGlassMachineAccess(ctx, incTarget, true)
-		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 2 {
+		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 103 {
 			t.Fatalf("repeat = %+v, %v", again, err)
 		}
 	})

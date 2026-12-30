@@ -22,6 +22,8 @@ const (
 	// incident.host_machine_access records the host's emergency listing of one
 	// account's machine access, and any halt of its rotations.
 	EventIncidentHostMachineAccess EventType = "incident.host_machine_access"
+	// incident.host_rotations_halted records one committed page of that halt.
+	EventIncidentHostRotationsHalted EventType = "incident.host_rotations_halted"
 	// EventIncidentPrincipalContained records that one account entered the
 	// contained state under an incident. It is correlated to the incident.
 	EventIncidentPrincipalContained EventType = "incident.principal_contained"
