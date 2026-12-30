@@ -186,6 +186,21 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	})
 }
 
+// Removing yourself ends your own sessions, also when you belong to an org you
+// do not administer.
+func TestRemoveMemberYourselfEndsSessions(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		_, leaver := leaverFixture(t, db, "leaver-self")
+		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(leaver), orgA, leaver); err != nil {
+			t.Fatal(err)
+		}
+		after := memberState(t, db, leaver)
+		if after["grants"]+after["sessions"]+after["live_b"] != 0 || after["grants_b"] != 1 {
+			t.Fatalf("state after removing yourself: %v", after)
+		}
+	})
+}
+
 // A caller who administers every org the person belongs to does end their
 // sessions, and with them the credentials of the other orgs.
 func TestRemoveMemberByInstanceManagerEndsSessions(t *testing.T) {

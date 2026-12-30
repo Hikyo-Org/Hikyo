@@ -3038,8 +3038,8 @@ paths:
         organisation: grants at organisation, project and environment scope,
         member access rules, temporary access and developer credentials. It
         also closes their open access requests, and they may have to sign in
-        again. Someone who belongs to an organisation the caller does not
-        administer stays signed in, as after any single revocation. When open requests are all it finds, sessions and
+        again. Someone else who also belongs to an organisation the caller does
+        not administer stays signed in, as after any single revocation. When open requests are all it finds, sessions and
         developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
         revocation is recorded as its own audit event.
 
@@ -3048,8 +3048,8 @@ paths:
         person's sessions, their developer credentials in other organisations
         stop working too and must be minted again. The caller
         needs the authority that revoking each grant, rule and temporary access
-        alone needs. A caller may remove themselves. A workspace session is
-        answered `not_found`.
+        alone needs. A caller may remove themselves, which ends their own
+        sessions. A workspace session is answered `not_found`.
 
         Refused as a `conflict`, changing nothing, when the principal is the
         last who can manage members of the organisation, when SCIM provisioning

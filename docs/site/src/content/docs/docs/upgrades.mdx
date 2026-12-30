@@ -62,17 +62,18 @@ unattended starts, image swaps and rollbacks.
   with `hikyo scim mapping list <binding-id> --org <org-id>`. Then run
   `hikyo scim binding delete <binding-id> --org <org-id>`. This also deletes its
   groups, mappings and provisioning credentials, so the provider stops syncing.
-- Deleting a binding removes all access its mappings granted, including an
-  organisation administrator's. If the organisation's administrators come only
-  from a mapping, grant one by hand first. Accounts and access granted by hand
-  stay, so review the member list as well.
+- When an instance administrator deletes a binding, all access that only its
+  mappings granted ends, including an organisation administrator's. If the
+  organisation's administrators come only from a mapping, grant one by hand
+  first. Accounts and access granted by hand stay, so review the member list as
+  well.
 - When an organisation administrator changes the access of someone who also
   belongs to an organisation they do not administer, or removes them as a
   member, that person stays signed in. The change itself still applies immediately.
 - Audit consumers: `scim.user_provisioned` no longer has `disposition`, which
-  moved to `scim.account_linked` on the instance trail. Events already written
-  keep it. `grant.revoked` events on
-  an organisation's trail have `sessions_revoked` only for SCIM releases.
+  moved to `scim.account_linked` on the instance trail. `grant.revoked`
+  events on an organisation's trail have `sessions_revoked` only for SCIM
+  releases. Events already written keep both fields.
 
 ## Container memory upgrade notes
 

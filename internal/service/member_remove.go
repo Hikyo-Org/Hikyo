@@ -53,8 +53,8 @@ type removableGrant struct {
 // Grants, rules and temporary access are authorized under the operations that
 // revoke them alone, so nobody removes a member whose authority
 // they could not revoke by hand. Developer credentials need no authority of
-// their own: any single grant, rule or temporary access revocation already ends
-// them. Cancelling an open request does not, so a removal that finds only
+// their own: removal ends every delegation of the person in the org, also one
+// that authority from instance scope would keep alive. Cancelling an open request does not, so a removal that finds only
 // requests leaves sessions and developer credentials alone. Every part is
 // recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole

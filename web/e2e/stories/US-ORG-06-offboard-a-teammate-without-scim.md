@@ -8,7 +8,7 @@ surfaces: [web, cli]
 targets: [dev]
 criteria:
   - id: AC1
-    text: "Removal ends the person's sessions and developer credentials at the next request."
+    text: "Removal ends the person's access and this organisation's developer credentials at the next request, and their sessions unless they also belong to an organisation the admin does not administer."
     mode: todo
   - id: AC2
     text: "The report lists shared keys they received and service accounts they created, by name."
