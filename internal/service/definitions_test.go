@@ -26,9 +26,21 @@ func TestSanitizeDefinitionsProvenance(t *testing.T) {
 		{"too long", strings.Repeat("x ", MaxProvenanceBytes), false},
 		{"bearer shaped", strings.Repeat("a", 32), false},
 		{"embedded bearer shaped", "build:" + strings.Repeat("a", 32) + ":label", false},
+		{"full sha1 commit", "0123456789abcdef0123456789abcdef01234567", true},
+		{"full sha256 commit", strings.Repeat("0123456789abcdef", 4), true},
+		{"uppercase sha", "0123456789ABCDEF0123456789ABCDEF01234567", false},
+		{"41 hex", strings.Repeat("a", 41), false},
+		{"labelled sha", "sha1:0123456789abcdef0123456789abcdef01234567", false},
 		{"hikyo token grammar short body", "merged by hik_1_ci_" + strings.Repeat("a9", 8), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			for _, field := range []string{"ref", "actor"} {
+				if strings.HasPrefix(tc.name, "full sha") {
+					if _, err := sanitizeProvenance(field, tc.value); !errors.Is(err, domain.ErrInvalid) {
+						t.Fatalf("%s error = %v, want ErrInvalid", field, err)
+					}
+				}
+			}
 			got, err := sanitizeProvenance("commit", tc.value)
 			if tc.valid && (err != nil || got != tc.value) {
 				t.Fatalf("sanitize = %q, %v; want unchanged", got, err)

@@ -41,6 +41,11 @@ func requireDBManagedDefinitions(ctx context.Context, r store.Repos, p authz.Pro
 
 var bearerShapedRe = regexp.MustCompile(`[A-Za-z0-9_\-]{32,}`)
 
+// gitObjectRe is a full Git commit id (SHA-1 or SHA-256), which the run-length
+// heuristic would otherwise refuse. It applies to the commit label only; an old
+// 40-hex third-party token has the same shape and passes there too.
+var gitObjectRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // sanitizeProvenance bounds and screens one provenance label. Provenance is a
 // display-only label, never an input to any decision (#70, ADR § Provenance),
 // but a live token typed into `--actor` would land in the audit trail, so a
@@ -60,7 +65,7 @@ func sanitizeProvenance(field, s string) (string, error) {
 			return "", invalidDetail("%s contains a control character", field)
 		}
 	}
-	if audit.RedactTokens(s) != s || bearerShapedRe.MatchString(s) {
+	if audit.RedactTokens(s) != s || (bearerShapedRe.MatchString(s) && !(field == "commit" && gitObjectRe.MatchString(s))) {
 		return "", invalidDetail("%s looks like a credential; provenance is a label, not a secret", field)
 	}
 	return s, nil
