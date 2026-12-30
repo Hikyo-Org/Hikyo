@@ -1271,9 +1271,8 @@ const raceProcessSetupSeconds = 20.0
 // a shard at half of test-race-packages.sh's -timeout=20m: hosted runs of one
 // unchanged internal/app target list took from 779 s to over 1200 s. A unit
 // that fits no shard goes to the cheapest one, as before. More shards help only
-// split suites: a whole package nearing the budget (internal/upgradecustody, api,
-// 558 s and 601 s with setup) must be split through test-race-packages.sh's split-suite
-// allowlist and raceTargetSeconds entries.
+// split suites: a whole package nearing the budget must be split through
+// test-race-packages.sh's split-suite allowlist and raceTargetSeconds entries.
 const raceInvocationBudgetSeconds = 600.0
 
 // raceWeightsSource names the passing full race runs whose race-timings
@@ -1487,9 +1486,9 @@ var racePackageSeconds = map[string]float64{
 // runnable examples, and gives missing weights its one-second fallback, so
 // targets measured at one second or less are omitted. Each split suite is
 // scaled to racePackageSeconds. Keep internal/lint whole so its repository
-// load is not repeated across processes. api, scripts/ci and
-// internal/upgradecustody are split because each outgrew the per-invocation
-// budget as one process. Updating these estimates changes
+// load is not repeated across processes. api, scripts/ci,
+// internal/store/migrate and internal/upgradecustody are split because each
+// outgrew the per-invocation budget as one process. Updating these estimates changes
 // placement only, never the target union or DB scheduling.
 var raceTargetSeconds = map[string]map[string]float64{
 	"api": {
@@ -1861,6 +1860,40 @@ var raceTargetSeconds = map[string]map[string]float64{
 		"TestVaultCrashHoldAndVersionBoundOperatorRecoverySQLite":         6.503,
 		"TestVaultCrossSurfaceAdoptionPostgres":                           3.125,
 		"TestVaultCrossSurfaceAdoptionSQLite":                             1.418,
+	},
+	"internal/store/migrate": {
+		"TestAWSAdapterMigrationSQLite":                               18.0,
+		"TestAdapterAdoptionIndexesSQLite":                            25.11,
+		"TestAdapterCustodyRepairsPostgres":                           2.08,
+		"TestAdapterCustodyRepairsSQLite":                             39.01,
+		"TestAdapterEnvironmentChainRefusalSQLite":                    20.75,
+		"TestAuditScopeIndexesPostgres":                               1.6,
+		"TestAuditScopeIndexesSQLite":                                 24.1,
+		"TestAuthorizationPendingIndexesPostgres":                     1.67,
+		"TestAuthorizationPendingIndexesSQLite":                       32.42,
+		"TestCLIReauthAccessHandoffMigrationSQLite":                   13.25,
+		"TestCLIReauthMintHandoffMigrationPostgres":                   1.14,
+		"TestCLIReauthMintHandoffMigrationSQLite":                     24.19,
+		"TestEnvironmentEntryDeleteUsesSnapshotIndexSQLite":           24.78,
+		"TestGitHubAdapterSQLiteMigrationIsAtomicAndRetrySafe":        18.73,
+		"TestInstallProfileMigrationPostgres":                         1.74,
+		"TestInstallProfileMigrationSQLite":                           85.5,
+		"TestMCPAuditOriginMigrationRollsBackSQLite":                  4.07,
+		"TestPrincipalDeleteIndexesSQLite":                            22.38,
+		"TestProjectStorageReadsOneRowSQLite":                         18.97,
+		"TestProjectStorageSQLite":                                    18.31,
+		"TestRetiredProviderPolicyMigrationPostgres":                  2.98,
+		"TestRetiredProviderPolicyMigrationSQLite":                    8.99,
+		"TestSCIMUsersAccountIndexPostgres":                           1.55,
+		"TestSCIMUsersAccountIndexSQLite":                             30.5,
+		"TestSQLiteAdapterTimestampMigrationNormalizesLexicalColumns": 21.68,
+		"TestSealedWebhookProviderMigrationSQLite":                    17.41,
+		"TestSocialSigninEmailValidityParitySQLite":                   6.23,
+		"TestSocialSigninMigrationSQLite":                             6.14,
+		"TestTransitMLDSA65MigrationSQLite":                           17.57,
+		"TestUpgradeOldToNewSQLite":                                   18.83,
+		"TestWritePathIndexesPostgres":                                1.66,
+		"TestWritePathIndexesSQLite":                                  32.92,
 	},
 	"internal/store/upgrade": {
 		"TestAbruptExitLeavesTheOldRootOrTheRecordedTransition":               1.58,
