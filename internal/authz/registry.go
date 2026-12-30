@@ -1449,6 +1449,8 @@ const (
 	StoreAccessPolicyInsert       StoreOp = "access.InsertPolicy"
 	StoreAccessPolicyGet          StoreOp = "access.GetPolicy"
 	StoreAccessPolicyCovering     StoreOp = "access.CoveringPolicy"
+	StoreAccessPolicyRead         StoreOp = "access.ReadPolicy"
+	StoreAccessPolicyReadCovering StoreOp = "access.ReadCoveringPolicy"
 	StoreAccessPolicyList         StoreOp = "access.ListPolicies"
 	StoreAccessPolicyUpdate       StoreOp = "access.UpdatePolicy"
 	StoreAccessPolicyDelete       StoreOp = "access.DeletePolicy"
@@ -1773,6 +1775,8 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessPolicyGet:          true,
 	StoreAccessPolicyList:         true,
 	StoreAccessPolicyCovering:     true,
+	StoreAccessPolicyRead:         true,
+	StoreAccessPolicyReadCovering: true,
 	StoreAccessApproverList:       true,
 	StoreAccessBypasserList:       true,
 	StoreAccessBypasserGet:        true,
@@ -3804,7 +3808,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true,
 			StoreAccessRequestGet: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3820,8 +3824,8 @@ var operationTable = map[Operation]opSpec{
 		auditedNone: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestList: true,
-			StoreAccessVoteListBatch: true, StoreAccessPolicyGet: true,
-			StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessVoteListBatch: true, StoreAccessPolicyRead: true,
+			StoreAccessPolicyReadCovering: true, StoreAccessApproverList: true,
 			StoreAccessBypasserGet: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 		},
@@ -3839,7 +3843,7 @@ var operationTable = map[Operation]opSpec{
 			StoreAccessRequestGet: true, StoreAccessRequestGrant: true,
 			StoreAccessRequestResolve: true, StoreAccessVoteGet: true,
 			StoreAccessVoteInsert: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3869,7 +3873,7 @@ var operationTable = map[Operation]opSpec{
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestResolve: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3884,7 +3888,7 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
+			StoreAccessPolicyCovering: true, StoreAccessPolicyReadCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,
 			StoreAuditTenantInsert: true,

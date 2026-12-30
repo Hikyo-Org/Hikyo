@@ -171,7 +171,7 @@ func (r sqliteAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (
 }
 
 func (r sqliteAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessPolicyGet, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
 	if err != nil {
 		return AccessPolicy{}, err
 	}
@@ -209,7 +209,7 @@ func (r sqliteAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID s
 }
 
 func (r sqliteAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessPolicyCovering, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
 	if err != nil {
 		return AccessPolicy{}, false, err
 	}
@@ -855,7 +855,7 @@ func (r pgAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (Acce
 }
 
 func (r pgAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessPolicyGet, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
 	if err != nil {
 		return AccessPolicy{}, err
 	}
@@ -893,7 +893,7 @@ func (r pgAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID strin
 }
 
 func (r pgAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessPolicyCovering, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
 	if err != nil {
 		return AccessPolicy{}, false, err
 	}

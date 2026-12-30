@@ -161,7 +161,7 @@ SELECT id, org_id, project_id, environment_id, capabilities, max_duration_second
 FROM access_policies
 WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
 ORDER BY environment_id DESC LIMIT 1
-FOR UPDATE
+FOR SHARE
 `
 
 type GetAccessPolicyForEnvironmentParams struct {
@@ -173,6 +173,8 @@ type GetAccessPolicyForEnvironmentParams struct {
 // GetAccessPolicyForEnvironment is the coverage lookup: the concrete
 // environment's policy, else the project-wide ” one (DESC sorts ” last).
 // Disabled policies are returned too; the service refuses on them by name.
+// The row lock is shared: it holds off a policy change until the caller commits
+// without letting one stalled filing hold up another, emergency access included.
 func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, arg GetAccessPolicyForEnvironmentParams) (AccessPolicy, error) {
 	row := q.db.QueryRow(ctx, getAccessPolicyForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
 	var i AccessPolicy

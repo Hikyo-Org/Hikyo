@@ -85,6 +85,8 @@ type Access struct {
 	DB   *store.DB
 	Auth *Auth
 	Now  func() time.Time
+
+	filings accessFilingGates
 }
 
 // now returns the injected or wall clock in UTC, truncated to microseconds.
@@ -484,9 +486,27 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 // or duration choices wrap ErrAccessExceedsPolicy, and invalid reasons wrap
 // domain.ErrInvalid. Authorization, storage, and audit errors are propagated.
 func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	// One bound for the preflight, the queue and the write together.
+	ctx, cancel := context.WithTimeout(ctx, tx.CallDeadline)
+	defer cancel()
+	// Nobody who would be refused may hold a place in the queue or the lock.
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessRequestCreate, scope, false); err != nil {
+		return view, err
+	}
+	done, err := s.filings.queue(ctx, scope.Env)
+	if err != nil {
+		return view, err
+	}
+	defer done()
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessFilingWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		// Scans would lock the whole table under SERIALIZABLE and abort filings
+		// in other environments.
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		// Read after the queue, so nothing that expired while waiting passes.
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
 		if err != nil {
 			return err
@@ -598,7 +618,9 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 				err:    fmt.Errorf("%w: the request's review window has lapsed", domain.ErrConflict),
 			}
 		}
-		policy, err := r.Access().GetPolicy(ctx, p, req.PolicyID)
+		// No row lock here: the covering lookup below locks the same row, shared,
+		// so a stalled vote cannot hold up emergency access.
+		policy, err := r.Access().ReadPolicy(ctx, p, req.PolicyID)
 		cause := ""
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
@@ -853,9 +875,22 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 // a sliding window, and records a granted request, temporary grants, and an
 // access.bypassed event.
 func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	ctx, cancel := context.WithTimeout(ctx, tx.CallDeadline)
+	defer cancel()
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessBypass, scope, true); err != nil {
+		return view, err
+	}
+	done, err := s.filings.queueEmergency(ctx, scope.Env)
+	if err != nil {
+		return view, err
+	}
+	defer done()
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessEmergencyWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
 		if err != nil {
 			return err
@@ -1053,6 +1088,38 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 }
 
 // --- helpers ---
+
+// preflightFiling refuses, before a filing queues, everyone the filing itself
+// would refuse for who they are. The filing checks again in its transaction.
+func (s *Access) preflightFiling(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, bypass bool) error {
+	return tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())
+		if err != nil {
+			return err
+		}
+		if !interactiveHuman(caller) {
+			return ErrAccessHumanOnly
+		}
+		if !bypass {
+			return nil
+		}
+		policy, ok, err := r.Access().ReadCoveringPolicy(ctx, p, string(scope.Env))
+		if err != nil {
+			return err
+		}
+		if !ok || !policy.Enabled {
+			return ErrAccessNotRequestable
+		}
+		bypasser, err := r.Access().IsBypasser(ctx, p, policy.ID, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		if !bypasser {
+			return ErrAccessNotBypasser
+		}
+		return nil
+	})
+}
 
 // interactiveHuman reports whether the caller is a human in a session.
 // Temporary access is requested, decided and taken by people who can be held
@@ -1319,7 +1386,7 @@ func mayRevokeAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	if err != nil || manager {
 		return manager, err
 	}
-	if _, err := r.Access().GetPolicy(ctx, p, req.PolicyID); err != nil {
+	if _, err := r.Access().ReadPolicy(ctx, p, req.PolicyID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return false, nil
 		}

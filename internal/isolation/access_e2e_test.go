@@ -862,3 +862,172 @@ func TestAccessQueueSendsAFixedNumberOfStatements(t *testing.T) {
 	}
 	assertFixedStatements(t, counts[0], counts[1])
 }
+
+// A transaction stuck on another node keeps its row locks. Emergency access must
+// still get in (#2363), and a caller without a session must not reach the lock.
+func TestAccessEmergencyPassesStuckLocks(t *testing.T) {
+	for _, stuck := range []string{"another filing", "the requester's own filing", "a vote"} {
+		t.Run(stuck, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				if db.Engine() != store.EnginePostgres {
+					t.Skip("sqlite has one writer and takes no row locks")
+				}
+				testEmergencyPassesStuckLock(t, db, stuck)
+			})
+		})
+	}
+}
+
+func testEmergencyPassesStuckLock(t *testing.T, db *store.DB, stuck string) {
+	ctx := t.Context()
+	h := newAccessHarness(t, db)
+	policy, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy([]string{string(reader)}, custodian))
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor := h.session(reader, true)
+	open := h.request("read")
+	held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	var once sync.Once
+	// Each closure takes the locks the named transaction holds, then stalls.
+	lock := func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		principal, op := authz.Identity{Principal: reader}, authz.OpAccessRequestCreate
+		if stuck == "a vote" {
+			principal.Principal, op = custodian, authz.OpAccessVote
+		}
+		p, err := az.Authorize(ctx, principal, op, h.scope)
+		if err != nil {
+			return err
+		}
+		if stuck == "a vote" {
+			if _, err := r.Access().GetRequest(ctx, p, open); err != nil {
+				return err
+			}
+		}
+		if _, ok, err := r.Access().CoveringPolicy(ctx, p, h.env); err != nil || !ok {
+			return fmt.Errorf("covering policy: found %t: %w", ok, err)
+		}
+		// The row's foreign keys lock the requester's principal row.
+		if stuck == "the requester's own filing" {
+			now := time.Now().UTC()
+			if err := r.Access().InsertRequest(ctx, p, store.NewAccessRequest{
+				ID: "xreq_stuck", EnvironmentID: h.env, PolicyID: policy.ID, PolicyVersion: policy.Version,
+				RequesterPrincipalID: string(reader), Capabilities: []string{"read"}, DurationSeconds: 600,
+				Reason: "stuck", State: store.AccessStateOpen, CreatedAt: now, ReviewExpiresAt: now.Add(time.Hour),
+			}); err != nil {
+				return err
+			}
+		}
+		once.Do(func() { close(held) })
+		<-release
+		return nil
+	}
+	go func() {
+		if stuck == "a vote" {
+			finished <- tx.Write(ctx, db, lock)
+			return
+		}
+		finished <- tx.WriteSerialized(ctx, db, "hikyo:access-filing:"+h.env, lock)
+	}()
+	select {
+	case <-held:
+	case err := <-finished:
+		t.Fatalf("lock holder ended early: %v", err)
+	}
+	defer func() {
+		close(release)
+		// The holder's own commit may lose to what passed it.
+		<-finished
+	}()
+	input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "outage"}
+	bounded, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if _, err := h.access.Request(bounded, service.Bearer("not-a-session"), h.scope, input); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("unauthenticated filing while locked: %v", err)
+	}
+	if _, err := h.access.EmergencyAccess(bounded, h.session(custodian, true), h.scope, input); !errors.Is(err, service.ErrAccessNotBypasser) {
+		t.Errorf("emergency by a non-bypasser while locked: %v", err)
+	}
+	start := time.Now()
+	if _, err := h.access.EmergencyAccess(ctx, actor, h.scope, input); err != nil {
+		t.Fatalf("emergency access past %s: %v", stuck, err)
+	}
+	if waited := time.Since(start); waited > 8*time.Second {
+		t.Errorf("emergency access waited %s behind %s", waited, stuck)
+	}
+}
+
+// Many filings at once on several nodes must neither fail nor starve emergency
+// access (#2363).
+func TestAccessConcurrentFilingsLeaveEmergencyThrough(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy([]string{string(custodian)}, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		actor, emergency := h.session(reader, false), h.session(custodian, true)
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
+		// Three nodes on one database: each has its own in-process queue.
+		nodes := []*service.Access{h.access, {DB: db, Auth: h.auth}, {DB: db, Auth: h.auth}}
+		errs := make([]error, 24)
+		var start, done sync.WaitGroup
+		start.Add(1)
+		done.Go(func() {
+			start.Wait()
+			if _, err := h.access.EmergencyAccess(ctx, emergency, h.scope, input); err != nil {
+				t.Errorf("emergency access beside concurrent filings: %v", err)
+			}
+		})
+		for i := range errs {
+			done.Go(func() {
+				start.Wait()
+				_, errs[i] = nodes[i%len(nodes)].Request(ctx, actor, h.scope, input)
+			})
+		}
+		start.Done()
+		done.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Errorf("concurrent request: %v", err)
+			}
+		}
+	})
+}
+
+// Filings in different environments share no queue, so they must not conflict:
+// a scan of the request table under SERIALIZABLE would lock all of them.
+func TestAccessFilingsAcrossEnvironmentsDoNotAbort(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		everywhere := h.policy(nil, custodian)
+		everywhere.EnvironmentID = ""
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, everywhere); err != nil {
+			t.Fatal(err)
+		}
+		environments := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		scopes := []domain.Scope{h.scope}
+		for n := range 23 {
+			env, err := environments.CreateConfirming(ctx, service.LocalPrincipal(alice), h.proj, fmt.Sprintf("apart-%d", n), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes = append(scopes, domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(env.ID)})
+		}
+		execRaw(t, db, "ANALYZE")
+		actor := h.session(reader, false)
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
+		for range 8 {
+			var done sync.WaitGroup
+			for _, scope := range scopes {
+				done.Go(func() {
+					if _, err := h.access.Request(ctx, actor, scope, input); err != nil {
+						t.Errorf("filing beside other environments: %v", err)
+					}
+				})
+			}
+			done.Wait()
+		}
+	})
+}

@@ -2846,7 +2846,7 @@
     "engine": "postgres",
     "name": "LockPrincipalRow",
     "annotation": "authn-resolution",
-    "hash": "dc379a18027f0fc520065a13023ee7b1ccd38935199770bc8143d1ca39859a6a"
+    "hash": "88ff88afcdc4e348bbf9d2af64692f414eb699b6c1cb0b70981ef95b84eaafb9"
   },
   {
     "engine": "postgres",
