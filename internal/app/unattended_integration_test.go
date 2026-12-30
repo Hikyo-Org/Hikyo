@@ -108,7 +108,9 @@ func TestUnattendedCoordinatorChild(t *testing.T) {
 		return
 	}
 	installer := unattendedFixtureInstaller{fixture.Releases}
-	if err := runPreparedUnattended(t.Context(), &fixture.Config, UnattendedUpgradeOptions{}, fixture.Directory, fixture.Root, fixture.Pinned, installer, installer, fixture.Target); err != nil {
+	// As the server does. This installation never saved a managed configuration.
+	options := UnattendedUpgradeOptions{PreparedConfiguration: func(*config.Config) error { return nil }}
+	if err := runPreparedUnattended(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, installer, installer, fixture.Target); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -390,6 +392,29 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if engine == store.EngineSQLite {
 				unattendedTargetFailsBeforeWritingAndSourceResumes(t, live, directory, identities, children, fixture, runChild)
 			}
+			// A migration that stops before its schema write leaves maintenance on.
+			// The restarted image must get past the maintenance page to resume it.
+			stopping := original
+			stopping.BinaryPath = filepath.Join(stateDir, "stopping-candidate")
+			script = []byte("#!/bin/sh\n[ \"$1\" = --upgrade-bundle-formats ] && echo '" + upgradebundle.PlatformIndexFormat + "' && exit 0\nexit 1\n")
+			if err := os.WriteFile(stopping.BinaryPath, script, 0700); err != nil {
+				t.Fatal(err)
+			}
+			stopping.BinarySHA256 = releaseidentity.Hash(script)
+			route.Executables[identities[1]] = stopping
+			fixture.Releases[1] = stopping
+			stopped := runChild(1)
+			route.Executables[identities[1]] = original
+			fixture.Releases[1] = original
+			if stopped == nil || !strings.Contains(stopped.Error(), "authenticated migration candidate failed") {
+				t.Fatalf("stopping candidate: %v", stopped)
+			}
+			if interrupted, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || interrupted.Pending.Phase != upgrade.Prepared || !interrupted.Maintenance {
+				t.Fatalf("interrupted upgrade: %+v %v", interrupted.Pending, err)
+			}
+			if engine == store.EngineSQLite {
+				unattendedRestartNamesTheRecoverySteps(t, live, directory, runChild)
+			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
 			}
@@ -426,6 +451,40 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 
 		})
+	}
+}
+
+// A recreated container has lost the log of the run whose schema write failed,
+// so its own start must name the recovery steps. The database is put back after.
+func unattendedRestartNamesTheRecoverySteps(t *testing.T, live store.Config, directory string, runChild func(int) error) {
+	t.Helper()
+	before, err := os.ReadFile(live.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := upgrade.WithLock(t.Context(), upgrade.Config{Engine: releaseidentity.SQLite, Path: live.Path}, func(session *upgrade.Session) error {
+		state, err := session.Read(t.Context())
+		if err != nil {
+			return err
+		}
+		_, err = session.Advance(t.Context(), state, upgrade.SchemaWriteStarted)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	restarted := runChild(1)
+	for _, want := range []string{"Do not start the previous release on this database", filepath.Join(directory, migrationErrorFile)} {
+		if restarted == nil || !strings.Contains(restarted.Error(), want) {
+			t.Fatalf("restart after a failed schema write lacks %q: %v", want, restarted)
+		}
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if err := os.Remove(live.Path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(live.Path, before, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
