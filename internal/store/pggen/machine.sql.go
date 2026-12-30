@@ -131,6 +131,20 @@ func (q *Queries) CountSeparateNetworkRefusals(ctx context.Context, arg CountSep
 	return events, err
 }
 
+const countServiceAccountAccessBypasses = `-- name: CountServiceAccountAccessBypasses :one
+SELECT COUNT(*) FROM access_policy_bypassers WHERE principal_id = $1
+`
+
+// Separate from the count above: a schema before 66 has no access policies.
+// hikyo:reason Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+// hikyo:authn-resolution
+func (q *Queries) CountServiceAccountAccessBypasses(ctx context.Context, principalID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countServiceAccountAccessBypasses, principalID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countServiceAccountPKICertificates = `-- name: CountServiceAccountPKICertificates :one
 SELECT COUNT(*) FROM pki_certificates AS c
 WHERE c.principal_id = $1
@@ -149,6 +163,36 @@ type CountServiceAccountPKICertificatesParams struct {
 // hikyo:authn-resolution
 func (q *Queries) CountServiceAccountPKICertificates(ctx context.Context, arg CountServiceAccountPKICertificatesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countServiceAccountPKICertificates, arg.PrincipalID, arg.OrgID, arg.ProjectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countServiceAccountRetainedRecords = `-- name: CountServiceAccountRetainedRecords :one
+SELECT COUNT(*) FROM (
+  SELECT l.id FROM dynamic_leases AS l WHERE l.principal_id = $1
+  UNION ALL
+  SELECT c.id FROM pending_changes AS c WHERE c.org_id = $2 AND c.owner_id = $1
+  UNION ALL
+  SELECT d.id FROM definitions_plans AS d WHERE d.created_by = $1
+  UNION ALL
+  SELECT a.id FROM approval_requests AS a WHERE a.requester_principal_id = $1
+  UNION ALL
+  SELECT b.principal_id FROM approval_policy_bypassers AS b WHERE b.principal_id = $1
+) AS retained
+`
+
+type CountServiceAccountRetainedRecordsParams struct {
+	PrincipalID string
+	OrgID       string
+}
+
+// Rows that can name a service account whose reference to its principal does not
+// cascade. Drafts are confined to the org: row-level security needs one.
+// hikyo:reason Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+// hikyo:authn-resolution
+func (q *Queries) CountServiceAccountRetainedRecords(ctx context.Context, arg CountServiceAccountRetainedRecordsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countServiceAccountRetainedRecords, arg.PrincipalID, arg.OrgID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
