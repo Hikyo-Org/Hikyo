@@ -3234,6 +3234,8 @@ var registry = map[EventType]TypeSpec{
 			// The DELTA, per class. These are the newly reachable sets — not
 			// the post-state — because the delta is what the actor's own
 			// disclosure rights had to cover.
+			// Optional: events recorded before #1630 carry no config class.
+			"newly_reachable_config":     {Kind: KindStringList},
 			"newly_reachable_current":    {Kind: KindStringList, Required: true},
 			"newly_reachable_historical": {Kind: KindStringList, Required: true},
 		},

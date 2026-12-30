@@ -371,6 +371,18 @@ names who gains. See
 [Identity and access](/docs/identity-and-access/#access-rules). Restoring an
 archive from before this upgrade into an older binary is the only way back.
 
+## Machine read reauthentication upgrade notes
+
+Giving a machine `read` on an environment where it had none now needs what
+giving it secret plaintext already needed: `manage-identities` on the project,
+`read` on each newly readable environment, and a fresh reauthentication over
+each. It applies to grants, access rules, and environment renames or definitions
+applies that widen a rule. The CLI and the browser's grant dialogs run the
+ceremony inline. A script or token that granted a machine `read` without a
+reauthentication is now refused; run that grant from a signed-in session.
+Existing grants are unchanged. Renaming an environment in the browser cannot run
+the ceremony: use `hikyo env rename`.
+
 ## Bootstrap whitespace and mail password upgrade notes
 
 Every bootstrap value and the contents of every imported file, including the

@@ -45,3 +45,13 @@ func TestRuleGrantsProjectsReachPerEnvironment(t *testing.T) {
 		t.Fatalf("reach = %+v, want current plaintext in prod only", reach)
 	}
 }
+
+// `read` alone delivers config values, so it is a reach of its own (#1630).
+func TestReachableFromReadAloneReachesConfig(t *testing.T) {
+	project := domain.Scope{Org: "org_a", Project: "prj_a"}
+	at := domain.Scope{Org: "org_a", Project: "prj_a", Env: "env_a"}
+	reach := ReachableFrom(project, []domain.EnvID{"env_a", "env_b"}, []domain.Grant{{Capability: domain.CapRead, Scope: at}})
+	if !reach.Config["env_a"] || reach.Config["env_b"] || len(reach.Current) != 0 || len(reach.Historical) != 0 {
+		t.Fatalf("read-only reach = %+v, want config over env_a alone", reach)
+	}
+}

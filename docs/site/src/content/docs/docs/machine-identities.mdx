@@ -25,6 +25,11 @@ hikyo access grant add \
 
 Record the returned stable ID. List its grants before minting a credential.
 
+A grant that lets the machine `read` an environment it could not read before
+delivers that environment's config values, so it needs `manage-identities` on
+the project, your own `read` there and a fresh reauthentication. The CLI asks
+for it inline.
+
 In the browser, Machine access offers the same acts: *Create service account*,
 *Add environment grant*, *Mint credential*, *Revoke*, and *Delete*
 ([Operate Hikyo from the browser](/docs/browser-operations/#the-lifecycle)).

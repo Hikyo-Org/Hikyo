@@ -111,7 +111,7 @@ func (s *Identities) requireWideningAuthority(ctx context.Context, az *authz.TxA
 	if s.Auth == nil {
 		return errors.New("service: the identity surface has no reauthentication seam wired")
 	}
-	return s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope,
+	return s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil,
 		slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical)), now)
 }
 

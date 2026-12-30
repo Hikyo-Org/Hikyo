@@ -434,11 +434,11 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 		}
 		pre := append(slices.Clone(grants), authz.RuleGrants(held, scope, envs)...)
 		post := append(append(slices.Clone(grants), authz.RuleGrants(kept, scope, envs)...), authz.RuleGrants(added, scope, envs)...)
-		current, historical, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, scope, envs, pre, post, s.now())
+		delta, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, scope, envs, pre, post, s.now())
 		if err != nil {
 			return nil, err
 		}
-		if len(current) == 0 && len(historical) == 0 {
+		if delta.empty() {
 			continue
 		}
 		// Attribute the delta rule by rule: each event names what its rule
@@ -451,10 +451,9 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 				continue
 			}
 			next := append(slices.Clone(so), authz.RuleGrants([]domain.Rule{rule}, scope, envs)...)
-			b, a := authz.ReachableFrom(scope, envs, so), authz.ReachableFrom(scope, envs, next)
+			step := machineWideningDelta(scope, envs, so, next)
 			so = next
-			cur, hist := newlyReachable(b.Current, a.Current), newlyReachable(b.Historical, a.Historical)
-			if len(cur) == 0 && len(hist) == 0 {
+			if step.empty() {
 				continue
 			}
 			out[i] = append(out[i], audit.Payload{
@@ -462,8 +461,9 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 				"principal_class":            string(class),
 				"capability":                 string(rule.Capability),
 				"scope":                      renderScope(scope),
-				"newly_reachable_current":    strs(cur),
-				"newly_reachable_historical": strs(hist),
+				"newly_reachable_config":     strs(step.config),
+				"newly_reachable_current":    strs(step.current),
+				"newly_reachable_historical": strs(step.historical),
 			})
 		}
 	}

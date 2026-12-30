@@ -275,7 +275,7 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 	var envs []domain.EnvID
 	envsRead := false
 	var widened []machineWidening
-	var allCurrent, allHistorical []domain.EnvID
+	var all machineDelta
 	after := c.after()
 	for _, principal := range gained {
 		if !slices.ContainsFunc(c.census, func(cr authz.CensusRule) bool { return cr.Machine && cr.Rule.Principal == principal }) {
@@ -318,19 +318,21 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 		}
 		pre := append(slices.Clone(grants), authz.RuleGrants(before, c.scope, envs)...)
 		post := append(slices.Clone(grants), authz.RuleGrants(rebound, c.scope, envs)...)
-		current, historical := machineWideningDelta(c.scope, envs, pre, post)
-		if len(current) == 0 && len(historical) == 0 {
+		delta := machineWideningDelta(c.scope, envs, pre, post)
+		if delta.empty() {
 			continue
 		}
-		widened = append(widened, machineWidening{principal, class, current, historical})
-		allCurrent, allHistorical = union(allCurrent, current), union(allHistorical, historical)
+		widened = append(widened, machineWidening{principal, class, delta})
+		all.config = union(all.config, delta.config)
+		all.current, all.historical = union(all.current, delta.current), union(all.historical, delta.historical)
 	}
 	// One decision per environment for the whole change: the gate is asked
 	// over the union of every gaining machine's delta, so each environment's
 	// disclosure and reauthentication conjuncts are asked exactly once.
-	slices.Sort(allCurrent)
-	slices.Sort(allHistorical)
-	if err := requireMachineWidening(ctx, az, auth, caller, actorGrants, c.scope, allCurrent, allHistorical, now); err != nil {
+	slices.Sort(all.config)
+	slices.Sort(all.current)
+	slices.Sort(all.historical)
+	if err := requireMachineWidening(ctx, az, auth, caller, actorGrants, c.scope, all, now); err != nil {
 		return err
 	}
 	for _, m := range widened {
@@ -339,8 +341,9 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 			"principal_class":            string(m.class),
 			"capability":                 string(domain.CapRead),
 			"scope":                      renderScope(c.scope),
-			"newly_reachable_current":    strs(m.current),
-			"newly_reachable_historical": strs(m.historical),
+			"newly_reachable_config":     strs(m.delta.config),
+			"newly_reachable_current":    strs(m.delta.current),
+			"newly_reachable_historical": strs(m.delta.historical),
 		})
 		if err != nil {
 			return err
@@ -354,9 +357,9 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 
 // machineWidening is one machine's delta under a change.
 type machineWidening struct {
-	principal           domain.PrincipalID
-	class               domain.PrincipalClass
-	current, historical []domain.EnvID
+	principal domain.PrincipalID
+	class     domain.PrincipalClass
+	delta     machineDelta
 }
 
 // refusal is the change's widening refusal: a delete names the environment
