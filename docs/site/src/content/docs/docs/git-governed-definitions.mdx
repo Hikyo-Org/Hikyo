@@ -33,7 +33,7 @@ is recorded in the audit trail as `settings.definitions_source_changed`.
 hikyo definitions export --context <ctx> --output-file definitions-bundle.json   # commit this file
 hikyo definitions plan --context <ctx> --file definitions-bundle.json
 hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
-  --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
+  --commit "$(git rev-parse HEAD)" --ref "$GIT_REF"
 ```
 
 `plan` shows what a bundle would change and refuses a based bundle whose
@@ -45,9 +45,11 @@ it adds entries and never deletes.
 
 `--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
 influence a decision. Keep each label short: a value containing a run of 32 or
-more token-like characters, such as a full 40-character commit SHA or a long
-branch name, is currently refused as looking like a credential
-([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
+more token-like characters, such as a long branch name, is refused as looking
+like a credential. `--commit` alone also accepts a full commit id of exactly 40
+or 64 lowercase hex characters. An old 40-character hex access token has the
+same shape, so passing one as `--commit` stores it in the audit trail: pass only
+a commit id there.
 
 ## Check states
 

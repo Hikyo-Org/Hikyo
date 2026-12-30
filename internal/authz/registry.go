@@ -233,7 +233,13 @@ const (
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
 	// change it validates, and it is audited: an authority-bearing action,
 	// not a pure read whose result the trail would duplicate.
-	OpValueValidate   Operation = "value.validate"
+	OpValueValidate Operation = "value.validate"
+
+	// The audit row of a successful MCP read (#1825). The reads themselves stay
+	// pure; these two hold only the right to record one at their scope.
+	OpMCPReadRecordProject     Operation = "mcp.read-record-project"
+	OpMCPReadRecordEnvironment Operation = "mcp.read-record-environment"
+
 	OpValuePublish    Operation = "value.publish"
 	OpValueInitialize Operation = "value.initialize"
 	// The one bulk-disclosure verb and its two material halves. `values export`
@@ -3517,6 +3523,22 @@ var operationTable = map[Operation]opSpec{
 		},
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueDiscarded},
+	},
+	// The audit row of a successful MCP read (#1825), at the reads' own formula
+	// and, like the project metadata reads, reachable by metadata navigation.
+	OpMCPReadRecordProject: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
+	},
+	OpMCPReadRecordEnvironment: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports

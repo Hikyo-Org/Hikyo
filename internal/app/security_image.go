@@ -24,6 +24,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	"github.com/gofrs/flock"
 )
 
@@ -224,6 +225,11 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	if err := preflightUnattendedRoute(ctx, route); err != nil {
 		return observed, err
 	}
+	// The target asks this too, but it only exits then, and the driver waits for its
+	// deadline before it puts the source back. Here the source still serves.
+	if err := upgradegate.CheckSourceApplied(ctx, securityDatabase(cfg)); err != nil {
+		return observed, err
+	}
 	stage := securityImageStage{Format: securityStageFormat, Target: target, Source: observed, Route: route.Plan.Digest()}
 	stage.Target.BundleDirectory = route.Directory
 	for _, prepared := range route.Executables {
@@ -267,7 +273,7 @@ func cachedSecurityStage(directory string) (securityImageStage, error) {
 	return stage, nil
 }
 
-func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer *selfupdate.Installer) (selfupdate.PreparedNightly, bool) {
+func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller) (selfupdate.PreparedNightly, bool) {
 	stage, err := cachedSecurityStage(directory)
 	if err != nil {
 		return selfupdate.PreparedNightly{}, false

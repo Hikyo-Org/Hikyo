@@ -1911,18 +1911,6 @@ func (d *DB) provePostgresSource(ctx context.Context, candidateDSN string, chall
 	if err := source.QueryRow(ctx, "SELECT pg_catalog.current_database(), pg_catalog.current_schema()").Scan(&identity.database, &identity.schema); err != nil {
 		return err
 	}
-	var keys [2][2]int32
-	for index := range keys {
-		keys[index][0] = int32(binary.BigEndian.Uint32(challenge[index*8 : index*8+4]))
-		keys[index][1] = int32(binary.BigEndian.Uint32(challenge[index*8+4 : index*8+8]))
-		var held bool
-		if err := source.QueryRow(ctx, "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", keys[index][0], keys[index][1]).Scan(&held); err != nil {
-			return err
-		}
-		if !held {
-			return errPostgresSourceProof
-		}
-	}
 	candidate, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
 	if err != nil {
 		return err
@@ -1940,14 +1928,8 @@ func (d *DB) provePostgresSource(ctx context.Context, candidateDSN string, chall
 	if err := verifyPGDurability(ctx, checked); err != nil {
 		return err
 	}
-	for _, key := range keys {
-		var acquired bool
-		if err := checked.QueryRow(ctx, "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", key[0], key[1]).Scan(&acquired); err != nil {
-			return err
-		}
-		if acquired {
-			return errPostgresSourceProof
-		}
+	if err := proveSharedPostgresLocks(ctx, source, checked, challenge); err != nil {
+		return err
 	}
 	var candidateIdentity postgresPoolIdentity
 	if err := checked.QueryRow(ctx, "SELECT pg_catalog.current_database(), pg_catalog.current_schema()").Scan(&candidateIdentity.database, &candidateIdentity.schema); err != nil {
@@ -1960,6 +1942,31 @@ func (d *DB) provePostgresSource(ctx context.Context, candidateDSN string, chall
 		return err
 	}
 	return ctx.Err()
+}
+
+// proveSharedPostgresLocks takes the locks of challenge in source and refuses a
+// candidate that can take them too. Only a session on the same database of the same
+// running server cannot: a clone or a byte copy has locks of its own.
+func proveSharedPostgresLocks(ctx context.Context, source, candidate *PostgresTransaction, challenge []byte) error {
+	var keys [2][2]int32
+	if _, err := binary.Decode(challenge, binary.BigEndian, &keys); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		for _, side := range []struct {
+			tx   *PostgresTransaction
+			free bool
+		}{{source, true}, {candidate, false}} {
+			var acquired bool
+			if err := side.tx.QueryRow(ctx, "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", key[0], key[1]).Scan(&acquired); err != nil {
+				return err
+			}
+			if acquired != side.free {
+				return errPostgresSourceProof
+			}
+		}
+	}
+	return nil
 }
 
 func rollbackPostgresSourceProof(ctx context.Context, tx *PostgresTransaction) {

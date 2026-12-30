@@ -2,9 +2,9 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { renderForm } from '../../testkit/renderForm.tsx';
+import { renderForm, typeInto } from '../../testkit/renderForm.tsx';
 import { IDS, makeWorld } from './fixture.ts';
-import { newRule, type Rule } from './model.ts';
+import { envNameRefusal, newRule, type Rule } from './model.ts';
 import { RuleWhere } from './parts.tsx';
 import { RuleEditorDialog } from './RuleEditorDialog.tsx';
 
@@ -133,35 +133,61 @@ it('offers no placeholder environment as a choice when names are unknown, and ke
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: expect.objectContaining({ mode: 'only', names: ['prod'] }) }));
 });
 
-it('offers no Only… a manager without See could never complete, and says why (#1447)', async () => {
+it('lets a manager without See type the names of an Only… rule (#1712)', async () => {
   const world = makeWorld();
   const placeholders = {
     ...world,
     projects: [{ id: IDS.payments, name: IDS.payments, keys: null, envs: [{ id: IDS.payProd, name: IDS.payProd, protected: null }] }],
   };
-  const only = (root: HTMLElement) =>
-    [...root.querySelectorAll('input[type="radio"]')].find((r) => r instanceof HTMLInputElement && r.labels?.[0]?.textContent === 'Only…');
-  const render = async (rule: Rule) => {
-    await unmount?.();
-    const view = await renderForm(
-      <RuleEditorDialog world={placeholders} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly onSave={vi.fn()} onCancel={vi.fn()} />,
-    );
-    unmount = view.unmount;
-    return view.container;
-  };
-  const base = { ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments] } satisfies Rule;
-  // Switching to Only… starts with no names, which cannot be picked without
-  // See, so it is closed from All, except… whatever that names.
-  for (const names of [[], ['prod']]) {
-    const root = await render({ ...base, envs: { mode: 'all', names, items: [] } });
-    const radio = only(root);
-    expect(radio instanceof HTMLInputElement && radio.disabled).toBe(true);
-    const described = radio instanceof HTMLInputElement ? radio.getAttribute('aria-describedby') : null;
-    expect(described === null ? null : root.querySelector(`[id="${described}"]`)?.textContent).toContain('needs See');
-  }
-  // An Only… rule keeps its names, removable, and can leave for All, except….
-  const named = await render({ ...base, envs: { mode: 'only', names: ['prod'], items: [{ project: IDS.payments, environment: IDS.payProd }] } });
-  const open = only(named);
-  expect(open instanceof HTMLInputElement && !open.disabled && open.checked).toBe(true);
-  expect(named.textContent).not.toContain('needs See');
+  const onSave = vi.fn();
+  const rule: Rule = { ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments], envs: { mode: 'all', names: ['prod'], items: [] } };
+  const view = await renderForm(
+    <RuleEditorDialog world={placeholders} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly onSave={onSave} onCancel={vi.fn()} />,
+  );
+  unmount = view.unmount;
+  const root = view.container;
+  const only = [...root.querySelectorAll('input')].find((r) => r.labels?.[0]?.textContent === 'Only…');
+  await act(async () => only?.click());
+  // Only… starts empty: the except names never turn into picked ones.
+  expect(saveButton(root)?.disabled).toBe(true);
+  const addName = () => [...root.querySelectorAll('button')].find((b) => b.textContent === 'Add name');
+  const input = [...root.querySelectorAll('input')].find((i) => i.labels?.[0]?.textContent === 'Environment name');
+  if (input === undefined) throw new Error('no name input');
+  await act(async () => typeInto(input, ' staging'));
+  expect(addName()?.disabled).toBe(true);
+  await act(async () => typeInto(input, 'staging'));
+  await act(async () => addName()?.click());
+  // A typed id is a name like any other, and stays removable.
+  await act(async () => typeInto(input, IDS.payProd));
+  await act(async () => addName()?.click());
+  await act(async () => button(root, IDS.payProd)?.click());
+  // Text not yet added blocks Save, so it cannot be dropped.
+  await act(async () => typeInto(input, 'qa'));
+  expect(saveButton(root)?.disabled).toBe(true);
+  await act(async () => addName()?.click());
+  await act(async () => saveButton(root)?.click());
+  expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ envs: { mode: 'only', names: ['qa', 'staging'], items: [] } }));
+});
+
+it('keeps a name typed but not added when the environments arrive (#1712)', async () => {
+  const onSave = vi.fn();
+  const rule: Rule = { ...newRule(IDS.chen), perms: ['read'], projects: [IDS.payments], envs: { mode: 'only', names: ['prod'], items: [] } };
+  const editor = (topologyOnly: boolean) => (
+    <RuleEditorDialog world={makeWorld()} rule={rule} projects={[IDS.payments]} showReach={false} topologyOnly={topologyOnly} onSave={onSave} onCancel={vi.fn()} />
+  );
+  const view = await renderForm(editor(true));
+  unmount = view.unmount;
+  const root = view.container;
+  const input = () => [...root.querySelectorAll('input')].find((i) => i.labels?.[0]?.textContent === 'Environment name');
+  const field = input();
+  if (field === undefined) throw new Error('no name input');
+  await act(async () => typeInto(field, 'qa'));
+  await view.rerender(editor(false));
+  expect(input()?.value).toBe('qa');
+  expect(saveButton(root)?.disabled).toBe(true);
+});
+
+it('refuses the edge whitespace the server refuses, and no other (#1712)', () => {
+  for (const name of [' prod', 'prod\u00a0', '\u2028prod']) expect(envNameRefusal(name)).toBeDefined();
+  expect(envNameRefusal('\ufeffprod')).toBeUndefined();
 });

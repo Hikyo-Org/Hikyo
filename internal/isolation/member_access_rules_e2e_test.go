@@ -399,6 +399,18 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			return k
 		}(), nil)
 		assertUniformNotFound(t, missingGroup, outside)
+		// At the key limit (#1816) only a caller who reads the whole catalogue
+		// is told the number.
+		full := *f.keys
+		full.DefaultKeysPerProject = int(queryInt(t, db, "SELECT COUNT(*) FROM keys WHERE project_id='"+string(prjA1)+"'"))
+		_, ruledFull := full.Create(t.Context(), service.LocalPrincipal(ivan), project, spec("ONE_MORE"), nil)
+		_, grantedFull := full.Create(t.Context(), service.LocalPrincipal(custodian), project, spec("ONE_MORE"), nil)
+		if !errors.Is(ruledFull, domain.ErrLimitExceeded) || strings.Contains(safeError(ruledFull), "at most") {
+			t.Fatalf("rule-bound key at the limit = %q", safeError(ruledFull))
+		}
+		if !errors.Is(grantedFull, service.ErrKeyCapacity) || !strings.Contains(safeError(grantedFull), "at most") {
+			t.Fatalf("granted key at the limit = %q", safeError(grantedFull))
+		}
 		if _, err := f.keys.Rename(t.Context(), service.LocalPrincipal(custodian), project, f.dbKeyID, "STRIPE_KEY", nil); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("custodian rename clash = %v, want conflict (positive control)", err)
 		}

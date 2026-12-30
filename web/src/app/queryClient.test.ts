@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client.ts';
@@ -16,6 +16,7 @@ vi.mock('../api/sensitiveMutation.ts', async (importOriginal) => {
 afterEach(() => {
   vi.restoreAllMocks();
   sensitive.retireSensitiveOperations.mockReset();
+  onlineManager.setOnline(true);
 });
 
 // The order is the contract: sensitive deliveries are revoked before any
@@ -55,4 +56,16 @@ describe('query retries', () => {
     expect(retryDelay(0, new ApiError(429, 'throttled', undefined, 12_000))).toBe(12_000);
     expect(retryDelay(0, new ApiError(429, 'throttled'))).toBe(5_000);
   });
+});
+
+// A paused write would wait silently, then run against whatever is showing when
+// the network returns.
+it('runs a mutation at once while the browser is offline', async () => {
+  onlineManager.setOnline(false);
+  const queries = makeQueryClient();
+  const write = vi.fn(() => Promise.resolve());
+
+  await queries.getMutationCache().build(queries, { mutationFn: write }).execute(undefined);
+
+  expect(write).toHaveBeenCalledOnce();
 });

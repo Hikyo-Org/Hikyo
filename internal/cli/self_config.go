@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -133,8 +134,17 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		} else if to != "" {
 			return failf(ExitUsage, "--to is only valid for test-email")
 		} else {
-			if open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation); openErr != nil {
-				return openErr
+			open, openErr = browserOnlyOpener(ios, client.Entry.Name, operation)
+			if openErr != nil {
+				// A finished apply needs no authorization, so its retry is
+				// answered here. Nothing else runs on a headless host.
+				if !flags.provided["idempotency-key"] {
+					return openErr
+				}
+				return retriedHeadless(ctx, ios, client, output, apigen.InstanceConfigApplyRequest{
+					Revision: revision, ExpectedGeneration: expected, SchemaVersion: target.SchemaVersion,
+					IdempotencyKey: idempotency, ConfirmRestoredCredentials: confirmRestored,
+				}, openErr)
 			}
 			// Emit the exact retry key before the first durable request. A
 			// preparation or browser failure must not hide a live job's key.
@@ -150,17 +160,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			}
 			// A retry of a finished apply has nothing left to authorize.
 			if job := prepared.Job; job != nil && finishedApply(job.State) {
-				if err := applyResult(ios, job, idempotency); err != nil {
-					return err
-				}
-				// A restore fences outbound use without moving the generation.
-				if prepared.State == apigen.InstanceConfigStatusStateRecoveryRequired {
-					return failf(ExitRefused, "the apply had committed, but this instance has been restored since; review credentials, then start a new apply (new idempotency key, current generation) with --confirm-restored-credentials")
-				}
-				if job.Generation != prepared.Generation {
-					_, _ = fmt.Fprintln(ios.Stderr, "The configuration has changed since this apply; the status below is current.")
-				}
-				return renderSelfConfig(ios, output, prepared, *job)
+				return renderFinishedApply(ios, output, prepared, *job, idempotency)
 			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
 				return failf(ExitRefused, "instance-config apply did not finish preparing the exact deployment plan; retry with --idempotency-key %s", idempotency)
@@ -213,6 +213,52 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		fmt.Fprintln(ios.Stderr, "Adoption created scoped grants. Sign in again to use the new authority.")
 	}
 	return renderSelfConfig(ios, output, status)
+}
+
+// lookupOnlyRevision is the first API revision that answers an apply lookup. An
+// older server would refuse the field, or worse create a job.
+const lookupOnlyRevision = 28
+
+// retriedHeadless reports a finished apply to a host that cannot run the
+// approval. Anything unfinished or unknown keeps the headless refusal.
+func retriedHeadless(ctx context.Context, ios IO, client *Client, output Format, request apigen.InstanceConfigApplyRequest, refusal error) error {
+	meta, err := client.Meta(ctx)
+	if err != nil {
+		return err
+	}
+	if meta.ApiRevision < lookupOnlyRevision {
+		return refusal
+	}
+	lookupOnly := true
+	request.LookupOnly = &lookupOnly
+	var found apigen.InstanceConfigStatus
+	if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", request, &found); err != nil {
+		var refused *Error
+		if errors.As(err, &refused) && refused.Code == ExitNotFound {
+			return refusal
+		}
+		return err
+	}
+	if found.Job == nil || !finishedApply(found.Job.State) {
+		return refusal
+	}
+	return renderFinishedApply(ios, output, found, *found.Job, request.IdempotencyKey)
+}
+
+// renderFinishedApply reports a retried apply that has nothing left to
+// authorize.
+func renderFinishedApply(ios IO, output Format, status apigen.InstanceConfigStatus, job apigen.InstanceConfigJob, idempotency string) error {
+	if err := applyResult(ios, &job, idempotency); err != nil {
+		return err
+	}
+	// A restore fences outbound use without moving the generation.
+	if status.State == apigen.InstanceConfigStatusStateRecoveryRequired {
+		return failf(ExitRefused, "the apply had committed, but this instance has been restored since; review credentials, then start a new apply (new idempotency key, current generation) with --confirm-restored-credentials")
+	}
+	if job.Generation != status.Generation {
+		_, _ = fmt.Fprintln(ios.Stderr, "The configuration has changed since this apply; the status below is current.")
+	}
+	return renderSelfConfig(ios, output, status, job)
 }
 
 // finishedApply reports a job that is past authorization: committed or ended.
