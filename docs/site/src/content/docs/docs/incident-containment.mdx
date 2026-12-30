@@ -39,6 +39,20 @@ is gone from the whole instance, and stays open when the object exists
 elsewhere. An account containment item of a deleted organisation stays open, so
 close that incident with `--with-residuals`.
 
+## Find open incidents
+
+```sh
+hikyo incident list --org ORG
+hikyo incident list --instance-wide
+```
+
+`--org` lists the organisation's open incidents and `--instance-wide` those no
+organisation owns, for a caller who may read them.
+
+The CLI and the web list stop with a message rather than show part of a very
+long list. Page through `GET /api/v1/incidents` with its `after` parameter (and
+`org` for one organisation) to see every open incident.
+
 ## Open an incident
 
 ```sh
@@ -68,6 +82,8 @@ columns:
 
 - `ID`: the item.
 - `OBJECT`: the object it acts on, as `kind:id`.
+- `NAME`: what your own listings call a service account, dynamic provider or
+  adapter, or `-` when you may not list it.
 - `STATE`: its outcome: `pending` (shown as `not yet run`), `unknown`,
   `blocked`, `done`, `attested` or `out_of_scope`. An item its owner refused is
   shown as `refused`, apart from one that has not run yet.
@@ -79,6 +95,14 @@ columns:
 
 With `-o json` the same fields appear as `owner_function` and `attestable`.
 When more items follow, `items` prints the `--after` value to continue with.
+
+## Rotate delivered values
+
+Nothing recalls a value already delivered, so its `delivered_plaintext` item stays
+out of scope. List the keys of every environment in scope and check deliveries and
+reveals in the audit log. Issue a new value at the system that accepts it, revoke
+the old one there, store and publish the new one (or run the key's scheduled
+rotation now), and restart the consumers.
 
 ## Resume
 

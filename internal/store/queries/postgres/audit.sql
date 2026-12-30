@@ -157,3 +157,51 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
 
 -- name: MaxInstanceAudit :one
 SELECT CAST(COALESCE(MAX(seq), 0) AS BIGINT) FROM audit_instance_events;
+
+-- Newest-first interactive pages: the same predicates as the oldest-first
+-- pages with an exclusive upper cursor.
+
+-- name: PageTenantAuditOrgNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = sqlc.arg(chain_org_id) AND seq < sqlc.arg(before_seq)
+    AND recorded_at >= sqlc.arg(from_time) AND recorded_at <= sqlc.arg(to_time)
+ORDER BY seq DESC LIMIT sqlc.arg(page_limit);
+
+-- name: PageTenantAuditProjectNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+    AND seq < sqlc.arg(before_seq)
+    AND recorded_at >= sqlc.arg(from_time) AND recorded_at <= sqlc.arg(to_time)
+ORDER BY seq DESC LIMIT sqlc.arg(page_limit);
+
+-- name: PageTenantAuditEnvNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    scope_class, org_id, project_id, env_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_tenant_events
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+    AND env_id = sqlc.arg(chain_env_id) AND seq < sqlc.arg(before_seq)
+    AND recorded_at >= sqlc.arg(from_time) AND recorded_at <= sqlc.arg(to_time)
+ORDER BY seq DESC LIMIT sqlc.arg(page_limit);
+
+-- name: PageInstanceAuditNewest :many
+SELECT seq, id, type, schema_version, occurred_at, occurred_asserted, recorded_at,
+    actor_id, actor_class, actor_credential_id, authority_id,
+    object_type, object_id, outcome, correlation_id,
+    source_ip, user_agent, origin, payload, commit_seq
+FROM audit_instance_events
+WHERE seq < sqlc.arg(before_seq)
+    AND recorded_at >= sqlc.arg(from_time) AND recorded_at <= sqlc.arg(to_time)
+ORDER BY seq DESC LIMIT sqlc.arg(page_limit);

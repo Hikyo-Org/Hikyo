@@ -148,6 +148,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:GET /api/v1/auth/webauthn/credentials":                                                                             {Class: ClassUnauthenticated},
 	"http:GET /api/v1/auth/whoami":                                                                                           {Class: ClassUnauthenticated},
 	"http:GET /api/v1/auth/workspace/transactions/{state}":                                                                   {Class: ClassUnauthenticated, Events: []audit.EventType{audit.EventRemoteWorkspaceHandoffRead}},
+	"http:GET /api/v1/incidents":                                                                                             {Class: ClassDynamic, Ops: []Operation{OpIncidentOrg, OpIncidentInstance}},
 	"http:GET /api/v1/incidents/{incident}":                                                                                  {Class: ClassDynamic, Ops: []Operation{OpIncidentOrg, OpIncidentInstance}},
 	"http:GET /api/v1/incidents/{incident}/items":                                                                            {Class: ClassDynamic, Ops: []Operation{OpIncidentOrg, OpIncidentInstance}},
 	"http:GET /api/v1/instance/audit":                                                                                        {Class: ClassInstance, Ops: []Operation{OpAuditInstanceQuery}, Events: []audit.EventType{audit.EventAuditQuery}},
