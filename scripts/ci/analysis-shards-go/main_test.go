@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -394,6 +395,44 @@ func TestRacePlanDoesNotInflateTargetsBesideAbsentOnes(t *testing.T) {
 	}
 	if total != 600 {
 		t.Errorf("the present targets plan %.0fs, want their own 600s", total)
+	}
+}
+
+// Floating-point sums depend on their order, and map order is random: every
+// plan of one tree must still carry the same seconds to the last bit, or two
+// nearly equal shards swap places between runs.
+func TestRacePlanIsTheSameOnEveryRun(t *testing.T) {
+	dir := t.TempDir()
+	const rel = "fixture/ordered"
+	source := "package split\n\nimport \"testing\"\n\n"
+	weights := map[string]float64{}
+	for index := range 20 {
+		name := fmt.Sprintf("Test%02d", index)
+		source += "func " + name + "(t *testing.T) {}\n"
+		weights[name] = 1.1 + float64(index)*0.37
+	}
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	racePackageSeconds[rel] = 100
+	raceTargetSeconds[rel] = weights
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	first, err := planRace([]packageInfo{pkg}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		again, err := planRace([]packageInfo{pkg}, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(first, again) {
+			t.Fatalf("two plans of one tree differ:\n%v\n%v", first, again)
+		}
 	}
 }
 
