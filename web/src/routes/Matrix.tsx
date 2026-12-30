@@ -898,7 +898,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     }
     // The sheet stays open with the refusal.
     const validation =
-      failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, failure.batch) : null;
+      failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, environments.filter(({ id }) => failure.batch.includes(id))) : null;
     if (validation !== null) {
       recordValidation(validation.keyId, validation.environmentId, validation.message);
     }

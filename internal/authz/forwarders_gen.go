@@ -842,6 +842,10 @@ func (a *TxAuthorizer) ListOAuth2Providers(ctx context.Context) ([]OAuth2Provide
 	return a.r.ListOAuth2Providers(ctx)
 }
 
+func (a *TxAuthorizer) ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error) {
+	return a.r.ListOpenIncidentsOfOrg(ctx, org, afterID, limit)
+}
+
 // ListProviders lists every configured provider.
 func (a *TxAuthorizer) ListProviders(ctx context.Context) ([]OIDCProvider, error) {
 	return a.r.ListProviders(ctx)

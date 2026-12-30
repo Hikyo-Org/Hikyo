@@ -1838,3 +1838,150 @@ func TestSecurityOperatorReconcileAcceptsAReleaseThatFollowsARollback(t *testing
 		t.Fatalf("reconcile refused a release that follows a rollback: %v %+v", err, state)
 	}
 }
+
+// A failed attempt keeps its cause and, once it keeps failing, its protection
+// gap across a scheduled wait and a check (#2368).
+func TestSecurityPendingFailureSurvivesWaitsAndChecks(t *testing.T) {
+	for _, reason := range []string{"maintenance_window", "staged_rollout", "retry_backoff", ""} {
+		status := Status{Phase: "blocked", Reason: reason, Applicable: []string{"A"}, RetryAttempts: gapAfterAttempts}
+		if reason == "" {
+			status.Phase = "applicable"
+		}
+		if !status.ProtectionGap() {
+			t.Errorf("%s %q with repeated failures hides the protection gap", status.Phase, reason)
+		}
+		status.RetryAttempts = gapAfterAttempts - 1
+		if status.ProtectionGap() {
+			t.Errorf("%s %q reports a gap before the failure repeats", status.Phase, reason)
+		}
+	}
+}
+
+func TestSecurityCheckAndClosedWindowKeepThePendingFailure(t *testing.T) {
+	t.Run("then its target vanishes", func(t *testing.T) { testPendingFailure(t, false) })
+	t.Run("then its target is withdrawn", func(t *testing.T) { testPendingFailure(t, true) })
+}
+
+// testPendingFailure holds a failure across a check and a closed window, then
+// takes its target out of the catalog, either way the catalog can.
+func testPendingFailure(t *testing.T, withdraw bool) {
+	e, _, d := fixtureEngine(t)
+	now := time.Date(2026, 11, 1, 1, 29, 0, 0, time.UTC)
+	e.Now = func() time.Time { return now }
+	f := e.Feed.(*fixtureFeed)
+	f.catalog.IssuedAt, f.catalog.ExpiresAt = now.Add(-time.Hour), now.Add(48*time.Hour)
+	enrollFixture(t, e)
+	first, err := e.RunOnce(t.Context(), false)
+	if err != nil || first.Selected == nil {
+		t.Fatalf("no target selected: %+v %v", first, err)
+	}
+	// Three failed attempts at the selected target, still backing off.
+	for range gapAfterAttempts {
+		first.noteFailure(first.Selected.Identity, now, false, errors.New("pull failed"))
+	}
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(first) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name, reason string
+		arrange      func()
+	}{
+		{"check during backoff", "retry_backoff", func() {}},
+		{"window closed after backoff", "maintenance_window", func() {
+			e.Policy.WindowStartMinute, e.Policy.WindowDurationMinutes = 300, 30
+			now = now.Add(retryCap)
+		}},
+	} {
+		step.arrange()
+		state, err := e.RunOnce(t.Context(), false)
+		if err != nil && !errors.Is(err, ErrProtectionGap) {
+			t.Fatal(err)
+		}
+		if state.Phase != "blocked" || state.Reason != step.reason || state.Detail != "last failure: pull failed" || !state.ProtectionGap() {
+			t.Fatalf("%s: phase=%s reason=%s detail=%q gap=%v", step.name, state.Phase, state.Reason, state.Detail, state.ProtectionGap())
+		}
+	}
+	// A target the catalog no longer offers takes its failure with it.
+	state, err := e.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withdraw {
+		f.catalog.Sequence++
+		for i := range f.catalog.Targets {
+			if f.catalog.Targets[i].Identity == *state.RetryTarget {
+				f.catalog.Targets[i].Withdrawn = true
+			}
+		}
+	} else {
+		state.RetryTarget.Sequence += 1000
+	}
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(state) }); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = e.RunOnce(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	// Withdrawing the only fix leaves a gap of its own, without the failure.
+	if state.RetryTarget != nil || state.Detail != "" || state.ProtectionGap() != withdraw {
+		t.Fatalf("a dropped target kept its failure: %+v", state)
+	}
+	if d.applies() != 0 {
+		t.Fatal("a check applied")
+	}
+}
+
+// The catalog can withdraw the target between selection and the apply.
+func TestSecurityWithdrawalBeforeApplyDropsThePendingFailure(t *testing.T) {
+	e, _, d := fixtureEngine(t)
+	now := time.Date(2026, 11, 1, 1, 29, 0, 0, time.UTC)
+	e.Now = func() time.Time { return now }
+	f := e.Feed.(*fixtureFeed)
+	f.catalog.IssuedAt, f.catalog.ExpiresAt = now.Add(-time.Hour), now.Add(48*time.Hour)
+	enrollFixture(t, e)
+	first, err := e.RunOnce(t.Context(), false)
+	if err != nil || first.Selected == nil {
+		t.Fatalf("no target selected: %+v %v", first, err)
+	}
+	first.noteFailure(first.Selected.Identity, now, false, errors.New("pull failed"))
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(first) }); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(retryCap)
+	f.calls = 0
+	f.change = func(call int, c *Catalog) {
+		if call == 2 {
+			c.Sequence++
+			for i := range c.Targets {
+				if c.Targets[i].Identity == first.Selected.Identity {
+					c.Targets[i].Withdrawn = true
+				}
+			}
+		}
+	}
+	state, err := e.RunOnce(t.Context(), true)
+	if err != nil && !errors.Is(err, ErrProtectionGap) {
+		t.Fatal(err)
+	}
+	if state.Reason != "target_withdrawn_or_changed" || state.RetryTarget != nil || d.applies() != 0 {
+		t.Fatalf("reason=%s retry=%v applies=%d", state.Reason, state.RetryTarget, d.applies())
+	}
+}
+
+func TestSecurityRetryIsKeptOnlyByARecordThisInstallationCouldInstall(t *testing.T) {
+	identity := releaseidentity.Identity{Version: "1.5.0", Sequence: 5}
+	offered := Target{Identity: identity, Platforms: []string{"linux/amd64"}}
+	image, elsewhere := offered, offered
+	image.Image = "registry.example/hikyo@sha256:0"
+	elsewhere.Platforms = []string{"linux/arm64"}
+	for name, tc := range map[string]struct {
+		target Target
+		kept   bool
+	}{"same kind and platform": {offered, true}, "image sibling": {image, false}, "other platform": {elsewhere, false}} {
+		status := Status{RetryTarget: &identity, RetryAttempts: 1}
+		status.dropWithdrawnRetry(Catalog{Targets: []Target{tc.target}}, "linux/amd64", false)
+		if (status.RetryTarget != nil) != tc.kept {
+			t.Errorf("%s: retry kept = %v, want %v", name, status.RetryTarget != nil, tc.kept)
+		}
+	}
+}

@@ -90,7 +90,7 @@ def validate_values(values: dict) -> None:
     if not isinstance(values, dict) or "image" in values:
         raise ValueError("values must be a mapping without image overrides")
     allowed = {
-        "replicaCount": None, "ha": {"enabled": None}, "operator": {"enabled": None},
+        "replicaCount": None, "server": {"enabled": None}, "ha": {"enabled": None}, "operator": {"enabled": None},
         "rollout": {"enabled": None},
         "database": {"existingSecret": None, "tls": {"existingSecret": None, "key": None}},
         "rootKey": {"existingSecret": None, "key": None}, "tls": {"existingSecret": None},
@@ -115,6 +115,11 @@ def validate_values(values: dict) -> None:
     check_keys(values, allowed)
     if type(values.get("replicaCount")) is not int or values["replicaCount"] not in (0, 1):
         raise ValueError("the singleton recipe requires replicaCount 0 or 1")
+    if values.get("server", {}).get("enabled", True) is not True:
+        raise ValueError("the singleton recipe installs the server")
+    # Written into the release even when omitted: charts up to 1.1.0 install the
+    # operator unless told not to.
+    values.setdefault("operator", {}).setdefault("enabled", False)
     for mode in ("ha", "operator", "rollout"):
         if values.get(mode, {}).get("enabled") is not False:
             raise ValueError(f"the singleton recipe requires {mode}.enabled=false")

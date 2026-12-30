@@ -206,6 +206,12 @@ decide it; `-o json` prints the response body. Environment selectors match by
 name, so "all except prod" excepts every environment named `prod` in the
 projects the rule covers, including one created later.
 
+A member manager without See on a project is listed no environment names. In the
+rule editor they pick **Only…** and type the names, for people and for workload
+machines. The server applies the same bound as for picked names: a name outside
+what they manage is refused the same way whether or not an environment has it.
+Saving a rule over names they do manage binds the environments that have them.
+
 ## Human onboarding
 
 There are three ways to bring a person in, besides registration policy below:
@@ -364,7 +370,11 @@ hikyo personal set <KEY> --org <org-id> --project <project-id> \
 
 Then rotate the shared secrets the person could read.
 `hikyo personal offboarding-report <id> --org <org-id> --project <project-id>`
-lists them for one project. Removal does not touch a pending email invitation: revoke it too, or the person can rejoin.
+lists them for one project. It takes a username or an id. Given a display name, the
+command fails and prints the ids of the members you can list who have that name.
+A removed member is in no listing, so use their username or id.
+Removal does not touch a pending email invitation: revoke it too, or the person can
+rejoin.
 
 With a project selected, by `--project` or in one of the ways above, or with
 `--instance-scope`, the command revokes the grants at that scope one by one

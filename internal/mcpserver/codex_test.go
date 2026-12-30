@@ -56,6 +56,19 @@ func TestCodexLifecycleAndTools(t *testing.T) {
 	}
 }
 
+// A newer client, such as Claude Code, is answered with the served version
+// (#1824). Older and non-date versions stay refused (TestCodexRefusals).
+func TestCodexNegotiatesNewerInitialize(t *testing.T) {
+	// The frame Claude Code 2.1.358 sends.
+	const claude = `{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"roots":{"listChanged":true},"elicitation":{"form":{},"url":{}}},"clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.358"}},"jsonrpc":"2.0","id":0}`
+	for _, version := range []string{"2025-11-25", ProtocolVersion} {
+		rec := serve(t, testHandler(t, nil), codexRequest(strings.ReplaceAll(claude, "2025-11-25", version)))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"protocolVersion":"2025-06-18"`) {
+			t.Fatalf("initialize %s = %d %s", version, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestCodexRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
@@ -63,6 +76,7 @@ func TestCodexRefusals(t *testing.T) {
 		change     func(*http.Request)
 	}{
 		{"unsupported initialize", strings.ReplaceAll(codexInitialize, "2025-06-18", "2024-11-05"), 400, nil},
+		{"non-date initialize", strings.ReplaceAll(codexInitialize, "2025-06-18", "9999"), 400, nil},
 		{"unsupported header", codexInitialize, 400, func(r *http.Request) { r.Header.Set("Mcp-Protocol-Version", ProtocolVersion) }},
 		{"duplicate header", codexInitialize, 400, func(r *http.Request) {
 			r.Header.Add("Mcp-Protocol-Version", CodexProtocolVersion)

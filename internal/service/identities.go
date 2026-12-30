@@ -560,6 +560,49 @@ func (s *Identities) ListCredentials(ctx context.Context, actor Actor, scope dom
 	return out, err
 }
 
+// CredentialAccountNames maps every machine credential of the project's service
+// accounts to its account's name, under the authority listing both takes and as
+// one audited credential listing.
+func (s *Identities) CredentialAccountNames(ctx context.Context, actor Actor, scope domain.Scope) (map[string]string, error) {
+	now := s.now()
+	var names map[string]string
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		names = map[string]string{}
+		if _, _, err := authorize(ctx, az, actor, authz.OpServiceAccountList, scope, now); err != nil {
+			return err
+		}
+		caller, p, err := authorize(ctx, az, actor, authz.OpCredentialList, scope, now)
+		if err != nil {
+			return err
+		}
+		accounts, err := az.ServiceAccountsIn(ctx, scope)
+		if err != nil {
+			return err
+		}
+		for _, account := range accounts {
+			creds, err := az.MachineCredentialsFor(ctx, account.ID)
+			if err != nil {
+				return err
+			}
+			for _, c := range creds {
+				names[c.ID] = account.Name
+			}
+		}
+		e, err := domainEvent(ctx, audit.EventCredentialsListed, caller.Principal,
+			audit.Object{Type: "project", ID: string(scope.Project)}, audit.Payload{
+				"scope": renderScope(scope), "row_count": len(names),
+			})
+		if err != nil {
+			return err
+		}
+		return r.Audit().InsertTenant(ctx, p, e)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
 // RevokeCredential kills one credential. It bites at the NEXT request: the
 // liveness predicate is read in the authenticating transaction, uncached, so
 // there is no window in which a revoked credential still reads anything.

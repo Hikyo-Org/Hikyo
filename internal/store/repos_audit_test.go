@@ -151,3 +151,31 @@ func TestMatchGlob(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditFilterKey(t *testing.T) {
+	t.Parallel()
+	row := func(objectType, objectID, payload string) AuditEvent {
+		return AuditEvent{Event: audit.Event{Object: audit.Object{Type: objectType, ID: objectID}}, RawPayload: payload}
+	}
+	for name, tc := range map[string]struct {
+		row  AuditEvent
+		key  string
+		want bool
+	}{
+		"key object by id":           {row("key", "key_1", `{}`), "key_1", true},
+		"payload key id":             {row("environment", "env_1", `{"key_id":"key_1"}`), "key_1", true},
+		"rotation username key":      {row("rotation", "rot_1", `{"username_key_id":"key_1"}`), "key_1", true},
+		"renamed key by old name":    {row("key", "key_1", `{"name":"NEW","previous_name":"DB_PASSWORD"}`), "DB_PASSWORD", true},
+		"rule selecting the key":     {row("rule", "rul_1", `{"keys":["key:key_1"]}`), "key_1", true},
+		"rule selecting a folder":    {row("rule", "rul_1", `{"keys":["folder:key_1"]}`), "key_1", false},
+		"delivery by name":           {row("environment", "env_1", `{"key":"DB_PASSWORD"}`), "DB_PASSWORD", true},
+		"key event by name":          {row("key", "key_1", `{"name":"DB_PASSWORD"}`), "DB_PASSWORD", true},
+		"another object's name":      {row("environment", "env_1", `{"name":"DB_PASSWORD"}`), "DB_PASSWORD", false},
+		"another object with the id": {row("environment", "key_1", `{}`), "key_1", false},
+		"other key":                  {row("key", "key_2", `{"key_id":"key_2","name":"OTHER"}`), "key_1", false},
+	} {
+		if got := (AuditFilter{Key: tc.key}).Matches(tc.row); got != tc.want {
+			t.Errorf("%s: Matches = %v, want %v", name, got, tc.want)
+		}
+	}
+}

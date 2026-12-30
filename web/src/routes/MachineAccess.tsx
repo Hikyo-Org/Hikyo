@@ -420,7 +420,7 @@ export function MachineAccessPage() {
       ? null
       : 'Reading access rules…';
   const rulesReady =
-    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && environmentsKnown;
+    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && (environmentsKnown || environmentsUnavailable);
 
   const activeMintLifecycle = mint.active;
   // The account whose detail the side panel shows; gone from the listing (a
@@ -959,6 +959,7 @@ export function MachineAccessPage() {
             world={ruleWorld}
             unavailable={rulesUnavailable}
             ready={rulesReady}
+            topologyOnly={environmentsUnavailable}
           />
         </SidePanel>
       )}

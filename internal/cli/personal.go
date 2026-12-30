@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -101,7 +103,7 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return err
 	}
 	if sub == "offboarding-report" {
-		return personalOffboardingReport(ctx, ios, client, project, flags.positional(), f)
+		return personalOffboardingReport(ctx, ios, client, resolved, project, flags.positional(), f)
 	}
 	env, err := addressed(ctx, resolved, DimEnv, flags.Env, "personal "+sub)
 	if err != nil {
@@ -222,9 +224,13 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 // shared keys they are recorded as receiving and the service accounts they
 // created, names only. The evidence window and the report's limits go to
 // stderr so the table stays parseable.
-func personalOffboardingReport(ctx context.Context, ios IO, client *Client, project, member string, f Format) error {
+func personalOffboardingReport(ctx context.Context, ios IO, client *Client, resolved Resolved, project, member string, f Format) error {
 	var report apigen.PersonalOffboardingReport
 	if err := client.Do(ctx, http.MethodGet, project+"/personal-offboarding-report/"+url.PathEscape(member), nil, &report); err != nil {
+		var ce *Error
+		if errors.As(err, &ce) && ce.Code == ExitNotFound {
+			suggestMemberIDs(ctx, ios, client, resolved, project, member)
+		}
 		return err
 	}
 	t := Table{Columns: []string{"KIND", "NAME", "ENVIRONMENT", "AT", "CHANGED SINCE"}, JSON: report}
@@ -249,6 +255,45 @@ func personalOffboardingReport(ctx context.Context, ios IO, client *Client, proj
 		}
 	}
 	return Render(ios.Stdout, f, t)
+}
+
+// suggestMemberIDs names the ids behind a display name the report did not
+// find. It reads only listings the caller may read themselves, and never picks
+// one: a namesake may have left or be outside those listings.
+func suggestMemberIDs(ctx context.Context, ios IO, client *Client, resolved Resolved, project, name string) {
+	if isHumanID(name) {
+		return // an id, not a display name
+	}
+	probe := *client
+	probe.noHints = true
+	org, _, _ := strings.Cut(project, "/projects/")
+	var ids []string
+	// A refused listing is an audited denial, so a refused project listing ends
+	// the search. The organisation's is still read after a project match: an
+	// organisation-wide namesake must not be left out.
+	for _, scope := range []string{project, org} {
+		var list apigen.GrantList
+		if err := probe.Do(ctx, http.MethodGet, scope+"/grants", nil, &list); err != nil {
+			break
+		}
+		for _, g := range list.Items {
+			// Only well-formed human ids: the id is printed into a command.
+			if isHumanID(g.PrincipalId) && g.PrincipalName != nil && strings.EqualFold(*g.PrincipalName, name) {
+				ids = append(ids, g.PrincipalId)
+			}
+		}
+	}
+	slices.Sort(ids)
+	orgFlag, _ := resolved.Require(DimOrg)
+	projectFlag, _ := resolved.Require(DimProject)
+	for _, id := range slices.Compact(ids) {
+		_, _ = fmt.Fprintf(ios.Stderr, "a member you can list is named %q: hikyo personal offboarding-report %s%s --org %s --project %s\n",
+			name, id, client.instanceFlag(), shellWord(orgFlag), shellWord(projectFlag))
+	}
+}
+
+func isHumanID(id string) bool {
+	return isImmutableID("prn_", id) || isImmutableID("usr_", id)
 }
 
 func personalTable(items []apigen.PersonalValueEntry) Table {
