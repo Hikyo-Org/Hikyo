@@ -93,6 +93,43 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 	restore := func(cfg config.Config, more ...string) error {
 		return RunRestore(t.Context(), &cfg, testLogger(), append([]string{"run", "--from", archive, "--identity-file", identity}, more...), io.Discard, nil, nil)
 	}
+	if fixture.Operator == "lost-unattended-host" {
+		rotate := func(cfg config.Config, current []byte) *trustfixture.Fixture {
+			t.Helper()
+			next := trustfixture.New(t)
+			statement := breakGlassRotation(t, cfg, current, next.PrimaryPublic)
+			args := []string{"rotate", "--local-break-glass", "--root-key-file", keep("root-key", []byte(hex.EncodeToString(fixture.Root))),
+				"--statement", keep("rotation.json", statement), "--signature", keep("rotation.sigstore.json", trustfixture.Sign(t, next.PrimarySigner, statement)), "--new-public-key", keep("next.pub", next.PrimaryPublic)}
+			if err := RunUpgradeOperator(t.Context(), &cfg, args, io.Discard); err != nil {
+				t.Fatalf("rotate to an own operator key: %v", err)
+			}
+			return next
+		}
+
+		// An unattended installation has its operator key only in the vault, and no
+		// command signs with it. With the root key the operator puts an own key in its
+		// place, and goes on as a manual installation.
+		host.Upgrade.OperatorPublicKeyFile = filepath.Join(fixture.Directory, "operator.pub")
+		if err := restore(host, "--custody", bundle); err != nil {
+			t.Fatalf("restore as a manual installation: %v", err)
+		}
+		own := rotate(host, vault.PublicKey())
+		restoreEvidenceSignedBy(t, &host, vault.Recipient(), vault.BackupUnlock(), fixture.Root, own.PrimaryPublic, func(raw []byte) []byte {
+			return trustfixture.Sign(t, own.PrimarySigner, raw)
+		})
+		refusedUntilStarted(host)
+
+		// The backup from before that rotation is older than the custody. The restore
+		// writes the data and stops, and the same rotation is the way on.
+		target = upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine))
+		host.Store.Path, host.Store.DSN = target.Path, target.DSN
+		host.Upgrade.EvidenceDirectory, host.Upgrade.CiphertextPath = "", ""
+		if err := restore(host); err == nil || !strings.Contains(err.Error(), "predates durable operator epoch floor") {
+			t.Fatalf("restore of a backup from before the rotation: %v", err)
+		}
+		rotate(host, own.PrimaryPublic)
+		return
+	}
 	untouched := func(name string, err error, want string) {
 		t.Helper()
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -147,47 +184,4 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		return signed
 	})
 	refusedUntilStarted(host)
-
-	rotate := func(cfg config.Config, current []byte) *trustfixture.Fixture {
-		t.Helper()
-		next := trustfixture.New(t)
-		statement := breakGlassRotation(t, cfg, current, next.PrimaryPublic)
-		args := []string{"rotate", "--local-break-glass", "--root-key-file", keep("root-key", []byte(hex.EncodeToString(fixture.Root))),
-			"--statement", keep("rotation.json", statement), "--signature", keep("rotation.sigstore.json", trustfixture.Sign(t, next.PrimarySigner, statement)), "--new-public-key", keep("next.pub", next.PrimaryPublic)}
-		if err := RunUpgradeOperator(t.Context(), &cfg, args, io.Discard); err != nil {
-			t.Fatalf("rotate to an own operator key: %v", err)
-		}
-		return next
-	}
-
-	// An unattended installation has its operator key only in the vault, and no
-	// command signs with it. With the root key the operator puts an own key in its
-	// place, and goes on as a manual installation.
-	manual := host
-	target = upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine))
-	manual.Store.Path, manual.Store.DSN = target.Path, target.DSN
-	manual.Upgrade.OperatorPublicKeyFile = filepath.Join(fixture.Directory, "operator.pub")
-	manual.Upgrade.EvidenceDirectory, manual.Upgrade.CiphertextPath = "", ""
-	manual.Upgrade.StateDirectory = filepath.Join(keys, "manual")
-	if err := os.Mkdir(manual.Upgrade.StateDirectory, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := restore(manual, "--custody", bundle); err != nil {
-		t.Fatalf("restore as a manual installation: %v", err)
-	}
-	own := rotate(manual, vault.PublicKey())
-	restoreEvidenceSignedBy(t, &manual, vault.Recipient(), vault.BackupUnlock(), fixture.Root, own.PrimaryPublic, func(raw []byte) []byte {
-		return trustfixture.Sign(t, own.PrimarySigner, raw)
-	})
-	refusedUntilStarted(manual)
-
-	// The backup from before that rotation is older than the custody. The restore
-	// writes the data and stops, and the same rotation is the way on.
-	target = upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine))
-	manual.Store.Path, manual.Store.DSN = target.Path, target.DSN
-	manual.Upgrade.EvidenceDirectory, manual.Upgrade.CiphertextPath = "", ""
-	if err := restore(manual); err == nil || !strings.Contains(err.Error(), "predates durable operator epoch floor") {
-		t.Fatalf("restore of a backup from before the rotation: %v", err)
-	}
-	rotate(manual, own.PrimaryPublic)
 }

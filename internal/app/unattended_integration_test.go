@@ -46,8 +46,9 @@ type unattendedChildFixture struct {
 	Inspect string
 	// Operator selects an operator-command step: "record" starts the target as
 	// the server does and records its image; "resolve" only resolves its
-	// installed inputs and passes the gate; "lost-host" also restores the
-	// installation on an empty host. The first administrator is created by the
+	// installed inputs and passes the gate; "lost-host" and
+	// "lost-unattended-host" also restore the installation on an empty host, the
+	// second one without a usable operator key. The first administrator is created by the
 	// container acceptance script, which runs a real server first.
 	Operator string
 }
@@ -154,7 +155,7 @@ func unattendedOperatorChild(t *testing.T, fixture unattendedChildFixture) {
 	if _, err := databaseGate(t.Context(), &cfg, fixture.Root, upgradegate.Boot); err != nil {
 		t.Fatalf("an admitted installation refused its own operator command: %v", err)
 	}
-	if fixture.Operator == "lost-host" {
+	if fixture.Operator == "lost-host" || fixture.Operator == "lost-unattended-host" {
 		lostHostChild(t, cfg, fixture)
 	}
 }
@@ -633,8 +634,11 @@ func unattendedOperatorCommands(t *testing.T, engine store.Engine, live store.Co
 	if err := operator("resolve"); err != nil {
 		t.Fatalf("repeated resolve: %v", err)
 	}
-	if err := operator("lost-host"); err != nil {
-		t.Fatalf("lost host: %v", err)
+	// Two programs, because each one has its own time limit.
+	for _, lost := range []string{"lost-host", "lost-unattended-host"} {
+		if err := operator(lost); err != nil {
+			t.Fatalf("%s: %v", lost, err)
+		}
 	}
 	if snapshot() != admitted {
 		t.Fatal("operator commands changed the installation's state files")
