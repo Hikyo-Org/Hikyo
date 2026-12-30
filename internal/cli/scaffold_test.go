@@ -49,7 +49,7 @@ func TestDefinitionsScaffoldNamesCredentialShapedValues(t *testing.T) {
 	// Built at run time so the repository holds no token-shaped literal.
 	token := "ghp_" + strings.Repeat("a1", 18)
 	path := filepath.Join(t.TempDir(), ".env")
-	if err := os.WriteFile(path, []byte("GH="+token+"\nAPI_HOST=db\nDATABASE_URL=postgres://app:pw@db:5432/app\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("GH="+token+"\nAPI_HOST=db\nDATABASE_URL=postgres://app:pw@db:5432/app\nREDIS_URL=redis://:a/b#c@cache:6379\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ios, stdout, stderr := testIO(t, nil)
@@ -59,7 +59,7 @@ func TestDefinitionsScaffoldNamesCredentialShapedValues(t *testing.T) {
 	if !strings.Contains(stderr.String(), "consider config after checking the value: API_HOST (name ends _HOST)") {
 		t.Errorf("missing the config hint: %s", stderr.String())
 	}
-	if strings.Contains(stderr.String(), "DATABASE_URL") {
+	if strings.Contains(stderr.String(), "DATABASE_URL") || strings.Contains(stderr.String(), "REDIS_URL") {
 		t.Errorf("a URL holding a password was called a setting: %s", stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "keep them secret: GH (github-pat)") || strings.Contains(stderr.String()+stdout.String(), token) {

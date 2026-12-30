@@ -307,7 +307,8 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 // token rules do not match and a name such as DATABASE_URL would call a setting.
 func carriesCredential(value string) bool {
 	u, err := url.Parse(schema.Normalize(value))
-	return err == nil && (u.User != nil || u.RawQuery != "")
+	// A password holding "%" or "#" makes the URL unparseable: no hint then.
+	return err != nil || u.User != nil || u.RawQuery != ""
 }
 
 func readDefinitionsBundle(path string) ([]byte, string, error) {

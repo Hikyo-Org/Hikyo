@@ -14,7 +14,7 @@ let seed: StorySeed;
 let home: CliHome;
 let developer: Developer;
 let target: Project;
-// Each known-gap criterion's setup runs in beforeAll, so it reaches its assertion alone.
+// Each CLI criterion's setup runs in beforeAll, so it reaches its assertion alone.
 let exported: CliResult;
 let renamed: CliResult;
 let envDeleted: CliResult;
@@ -97,7 +97,7 @@ criterion('US-DEV-11/AC1', async () => {
 });
 
 criterion('US-DEV-11/AC2', async () => {
-  expect(said(renamed), 'rename names the consumers and adapter targets that read the old name').toMatch(/consumer|adapter|referenc/i);
+  expect(said(renamed), 'rename says which adapter and operator targets read the old name; this story has none').toMatch(/no adapter target holding this key/i);
 });
 
 criterion('US-DEV-11/AC5', async () => {
