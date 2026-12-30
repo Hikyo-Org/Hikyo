@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -51,6 +52,13 @@ func (c OperatorCustody) Bundle(state upgrade.State) (CustodyBundle, error) {
 		return CustodyBundle{}, err
 	}
 	b := CustodyBundle{Format: custodyBundleFormat, InstanceID: state.InstanceID, RestoreEpoch: state.RestoreEpoch, Generation: state.Generation, Operator: operator, Files: map[string][]byte{}}
+	// The revoked bridges are two records that change together. Whoever writes them
+	// takes no other lock while it holds this one.
+	release, err := bridgerevocation.Checker{Directory: c.directory}.Lock()
+	if err != nil {
+		return CustodyBundle{}, fmt.Errorf("read custody: %w", err)
+	}
+	defer release()
 	for _, name := range custodyFiles {
 		raw, err := os.ReadFile(filepath.Join(c.directory, name))
 		if errors.Is(err, os.ErrNotExist) {

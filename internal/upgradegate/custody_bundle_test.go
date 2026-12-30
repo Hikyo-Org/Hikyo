@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/bridgerevocation"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
@@ -102,6 +104,50 @@ func TestCustodyBundleGivesANewHostTheSameCustody(t *testing.T) {
 		return custody.CheckSource(bundle.InstanceID, 3)
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A list that is stored during the export changes two records, one after the other.
+func TestCustodyBundleHoldsTheRevocationRecordsOfOneMoment(t *testing.T) {
+	t.Parallel()
+	operator := trustfixture.New(t).PrimaryPublic
+	host, state := privateDirectory(t), installedState(t, 3)
+	if _, err := InstallLegacyOperator(t.Context(), host, state.InstanceID, operator, 3); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, raw string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(host, name), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("bridge-revocations-store.json", `{"list":1}`)
+	release, err := bridgerevocation.Checker{Directory: host}.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	write("bridge-revocations-floor.json", `{"floor":2}`)
+	var bundle CustodyBundle
+	done := make(chan error, 1)
+	go func() {
+		done <- WithInstalledOperator(t.Context(), host, operator, func(custody OperatorCustody) (err error) {
+			bundle, err = custody.Bundle(state)
+			return err
+		})
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the export did not wait for the second record: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	write("bridge-revocations-store.json", `{"list":2}`)
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if store, floor := string(bundle.Files["bridge-revocations-store.json"]), string(bundle.Files["bridge-revocations-floor.json"]); store != `{"list":2}` || floor != `{"floor":2}` {
+		t.Fatalf("records of two moments: %s %s", store, floor)
 	}
 }
 
