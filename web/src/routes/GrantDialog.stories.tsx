@@ -112,7 +112,7 @@ export const RevealGrant: Story = {
     await expect(canvas.getByLabelText('Environment (reveal)')).toHaveValue(scope[1]?.id);
     await expect(await canvas.findByText(dottedText(/^DATABASE_URL\s*·\s*secret$/))).toBeVisible();
     await expect(canvas.queryByText(dottedText(/^LOG_LEVEL\s*·\s*config$/))).not.toBeInTheDocument();
-    await expect(canvas.getByText(/newly decrypts staging/)).toBeVisible();
+    await expect(canvas.getByText(/newly reaches staging/)).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Grant reveal' })).toBeEnabled();
   },
 };

@@ -365,11 +365,11 @@ function GrantBody({
           ) : (
             <>
               manage-identities on this project, manage-members over the environment, and a
-              disclosure capability over every environment this grant NEWLY lets the account
-              decrypt, the delta, not the whole post-state, because that is what the grant adds.{' '}
+              disclosure capability over every environment this grant NEWLY opens to the
+              account (read for configuration values, reveal or reveal-history for secrets), the delta, not the whole post-state, because that is what the grant adds.{' '}
               {widening.length === 0
-                ? 'This grant newly decrypts nothing, so the disclosure conjunct is vacuous and no reauthentication is required.'
-                : `It newly decrypts ${disclosureReachText(widening)}, so each distinct environment takes its own passkey reauthentication before the grant lands.`}
+                ? 'This grant newly reaches no plaintext, so the disclosure conjunct is vacuous and no reauthentication is required.'
+                : `It newly reaches ${disclosureReachText(widening)}, so each distinct environment takes its own passkey reauthentication before the grant lands.`}
               {withReport
                 ? ' report-delivery-status additionally takes manage-members at organisation or instance scope: no human holds it, so it is always an unheld grant.'
                 : ''}

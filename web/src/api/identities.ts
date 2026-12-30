@@ -468,7 +468,7 @@ export function disclosureReachText(reach: readonly MachineDisclosureReach[]): s
   return reach.map((environment) => {
     const classes = environment.current && environment.historical
       ? 'current and historical plaintext'
-      : environment.historical ? 'historical plaintext' : 'current plaintext';
+      : environment.historical ? 'historical plaintext' : environment.current ? 'current plaintext' : 'configuration values';
     return `${environment.name} (${classes})`;
   }).join(', ');
 }
@@ -491,8 +491,10 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
  * this server-side, and a client that asked for a ceremony over the whole
  * post-state would prompt for authority the server never consumes.
  *
- * A `read` grant can newly activate either existing disclosure capability.
- * Current and historical deltas are separate even when they share an environment.
+ * A `read` grant newly delivers the environment's config values (#1630), so it
+ * is listed even with neither secret class, and it can newly activate either
+ * disclosure capability. Current and historical deltas are separate even when
+ * they share an environment.
  */
 export function grantWideningReach(
   scope: readonly MachineEnvScope[],
@@ -507,7 +509,8 @@ export function grantWideningReach(
     // a newly added current-plaintext path (or vice versa) vacuous.
     const current = read && reveal && !(environment.read && environment.reveal);
     const historical = read && environment.revealHistory && !(environment.read && environment.revealHistory);
-    return current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
+    const config = read && !environment.read;
+    return config || current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
   });
 }
 

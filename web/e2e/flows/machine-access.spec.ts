@@ -950,7 +950,7 @@ test.describe('machine access', () => {
     // The formula, and the honest statement that its disclosure conjunct is
     // vacuous here, the same sentence the mint makes, for the same reason.
     await expect(dialog).toContainText('the delta, not the whole post-state');
-    await expect(dialog).toContainText('newly decrypts nothing');
+    await expect(dialog).toContainText('configuration values');
 
     // What a `read` grant actually delivers: the whole key catalogue by name,
     // classification and presence, config keys included, unset keys included
@@ -2301,9 +2301,8 @@ test.describe('browser-only lifecycle', () => {
       const grant = page.getByRole('dialog');
       await expect(grant).toContainText('1 live credential');
       await grant.locator('#grant-environment').selectOption(dev);
-      // `read` newly decrypts nothing for a workload, so the dialog says the
-      // reauthentication conjunct is vacuous and no ceremony runs.
-      await expect(grant).toContainText('no reauthentication is required');
+      // `read` newly delivers configuration values, so it takes a ceremony (#1630).
+      await expect(grant).toContainText('configuration values');
       await grant.getByRole('button', { name: 'Grant read' }).click();
       await expect(page.getByRole('status').filter({ hasText: /Grant result for development/ })).toBeVisible();
 

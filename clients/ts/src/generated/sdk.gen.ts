@@ -882,8 +882,10 @@ export const listEnvironments = <ThrowOnError extends boolean = false>(options: 
  * since the gate asks for a window over the new environment's id, which
  * no session can hold before the environment exists. Create it under a
  * name no `only` list names, reauthenticate over it, then rename it. A
- * machine gaining other permissions, `read` without `reveal` or
- * `reveal-history` included, needs the confirmation alone. A rule
+ * machine newly gaining `read` without `reveal` or `reveal-history` is
+ * refused the same way, with `read` as the disclosure capability, since
+ * it receives the config values. A machine gaining only other
+ * permissions needs the confirmation alone. A rule
  * reaching every environment, or every one except other names, reaches
  * the new one without confirmation.
  *
@@ -920,9 +922,10 @@ export const createEnvironment = <ThrowOnError extends boolean = false>(options:
  * the same `confirm_widening` refusal: a clone that gives a machine
  * secret plaintext through an `only` name is always refused with
  * 409 `conflict`, as a creation is. Clone under a name no `only` list
- * names, reauthenticate over it, then rename it. A machine gaining other
- * permissions, `read` without `reveal` or `reveal-history` included,
- * needs the confirmation alone.
+ * names, reauthenticate over it, then rename it. A machine newly gaining
+ * `read` alone is refused the same way, with `read` as the disclosure
+ * capability. A machine gaining only other permissions needs the
+ * confirmation alone.
  *
  * It is a separate route rather than a flag on `createEnvironment`
  * because its RESPONSE is different: a clone has to report what it could
@@ -1015,8 +1018,10 @@ export const getEnvironment = <ThrowOnError extends boolean = false>(options: Op
  * that newly reaches secret plaintext (`read` with `reveal` or
  * `reveal-history`) also needs the caller's `manage-identities`, the
  * matching disclosure capability and a fresh reauthentication over the
- * environment; a machine gaining only other permissions needs the
- * confirmation alone. A rename that only narrows access needs no
+ * environment. A machine that newly gains `read` alone receives config
+ * values and needs the same, with `read` as the disclosure capability; a
+ * machine gaining only other permissions needs the confirmation alone.
+ * A rename that only narrows access needs no
  * confirmation.
  *
  */
@@ -1400,8 +1405,8 @@ export const listOrgRules = <ThrowOnError extends boolean = false>(options: Opti
  * held there, unless org or instance authority permits unheld grants.
  * A workload or automation principal may hold a rule under its class's
  * allowlist and depth, in its owning project only, and never narrowed by
- * keys. A machine rule that makes secret plaintext newly reachable also
- * needs `manage-identities` on the project, the matching disclosure
+ * keys. A machine rule that makes config values or secret plaintext newly
+ * reachable also needs `manage-identities` on the project, the matching disclosure
  * capability and a live reauthentication window over each newly
  * reachable environment; a 409 names the environment to reauthenticate
  * over. Use replaceRules to edit a grouped rule card atomically.

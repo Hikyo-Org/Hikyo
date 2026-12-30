@@ -511,6 +511,12 @@ export async function seedTenant(
     { name: HISTORY.spareWorkload, kind: 'workload' },
   );
 
+  // A machine `read` grant delivers config values, so it takes a fresh
+  // reauthentication over the environment (#1630).
+  token = (await call(token, 'POST', '/api/v1/auth/reauth/totp', zRotated, {
+    environment_id: dev,
+    code: await nextSeedCode(uri),
+  })).session_token;
   await call(
     token,
     'POST',

@@ -177,9 +177,11 @@ describe('grantWideningReach', () => {
   // `checkMachineWidening` computes exactly that server-side, so a client
   // asking for a ceremony over everything the account already reaches would
   // prompt for authority the server never consumes.
-  it('is empty for a read grant on an account that cannot decrypt', () => {
-    // The state of every workload principal today.
-    expect(grantWideningReach(scopeOf([], 'mp_a', ENVS), 'env_dev', 'read')).toEqual([]);
+  it('names a newly readable environment even with nothing to decrypt', () => {
+    // `read` delivers config values (#1630).
+    expect(grantWideningReach(scopeOf([], 'mp_a', ENVS), 'env_dev', 'read')).toEqual([
+      { id: 'env_dev', name: 'development', current: false, historical: false },
+    ]);
   });
 
   it('names the environment when the read grant completes an existing reveal', () => {

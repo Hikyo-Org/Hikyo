@@ -9,7 +9,7 @@ import { type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { newCliHome, removeCliHome, type CliHome, type CliResult } from './cli.ts';
-import { apiAs, publishSecret } from './helpers-deva.ts';
+import { apiAs, grantMachineRead, publishSecret } from './helpers-deva.ts';
 import { hikyoIn } from './helpers-dev-b.ts';
 import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
@@ -49,6 +49,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   seed = readStorySeed();
   home = newCliHome();
   admin = await storyAccount(setupOnce, browser, 'ci01-admin', 'org-admin', true);
+  const granter = await storyAccount(setupOnce, browser, 'ci01-grant', 'org-admin', true);
   // Its own persona: opening a reveal window replaces the session it signs in with.
   const revealAdmin = await storyAccount(setupOnce, browser, 'ci01-reveal', 'org-admin', true);
   // The CI job's one-time trust provisioning, without a terminal: the story harness's own bundle.
@@ -64,7 +65,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     await publishSecret(admin, target, SECRET_NAME, CANARY);
     const api = apiAs(admin);
     const account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
-    await api('POST', `${target.path}/environments/${target.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
+    await grantMachineRead(granter, target.path, target.env, account.principal_id);
     const mint = async () => {
       const minted = await api('POST', `${target.path}/service-accounts/${account.id}/credentials`, zMinted, {});
       return { id: minted.credential.id, value: minted.value, file: secretFile(minted.value) };
@@ -98,10 +99,12 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     await publishSecret(revealAdmin, open, SECRET_NAME, CANARY);
     const revealApi = apiAs(revealAdmin);
     const openAccount = await revealApi('POST', `${open.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
-    await revealApi('POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'read' });
-    const openMinted = await revealApi('POST', `${open.path}/service-accounts/${openAccount.id}/credentials`, zMinted, {});
-    await revealApi('PUT', `${open.path}/machine-reveal`, zAny, { enabled: true });
     const window = await revealApi('POST', '/api/v1/auth/reauth/totp', zReauth, { environment_id: open.env, code: await revealAdmin.ledger.next() });
+    const underWindow = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
+      fixtureApiCall(window.session_token, method, path, schema, body);
+    await underWindow('POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'read' });
+    const openMinted = await underWindow('POST', `${open.path}/service-accounts/${openAccount.id}/credentials`, zMinted, {});
+    await underWindow('PUT', `${open.path}/machine-reveal`, zAny, { enabled: true });
     await fixtureApiCall(window.session_token, 'POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'reveal' });
     const openToken = secretFile(openMinted.value);
     const revealedPath = join(dirname(openToken), 'revealed.json');
