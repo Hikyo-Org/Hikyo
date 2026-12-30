@@ -499,6 +499,12 @@ func runAllowedNetworksRefusalSummaryBounds(t *testing.T, db *store.DB) {
 		t.Fatalf("no summary says its address list is cut off: %s", payloads)
 	}
 
+	// A summarised window keeps no count, so a clock that steps back into its
+	// minute cannot summarise the same refusals again.
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE credential_id = '"+token.Credential.ID+"' AND window_total = 0 AND window_events = 0"); got != 1 {
+		t.Fatal("a summarised window kept its counts")
+	}
+
 	// A window ahead of the clock (it stepped back) moves to the current minute
 	// with its counts, by the sweep or by the credential's next refusal, and is
 	// summarised once, when that minute ends.

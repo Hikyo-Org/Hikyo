@@ -90,6 +90,13 @@ func (r *Resolver) RecordDenials(ctx context.Context, denials []CapturedDenial) 
 			// here, as SealNetworkRefusals does.
 			if w != nil && w.start > start && w.total > w.events {
 				w.start = start
+				// Saved now, so that the account's count below includes it.
+				if err := r.saveRefusalWindow(ctx, w); err != nil {
+					return err
+				}
+				if _, counted := separate[n.ServiceAccountID]; counted {
+					separate[n.ServiceAccountID] += w.events
+				}
 			}
 			if w != nil && w.start != start && w.total > w.events {
 				if err := r.writeRefusalSummary(ctx, w, now); err != nil {
@@ -159,7 +166,9 @@ func (r *Resolver) SealNetworkRefusals(ctx context.Context) error {
 		if err := r.writeRefusalSummary(ctx, w, now); err != nil {
 			return err
 		}
-		w.events, w.addresses = w.total, nil
+		// Nothing of a summarised window is counted again, also when the clock
+		// steps back into its minute.
+		w.events, w.total, w.addresses = 0, 0, nil
 		if err := r.saveRefusalWindow(ctx, w); err != nil {
 			return err
 		}
