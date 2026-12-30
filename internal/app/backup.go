@@ -506,6 +506,13 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		return fmt.Errorf("rewind archive: %w", err)
 	}
 
+	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain); err != nil {
+		return err
+	}
+	if _, err := plain.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewind archive: %w", err)
+	}
+
 	diagnostics.Printf(ctx, 1, "restore: publishing data and invalidating previous credentials")
 	now := time.Now()
 	switch sc.Engine {

@@ -148,9 +148,12 @@ func redeemCLIReauth(ctx context.Context, client *Client, state *State, artifact
 }
 
 func storeRotatedSession(client *Client, state *State, artifact SessionArtifact, rotated clientauth.RotatedSession) error {
+	// The token the request was sent with: artifact is a copy that is stale
+	// after an earlier rotation in the same command, the client's bearer is not.
+	previous := client.Bearer
 	artifact.Token = rotated.Token
 	artifact.SessionID = rotated.SessionID
-	if err := state.PutSession(artifact); err != nil {
+	if err := state.RefreshSession(previous, artifact); err != nil {
 		return err
 	}
 	client.Bearer = rotated.Token

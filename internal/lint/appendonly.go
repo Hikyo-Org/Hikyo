@@ -28,7 +28,7 @@ var auditTables = []string{"audit_tenant_events", "audit_instance_events"}
 // auditDeletionAllowlist is the content-pinned licensed-deleter set:
 // engine/query name to SHA256 of normalized SQL. Only policy-driven audit
 // retention deletion is licensed here. Content changes require renewed review.
-// PostgreSQL deletes in functions of migration 00114, pinned by the migration digest.
+// PostgreSQL deletes in functions of migration 00116, pinned by the migration digest.
 var auditDeletionAllowlist = map[string]string{
 	"sqlite/PruneTenantAuditRetention":   "f2f0bba4adc6b22c1de0c5ade3cae177f30a9fb53389ed67f65f3df4769e9c39",
 	"sqlite/PruneInstanceAuditRetention": "78dd1314f726a998040fa39f4fa39e57eacd7c01f94790c6f272b40411170aad",
@@ -462,10 +462,11 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// mutable ledger state, separate from the append-only audit tables, written
 	// on the resolution surface after the incident service proved its own
 	// chokepoint operation. No row carries a secret or a free-text field.
-	"OpenIncident":           true,
-	"CloseIncident":          true,
-	"AddIncidentItem":        true,
-	"TransitionIncidentItem": true,
+	"OpenIncident":               true,
+	"CloseIncident":              true,
+	"AddIncidentItem":            true,
+	"ReopenCleanupAbandonedItem": true,
+	"TransitionIncidentItem":     true,
 
 	// Approval-mediated temporary access (#152): the time-bound grant rows are
 	// read by authorize(), so they are written on the resolution surface after

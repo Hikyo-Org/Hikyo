@@ -403,7 +403,10 @@ func TestManualIncidentDynamicCleanupResumes(t *testing.T) {
 		if _, err := f.svc.RevokeLease(ctx, operator, f.scope, f.lease.Lease.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID); err != nil {
+		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID, false); !errors.Is(err, service.ErrCleanupPending) {
+			t.Fatalf("clear with a lease still revoking = %v, want ErrCleanupPending", err)
+		}
+		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID, true); err != nil {
 			t.Fatal(err)
 		}
 		opens := provider.opens

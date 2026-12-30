@@ -594,11 +594,17 @@ type pgAudit struct {
 	kindOf  auditrow.KindLookup
 	q       *pggen.Queries
 	tok     *authz.TxToken
+	// planForValues precedes every paged read: see PostgresTransaction.planForValues.
+	planForValues func(context.Context) error
 }
 
 func (r pgRepos) Audit() AuditRepo {
 	q := pggen.New(r.db)
-	a := pgAudit{q: q, inserts: q, kindOf: q.GetPrincipalKind, tok: r.tok}
+	a := pgAudit{q: q, inserts: q, kindOf: q.GetPrincipalKind, tok: r.tok,
+		planForValues: func(context.Context) error { return nil }}
+	if owner, ok := r.db.(interface{ planForValues(context.Context) error }); ok {
+		a.planForValues = owner.planForValues
+	}
 	if owner, ok := r.db.(interface {
 		auditPGInserts() (*pggen.Queries, auditrow.KindLookup)
 	}); ok {
@@ -670,6 +676,9 @@ func (a pgAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilter) (
 			return nil, err
 		}
 	}
+	if err := a.planForValues(ctx); err != nil {
+		return nil, err
+	}
 	if f.Order == AuditPageByCommit {
 		return a.pageTenantExport(ctx, chain, level, f, from, to)
 	}
@@ -724,6 +733,9 @@ func (a pgAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFilter)
 		if err := a.guardRetentionSnapshot(ctx, AuditReceiptInstanceTrail, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if err := a.planForValues(ctx); err != nil {
+		return nil, err
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageInstanceExport(ctx, f, from, to)

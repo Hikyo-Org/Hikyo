@@ -62,6 +62,8 @@ type OpsMetadata struct {
 	PinsExpired, PinsDay, PinsWeek, PinsMonth                int64
 	LastReencryptSuccess                                     time.Time
 	PairingV1Live                                            int64
+	// The viewing side: remote entries by recorded connection kind.
+	RemotesPairingV1, RemotesKindUnknown int64
 }
 
 type EscrowRecord struct {

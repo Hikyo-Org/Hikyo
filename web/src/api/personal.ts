@@ -21,6 +21,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult 
 import { useMemo } from 'react';
 
 import { ok, parsed } from './client.ts';
+import { useMetadataQuery } from './metadataQuery.ts';
 import { matrixKeysKey, type EnvRef, type MatrixRef } from './keys.ts';
 import { commonRefusalText, statusText } from './statusText.ts';
 import { useSensitiveMutation } from './sensitiveMutation.ts';
@@ -73,11 +74,11 @@ export function usePersonalValues(env: EnvRef): UseQueryResult<PersonalValueList
 export function useDeclaredKeys(env: EnvRef) {
   const transport = useTransport();
   const ref = { org: env.org, project: env.project };
-  return useQuery({
-    queryKey: matrixKeysKey(ref),
-    queryFn: () => parsed(listKeysOp, { path: ref, ...transport }),
-    enabled: env.org !== '' && env.project !== '',
-  });
+  return useMetadataQuery(
+    matrixKeysKey(ref),
+    (signal) => parsed(listKeysOp, { path: ref, ...transport, signal }),
+    env.org !== '' && env.project !== '',
+  );
 }
 
 /** Set or replace the caller's own value. The plaintext never enters a cache. */

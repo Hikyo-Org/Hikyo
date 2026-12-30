@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { FileInputFallback } from '../app/FileInputFallback.tsx';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   applyBundle,
   bundleRefusalText,
@@ -16,6 +16,7 @@ import { WideningReauthFailure } from '../api/rules.ts';
 import { TIGHTEN_ADVISORY } from '../api/matrix.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { GIT_DEFINITIONS_NOTICE, type DefinitionsSettings } from '../api/definitions.ts';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { useEnvironments } from '../api/settings.ts';
 import { useTransport, useWorkspaceContext } from '../api/transport.tsx';
 import { isDemo } from '../demo/config.ts';
@@ -466,17 +467,6 @@ function WideningConfirm({
       copy={DEFINITIONS_PLAN_WIDENING_COPY}
       envName={(id) => environments.data?.items.find((environment) => environment.id === id)?.name ?? id}
     />
-  );
-}
-
-/**
- * monoCommands renders the spec's notice sentence with its backtick-quoted
- * command names in `.mono`, so the text stays the normative one verbatim and
- * the commands still read as commands.
- */
-export function monoCommands(text: string): ReactNode[] {
-  return text.split('`').map((part, index) =>
-    index % 2 === 1 ? <span className="mono" key={index}>{part}</span> : part,
   );
 }
 

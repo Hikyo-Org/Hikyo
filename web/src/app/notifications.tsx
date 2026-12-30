@@ -9,6 +9,8 @@ type Notification = {
   message: string;
   tone: 'error' | 'info' | 'success';
   action?: { href: string; label: string };
+  /** A second link, set after the message text. */
+  guide?: { href: string; label: string };
   onDismiss?: () => void;
 };
 
@@ -21,13 +23,22 @@ function publish(
   message: string,
   action?: Notification['action'],
   onDismiss?: () => void,
+  guide?: Notification['guide'],
 ): void {
   current?.onDismiss?.();
-  current = { id: nextId, message, tone, action, onDismiss };
+  current = { id: nextId, message, tone, action, onDismiss, guide };
   nextId += 1;
   for (const listener of listeners) {
     listener();
   }
+}
+
+// The live regions name the toast's links as links, so a screen reader learns
+// they are there.
+function announcement({ message, guide, action }: Notification): string {
+  const links = [guide?.label, action?.label].filter((label) => label !== undefined);
+  if (links.length === 0) return message;
+  return `${message} ${links.length === 1 ? 'Link' : 'Links'}: ${links.join(', ')}.`;
 }
 
 function subscribe(listener: () => void): () => void {
@@ -52,8 +63,9 @@ export function notifyUpdate(
   href: string,
   onDismiss: () => void,
   label = 'View release',
+  guide?: Notification['guide'],
 ): void {
-  publish('info', message, { href, label }, onDismiss);
+  publish('info', message, { href, label }, onDismiss, guide);
 }
 
 export function clearNotification(): void {
@@ -75,11 +87,11 @@ function dismiss(id: number): void {
 }
 
 /**
- * A toast link opens in a new window. The desktop app's window origin is not
+ * The address for a link that opens in a new window. The desktop app's window origin is not
  * the instance's, so a relative link resolves against the real origin and the
  * shell opens it in the system browser.
  */
-function toastHref(href: string): string {
+export function newWindowHref(href: string): string {
   if (isDemo && href.startsWith('/')) return `#${href}`;
   const origin = isAppMode() ? knownShellOrigin() : undefined;
   return origin !== undefined && href.startsWith('/') && !href.startsWith('//') ? `${origin}${href}` : href;
@@ -92,10 +104,10 @@ export function ToastViewport() {
   return (
     <>
       <div className="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true">
-        {assertive === null ? null : <span key={assertive.id}>{assertive.message}</span>}
+        {assertive === null ? null : <span key={assertive.id}>{announcement(assertive)}</span>}
       </div>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {polite === null ? null : <span key={polite.id}>{polite.message}</span>}
+        {polite === null ? null : <span key={polite.id}>{announcement(polite)}</span>}
       </div>
       {notification === null ? null : (
         <div key={notification.id} className={`toast toast--${notification.tone}`}>
@@ -103,11 +115,21 @@ export function ToastViewport() {
             name={notification.tone === 'error' ? 'alert' : notification.tone === 'success' ? 'check' : 'arrow-up'}
             className="alert__glyph"
           />
-          <span>{notification.message}</span>
+          <span>
+            {notification.message}
+            {notification.guide === undefined ? null : (
+              <>
+                {' '}
+                <a href={newWindowHref(notification.guide.href)} target="_blank" rel="noreferrer">
+                  {notification.guide.label}
+                </a>
+              </>
+            )}
+          </span>
           {notification.action === undefined ? null : (
             <a
               className="toast__action"
-              href={toastHref(notification.action.href)}
+              href={newWindowHref(notification.action.href)}
               target="_blank"
               rel="noreferrer"
             >

@@ -203,7 +203,10 @@ func (a *API) ListAccessRequests(ctx context.Context, req apigen.ListAccessReque
 	if err != nil {
 		return nil, err
 	}
-	out := apigen.AccessQueue{Items: make([]apigen.AccessRequest, 0, len(queue.Requests))}
+	out := apigen.AccessQueue{Items: make([]apigen.AccessRequest, 0, len(queue.Requests)), HistoryTruncated: &queue.HistoryTruncated}
+	if queue.LiveTotal > 0 {
+		out.LiveTotal = &queue.LiveTotal
+	}
 	for _, r := range queue.Requests {
 		out.Items = append(out.Items, wireAccessRequest(r))
 	}

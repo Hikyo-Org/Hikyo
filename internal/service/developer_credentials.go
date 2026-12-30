@@ -115,7 +115,8 @@ func (s *DeveloperCredentials) Mint(ctx context.Context, actor Actor, scope doma
 		if !slices.Equal(canonicalSet(current), canonicalSet(request.KeyIDs)) {
 			return refuse("changed-key-set", ErrReauthUnitMismatch)
 		}
-		rows, err := az.ListDeveloperCredentials(ctx)
+		// No scope: the cap counts the caller's delegations across the instance.
+		rows, err := az.DeveloperCredentials(ctx, caller.Principal, domain.Scope{})
 		if err != nil {
 			return err
 		}
@@ -191,7 +192,11 @@ func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope doma
 		if caller.SessionID == "" || caller.Class != domain.ClassHuman || caller.Artifact == authz.WorkspaceArtifact {
 			return domain.ErrNotFound
 		}
-		rows, err := az.ListDeveloperCredentials(ctx)
+		var authority domain.PrincipalID
+		if scope == (domain.Scope{}) {
+			authority = caller.Principal
+		}
+		rows, err := az.DeveloperCredentials(ctx, authority, scope)
 		if err != nil {
 			return err
 		}
@@ -272,7 +277,7 @@ func (s *DeveloperCredentials) Revoke(ctx context.Context, actor Actor, scope do
 			return domain.ErrNotFound
 		}
 		if id != "" {
-			rows, err := az.ListDeveloperCredentials(ctx)
+			rows, err := az.DeveloperCredentials(ctx, authority, scope)
 			if err != nil {
 				return err
 			}

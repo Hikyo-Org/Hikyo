@@ -35,14 +35,19 @@ func TestRunRefusesWithheldAndNoticedPersonalKeys(t *testing.T) {
 		err := refusePersonalKeys(IO{Stderr: &stderr}, []apigen.DeliveredKey{
 			{Name: "SHARED_ONLY"},
 			deliveredPersonal("MINE", apigen.DeliveredKeyPersonal(tc.personal), tc.reason),
-		})
+		}, "")
 		var failure *Error
 		if !errors.As(err, &failure) || failure.Code != ExitRefused || !strings.Contains(err.Error(), "MINE") || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%s/%s: refusal = %v", tc.personal, tc.reason, err)
 		}
 	}
+	targeted := refusePersonalKeys(IO{Stderr: &bytes.Buffer{}},
+		[]apigen.DeliveredKey{deliveredPersonal("MINE", apigen.DeliveredKeyPersonalWithheld, "consent")}, " --context work")
+	if targeted == nil || !strings.Contains(targeted.Error(), "hikyo dev session --personal --context work") {
+		t.Fatalf("refusal drops the targeting: %v", targeted)
+	}
 	var stderr bytes.Buffer
-	if err := refusePersonalKeys(IO{Stderr: &stderr}, []apigen.DeliveredKey{deliveredPersonal("MINE", apigen.DeliveredKeyPersonalValue, "")}); err != nil {
+	if err := refusePersonalKeys(IO{Stderr: &stderr}, []apigen.DeliveredKey{deliveredPersonal("MINE", apigen.DeliveredKeyPersonalValue, "")}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(stderr.String(), "using your personal value for MINE") {

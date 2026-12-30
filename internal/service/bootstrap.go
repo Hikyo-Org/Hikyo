@@ -79,6 +79,9 @@ type BootstrapResult struct {
 	PrincipalID domain.PrincipalID
 	Username    string
 	ExpiresAt   time.Time
+	// ExternalOrigin is the running server's attested origin, empty without a
+	// configuration seed or when the server states none.
+	ExternalOrigin string
 }
 
 // BootstrapAdmin creates the first administrator and mints its
@@ -225,5 +228,6 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 	return BootstrapResult{
 		Authority: value, AuthorityID: authorityID, AccountID: accountID,
 		PrincipalID: domain.PrincipalID(principalID), Username: username, ExpiresAt: expires,
+		ExternalOrigin: configSeed.values["HIKYO_EXTERNAL_ORIGIN"],
 	}, nil
 }
