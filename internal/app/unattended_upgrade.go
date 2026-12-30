@@ -565,7 +565,7 @@ func prepareUnattendedMaintenance(ctx context.Context, cfg *config.Config, root 
 	}
 	if _, err := upgradegate.Run(ctx, request); errors.Is(err, upgradegate.ErrNoSavedConfiguration) {
 		// Without the listener the restart can still resume or name the way back.
-		slog.Info("unattended upgrade: no saved configuration; continuing without the maintenance page")
+		Logger(cfg.Dev).Info("unattended upgrade: no saved configuration; continuing without the maintenance page")
 		return nil
 	} else if err != nil {
 		return err
