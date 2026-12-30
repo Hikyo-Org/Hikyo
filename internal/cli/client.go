@@ -380,7 +380,7 @@ func refusalFromResponse(status int, header http.Header, payload []byte) error {
 	switch code {
 	case apigen.ErrorCodeUnauthenticated:
 		return failf(ExitAuth, "%s", message)
-	case apigen.ErrorCodeForbidden, apigen.ErrorCodeBadRequest,
+	case apigen.ErrorCodeForbidden, apigen.ErrorCodeBadRequest, apigen.ErrorCodeCliLoginFactorRequired,
 		// A conflict and a structural bound are both refusals under the exit-code
 		// taxonomy's own wording ("refused: validation, policy, ceremony
 		// declined"). Left to the default they landed on ExitInternal, which told

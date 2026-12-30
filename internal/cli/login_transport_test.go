@@ -207,7 +207,7 @@ func TestLoginProviderResolutionPrecedesBrowser(t *testing.T) {
 }
 
 func TestLoginDispatchAndSessionCustody(t *testing.T) {
-	for _, scenario := range []string{"browser", "local", "local-mfa"} {
+	for _, scenario := range []string{"browser", "local", "local-mfa", "local-totp"} {
 		t.Run(scenario, func(t *testing.T) {
 			local := scenario != "browser"
 			var start apigen.CLILoginStartRequest
@@ -225,6 +225,14 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					_ = json.UnmarshalRead(r.Body, &login)
 					if !local || login.Username != "admin" || login.Password != "local-secret" {
 						t.Error("local login changed its credential transport")
+					}
+					if scenario == "local-totp" && login.TotpCode == nil {
+						w.WriteHeader(http.StatusBadRequest)
+						_ = jsonwire.Encode(w, map[string]any{"error": map[string]string{"code": "cli_login_factor_required", "message": "m", "detail": api.CLILoginCodeRequiredDetail}})
+						return
+					}
+					if scenario == "local-totp" && *login.TotpCode != "424242" {
+						t.Error("the prompted code did not reach the request")
 					}
 					if scenario == "local-mfa" {
 						w.WriteHeader(http.StatusBadRequest)
@@ -253,7 +261,13 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					return state.dir
 				}
 				return ""
-			}}, ReadPassword: func(string) (string, error) { passwordRead = true; return "local-secret", nil }, OpenURL: func(string) error {
+			}}, ReadPassword: func(prompt string) (string, error) {
+				passwordRead = true
+				if prompt == "Authenticator code: " {
+					return " 424242 ", nil
+				}
+				return "local-secret", nil
+			}, OpenURL: func(string) error {
 				request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, start.RedirectUri+"?code=hik_1_hc_login&state="+start.State, nil)
 				if err != nil {
 					return err
@@ -286,7 +300,7 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 			if scenario == "local-mfa" && (!strings.Contains(stderr.String(), "hikyo login <instance-url>") || !strings.Contains(stderr.String(), "--device")) {
 				t.Fatalf("MFA refusal lost browser guidance: %s", stderr.String())
 			}
-			if stdout.Len() != 0 || strings.Contains(stderr.String(), loginTestToken) || strings.Contains(stderr.String(), "local-secret") || (start.State != "" && strings.Contains(stderr.String(), start.State)) {
+			if stdout.Len() != 0 || strings.Contains(stderr.String(), loginTestToken) || strings.Contains(stderr.String(), "local-secret") || strings.Contains(stderr.String(), "424242") || (start.State != "" && strings.Contains(stderr.String(), start.State)) {
 				t.Fatal("login disclosed an authentication secret in output")
 			}
 		})

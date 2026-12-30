@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,8 +105,8 @@ func TestCLILocalPasswordWithPasskeyUsesBrowser(t *testing.T) {
 		srv := httptest.NewServer(server.New(&server.API{Auth: auth}, nil))
 		defer srv.Close()
 		status, headers, raw := cliMFAHTTP(t, srv)("/auth/local/login", `{"username":"`+waAdmin+`","password":"`+waPassword+`"}`, service.LoginResult{})
-		if status != 400 || headers.Get("Set-Cookie") != "" || !strings.Contains(string(raw), "--device") {
-			t.Fatalf("passkey-enrolled CLI status%d, want browser guidance", status)
+		if status != 400 || headers.Get("Set-Cookie") != "" || !strings.Contains(string(raw), "only passkeys") || !strings.Contains(string(raw), "--device") {
+			t.Fatalf("passkey-enrolled CLI status%d, want device guidance", status)
 		}
 	})
 }
@@ -382,4 +383,79 @@ func TestCLIHandoffRechecksEnrolledFactor(t *testing.T) {
 			})
 		}
 	}
+}
+
+// `login --local` with an authenticator code (#1783): password+totp assurance,
+// one use per time step, and the factor backoff on wrong codes.
+func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		admin := oidcAdmin(t, db)
+		auth := admin.auth
+		clock := time.Now().UTC()
+		auth.Now = func() time.Time { return clock }
+		srv := httptest.NewServer(server.New(&server.API{Auth: auth}, nil))
+		defer srv.Close()
+		post := cliMFAHTTP(t, srv)
+		uri, err := auth.EnrolTOTPStart(t.Context(), admin.token, admin.password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auth.EnrolTOTPConfirm(t.Context(), admin.token, totpCode(t, uri, clock)); err != nil {
+			t.Fatal(err)
+		}
+		login := func(password, extra string) (int, string) {
+			status, headers, raw := post("/auth/local/login", `{"username":"oidc-admin","password":"`+password+`"`+extra+`}`, service.LoginResult{})
+			if headers.Get("Set-Cookie") != "" {
+				t.Fatal("a CLI sign-in set a cookie")
+			}
+			return status, string(raw)
+		}
+		withCode := func(code string) string { return `,"totp_code":"` + code + `"` }
+
+		if status, raw := login(admin.password, ""); status != 400 || !strings.Contains(raw, api.CLILoginCodeRequiredDetail[:40]) {
+			t.Fatalf("no code: %d %s", status, raw)
+		}
+		clock = clock.Add(30 * time.Second)
+		code := totpCode(t, uri, clock)
+		if status, _ := login("incorrect password", withCode(code)); status != 401 {
+			t.Fatalf("wrong password with a right code = %d", status)
+		}
+		status, raw := login(admin.password, withCode(code))
+		var minted apigen.LoginResult
+		if status != 200 || json.Unmarshal([]byte(raw), &minted) != nil || minted.SessionToken == nil {
+			t.Fatalf("right code: %d %s", status, raw)
+		}
+		id, err := auth.Identity(t.Context(), *minted.SessionToken)
+		if err != nil || !slices.Equal(id.Assurance.Factors, []string{"password", "totp"}) || id.Artifact != service.ArtifactCLI {
+			t.Fatalf("assurance = %v %v: %v", id.Assurance.Factors, id.Artifact, err)
+		}
+		if status, _ := login(admin.password, withCode(code)); status != 409 {
+			t.Fatalf("replayed code = %d, want 409", status)
+		}
+		if status, raw := login(admin.password, withCode(code)+`,"artifact":"browser"`); status != 400 {
+			t.Fatalf("browser with a code = %d %s", status, raw)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE payload LIKE '%"+code+"%'"); n != 0 {
+			t.Fatalf("the code reached %d audit rows", n)
+		}
+		wrong := totpCode(t, uri, clock.Add(-10*time.Minute))
+		sessions := queryInt(t, db, "SELECT COUNT(*) FROM sessions")
+		var last int
+		for range 20 {
+			last, _ = login(admin.password, withCode(wrong))
+			if last != 401 {
+				break
+			}
+		}
+		if last == 200 || last == 401 {
+			t.Fatalf("wrong codes never hit the backoff, last status %d", last)
+		}
+		clock = clock.Add(30 * time.Second)
+		if status, _ := login(admin.password, withCode(totpCode(t, uri, clock))); status == 200 {
+			t.Fatal("a right code bypassed the backoff")
+		}
+		if queryInt(t, db, "SELECT COUNT(*) FROM sessions") != sessions {
+			t.Fatal("a refused sign-in minted a session")
+		}
+	})
 }

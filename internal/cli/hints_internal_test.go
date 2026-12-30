@@ -35,7 +35,7 @@ func TestPrintedAuthHintsNameWorkingPaths(t *testing.T) {
 	if err == nil {
 		t.Fatal("no refusal without a session")
 	}
-	for _, want := range []string{"hikyo login <url>", "--device", "only for an account with no enrolled factor"} {
+	for _, want := range []string{"hikyo login <url>", "--device", "asks for an authenticator code when one is enrolled"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no-session hint lacks %q: %v", want, err)
 		}

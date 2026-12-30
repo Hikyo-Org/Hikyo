@@ -24,16 +24,15 @@ const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 var ErrCLILoginInvalid = fmt.Errorf("%w: invalid or spent CLI login transaction", domain.ErrUnauthorized)
 
-// A successful password proof may disclose the remedy, but may never mint a
-// password-only CLI session for an enrolled account. Keep the existing browser
-// challenge artifact fixed instead of letting a finish request choose it.
-type cliLoginFactorRequired struct{}
+const cliLoginPasskeyDetail = "an enrolled factor is required and this account has only passkeys; use hikyo login <instance-url> --device and complete browser sign-in"
 
-func (e cliLoginFactorRequired) Error() string { return "service: " + e.SafeDetail() }
-func (cliLoginFactorRequired) Unwrap() error   { return domain.ErrInvalid }
-func (cliLoginFactorRequired) SafeDetail() string {
-	return "an enrolled factor is required; use hikyo login <instance-url> or hikyo login <instance-url> --device and complete browser sign-in"
-}
+// A successful password proof may disclose the remedy, but may never mint a
+// password-only CLI session for an enrolled account.
+type cliLoginFactorRequired struct{ detail string }
+
+func (e cliLoginFactorRequired) Error() string      { return "service: " + e.detail }
+func (cliLoginFactorRequired) Unwrap() error        { return domain.ErrInvalid }
+func (e cliLoginFactorRequired) SafeDetail() string { return e.detail }
 
 type cliLoginBrowserFactorRequired struct{}
 

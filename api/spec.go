@@ -142,7 +142,13 @@ var SpecYAML []byte
 // `TrustDegraded` condition (#1676).
 // Revision 27 bounds the access-request queue by liveness instead of age and
 // adds its optional `history_truncated` and `live_total`.
+// Revision 27 also adds `totp_code` to the local login request (#1783).
 const Revision = 27
+
+// CLILoginCodeRequiredDetail is the `cli_login_factor_required` detail of a CLI
+// password sign-in that needs an authenticator code. The CLI matches it exactly
+// to ask for one.
+const CLILoginCodeRequiredDetail = "an enrolled factor is required; enter an authenticator code with hikyo login <instance-url> --local, or use hikyo login <instance-url> --device"
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

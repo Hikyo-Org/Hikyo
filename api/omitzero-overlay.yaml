@@ -328,7 +328,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['LocalLoginRequest']['properties']['artifact']
+  - target: $['components']['schemas']['LocalLoginRequest']['properties']['totp_code','artifact']
     update:
       x-omitempty: false
       x-omitzero: true

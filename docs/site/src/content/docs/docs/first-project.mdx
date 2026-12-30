@@ -53,10 +53,10 @@ grants the creator the organisation `admin` template.
 
 Changing your own grants revokes your current session. Organisation creation
 performs that change automatically, so the next command reports
-`authentication required`. The terminal login used so far
-(`--local`) cannot start a session once a second factor is enrolled; it is
-refused with "an enrolled factor is required". Sign in again with the factor, then
-step up:
+`authentication required`. Sign in again, then step up. With an authenticator
+enrolled, the same `--local` command asks for its code after the password. To
+sign in through a browser instead, or when your only factor is a passkey, use
+`--device`:
 
 ```bash
 hikyo login http://localhost:8080 --device

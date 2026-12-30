@@ -973,7 +973,7 @@ exit codes:
 func runLogin(ctx context.Context, ios IO, args []string) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(ios.Stderr)
-	local := fs.Bool("local", false, "terminal password login for unenrolled accounts (password prompted, never argv)")
+	local := fs.Bool("local", false, "terminal password login, with an authenticator code when enrolled (both prompted, never argv)")
 	device := fs.Bool("device", false, "RFC 8628 device-code flow")
 	provider := fs.String("provider", "", "preselect a browser provider: kind:slug, or an unambiguous slug")
 	as := fs.String("as", "", "username or email to log in as")
@@ -1050,8 +1050,20 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	}
 
 	var result apigen.LoginResult
-	err = client.Do(ctx, http.MethodPost, api.PathPrefix+"/auth/local/login",
-		apigen.LocalLoginRequest{Username: username, Password: password}, &result)
+	request := apigen.LocalLoginRequest{Username: username, Password: password}
+	err = client.Do(ctx, http.MethodPost, api.PathPrefix+"/auth/local/login", request, &result)
+	// The server asks for an authenticator code only after the password
+	// verified. It is prompted like the password: no echo, never argv.
+	var refused *Error
+	if errors.As(err, &refused) && refused.Detail == api.CLILoginCodeRequiredDetail {
+		code, promptErr := ios.readPassword("Authenticator code: ")
+		if promptErr != nil {
+			return promptErr
+		}
+		code = strings.TrimSpace(code)
+		request.TotpCode = &code
+		err = client.Do(ctx, http.MethodPost, api.PathPrefix+"/auth/local/login", request, &result)
+	}
 	if err != nil {
 		return err
 	}

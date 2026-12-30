@@ -78,7 +78,7 @@ func (cliReauthAuth) RedeemCLIReauth(context.Context, string, string) (service.C
 	return service.CLIReauthRedeemed{SessionToken: "rotated-secret", SessionID: "ses_00000000-0000-0000-0000-000000000001", Windows: []service.ReauthResult{{SessionID: "ses_00000000-0000-0000-0000-000000000001", EnvironmentID: "env_00000000-0000-0000-0000-000000000001", WindowExpires: time.Date(2026, 8, 17, 4, 5, 0, 0, time.UTC)}}}, nil
 }
 
-func (s stubAuth) LocalLogin(ctx context.Context, u, p string, artifact service.Artifact) (service.LoginResult, error) {
+func (s stubAuth) LocalLoginWithCode(ctx context.Context, u, p string, artifact service.Artifact, _ string) (service.LoginResult, error) {
 	if s.login == nil {
 		return service.LoginResult{}, domain.ErrUnauthenticated
 	}
