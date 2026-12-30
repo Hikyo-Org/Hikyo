@@ -38,6 +38,10 @@ type CertificatePage[T any] struct {
 	HistoryTruncated bool
 }
 
+// shortcut: the ended and lapsed reads, and the last valid page, walk the
+// environment's whole retained history; add (environment, expiry) indexes when
+// a list over hundreds of thousands of rows is too slow.
+//
 // certificateReads are one certificate table's parts of a listing.
 type certificateReads[T any] struct {
 	// older reads valid rows created before at, newest first; ties those
