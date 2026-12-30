@@ -349,7 +349,13 @@ hikyo backup upgrade-drill \
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
 source engine. An offline drill can name the independently recorded instance
-through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Remove that override for live export.
+through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Its `HIKYO_UPGRADE_STATE_DIR` is then a
+private directory (mode 0700) with a current copy of the installation's
+`operator-custody.json` (mode 0600). Set `HIKYO_DB` to a SQLite file that does not
+exist, in a directory that does, for example `sqlite:/scratch/unused.db`, also when the
+installation uses PostgreSQL. When the signing key has a password, set
+`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live
+export.
 Only clean scratch resources owned by this run; retain failures for inspection.
 
 Copy the reported public statement and signature to `evidence/attestation.json`
@@ -480,12 +486,28 @@ to reinstall an old binary after a failed post-write candidate boot.
 
 ## Operator-key rotation
 
-Prepare the exact `operator-key-rotation/v1` statement for the current instance,
-incarnation, strongest credential epoch and old/new public-key IDs. Sign it with
-the prior operator key using the maintained Cosign profile. Use the `hikyo` binary
-of the installed release: on PostgreSQL an older one does not wait for the open
-transactions of a newer server, so stop the server first if you must use it.
-Apply it locally:
+Use the `hikyo` binary of the installed release: on PostgreSQL an older one does not
+wait for the open transactions of a newer server, so stop the server first if you
+must use it. Run the first and the last command as the user the server runs as, with
+the server's settings. The first one writes the exact statement for the current
+installation. It takes public keys only and changes nothing:
+
+```sh
+hikyo upgrade operator statement --new-public-key /operator/new-operator.pub \
+  --out /operator/rotation.json
+```
+
+Copy that file to the machine that holds the prior operator key. Check there that
+`new_key_id` is the ID of the key that you want:
+`openssl pkey -pubin -in new-operator.pub -outform DER | sha256sum` prints it. Then sign:
+
+```sh
+cosign sign-blob --yes --new-bundle-format=false --tlog-upload=false \
+  --use-signing-config=false --key operator.key \
+  --bundle rotation.sigstore.json rotation.json
+```
+
+Then stop the server and apply the statement locally:
 
 ```sh
 hikyo upgrade operator rotate --statement /operator/rotation.json \
@@ -493,8 +515,10 @@ hikyo upgrade operator rotate --statement /operator/rotation.json \
   --new-public-key /operator/new-operator.pub
 ```
 
-Break glass additionally requires `--local-break-glass --root-key-file PATH`
-and the new-key-signed break-glass statement. It looks like this:
+When the prior key is lost, use break glass: give `statement` the option
+`--local-break-glass`, sign with the **new** key, and give `rotate` the options
+`--local-break-glass --root-key-file PATH`, with the original root key. The
+statement looks like this:
 
 ```json
 {
@@ -511,30 +535,28 @@ and the new-key-signed break-glass statement. It looks like this:
 }
 ```
 
-Read the values in the database while the server is stopped:
+The mode is `prior-key` when the prior key signs. A statement is valid only for the
+state that it names. When `rotate` answers `operator transition does not match current
+authority`, make a new one.
 
-```sql
-SELECT c.instance_id, c.incarnation, c.restore_epoch, a.credential_epoch
-FROM upgrade_control c, auth_instance_state a;
-```
+Releases up to 1.1.0 have `rotate` but not `statement`: write the JSON yourself there.
+`instance_id`, `restore_epoch` and `recovery_incarnation` (the column `incarnation`) are
+in the table `upgrade_control`. The `openssl` command above also prints
+`current_key_id`, for the current `operator.pub`. `max_known_credential_epoch` is the
+highest of `credential_epoch` in `auth_instance_state` and `epoch_floor` in
+`operator-custody.json`, `next_epoch` is one more, and `issued_at` is UTC in whole
+seconds.
 
-- `recovery_incarnation` is the column `incarnation`.
-- `max_known_credential_epoch` is the highest of `credential_epoch` and the
-  `epoch_floor` in `operator-custody.json`, in `HIKYO_UPGRADE_STATE_DIR`.
-  `next_epoch` is one more.
-- A key ID is what `openssl pkey -pubin -in operator.pub -outform DER | sha256sum`
-  prints for that public key.
-- `issued_at` is the current time in UTC, in whole seconds.
-
-The mode is `prior-key` when the prior key signs. If `restore run` ended with
-`the data is restored, do not restore it again`, rotate with break glass and go on
-with that database.
-Private custody stays on that operator host.
+If `restore run` ended with `the data is restored, do not restore it again`, rotate
+with break glass and go on with that database.
 
 The durable journal coordinates the installation pin and database
 epoch transition across crashes. Rotation retains maintenance and invalidates
 pending proof. After success update the separately mounted `operator.pub` to the
 new public key and prepare fresh export/drill evidence before reactivation.
+Like a restore, the rotation ends every password, session and machine credential and
+blocks every principal: [reconcile them](/docs/backup-and-restore/#5-reconcile-identities)
+and give your administrator a new password.
 Never overwrite the installation journal or restore an old copy as a rotation
 shortcut.
 

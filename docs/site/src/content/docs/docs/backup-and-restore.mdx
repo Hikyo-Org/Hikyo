@@ -63,7 +63,11 @@ With unattended container upgrades the state directory also holds the operator's
 keys, encrypted with the root key, in `unattended`. A Linux host that uses
 `sudo hikyo upgrade` keeps those keys elsewhere, by default in
 `/etc/hikyo/upgrade-keys`. Neither is in the bundle: keep a private copy of that
-directory too, never beside the root key.
+directory too, never beside the root key. It repairs the same host, but it does not
+bring a lost one back. For that, also keep a copy of two public things from the Linux
+host: `/var/lib/hikyo-upgrade/operator.pub`, and the directory that
+`HIKYO_UPGRADE_BUNDLE` names in `/var/lib/hikyo-upgrader/runtime.env`. Copy that
+directory again after every upgrade.
 
 ## 1. Generate a backup identity
 
@@ -457,8 +461,95 @@ it. Go on as a manual installation: leave `HIKYO_UPGRADE_UNATTENDED` unset from 
 on, use a copy of `unattended/operator.pub` from the state directory as the
 operator's public key, and restore as above. Then put your own operator key in its
 place with a
-[break-glass rotation](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation),
-which shows the statement to sign, and sign with that key in step 6.
+[break-glass rotation](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation):
+`hikyo upgrade operator statement` writes the statement, and you sign it. Sign with
+that key in step 6 too.
+
+**With `sudo hikyo upgrade` on a Linux host**, the operator key also exists only in an
+encrypted vault, and no command signs a restore with it, so a copy of the vault does
+not help. Go on as a manual installation too. As root on the new host:
+
+1. Do steps 1 to 4 of the
+   [native recipe](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md#native),
+   with your **original** root key instead of a new one. Do not run its ceremony.
+2. Put your copies of `operator.pub` and of the bundle directory in
+   `/srv/hikyo-public`, readable for everyone, and add these lines to
+   `/etc/hikyo/hikyo.env`. The service unit can write only in `/var/lib/hikyo`, so the
+   state directory is in there:
+
+   ```text
+   HIKYO_UPGRADE_BUNDLE=/srv/hikyo-public/bundle
+   HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/srv/hikyo-public/operator.pub
+   HIKYO_UPGRADE_STATE_DIR=/var/lib/hikyo/installation
+   ```
+
+3. Make the state directory, and a directory for the files that the commands need.
+   Put the archive, the custody bundle and the backup identity in the second one,
+   owned by `hikyo`:
+
+   ```bash
+   install -d -m 0700 -o hikyo -g hikyo /var/lib/hikyo/installation /srv/restore
+   ```
+
+4. Define this function. It runs one command as the service does:
+
+   ```bash
+   as_service() {
+     systemd-run --quiet --pipe --wait --collect --uid=hikyo --gid=hikyo \
+       --property=EnvironmentFile=/etc/hikyo/hikyo.env \
+       --property=LoadCredential=hikyo-root-key:/etc/hikyo/root.key \
+       /usr/bin/env 'HIKYO_ROOT_KEY_FILE=${CREDENTIALS_DIRECTORY}/hikyo-root-key' \
+       /usr/bin/hikyo "$@"
+   }
+   as_service restore run --from /srv/restore/<archive> \
+     --identity-file /srv/restore/hikyo-backup-identity \
+     --custody /srv/restore/hikyo-custody.json
+   ```
+
+5. On another machine, make your own operator key with `cosign generate-key-pair`, and
+   copy only its public key to `/srv/hikyo-public/new-operator.pub`. Write the statement:
+
+   ```bash
+   as_service upgrade operator statement --local-break-glass \
+     --new-public-key /srv/hikyo-public/new-operator.pub --out /srv/restore/rotation.json
+   ```
+
+   Sign it on that other machine, as in the runbook. Put the signature in
+   `/srv/restore`, owned by `hikyo`, and apply it:
+
+   ```bash
+   as_service upgrade operator rotate --local-break-glass \
+     --root-key-file '${CREDENTIALS_DIRECTORY}/hikyo-root-key' \
+     --statement /srv/restore/rotation.json --signature /srv/restore/rotation.sigstore.json \
+     --new-public-key /srv/hikyo-public/new-operator.pub
+   ```
+
+6. Replace `/srv/hikyo-public/operator.pub` by your new public key. Then
+   [reconcile](#5-reconcile-identities) your administrator. Do it after the rotation,
+   which blocks every principal again:
+
+   ```bash
+   as_service restore status
+   as_service restore reconcile --principal <principal-id>
+   ```
+
+7. Go on with the [first start](#6-prove-the-restore-and-start-the-server), with
+   `as_service` before its `hikyo` commands and these differences:
+
+   - Export with `--out /srv/restore`.
+   - The drill needs your private key, so it does not run on this server. Run it on the
+     other machine, as the
+     [offline drill](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade)
+     in the runbook.
+   - Start the server with `systemctl enable --now hikyo.service`.
+   - Give `admin reset-credential` the option `--output-file /srv/restore/new-password`:
+     it finds no terminal to show the authority on.
+
+   Remove `/srv/restore` when your administrator can sign in and the server starts
+   without the two evidence settings. The backup identity does not stay on the server.
+
+This host stays on the manual procedure: `sudo hikyo upgrade` and the automatic
+security updates refuse it, because your operator key is not in a vault on the host.
 
 Hikyo authenticates the complete archive before touching the target. It refuses
 engine mismatches, unsupported schema versions, and non-empty targets.
@@ -520,7 +611,8 @@ data. Evidence from before the restore is not accepted.
    upgrade: an upgrade refuses a configuration that is still suspended.
 6. Remove both settings from step 3. Later starts need no evidence.
 
-An operator key rotation needs these steps as well.
+An operator key rotation needs these steps as well, and [step 5](#5-reconcile-identities)
+before them: it blocks every principal again.
 
 With a backup from before an operator key rotation, `restore run` can end with
 `the data is restored, do not restore it again`, and the server then refuses the

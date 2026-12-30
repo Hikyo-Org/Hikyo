@@ -138,6 +138,101 @@ func TestOperatorRotationPriorKeyAndLocalEscrow(t *testing.T) {
 		})
 	}
 }
+
+// The draft holds what the rotation compares, so the prior key only has to sign it.
+func TestDraftOperatorRotation(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			req, _, restart, before, prior, next := operatorRotationFixture(t, engine)
+			custody := func() []byte {
+				raw, err := os.ReadFile(filepath.Join(req.StateDirectory, operatorCustodyName))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			pinned := custody()
+			// The strongest known credential decides the next epoch, not the restore epoch.
+			db, err := sql.Open(map[releaseidentity.Engine]string{releaseidentity.SQLite: "sqlite", releaseidentity.Postgres: "pgx"}[engine], req.Store.Path+req.Store.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.ExecContext(t.Context(), `UPDATE auth_instance_state SET credential_epoch=9 WHERE id=1`); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			draft := func(public []byte, mode backupreceipt.RotationMode) ([]byte, error) {
+				return DraftOperatorRotation(t.Context(), req.Store, req.StateDirectory, public, mode)
+			}
+			if _, err := draft(prior.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "already uses this operator key") {
+				t.Fatalf("draft for the same key: %v", err)
+			}
+			first, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := upgrade.InspectControl(t.Context(), req.Store)
+			if err != nil || !sameOperatorState(before, after) || !bytes.Equal(pinned, custody()) {
+				t.Fatalf("the draft changed the installation: %v", err)
+			}
+			if err := restart(); err != nil {
+				t.Fatalf("the installation does not start after a draft: %v", err)
+			}
+			rotate := func(statement []byte, boundary string) error {
+				interrupted := errors.New("simulated process loss after durable boundary")
+				_, err := RotateOperator(t.Context(), OperatorRotationRequest{Store: req.Store, StateDirectory: req.StateDirectory, NewPublicKey: next.PrimaryPublic, Statement: statement, Signature: trustfixture.Sign(t, prior.PrimarySigner, statement),
+					afterBoundary: func(reached string) error {
+						if reached == boundary {
+							return interrupted
+						}
+						return nil
+					}})
+				if boundary != "" && errors.Is(err, interrupted) {
+					return nil
+				}
+				return err
+			}
+			// A rotation that stopped before it changed the database may start over with
+			// a new statement. After that only the statement it has can finish it.
+			if err := rotate(first, "journal-durable"); err != nil {
+				t.Fatal(err)
+			}
+			second, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := rotate(second, "database-committed"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "run the same rotate command again") {
+				t.Fatalf("draft during an unfinished rotation: %v", err)
+			}
+			if err := rotate(second, ""); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A wrong path stays empty, because a restore refuses a target that exists.
+func TestOperatorRotationCreatesNoDatabase(t *testing.T) {
+	t.Parallel()
+	req, _, _, state, prior, next := operatorRotationFixture(t, releaseidentity.SQLite)
+	request := rotationRequest(t, req, state, prior, next, backupreceipt.PriorKeyRotation)
+	request.Store.Path = filepath.Join(t.TempDir(), "missing.db")
+	_, draft := DraftOperatorRotation(t.Context(), request.Store, request.StateDirectory, next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+	_, rotate := RotateOperator(t.Context(), request)
+	if !errors.Is(draft, upgrade.ErrAbsent) || !errors.Is(rotate, upgrade.ErrAbsent) {
+		t.Fatalf("without a database: draft %v, rotation %v", draft, rotate)
+	}
+	if left, err := os.ReadDir(filepath.Dir(request.Store.Path)); err != nil || len(left) != 0 {
+		t.Fatalf("the refused commands left files: %v %v", left, err)
+	}
+}
+
 func TestOperatorRotationJournalCrashResume(t *testing.T) {
 	t.Parallel()
 	for _, boundary := range []string{"journal-durable", "database-committed"} {

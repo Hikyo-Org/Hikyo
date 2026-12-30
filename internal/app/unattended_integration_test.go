@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json/v2"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -930,47 +929,4 @@ func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 			t.Fatalf("%s upgrade: %v, want a refusal", name, err)
 		}
 	}
-}
-
-// breakGlassRotation fills in the statement of the runbook with the query and the
-// file that it names.
-func breakGlassRotation(t *testing.T, cfg config.Config, current, next []byte) []byte {
-	t.Helper()
-	var instance, incarnation string
-	var restoreEpoch, strongest int64
-	if err := openRecoveryFixtureSQL(t, storeConfig(&cfg)).QueryRowContext(t.Context(), `SELECT c.instance_id, c.incarnation, c.restore_epoch, a.credential_epoch
-FROM upgrade_control c, auth_instance_state a`).Scan(&instance, &incarnation, &restoreEpoch, &strongest); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(cfg.Upgrade.StateDirectory, "operator-custody.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var custody struct {
-		EpochFloor int64 `json:"epoch_floor"`
-	}
-	if err := json.Unmarshal(raw, &custody); err != nil {
-		t.Fatal(err)
-	}
-	strongest = max(strongest, custody.EpochFloor)
-	keyID := func(public []byte) string {
-		block, _ := pem.Decode(public)
-		if block == nil {
-			t.Fatal("the public key is not PEM")
-		}
-		return string(releaseidentity.Hash(block.Bytes))
-	}
-	return fmt.Appendf(nil, `{
-  "format": "operator-key-rotation/v1",
-  "mode": "local-break-glass",
-  "instance_id": %q,
-  "recovery_incarnation": %q,
-  "restore_epoch": %d,
-  "max_known_credential_epoch": %d,
-  "next_epoch": %d,
-  "current_key_id": %q,
-  "new_key_id": %q,
-  "issued_at": %q
-}
-`, instance, incarnation, restoreEpoch, strongest, strongest+1, keyID(current), keyID(next), time.Now().UTC().Format(time.RFC3339))
 }

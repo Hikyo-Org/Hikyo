@@ -3,8 +3,10 @@ package upgradegate
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -33,6 +35,10 @@ func RotateOperator(ctx context.Context, request OperatorRotationRequest) (upgra
 		return upgrade.State{}, err
 	}
 	defer f.close()
+	// WithLock would leave an empty file at a wrong SQLite path.
+	if _, err := upgrade.InspectControl(ctx, request.Store); err != nil {
+		return upgrade.State{}, fmt.Errorf("read the installation in HIKYO_DB: %w", err)
+	}
 	var result upgrade.State
 	err = upgrade.WithLock(ctx, request.Store, func(session *upgrade.Session) error {
 		current, err := session.Read(ctx)
@@ -146,6 +152,76 @@ func RotateOperator(ctx context.Context, request OperatorRotationRequest) (upgra
 	}
 	return result, nil
 }
+
+// DraftOperatorRotation fills in the statement for a rotation to newPublicKey with the
+// values that RotateOperator compares, unsigned. It changes neither the database nor
+// the custody.
+func DraftOperatorRotation(ctx context.Context, store upgrade.Config, stateDirectory string, newPublicKey []byte, mode backupreceipt.RotationMode) ([]byte, error) {
+	f, err := openOperatorFile(ctx, stateDirectory, nil, false)
+	if err != nil {
+		return nil, err
+	}
+	defer f.close()
+	// WithLock would leave an empty file at a wrong SQLite path.
+	if _, err := upgrade.InspectControl(ctx, store); err != nil {
+		return nil, fmt.Errorf("read the installation in HIKYO_DB: %w", err)
+	}
+	var draft backupreceipt.Rotation
+	err = upgrade.WithLock(ctx, store, func(session *upgrade.Session) error {
+		state, err := session.Read(ctx)
+		if err != nil {
+			return err
+		}
+		custody := f.value
+		if state.InstanceID != custody.InstanceID {
+			return errors.New("operator rotation installation authority mismatch")
+		}
+		if custody.Journal != nil {
+			if sameOperatorState(state, custody.Journal.After) {
+				return errors.New("an operator rotation is unfinished: run the same rotate command again, with the statement that it already has")
+			}
+			if !sameOperatorState(state, custody.Journal.Before) {
+				return errors.New("operator rotation journal differs from database; admission remains blocked")
+			}
+			// RotateOperator lets a fresh statement replace one that changed nothing yet.
+			custody.Journal = nil
+		}
+		if err := custody.check(state); errors.Is(err, ErrBeforeOperatorRotation) {
+			if mode != backupreceipt.LocalBreakGlass {
+				return errors.New("historical restore requires explicit local root-escrow break-glass")
+			}
+		} else if err != nil {
+			return err
+		}
+		current, err := custody.pin(state.InstanceID)
+		if err != nil {
+			return err
+		}
+		next, err := backupreceipt.PinOperator(state.InstanceID, newPublicKey)
+		if err != nil {
+			return err
+		}
+		if next.KeyID() == current.KeyID() {
+			return errors.New("the installation already uses this operator key")
+		}
+		strongest, err := session.OperatorCredentialEpoch(ctx, state)
+		if err != nil {
+			return err
+		}
+		strongest = max(strongest, custody.EpochFloor)
+		incarnation, err := state.RecoveryIncarnation.MarshalText()
+		if err != nil {
+			return err
+		}
+		draft = backupreceipt.Rotation{Format: backupreceipt.RotationFormat, Mode: mode, InstanceID: state.InstanceID, RecoveryIncarnation: backupreceipt.Nonce(incarnation), RestoreEpoch: state.RestoreEpoch, MaxKnownCredentialEpoch: strongest, NextEpoch: strongest + 1, CurrentKeyID: current.KeyID(), NewKeyID: next.KeyID(), IssuedAt: time.Now().UTC().Truncate(time.Second)}
+		return draft.Validate()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(draft, jsonwire.Stable, jsontext.WithIndent("  "))
+}
+
 func sameOperatorState(a, b upgrade.State) bool {
 	left, leftErr := json.Marshal(a, jsonwire.Stable)
 	right, rightErr := json.Marshal(b, jsonwire.Stable)
