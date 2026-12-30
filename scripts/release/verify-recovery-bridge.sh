@@ -11,8 +11,10 @@
 # release-manifest.json and upgrade-compatibility.json of the two releases
 # Authenticating those release proofs (Sigstore signatures, pinned root) is the
 # job of the authoring and assemble steps, not of this script. What it does check
-# is that both manifests are the ones the metadata authorizes and bind the
-# declarations the statements are derived from.
+# is that both manifests are the ones the metadata authorizes under their own release
+# sequence, that the metadata or the stable policy authorizes the signer each names,
+# that they bind the declarations the statements are derived from, and that none of
+# these files repeats a key.
 #
 # `unsigned` runs before anything is signed: it checks the manifests against the
 # BASE_TRUST metadata, that the stable policy does not list the statements, and
@@ -103,6 +105,8 @@ load_releases() {
 	target_version=$(jq -r '.version' "$target/release-manifest.json")
 	check 'the source manifest has no duplicate keys' no_duplicate_keys "$source/release-manifest.json"
 	check 'the target manifest has no duplicate keys' no_duplicate_keys "$target/release-manifest.json"
+	check 'the source declaration has no duplicate keys' no_duplicate_keys "$source/upgrade-compatibility.json"
+	check 'the target declaration has no duplicate keys' no_duplicate_keys "$target/upgrade-compatibility.json"
 	check 'the source release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$source/release-manifest.json"
 	check 'the target release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$target/release-manifest.json"
 	check 'manifests bind their compatibility declarations (source)' jq -e --arg d "$(sha256_of "$source/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$source/release-manifest.json"
@@ -178,16 +182,20 @@ json_list() { for item in "$@"; do printf '%s\n' "$item"; done | jq -R . | jq -s
 
 # signer_authorized PROOFS TRUST applies the runtime's signer rule (release.go):
 # the workflow signer against the stable policy, a legacy key against the one
-# primary key that covers the release sequence.
+# primary key that covers the release sequence. Fields the runtime refuses when absent
+# or below 1 are refused here too. The signatures and the candidate's key file, which the
+# runtime also compares, belong to the authoring and assemble steps.
 signer_authorized() {
 	manifest_digest=$(sha256_of "$1/release-manifest.json")
 	jq -e --slurpfile metadata "$2/metadata.json" --slurpfile policy "$2/stable-policy.json" --arg digest "$manifest_digest" '
 		.release_sequence as $n | .signing_key_id as $id |
+		def sequence: type == "number" and . >= 1;
 		if $id == "github-actions-stable" then
-			$policy[0] | (.minimum_release_sequence | type) == "number" and .minimum_release_sequence <= $n and ((.revoked_manifests // []) | index($digest) | not)
+			$policy[0] | (.minimum_release_sequence | sequence) and .minimum_release_sequence <= $n and (.revoked_manifests | type == "array" and (index($digest) | not))
 		else
+			($metadata[0].primary_keys | all(.valid_from_release_sequence | sequence)) and (
 			[$metadata[0].primary_keys[] | select(.valid_from_release_sequence <= $n and (.valid_through_release_sequence == null or .valid_through_release_sequence >= $n))] |
-			length == 1 and .[0].id == $id and .[0].revoked != true and .[0].pending != true
+			length == 1 and .[0].id == $id and .[0].revoked != true and .[0].pending != true)
 		end' "$1/release-manifest.json"
 }
 
@@ -200,7 +208,6 @@ authorizations() {
 
 # check_authorized METADATA: the published releases are the ones the metadata authorizes.
 check_authorized() {
-	check 'the metadata has no duplicate keys' no_duplicate_keys "$1"
 	check 'the stable policy has no duplicate keys' no_duplicate_keys "$(dirname "$1")/stable-policy.json"
 	check "metadata authorizes the source manifest ($source_version)" equal "$(authorizations "$1" "$source" "$source_version" "$source_manifest")" 1
 	check "metadata authorizes the target manifest ($target_version)" equal "$(authorizations "$1" "$target" "$target_version" "$target_manifest")" 1
@@ -300,12 +307,14 @@ unsigned)
 	base=$1 statements=$2
 	pin_previous_root ${5+"$5" "$base"}
 	load_releases "$3" "$4"
+	# check_chain does this for a proposal and a revocation.
+	check 'metadata has no duplicate keys' no_duplicate_keys "$base/metadata.json"
 	check_authorized "$base/metadata.json"
 	count=0
 	for directory in "$statements"/*/; do
 		count=$((count + 1))
 		digest=$(basename "$directory")
-		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$base/stable-policy.json"
+		check "$digest: the stable policy does not list it (that would change the digest workflow-signed ends bind)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$base/stable-policy.json"
 		check_statement "$digest" "${directory}statement.json" "$base"
 	done
 	check 'exactly two statements, one per engine' equal "$count:$(engines_of "$statements"/*/statement.json)" '2:postgres,sqlite,'
@@ -331,7 +340,7 @@ proposal)
 		count=$((count + 1))
 		statement="$new/bridges/$digest/statement.json"
 		set -- "$@" "$statement"
-		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
+		check "$digest: the stable policy does not list it (that would change the digest workflow-signed ends bind)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
 		check "$digest: recovery signature verifies" verify_blob "$statement" "$new/bridges/$digest/statement.sigstore.json"
 		check_statement "$digest" "$statement" "$new"
 	done
