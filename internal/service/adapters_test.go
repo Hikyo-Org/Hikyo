@@ -2028,6 +2028,115 @@ func TestAdapterManualSyncRequiresTargetRevealAndSupersedesNewest(t *testing.T) 
 	}
 }
 
+// Input the provider client refuses by shape is the caller's to fix when this
+// request carried it, and a refused connection test when it was stored (#2358).
+func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
+	db := adapterServiceDB(t)
+	seedKey(t, db, "key_shape", "API_TOKEN")
+	for _, statement := range []string{
+		`INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_reveal_two_shape','usr_adapter','reveal','org_adapter','prj_adapter','env_two','2026-08-17T00:00:00Z')`,
+		`INSERT INTO adapter_target_keys (org_id,project_id,environment_id,target_id,adapter_id,key_id) SELECT org_id,project_id,environment_id,id,adapter_id,'key_shape' FROM adapter_targets`,
+	} {
+		if _, err := db.SQLiteWrite().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const reason = adapter.InputError("fixture: credential is malformed")
+	const destinationReason = adapter.InputError("fixture: destination is malformed")
+	svc := &Adapters{DB: db, Keyring: adapterKeyring(t, db), ModuleFactory: providerBlindTestModuleFactory(func(_, credential string) (adapter.Module, func(), error) {
+		switch credential {
+		case "bad":
+			return nil, nil, reason
+		case "bad-aws": // The AWS client refuses with its own type, already marked invalid.
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, invalidDetail("fixture: descriptor names region %q", "nowhere"))
+		case "server-identity":
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, adapter.ErrServerIdentityDisabled, invalidDetail("fixture: disabled"))
+		}
+		return connectionModule{Module: fakeAdapterConfigureModule{gates: new(int)}, test: func(ctx context.Context, req adapter.ConnectionRequest) error {
+			if req.Destination.Name == "refused" {
+				return destinationReason
+			}
+			return req.Gate(ctx)
+		}}, nil, nil
+	})}
+	target := AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "shape", KeyIDs: []string{"key_shape"}}
+	_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("bad"), Target: target})
+	var detail interface{ SafeDetail() string }
+	if !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(reason) {
+		t.Errorf("Create() = %v, want invalid naming the reason", err)
+	}
+	_, err = svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("bad"), false)
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("MoveOrigin() = %v, want invalid", err)
+	}
+
+	// The destination came with this request, also when the credential is stored.
+	refused := target
+	refused.DestinationName = "refused"
+	if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte("good")); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"Create": func() error {
+			_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("good"), Target: refused})
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", refused)
+			return err
+		},
+	} {
+		if err := call(); !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(destinationReason) {
+			t.Errorf("%s() with a malformed destination = %v, want invalid naming the reason", name, err)
+		}
+	}
+
+	for name, call := range map[string]func() error{
+		"TestTarget": func() error {
+			_, err := svc.TestTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"Plan": func() error {
+			_, err := svc.Plan(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", target)
+			return err
+		},
+	} {
+		for credential, reason := range map[string]string{
+			"bad":             "the credential's type, scope or reach is not accepted",
+			"bad-aws":         "the credential's type, scope or reach is not accepted",
+			"server-identity": "the instance administrator does not allow the server's own identity; use static credentials",
+		} {
+			if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte(credential)); err != nil {
+				t.Fatal(err)
+			}
+			err := call()
+			if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: "+reason {
+				t.Errorf("%s() with %s = %v, want a refused connection test", name, credential, err)
+			}
+		}
+		// A revoke leaves the adapter without a credential, and so does a restore.
+		if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(); !errors.Is(err, adapter.ErrConnectionRefused) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: the adapter has no stored credential; set one first" {
+			t.Errorf("%s() without a credential = %v, want a refused connection test", name, err)
+		}
+	}
+
+	moved, err := svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("good"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.ResumeOriginMove(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, moved.MoveID, "https://new.example", []byte("bad"))
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("ResumeOriginMove() = %v, want invalid", err)
+	}
+}
+
 func TestAdapterTargetConnectionReauthorizesEveryProviderRequest(t *testing.T) {
 	db := adapterServiceDB(t)
 	kr := adapterKeyring(t, db)

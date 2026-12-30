@@ -499,11 +499,25 @@ These two releases refuse step 3 with `managed configuration recovery is
 unfinished`. Their backups are intact. Restore them with a later release that has
 this fix, and use that release for all steps.
 
-One case is still refused: a backup that was taken while a published
-configuration revision had not been applied yet, or during an Apply, restored
-into a release that adds a managed setting
-([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply or discard such a
-change before you make a backup you want to rely on.
+### Backups with a pending configuration change
+
+A backup can hold a published configuration revision that nobody had applied yet,
+or an Apply that was under way. When the release you restore it into adds a
+managed setting, Hikyo goes on with the applied configuration: it publishes that
+again as the newest revision, with the new setting added, and step 5 applies it.
+An unfinished Apply ends with the error `restored`. If that Apply had already
+committed its target, the target is the applied configuration. An upgrade
+straight after an operator key rotation does the same.
+
+The pending revision stays in the history. To use it after all, finish step 5
+first. Then restore that revision under **History and rollback** and publish all
+its drafts together. One of them unsets the setting the release added, because
+the pending revision did not have it. Set that setting again, publish, and apply
+the newest revision.
+
+Releases up to and including 1.2.0 refuse such a backup with `has a published
+revision awaiting Apply` or `Apply is unfinished`. The backup is intact: restore
+it with a later release.
 
 ## 7. Recurring restore drill
 
