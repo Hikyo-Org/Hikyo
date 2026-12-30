@@ -289,7 +289,7 @@ The hazard being closed is precise: a systemd unit silently executing with a dev
 
 **`hikyo compose adopt` rewrites the compose file in place**, after writing a backup. Order is normative, because it is a correctness property rather than a workflow preference:
 
-1. **Scaffold first.** `adopt` runs the definitions flow against the *untouched* `.env` — offline `scaffold --from .env` producing all-`config` keys marked `# TODO: classify`, then review, `apply`, and strict `values import`, exactly as #13 fixes. No auto-classification: deciding what is secret is a human act.
+1. **Scaffold first.** `adopt` runs the definitions flow against the *untouched* `.env` — offline `scaffold --from .env` producing all-`secret` keys marked `TODO: classify` (all-`config` until the 2026-12-30 amendment of [source-of-truth.md](./source-of-truth.md); editorial correction), then review, `apply`, and strict `values import`, exactly as #13 fixes. No auto-classification: deciding what is secret is a human act.
 2. **Only then** does it insert `env_file:` entries (with `format: raw`) and stamp labels into the selected services, create the generated stamp file, and add it to `.gitignore`.
 
 Reversing that order imports `HIKYO_STAMP_*` as application configuration, because `scaffold` reads the file `adopt` just wrote into. The managed block is **normatively excluded** from `scaffold` input regardless, as belt and braces.

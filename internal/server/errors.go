@@ -47,8 +47,9 @@ import (
 // "fixed message per code" means exactly one body for `limit_exceeded`: a
 // message that varied by which cap was hit would be a body derived from the
 // request. Which bound fired is in the server's own error, which is logged and
-// never returned. Giving each bound its own code — so the response could name
-// it — is recorded as a disposition item rather than smuggled in here.
+// never returned, except the project key capacity (service.ErrKeyCapacity),
+// which adds a detail. Giving each bound its own code is recorded as a
+// disposition item rather than smuggled in here.
 var limitExceededMessage = fmt.Sprintf(
 	"a structural bound was reached: a project holds at most %d environments, "+
 		"declares keys within its effective project key capacity, declares at most %d key groups, and stays within %d resolved cells, "+
@@ -106,7 +107,8 @@ func wirePolicyForCode(code apigen.ErrorCode) WireError {
 
 // errorBody builds the wire body for a code. detail is honoured only for
 // bad_request, cli_login_factor_required, conflict and unprocessable (the
-// policies that allowSafeDetail);
+// policies that allowSafeDetail) and, through wireErrorFor, for the one
+// project key capacity bound (service.ErrKeyCapacity);
 // everywhere else it is dropped, because a uniform response with a varying
 // member is not uniform.
 //
@@ -321,6 +323,9 @@ func wireErrorFor(err error) WireError {
 	for _, rule := range wireErrorRules {
 		if errors.Is(err, rule.match) {
 			policy := wirePolicyForCode(rule.code)
+			if errors.Is(err, service.ErrKeyCapacity) {
+				policy.detailPolicy = allowSafeDetail
+			}
 			if policy.code == apigen.ErrorCodeTooManyRequests {
 				policy.retryAfterSeconds = retryAfterFor(err)
 			}

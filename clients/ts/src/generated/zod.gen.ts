@@ -430,7 +430,9 @@ export const zCertificate = z.object({
 });
 
 export const zCertificateList = z.object({
-    certificates: z.array(zCertificate)
+    certificates: z.array(zCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zCertificateIssueResult = z.object({
@@ -1129,7 +1131,9 @@ export const zSshCertificate = z.object({
 });
 
 export const zSshCertificateList = z.object({
-    items: z.array(zSshCertificate)
+    items: z.array(zSshCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zIssueSshCertificateRequest = z.object({
@@ -10542,8 +10546,13 @@ export const zListSshCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListSshCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificate list, newest first, at most 500.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListSshCertificatesResponse = zSshCertificateList;
 
@@ -10755,8 +10764,13 @@ export const zListCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificates.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListCertificatesResponse = zCertificateList;
 
