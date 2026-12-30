@@ -72,7 +72,7 @@ func TestPersonalValueExcludedFromSharedSurfaces(t *testing.T) {
 		ctx := t.Context()
 		sentinel := personalSentinel(t)
 		owner := e.admin.boot.PrincipalID
-		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE username = 'pv-excl-admin'`))
+		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name = 'pv-excl-admin'`))
 		admin := service.LocalPrincipal(adminID)
 		project := scopeProject(orgA, prjA1)
 		keyID := "key_" + pvConfigKey
@@ -228,7 +228,7 @@ func TestPersonalValueNoGrantPresetOrRuleReadsAnother(t *testing.T) {
 		ctx := t.Context()
 		sentinel := personalSentinel(t)
 		e.setOwn(t, ceremonySecretA, e.keyA, sentinel)
-		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE username = 'pv-reach-admin'`))
+		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name = 'pv-reach-admin'`))
 
 		refused := func(how string) {
 			t.Helper()

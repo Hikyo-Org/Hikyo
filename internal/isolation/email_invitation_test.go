@@ -326,9 +326,13 @@ func runEmailInvitations(t *testing.T, db *store.DB) {
 			t.Fatal(err)
 		}
 		token := rig.token(before)
+		seedSessionFactors(t, db, bob, `[]`)
 		got, err := rig.svc.Accept(ctx, service.LocalPrincipal(bob), token)
-		if err != nil || got.GrantsCreated == 0 {
+		if err != nil || got.GrantsCreated == 0 || !got.SignedOut {
 			t.Fatalf("accept by a member of org B = %+v, %v", got, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE principal_id = 'usr_bob'`); n != 0 {
+			t.Fatalf("accepting is the person's own change, but %d sessions survived it", n)
 		}
 		if rig.grantsOf(bob) == 0 {
 			t.Fatal("no grant landed")

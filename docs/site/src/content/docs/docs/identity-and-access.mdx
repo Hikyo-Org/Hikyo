@@ -208,7 +208,7 @@ There are three ways to bring a person in, besides registration policy below:
 
 | Route | Use it when | Command |
 | --- | --- | --- |
-| New-account invitation | The person has no account yet. | `hikyo access member invite <username>` |
+| New-account invitation | The person has no account yet. | `hikyo access member invite <name>` |
 | Email invitation | The person already has an account with a verified local sign-up address. | `hikyo access invitation send <email>` |
 | Provider claim | The invited account should sign in through an identity provider. | Browser, on the establish page |
 
@@ -220,18 +220,23 @@ template. The authority is shown once, through the print triad (a new
 `--output-file`, an interactive terminal, or `--dangerously-print`):
 
 ```bash
-hikyo access member invite alice --display-name "Alice Example" \
+hikyo access member invite "Alice Example" \
   --template viewer --org <org-id> --output-file ./alice-authority
 hikyo access member invite bob --instance-scope --dangerously-print
 ```
 
 Without `--template` the account is created with no grants and shows no
-membership row until a grant is added. A taken username is refused; a project
-address is a usage error. Deliver the authority out of band. The invitee
-consumes it on the instance's `/establish` page, or with
-`hikyo account establish-credential`, to choose a first password or, in the
-browser, to link a provider (see below). The authority expires after 24 hours.
-The browser equivalent is **Members → Invite**.
+membership row until a grant is added. The server generates the username;
+the person can change it later in their account settings. Username
+changes are limited to ten per account and 100 for the whole instance in
+each clock hour. A change refused because the name is taken is audited, and
+so is crossing a limit. Once the instance limit is reached, every username
+change is refused until the next clock hour. A project address is a usage error. Deliver the
+username and the authority out of band. The invitee consumes it on the
+instance's `/establish` page, or with `hikyo account establish-credential`,
+to choose a first password or, in the browser, to link a provider (see
+below). The authority expires after 24 hours. The browser equivalent is
+**Members → Invite**.
 
 ### Invite an existing account by email
 
@@ -320,9 +325,10 @@ the pinned directory. If you trust more than one instance, add
 
 Removal revokes everything the person holds in the organisation: grants at every
 scope, access rules, temporary access and developer credentials. It cancels
-their open access requests and ends all their sessions. Either all of it happens
-or none of it, and each revoked item keeps its own audit event. You can remove
-yourself; that signs you out.
+their open access requests. Either all of it happens or none of it, and each
+revoked item keeps its own audit event. The person may have to sign in again;
+someone who also belongs to an organisation you do not administer stays signed
+in. You can remove yourself; that signs you out.
 
 When the person only had open access requests here, removal cancels those and
 leaves their sessions and developer credentials alone.
@@ -335,8 +341,9 @@ If the command ends without an answer, check what the person still holds before
 you run it again. A second run also removes access they were given since.
 
 Grants in other organisations and at instance scope stay. An instance grant can
-still give access to this organisation. The person signs in again to use them. Developer credentials they have in other organisations stop
-working, as after any revoked grant, so they mint new ones there.
+still give access to this organisation. If the removal signs the person out, their
+developer credentials in other organisations stop working too, so they mint new
+ones there.
 
 The removal is refused, and changes nothing, when:
 

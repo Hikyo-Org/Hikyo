@@ -91,11 +91,12 @@ a second row. MAINTAIN also works, but allows exclusive locks and a `REINDEX CON
 index behind which stops the next start. Releases before the fence need the UPDATE for `SELECT ... FOR SHARE`, so
 a later release can drop it.
 
-### Audit rows (migration `00111`)
+### Audit rows (migration `00111`, pruning by unit since `00116`)
 
 - **Commit order.** Deferred triggers UPDATE each new audit row at commit. They now run as the table
   owner (`SECURITY DEFINER`) with a fixed `search_path`.
-- **Pruning.** The two DELETE queries became functions that run as the owner. For any caller but the
+- **Pruning.** The two DELETE queries became functions that run as the owner, one retention unit
+  per call since `00116`. For any caller but the
   owner they apply two limits from `audit_prune_floor`: the minimum age of access and security events,
   and the list of event types that count as access events. Hikyo writes that table from
   `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and `HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's own

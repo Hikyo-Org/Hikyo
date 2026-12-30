@@ -472,15 +472,15 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 	if s.Keyring == nil {
 		return nil, 0, errors.New("service: value export requires a keyring")
 	}
-	// § 179 export concurrency: 2 per org, 6 per instance — shared with audit
-	// export. Held for the duration; acquired at entry, before the
-	// transaction, so the tx retry loop cannot multiply it. (The per-principal
-	// 5/min rate on this path is deferred; see budget.go.)
-	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer release()
+	// § 179 export concurrency: 2 per org, 6 per instance, shared with audit
+	// export, held for the whole operation. It is taken in the transaction, once
+	// the caller is authorized.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	var rateCharged bool
 	// A disclosing export runs in a WRITE transaction: its disclosure records
 	// must be durable BEFORE the plaintext leaves the server.
@@ -494,9 +494,11 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 		if err != nil {
 			return revisionExportResult{}, err
 		}
+		if err := s.Budget.holdOnce(&release, budgetValuesExport, budgetKeys{Org: scope.Org}); err != nil {
+			return revisionExportResult{}, err
+		}
 		// § 179 export rate: 5/min per principal (shares the "export" bucket with
-		// audit export), charged once here now the principal is known. The
-		// per-org/instance concurrency was taken at entry.
+		// audit export), charged once here now the principal is known.
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {
 			return revisionExportResult{}, err
 		}

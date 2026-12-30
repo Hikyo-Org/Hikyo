@@ -23,7 +23,7 @@
   "AttributeDenials": "func(obj audit.Object)",
   "Authenticate": "func(ctx context.Context, presented string, now time.Time) (Identity, error)",
   "AuthenticateCaller": "func(ctx context.Context, presented string, now time.Time) (Identity, error)",
-  "AuthenticateFederated": "func(ctx context.Context, issuerID, subject string, check BindingPredicate, now time.Time) (Identity, error)",
+  "AuthenticateFederated": "func(ctx context.Context, scope domain.Scope, issuerID, subject string, check BindingPredicate, now time.Time) (Identity, error)",
   "AuthenticatePairedConnection": "func(ctx context.Context, token string, request *PairedRequest, now time.Time) (Identity, error)",
   "AuthenticateSCIMCaller": "func(ctx context.Context, presented string, now time.Time) (Identity, string, error)",
   "AuthenticateSelfSurface": "func(ctx context.Context, presented string, now time.Time) (Identity, error)",

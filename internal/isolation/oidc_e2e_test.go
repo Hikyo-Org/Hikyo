@@ -1136,7 +1136,7 @@ func TestOIDCIATRejected(t *testing.T) {
 func inviteOIDCIdentity(t *testing.T, auth *service.Auth, ctx context.Context, admin domain.PrincipalID, slug, subject, username string) {
 	t.Helper()
 	grants := &service.Grants{DB: auth.DB, Auth: auth}
-	invitation, err := grants.InviteMember(ctx, service.LocalPrincipal(admin), service.InviteSpec{Username: username, Delivery: "response"})
+	invitation, err := grants.InviteMember(ctx, service.LocalPrincipal(admin), service.InviteSpec{DisplayName: username, Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1144,7 +1144,7 @@ func inviteOIDCIdentity(t *testing.T, auth *service.Auth, ctx context.Context, a
 	if err := auth.EstablishCredential(ctx, invitation.Authority, password); err != nil {
 		t.Fatal(err)
 	}
-	login, err := auth.LocalLogin(ctx, username, password, service.ArtifactCLI)
+	login, err := auth.LocalLogin(ctx, invitation.Username, password, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

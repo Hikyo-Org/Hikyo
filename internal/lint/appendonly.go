@@ -28,10 +28,10 @@ var auditTables = []string{"audit_tenant_events", "audit_instance_events"}
 // auditDeletionAllowlist is the content-pinned licensed-deleter set:
 // engine/query name to SHA256 of normalized SQL. Only policy-driven audit
 // retention deletion is licensed here. Content changes require renewed review.
-// PostgreSQL deletes in functions of migration 00111, pinned by the migration digest.
+// PostgreSQL deletes in functions of migration 00116, pinned by the migration digest.
 var auditDeletionAllowlist = map[string]string{
-	"sqlite/PruneTenantAuditRetention":   "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e",
-	"sqlite/PruneInstanceAuditRetention": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b",
+	"sqlite/PruneTenantAuditRetention":   "f2f0bba4adc6b22c1de0c5ade3cae177f30a9fb53389ed67f65f3df4769e9c39",
+	"sqlite/PruneInstanceAuditRetention": "78dd1314f726a998040fa39f4fa39e57eacd7c01f94790c6f272b40411170aad",
 }
 
 func appendOnlySpecs(string) ([]InputSpec, error) {

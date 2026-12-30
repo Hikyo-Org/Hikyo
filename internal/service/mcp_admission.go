@@ -23,7 +23,7 @@ type MCPAdmission struct {
 }
 
 const (
-	mcpAdmissionLeaseTTL       = 35 * time.Second
+	MCPAdmissionLeaseTTL       = 35 * time.Second
 	mcpAdmissionCleanupTimeout = time.Second
 )
 
@@ -61,7 +61,7 @@ func (s *MCPAdmission) Acquire(ctx context.Context, actor Actor, op authz.Operat
 	if err != nil {
 		return nil, err
 	}
-	if err := s.DB.Coordination().AcquireMCP(ctx, callID, string(principal), string(scope.Org), mcpAdmissionLeaseTTL); err != nil {
+	if err := s.DB.Coordination().AcquireMCP(ctx, callID, string(principal), string(scope.Org), MCPAdmissionLeaseTTL); err != nil {
 		if errors.Is(err, store.ErrMCPAdmissionLimited) {
 			return nil, fmt.Errorf("%w: service: MCP shared admission exhausted", admission.ErrOverloaded)
 		}

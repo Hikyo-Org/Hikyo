@@ -85,44 +85,158 @@ func (r pgRetention) SetAuditPolicy(ctx context.Context, p authz.Proof, policy A
 	return r.q.SetAuditRetentionPolicy(ctx, pggen.SetAuditRetentionPolicyParams{AccessDays: int32(policy.AccessDays), SecurityDays: int32(policy.SecurityDays)})
 }
 
-// PruneAudit removes at most 100 correlation units per trail. Correlated rows are retained until every member expires,
-// including mixed-class units. An envelope can never be split from its keys.
-// The caller MUST insert the receipt in this same transaction.
-func (r sqliteRetention) PruneAudit(ctx context.Context, p authz.Proof, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error) {
-	if _, err := authz.Verify(p, authz.StoreRetentionPruneAudit, r.tok); err != nil {
+// AuditUnit is one retention unit: the rows sharing a correlation id, or a
+// single uncorrelated row. Org is empty on the instance trail.
+type AuditUnit struct{ Org, ID string }
+
+// AuditUnitCursor is the last row ExpiredAuditUnits has walked past.
+type AuditUnitCursor struct {
+	At time.Time
+	ID string
+}
+
+// AuditReceiptInstanceTrail is the object id of a pruning receipt for the
+// instance trail. A tenant trail receipt carries its organization id.
+const AuditReceiptInstanceTrail = "instance_trail"
+
+// ExpiredAuditUnits returns the units behind the next page of expired rows on
+// one trail, oldest first. A listed unit may still hold unexpired rows;
+// PruneAuditUnit decides that. No units means the walk is complete.
+func (r sqliteRetention) ExpiredAuditUnits(ctx context.Context, p authz.Proof, trail string, accessCutoff, securityCutoff time.Time, after AuditUnitCursor) ([]AuditUnit, AuditUnitCursor, error) {
+	if _, err := authz.Verify(p, authz.StoreRetentionExpiredAudit, r.tok); err != nil {
+		return nil, after, err
+	}
+	types, err := AuditAccessTypes()
+	if err != nil {
+		return nil, after, err
+	}
+	var rows []auditExpiredRow
+	switch trail {
+	case "tenant":
+		found, err := r.q.ListExpiredTenantAuditUnits(ctx, sqlitegen.ListExpiredTenantAuditUnitsParams{AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff), AfterTime: audit.FormatTime(after.At), AfterID: after.ID})
+		if err != nil {
+			return nil, after, err
+		}
+		for _, row := range found {
+			at, err := parseTime("audit retention", "recorded_at", row.RecordedAt)
+			if err != nil {
+				return nil, after, err
+			}
+			rows = append(rows, auditExpiredRow{AuditUnit{row.OrgID, row.Unit}, AuditUnitCursor{at, row.ID}})
+		}
+	case "instance":
+		found, err := r.q.ListExpiredInstanceAuditUnits(ctx, sqlitegen.ListExpiredInstanceAuditUnitsParams{AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff), AfterTime: audit.FormatTime(after.At), AfterID: after.ID})
+		if err != nil {
+			return nil, after, err
+		}
+		for _, row := range found {
+			at, err := parseTime("audit retention", "recorded_at", row.RecordedAt)
+			if err != nil {
+				return nil, after, err
+			}
+			rows = append(rows, auditExpiredRow{AuditUnit{ID: row.Unit}, AuditUnitCursor{at, row.ID}})
+		}
+	default:
+		return nil, after, fmt.Errorf("store: unknown audit trail %q", trail)
+	}
+	units, next := distinctAuditUnits(rows, after)
+	return units, next, nil
+}
+func (r pgRetention) ExpiredAuditUnits(ctx context.Context, p authz.Proof, trail string, accessCutoff, securityCutoff time.Time, after AuditUnitCursor) ([]AuditUnit, AuditUnitCursor, error) {
+	if _, err := authz.Verify(p, authz.StoreRetentionExpiredAudit, r.tok); err != nil {
+		return nil, after, err
+	}
+	types, err := AuditAccessTypes()
+	if err != nil {
+		return nil, after, err
+	}
+	access, security := pgtype.Timestamptz{Time: accessCutoff, Valid: true}, pgtype.Timestamptz{Time: securityCutoff, Valid: true}
+	from := pgtype.Timestamptz{Time: after.At, Valid: true}
+	var rows []auditExpiredRow
+	switch trail {
+	case "tenant":
+		found, err := r.q.ListExpiredTenantAuditUnits(ctx, pggen.ListExpiredTenantAuditUnitsParams{AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security, AfterTime: from, AfterID: after.ID})
+		if err != nil {
+			return nil, after, err
+		}
+		for _, row := range found {
+			rows = append(rows, auditExpiredRow{AuditUnit{row.OrgID, row.Unit}, AuditUnitCursor{row.RecordedAt.Time, row.ID}})
+		}
+	case "instance":
+		found, err := r.q.ListExpiredInstanceAuditUnits(ctx, pggen.ListExpiredInstanceAuditUnitsParams{AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security, AfterTime: from, AfterID: after.ID})
+		if err != nil {
+			return nil, after, err
+		}
+		for _, row := range found {
+			rows = append(rows, auditExpiredRow{AuditUnit{ID: row.Unit}, AuditUnitCursor{row.RecordedAt.Time, row.ID}})
+		}
+	default:
+		return nil, after, fmt.Errorf("store: unknown audit trail %q", trail)
+	}
+	units, next := distinctAuditUnits(rows, after)
+	return units, next, nil
+}
+
+type auditExpiredRow struct {
+	unit AuditUnit
+	at   AuditUnitCursor
+}
+
+func distinctAuditUnits(rows []auditExpiredRow, after AuditUnitCursor) ([]AuditUnit, AuditUnitCursor) {
+	units := []AuditUnit{}
+	seen := map[AuditUnit]bool{}
+	for _, row := range rows {
+		after = row.at
+		if !seen[row.unit] {
+			seen[row.unit] = true
+			units = append(units, row.unit)
+		}
+	}
+	return units, after
+}
+
+// PruneAuditUnit removes a whole unit, or nothing while any member is
+// unexpired, including in mixed-class units. An envelope can never be split
+// from its keys. The caller MUST insert the receipt in this same transaction.
+func (r sqliteRetention) PruneAuditUnit(ctx context.Context, p authz.Proof, unit AuditUnit, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error) {
+	if _, err := authz.Verify(p, authz.StoreRetentionPruneAuditUnit, r.tok); err != nil {
 		return nil, err
 	}
 	types, err := AuditAccessTypes()
 	if err != nil {
 		return nil, err
 	}
-	tenant, err := r.q.PruneTenantAuditRetention(ctx, sqlitegen.PruneTenantAuditRetentionParams{AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff)})
-	if err != nil {
-		return nil, err
+	var out []AuditPrunedRow
+	add := func(trail, typ, recorded string) error {
+		at, err := parseTime("audit retention", "recorded_at", recorded)
+		out = append(out, AuditPrunedRow{trail, typ, at})
+		return err
 	}
-	instance, err := r.q.PruneInstanceAuditRetention(ctx, sqlitegen.PruneInstanceAuditRetentionParams{AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff)})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AuditPrunedRow, 0, len(tenant)+len(instance))
-	for _, row := range tenant {
-		at, err := parseTime("audit retention", "recorded_at", row.RecordedAt)
+	if unit.Org == "" {
+		rows, err := r.q.PruneInstanceAuditRetention(ctx, sqlitegen.PruneInstanceAuditRetentionParams{Unit: unit.ID, AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff)})
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, AuditPrunedRow{"tenant", row.Type, at})
+		for _, row := range rows {
+			if err := add("instance", row.Type, row.RecordedAt); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	}
-	for _, row := range instance {
-		at, err := parseTime("audit retention", "recorded_at", row.RecordedAt)
-		if err != nil {
+	rows, err := r.q.PruneTenantAuditRetention(ctx, sqlitegen.PruneTenantAuditRetentionParams{OrgID: unit.Org, Unit: unit.ID, AccessTypes: string(types), AccessCutoffTime: audit.FormatTime(accessCutoff), SecurityCutoffTime: audit.FormatTime(securityCutoff)})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if err := add("tenant", row.Type, row.RecordedAt); err != nil {
 			return nil, err
 		}
-		out = append(out, AuditPrunedRow{"instance", row.Type, at})
 	}
 	return out, nil
 }
-func (r pgRetention) PruneAudit(ctx context.Context, p authz.Proof, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error) {
-	if _, err := authz.Verify(p, authz.StoreRetentionPruneAudit, r.tok); err != nil {
+func (r pgRetention) PruneAuditUnit(ctx context.Context, p authz.Proof, unit AuditUnit, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error) {
+	if _, err := authz.Verify(p, authz.StoreRetentionPruneAuditUnit, r.tok); err != nil {
 		return nil, err
 	}
 	types, err := AuditAccessTypes()
@@ -130,30 +244,33 @@ func (r pgRetention) PruneAudit(ctx context.Context, p authz.Proof, accessCutoff
 		return nil, err
 	}
 	access, security := pgtype.Timestamptz{Time: accessCutoff, Valid: true}, pgtype.Timestamptz{Time: securityCutoff, Valid: true}
-	tenant, err := r.q.PruneTenantAuditRetention(ctx, pggen.PruneTenantAuditRetentionParams{AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security})
+	var out []AuditPrunedRow
+	if unit.Org == "" {
+		rows, err := r.q.PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{Unit: unit.ID, AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out = append(out, AuditPrunedRow{"instance", row.Type, row.RecordedAt.Time})
+		}
+		return out, nil
+	}
+	rows, err := r.q.PruneTenantAuditRetention(ctx, pggen.PruneTenantAuditRetentionParams{OrgID: unit.Org, Unit: unit.ID, AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security})
 	if err != nil {
 		return nil, err
 	}
-	instance, err := r.q.PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{AccessTypes: string(types), AccessCutoffTime: access, SecurityCutoffTime: security})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]AuditPrunedRow, 0, len(tenant)+len(instance))
-	for _, row := range tenant {
+	for _, row := range rows {
 		out = append(out, AuditPrunedRow{"tenant", row.Type, row.RecordedAt.Time})
-	}
-	for _, row := range instance {
-		out = append(out, AuditPrunedRow{"instance", row.Type, row.RecordedAt.Time})
 	}
 	return out, nil
 }
 
 // ErrAuditRetentionChanged prevents an export from reporting success after
-// policy expiry removed rows from its fixed snapshot between pages.
+// policy expiry removed rows from the exported trail between pages.
 var ErrAuditRetentionChanged = errors.New("audit retention pruned during export; retry the export")
 
-func (a sqliteAudit) guardRetentionSnapshot(ctx context.Context, since time.Time) error {
-	pruned, err := a.q.AuditPrunedSince(ctx, audit.FormatTime(since))
+func (a sqliteAudit) guardRetentionSnapshot(ctx context.Context, trail string, since time.Time) error {
+	pruned, err := a.q.AuditPrunedSince(ctx, sqlitegen.AuditPrunedSinceParams{SinceTime: audit.FormatTime(since), Trail: trail})
 	if err != nil {
 		return err
 	}
@@ -162,8 +279,8 @@ func (a sqliteAudit) guardRetentionSnapshot(ctx context.Context, since time.Time
 	}
 	return nil
 }
-func (a pgAudit) guardRetentionSnapshot(ctx context.Context, since time.Time) error {
-	pruned, err := a.q.AuditPrunedSince(ctx, pgtype.Timestamptz{Time: since, Valid: true})
+func (a pgAudit) guardRetentionSnapshot(ctx context.Context, trail string, since time.Time) error {
+	pruned, err := a.q.AuditPrunedSince(ctx, pggen.AuditPrunedSinceParams{SinceTime: pgtype.Timestamptz{Time: since, Valid: true}, Trail: trail})
 	if err != nil {
 		return err
 	}

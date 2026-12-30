@@ -44,6 +44,7 @@ import {
 } from './advisory.ts';
 import { approvalRequestsKey } from './approvals.ts';
 import { ApiError, ok, parsed } from './client.ts';
+import { recordCopyOutcome } from './copyOutcomes.ts';
 import { callerSafeRefusal } from './history.ts';
 import {
   invalidateAfterCopy,
@@ -1445,17 +1446,26 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
           },
           ...transport,
         }),
-    onSuccess: (result, input) =>
-      invalidateAfterCopy(queries, ref, [
-        ...new Set([
-          ...input.destinationEnvironments,
-          ...result.copied.map((copied) => copied.destination_environment_id),
-        ]),
-      ]),
-    onSettled: (_result, _error, input) =>
-      queries.invalidateQueries({
-        queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
-      }),
+    // Recorded here, not in the caller's callbacks: those are skipped once the
+    // matrix has unmounted.
+    onSuccess: (result, input) => recordCopyOutcome(queries, ref, input.key, false, result),
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.partialCopy !== undefined) {
+        recordCopyOutcome(queries, ref, input.key, true, error.partialCopy);
+      }
+    },
+    // A copy that fails part-way leaves destinations written, and a lost
+    // response says nothing, so every requested destination is read again.
+    onSettled: (_result, error, input) => {
+      const refreshed = Promise.all([
+        invalidateAfterCopy(queries, ref, input.destinationEnvironments),
+        queries.invalidateQueries({
+          queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
+        }),
+      ]);
+      // A failure is reported at once: what is already live must not wait on the reads.
+      return error === null ? refreshed : undefined;
+    },
   });
 }
 

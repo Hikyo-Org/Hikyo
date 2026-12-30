@@ -133,7 +133,7 @@ func TestMLDSA65OverHTTP(t *testing.T) {
 		// The clock stops changing before HTTP workers start.
 		srv := httptest.NewServer(server.New(&server.API{
 			Auth: admin.auth, Orgs: &service.Orgs{DB: db}, Version: "mldsa65-amendment",
-			Transit: &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: keyring})},
+			Transit: &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{})},
 			PKI:     pkiSvc(t, db, &pkiClock{now: time.Now().UTC().Truncate(time.Second)}), // production wiring: MLDSAEnabled false
 		}, nil))
 		defer srv.Close()

@@ -216,7 +216,7 @@ func TestIncidentRotationHaltNeverRewritesAHalt(t *testing.T) {
 func TestIncidentMachineCredentialReaderIsBoundToItsProject(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		newIncidentWorld(t, db)
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_rd', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-rd"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_rd', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-rd"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		read := func(project domain.ProjectID) error {
 			return tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 				_, err := az.MachineCredentialInProject(ctx, domain.Scope{Org: orgA, Project: project}, "mcr_rd")

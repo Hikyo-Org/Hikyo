@@ -40,7 +40,7 @@ func transitEnv(t *testing.T, db *store.DB, suffix string) (*service.Transit, *t
 	kr := probeKeyring(t, db)
 	return &service.Transit{
 		DB: db, Keyring: kr,
-		Custody: transit.NewRegistry(&transit.Software{Keyring: kr}, ext),
+		Custody: transit.NewRegistry(&transit.Software{}, ext),
 	}, ext
 }
 
@@ -303,7 +303,7 @@ func runTransitCustodySuite(t *testing.T, db *store.DB, svc *service.Transit, ex
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted := &service.Transit{DB: db, Keyring: probeKeyring(t, db), Custody: transit.NewRegistry(&transit.Software{Keyring: probeKeyring(t, db)}, ext)}
+	restarted := &service.Transit{DB: db, Keyring: probeKeyring(t, db), Custody: transit.NewRegistry(&transit.Software{}, ext)}
 	if got, err := restarted.Decrypt(ctx, me, transitScope, other.Name, beforeRestart.Value, []byte("restart-context")); err != nil || string(got.Plaintext) != "survives restart" {
 		t.Fatalf("restarted service cannot decrypt stored ciphertext: %q, %v", got.Plaintext, err)
 	}
@@ -453,8 +453,22 @@ func runTransitExternalDown(t *testing.T, svc *service.Transit, ext *transittest
 	if ext.Calls.Load() != before {
 		t.Fatal("an unavailable provider did work")
 	}
+	// Without a keyring external keys still work, and a software key reports its
+	// policy refusal before the missing sealer.
+	ext.SetAvailable(true)
+	software := mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: "no-keyring", Algorithm: "xchacha20-poly1305", Custody: "software"})
+	keyless := &service.Transit{DB: svc.DB, Custody: svc.Custody}
+	if _, err := keyless.Encrypt(ctx, me, transitScope, key.Name, []byte("x"), nil, 0); err != nil {
+		t.Fatalf("external encrypt without a keyring = %v", err)
+	}
+	if _, err := keyless.DataKey(ctx, me, transitScope, software.Name, 256, nil, true); !errors.Is(err, service.ErrTransitForbidden) {
+		t.Fatalf("refused operation without a keyring = %v, want forbidden", err)
+	}
+	if _, err := keyless.Encrypt(ctx, me, transitScope, software.Name, []byte("x"), nil, 0); err == nil || errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("software encrypt without a keyring = %v, want a key fault", err)
+	}
 	// A registry with no external provider at all: unavailable, never software.
-	bare := &service.Transit{DB: svc.DB, Keyring: svc.Keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: svc.Keyring})}
+	bare := &service.Transit{DB: svc.DB, Keyring: svc.Keyring, Custody: transit.NewRegistry(&transit.Software{})}
 	ext.SetAvailable(true)
 	if _, err := bare.Encrypt(ctx, me, transitScope, key.Name, []byte("x"), nil, 0); !errors.Is(err, transit.ErrUnavailable) {
 		t.Fatalf("unregistered external custody = %v", err)

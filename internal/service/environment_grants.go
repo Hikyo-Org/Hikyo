@@ -14,7 +14,7 @@ import (
 // independent grant-revocation surface. An environment's scoped authority ends
 // with the environment, including every origin that held that authority alive.
 // Project, organization and sibling-environment grants remain untouched.
-func releaseEnvironmentGrants(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, scope domain.Scope) error {
+func releaseEnvironmentGrants(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, scope domain.Scope) error {
 	lines, err := az.GrantLinesInProject(ctx, string(scope.Org), string(scope.Project))
 	if err != nil {
 		return err
@@ -63,17 +63,17 @@ func releaseEnvironmentGrants(ctx context.Context, r store.Repos, az *authz.TxAu
 		changedPrincipals = append(changedPrincipals, line.Principal)
 		slices.Sort(releasedKinds)
 		releasedKinds = slices.Compact(releasedKinds)
-		if err := insertGrantEvent(ctx, r, p, actor, domain.LevelEnv, grantEventInput{
+		if err := insertGrantEvent(ctx, r, p, caller.Principal, domain.LevelEnv, grantEventInput{
 			typ:     audit.EventGrantRevoked,
 			object:  audit.Object{Type: "grant", ID: line.ID},
-			payload: revokePayload(GrantSpec{Target: line.Principal, Capability: line.Grant.Capability, Scope: scope}, actor, releasedKinds, 0, audit.EventGrantRevoked),
+			payload: revokePayload(GrantSpec{Target: line.Principal, Capability: line.Grant.Capability, Scope: scope}, caller.Principal, releasedKinds, 0, audit.EventGrantRevoked),
 		}); err != nil {
 			return err
 		}
 	}
 	slices.Sort(changedPrincipals)
 	for _, principal := range slices.Compact(changedPrincipals) {
-		if err := invalidateGrantChange(ctx, az, principal); err != nil {
+		if err := settleAccessChange(ctx, az, caller, principal, scope.Org); err != nil {
 			return err
 		}
 	}

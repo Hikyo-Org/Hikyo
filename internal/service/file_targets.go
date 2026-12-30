@@ -371,7 +371,7 @@ func (s *Delivery) ReportFileTargetAs(ctx context.Context, actor Actor, scope do
 	}
 	report.ReportedAt = store.CanonTime(report.ReportedAt)
 	var charged bool
-	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpFileTargetReport, scope, now)
 		if err != nil {
@@ -416,4 +416,5 @@ func (s *Delivery) ReportFileTargetAs(ctx context.Context, actor Actor, scope do
 		}
 		return r.Audit().InsertTenant(ctx, p, ev)
 	})
+	return s.recordUnbound(ctx, actor, scope, err)
 }

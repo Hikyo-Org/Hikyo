@@ -44,7 +44,7 @@ export function RemoveMemberDialog({
       <Dialog
         key="result"
         title={`Removed ${member.name}`}
-        lede={!revoked ? 'Their open access requests are cancelled. They held no other access given here, so they stay signed in.' : `Revoked ${counted(done.grants, 'grant', 'grants')}, ${counted(done.rules, 'access rule', 'access rules')}, ${counted(done.temporary_access, 'temporary access', 'temporary accesses')} and ${counted(done.developer_credentials, 'developer credential', 'developer credentials')}. Their sessions have ended.`}
+        lede={!revoked ? 'Their open access requests are cancelled. They held no other access given here, so they stay signed in.' : `Revoked ${counted(done.grants, 'grant', 'grants')}, ${counted(done.rules, 'access rule', 'access rules')}, ${counted(done.temporary_access, 'temporary access', 'temporary accesses')} and ${counted(done.developer_credentials, 'developer credential', 'developer credentials')}. They may have to sign in again.`}
         onCancel={() => onClose(true)}
         actions={<Button type="button" variant="primary" onClick={() => onClose(true)}>Done</Button>}
       >
@@ -78,7 +78,7 @@ export function RemoveMemberDialog({
       title={self ? `Remove yourself from ${orgName}?` : `Remove ${member.name} from ${orgName}?`}
       lede={self
         ? 'You lose every grant, access rule, temporary access and developer credential given in this organisation, all at once, and you are signed out.'
-        : 'They lose every grant, access rule, temporary access and developer credential given in this organisation, all at once, and they are signed out.'}
+        : 'They lose every grant, access rule, temporary access and developer credential given in this organisation, all at once, and may have to sign in again.'}
       onCancel={(event) => {
         event.preventDefault();
         if (!removal.isPending) onClose(false);
@@ -102,7 +102,7 @@ export function RemoveMemberDialog({
       {removal.isError ? <Alert>{failureText(removal.error)}</Alert> : null}
       <p>
         {self ? 'Your' : 'Their'} account and grants elsewhere stay, and an instance-wide grant can still give access here.
-        Developer credentials in other organisations stop working and must be minted again. Personal values are not deleted now: {self ? 'an administrator can still delete them by name.' : 'the next step lists them by name.'}
+        {self ? 'Developer credentials in other organisations stop working and must be minted again.' : 'If they are signed out, their developer credentials in other organisations stop working too.'} Personal values are not deleted now: {self ? 'an administrator can still delete them by name.' : 'the next step lists them by name.'}
       </p>
     </Dialog>
   );

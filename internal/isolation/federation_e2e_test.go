@@ -238,20 +238,26 @@ func staticKeySource(t *testing.T, document string) jwkssource.KeySource {
 // claims to it, then grants it `read` on env_a1.
 func (r *fedRig) bindShape(t *testing.T, name string, s oidctest.Shape, audience string) (service.ServiceAccountView, service.BindingView) {
 	t.Helper()
-	sa, err := r.ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin),
-		prjScope(), name, domain.ClassWorkload)
+	sa, binding := r.bindShapeIn(t, service.LocalPrincipal(identAdmin), prjScope(), name, s, audience)
+	grantMachineRead(t, r.db, sa.Principal, envA1)
+	return sa, binding
+}
+
+// bindShapeIn is bindShape in any project, without a grant.
+func (r *fedRig) bindShapeIn(t *testing.T, admin service.Actor, project domain.Scope, name string, s oidctest.Shape, audience string) (service.ServiceAccountView, service.BindingView) {
+	t.Helper()
+	sa, err := r.ident.CreateServiceAccount(t.Context(), admin, project, name, domain.ClassWorkload)
 	if err != nil {
 		t.Fatalf("create service account: %v", err)
 	}
-	binding, err := r.fed.CreateBinding(t.Context(), service.LocalPrincipal(identAdmin),
-		prjScope(), sa.ID, service.BindingRequest{
+	binding, err := r.fed.CreateBinding(t.Context(), admin,
+		project, sa.ID, service.BindingRequest{
 			Issuer: r.idp.Issuer(), Subject: s.Subject, Audience: audience,
 			RequiredClaims: pinsOf(t, s),
 		})
 	if err != nil {
 		t.Fatalf("create binding: %v", err)
 	}
-	grantMachineRead(t, r.db, sa.Principal, envA1)
 	return sa, binding
 }
 
@@ -525,8 +531,8 @@ func runPullRequestRefusal(t *testing.T, db *store.DB) {
 	}
 	// A distinct subject, because the production binding already holds the
 	// ref-form one and the live-row unique index admits one binding per
-	// `(issuer, subject)`. That constraint is itself the ADR's rule: one external
-	// identity, one service account.
+	// `(issuer, subject)` in a project. That constraint is itself the ADR's rule:
+	// one external identity, one service account in a project.
 	deliberate := oidctest.GitHubActionsShape("acme/preview", 4243, 77, "refs/heads/main", "pull_request_target")
 	if _, err := r.fed.CreateBinding(t.Context(), service.LocalPrincipal(identAdmin),
 		prjScope(), saPR.ID, service.BindingRequest{
@@ -1377,8 +1383,8 @@ func runBindingImmutability(t *testing.T, db *store.DB) {
 	r.configureIssuer(t, domain.IssuerGitHubActions, []string{shape.DefaultAudience})
 	sa, first := r.bindShape(t, "wl-immutable", shape, hikyoAudience)
 
-	// A second binding for the SAME `(issuer, subject)` is refused: one external
-	// identity, one service account.
+	// A second binding for the SAME `(issuer, subject)` in the project is refused:
+	// one external identity, one service account there.
 	saOther, err := r.ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin),
 		prjScope(), "wl-duplicate", domain.ClassWorkload)
 	if err != nil {
