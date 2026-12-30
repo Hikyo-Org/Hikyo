@@ -222,6 +222,52 @@ With no ready Kubernetes backend, a fresh navigation may receive an ingress
 unavailable page before the application loads. The browser maintenance screen
 does not replace an external ingress error page.
 
+A target that refuses before it writes its journal leaves the installation as it was:
+an unsupported route, custody that differs from the backup policy, a published
+configuration revision that awaits Apply. `unattended/image.json` keeps naming the
+installed image, and its bundle stays, until the database is admitted for the target.
+So the source image starts from its own verified release, without a download. A
+download would refuse it, because the target's release is already recorded as the
+newest accepted one; that record is never lowered. The database decides which image is
+the installed one. When the database of this installation is absent, unreadable or
+another one, the target stops before it downloads or records anything, unless the
+security coordinator is restoring that database. The bundle of the source stays until
+the next bundle is assembled.
+
+While an upgrade is unfinished, its journal names the target and the bundle, and that
+bundle also stays when another image starts in between. From `write-intent` on, the
+target starts again from its own verified release, without a release lookup or a
+download, also when that release was revoked in the meantime: the source may not start
+any more. Before `write-intent` it asks for the current release trust again, unless it
+was aborted and only idles, or the security coordinator staged it. A route with an
+intermediate release, or an online revocation check, can still need the network. With
+strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between with a
+newer trust list can still block the unfinished target.
+
+In two states the target does not go on after a restart. At `restore-required` it refuses
+the upgrade, and an operator has to recover the installation. There is one exception: when
+the security coordinator itself started the upgrade on Compose or Kubernetes, it can
+[roll back to the source](security-maintenance.md#automatic-rollback-to-the-fenced-snapshot).
+That section says when it refuses. At `rolling-back` the target idles until the
+coordinator has restored the source.
+
+This holds for a target from after 1.2.0, with any source. Limits:
+
+- With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source
+  that checks strict release trust then refuses its own older list.
+- A target up to and including 1.2.0 that refused has already named itself in
+  `image.json`. The source then stops with `rollback or equivocation refused`. To use
+  the source again, start its image with `HIKYO_UPGRADE_UNATTENDED=false`,
+  `HIKYO_UPGRADE_BUNDLE` naming a
+  [bundle of its own release](manual-upgrades.md#assemble-a-public-stable-bundle-offline)
+  and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` naming `unattended/operator.pub`. Remove these
+  three again before you start a target.
+- A source that was revoked in the meantime starts, as at an ordinary restart.
+- After a failure later than that, the source starts only as described next. Once the
+  journal is at `write-intent`, also when nothing was written yet, only a rollback by
+  the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
+  failed preparation.
+
 A target that fails before the database is written leaves the source frozen under
 `backup-preparing` with the journal at `preparing`: only the control row changed,
 at the same generation and schema. The target marks the journal and idles without
@@ -250,7 +296,8 @@ beforehand, and a full volume fails the attempt, which then removes only its own
 copies.
 
 If a schema write fails or its outcome is uncertain, preserve the journal and
-backup and use explicit operator recovery. The service remains fenced and can
+backup. Unless the security coordinator rolls back, as described above, use explicit
+operator recovery. The service remains fenced and can
 show recovery-required status. Never delete the state directory, switch to an
 older image or restore the database automatically to make readiness green. The one
 older image that may start is the source of a journal still at `preparing`, as

@@ -80,10 +80,23 @@ func sameBackupTrust(cfg *config.Config, pinned releasetrust.PinnedTrust, record
 // would fail every later backup, restore and recovery command here. That
 // includes a release with a new root (docs/adr/release-root-transition.md):
 // restore with the writing release, then run the transition.
-func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader) error {
-	root, recorded, found, err := store.ArchivedReleaseTrust(ctx, archive, cfg.Store.Path)
-	if err != nil || !found {
+//
+// custodyFile is a custody bundle for a host without its own state directory, or
+// empty. It is written after that check and before the data. Without it, the
+// host's own custody must be that of the archived installation.
+func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader, custodyFile string, stderr io.Writer) error {
+	if custodyFile != "" && cfg.Dev {
+		return errors.New("--custody is for production: a --dev installation has no operator custody")
+	}
+	archived, found, err := store.ReadArchivedInstallation(ctx, archive, cfg.Store.Path)
+	if err != nil {
 		return err
+	}
+	if !found {
+		if custodyFile != "" {
+			return errors.New("the archive names no installation to compare the custody bundle with; restore it with the release that wrote it")
+		}
+		return nil
 	}
 	public := *cfg
 	public.Upgrade.EvidenceDirectory = ""
@@ -92,14 +105,27 @@ func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reade
 		return err
 	}
 	defer cleanup()
-	if !sameBackupTrust(cfg, request.Pinned, recorded, root) {
+	if !sameBackupTrust(cfg, request.Pinned, archived.TrustDomain, archived.ReleaseRoot) {
 		// A development root belongs to its state directory, not to a release.
-		if cfg.Dev && recorded == upgrade.LocalDevelopment {
+		if cfg.Dev && archived.TrustDomain == upgrade.LocalDevelopment {
 			return errors.New("backup release trust differs from installation: with --dev, set HIKYO_UPGRADE_STATE_DIR to the development state directory that wrote this archive; nothing was restored")
 		}
 		return errors.New("backup release trust differs from installation: restore this archive with the release that wrote it, keeping this installation's current upgrade state directory (never an older copy), then upgrade; nothing was restored")
 	}
-	return nil
+	if custodyFile != "" {
+		if err := installCustody(ctx, cfg, custodyFile, archived, stderr); err != nil {
+			return fmt.Errorf("%w; nothing was restored", err)
+		}
+	}
+	return withBackupOperatorCustody(ctx, cfg, func(custody *upgradegate.OperatorCustody) error {
+		if custody == nil {
+			return nil
+		}
+		if err := custody.CheckInstallation(archived.InstanceID); err != nil {
+			return fmt.Errorf("%w; nothing was restored", err)
+		}
+		return nil
+	})
 }
 func backupGateConfig(sc store.Config) upgrade.Config {
 	return upgrade.Config{Engine: releaseidentity.Engine(sc.Engine), Path: sc.Path, DSN: sc.DSN}

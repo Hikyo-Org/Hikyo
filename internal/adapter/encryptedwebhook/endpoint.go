@@ -1,6 +1,7 @@
 package encryptedwebhook
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
+	"github.com/Hikyo-Org/hikyo/internal/federationhttp"
 )
 
 // EndpointConfig is one instance-admin configured receiver. It is never
@@ -33,6 +35,8 @@ type EndpointConfig struct {
 	// PreSharedKey is the protocol 3 receiver pre-shared key in its text form,
 	// required exactly for protocol 3.
 	PreSharedKey []byte
+	// CABundlePEM replaces the system roots for this endpoint. Empty keeps them.
+	CABundlePEM string
 }
 
 // sealer is the version-specific half of an endpoint.
@@ -56,6 +60,7 @@ type Endpoint struct {
 	protocol    int
 	ackPQ       webhookenvelope.MLDSAPublicKey
 	psk         webhookenvelope.PSK
+	roots       *x509.CertPool
 }
 
 // ErrFingerprintUnconfirmed refuses activation without an exact match.
@@ -132,6 +137,11 @@ func NewEndpoint(cfg EndpointConfig) (*Endpoint, error) {
 	if strings.TrimSpace(cfg.ConfirmedFingerprint) != e.fingerprint {
 		return nil, fmt.Errorf("%w (endpoint %s)", ErrFingerprintUnconfirmed, cfg.ID)
 	}
+	if cfg.CABundlePEM != "" {
+		if e.roots, err = federationhttp.ParseCABundle(cfg.CABundlePEM); err != nil {
+			return nil, fmt.Errorf("encrypted-webhook: endpoint %s: ca_bundle_file must contain only PEM CA certificates (maximum 64 KiB)", cfg.ID)
+		}
+	}
 	var signer *webhookenvelope.SignerV2
 	switch protocol {
 	case 1:
@@ -205,5 +215,5 @@ func (e *Endpoint) Fingerprint() string { return e.fingerprint }
 
 // ClientConfig derives the transport configuration.
 func (e *Endpoint) ClientConfig() ClientConfig {
-	return ClientConfig{Origin: e.origin, AckKey: e.ackKey, AckKeyMLDSA65: e.ackPQ, PSK: e.psk, Protocol: e.protocol, Timeout: e.timeout, MaxResponseBytes: e.maxResponse}
+	return ClientConfig{Origin: e.origin, AckKey: e.ackKey, AckKeyMLDSA65: e.ackPQ, PSK: e.psk, Protocol: e.protocol, Timeout: e.timeout, MaxResponseBytes: e.maxResponse, RootCAs: e.roots}
 }

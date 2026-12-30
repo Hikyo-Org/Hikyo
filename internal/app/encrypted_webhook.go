@@ -45,6 +45,7 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 			endpointConfig.SignerPQ = signerPQ
 		}
 		endpointConfig.PreSharedKey = target.PreSharedKey
+		endpointConfig.CABundlePEM = target.CABundlePEM
 		endpoint, err := encryptedwebhook.NewEndpoint(endpointConfig)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted webhook: %w", err)
@@ -77,7 +78,7 @@ func checkProtocol1Webhooks(ctx context.Context, cfg *config.EncryptedWebhookCon
 	if profile.Fresh {
 		return nil, fmt.Errorf("encrypted webhook: protocol 1 is deprecated and a new installation refuses it: set protocol 2 or 3 on targets %s", strings.Join(ids, ", "))
 	}
-	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: domain.PQCompatDegradedFrom}
+	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: domain.Protocol1DegradedFrom}
 	log.Warn("encrypted webhook protocol 1 is deprecated; move these targets to protocol 3",
 		"targets", ids, "degraded_after", legacy.DegradedAfter.UTC().Format(time.DateOnly))
 	return legacy, nil

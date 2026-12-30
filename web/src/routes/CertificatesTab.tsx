@@ -69,7 +69,7 @@ export function CertificatesTab({
 }: {
   project: ProjectRef;
   environments: readonly EnvOption[];
-  view: { rows: readonly CertificateRow[]; isPending: boolean; isError: boolean };
+  view: { rows: readonly CertificateRow[]; isPending: boolean; isError: boolean; historyTruncated?: boolean };
 }) {
   const certificatesCaptionId = useId();
   const [issuing, setIssuing] = useState(false);
@@ -107,6 +107,11 @@ export function CertificatesTab({
       {view.isError ? <Alert>At least one environment&apos;s certificates could not be listed; the table is incomplete.</Alert> : null}
       {feedback.failure !== null ? <Alert>{feedback.failure}</Alert> : null}
       {feedback.done !== null ? <Alert tone="done">{feedback.done}</Alert> : null}
+      {view.historyTruncated === true ? (
+        <p role="status" className="field__hint">
+          Older ended certificates are not shown.
+        </p>
+      ) : null}
       <TableScroll aria-labelledby={certificatesCaptionId}>
         <table className="values__table machine__table">
           <caption id={certificatesCaptionId} className="visually-hidden">

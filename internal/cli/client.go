@@ -252,7 +252,12 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	defer resp.Body.Close()
 	c.warnClassicalTrust(resp)
 
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	limit := int64(8 << 20)
+	// A certificate page repeats each issuer chain per row (#2179), up to 500 rows.
+	if _, ok := out.(*apigen.CertificateList); ok {
+		limit = 64 << 20
+	}
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return failf(ExitUnavailable, "reading the response: %v", err)
 	}

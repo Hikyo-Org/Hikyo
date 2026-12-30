@@ -127,6 +127,10 @@ export type AuditFilter = {
   readonly actorName: string;
   readonly operation: string;
   readonly outcomes: readonly string[];
+  /** One configuration key, by id or name: its own events and the deliveries of it. */
+  readonly key: string;
+  /** Page order for the on-screen trail only; an export is always in trail order. */
+  readonly newestFirst: boolean;
   readonly objectType: string;
   readonly objectId: string;
   readonly correlationId: string;
@@ -139,6 +143,8 @@ export const emptyAuditFilter: AuditFilter = {
   actorName: '',
   operation: '',
   outcomes: [],
+  key: '',
+  newestFirst: false,
   objectType: '',
   objectId: '',
   correlationId: '',
@@ -183,6 +189,9 @@ function auditQuery(filter: AuditFilter): Record<string, string | string[]> {
   }
   if (filter.correlationId !== '') {
     query['correlation_id'] = filter.correlationId;
+  }
+  if (filter.key !== '') {
+    query['key'] = filter.key;
   }
   return query;
 }
@@ -257,6 +266,7 @@ export function useAuditTrail(
     queryFn: ({ pageParam }) =>
       queryScoped(scope, {
         ...auditQuery(filter),
+        ...(filter.newestFirst ? { order: 'newest' } : {}),
         after_seq: safeSeq(pageParam.after),
         limit: AUDIT_PAGE_LIMIT,
         ...(pageParam.ceiling === 0n ? {} : { to_seq: safeSeq(pageParam.ceiling) }),

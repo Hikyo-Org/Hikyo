@@ -161,7 +161,8 @@ func TestScopedCommandsPreparedPaths(t *testing.T) {
 				if r.Header.Get("Authorization") != "Bearer human-token" {
 					t.Error("request lost the human session")
 				}
-				if r.URL.RawQuery != "" {
+				// ssh-cert list asks for its own page size (#2179); no selector may follow.
+				if r.URL.RawQuery != "" && (tc.command != "ssh-cert list" || r.URL.RawQuery != "limit=100") {
 					t.Errorf("selector escaped into query: %s", r.URL.RawQuery)
 				}
 				w.Header().Set("Content-Type", "application/json")

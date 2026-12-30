@@ -61,8 +61,9 @@ func wireIncidentItem(v service.IncidentItemView) apigen.IncidentItem {
 		Id: v.ID, OwnerFunction: v.OwnerFunction, ObjectKind: v.ObjectKind, ObjectId: v.ObjectID,
 		Outcome: apigen.IncidentItemOutcome(v.Outcome), Refused: v.Refused, Attestable: v.Attestable,
 		Reason: optStr(string(v.Reason)), ObjectState: optStr(v.ObjectState),
-		Held:      optBool(v.Held),
-		UpdatedAt: v.UpdatedAt,
+		Held:       optBool(v.Held),
+		ObjectName: optStr(v.ObjectName),
+		UpdatedAt:  v.UpdatedAt,
 	}
 	if v.AttestedBy != "" {
 		by := string(v.AttestedBy)
@@ -110,6 +111,33 @@ func (a *API) GetIncident(ctx context.Context, req apigen.GetIncidentRequestObje
 		return nil, err
 	}
 	return apigen.GetIncident200JSONResponse(wireIncident(v)), nil
+}
+
+func (a *API) ListOpenIncidents(ctx context.Context, req apigen.ListOpenIncidentsRequestObject) (apigen.ListOpenIncidentsResponseObject, error) {
+	limit, after, org := defaultIncidentPage, "", ""
+	if req.Params.Limit != nil {
+		limit = *req.Params.Limit
+	}
+	if req.Params.After != nil {
+		after = *req.Params.After
+	}
+	if req.Params.Org != nil {
+		org = string(*req.Params.Org)
+	}
+	views, err := a.Incidents.ListOpen(ctx, service.Bearer(bearer(ctx)), domain.OrgID(org), after, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := apigen.IncidentList{Items: make([]apigen.Incident, 0, len(views))}
+	for _, v := range views {
+		out.Items = append(out.Items, wireIncident(v))
+	}
+	// A full page may be the last; the next page is then empty.
+	if len(views) == limit {
+		next := views[len(views)-1].Incident.ID
+		out.NextAfter = &next
+	}
+	return apigen.ListOpenIncidents200JSONResponse(out), nil
 }
 
 func (a *API) ListIncidentItems(ctx context.Context, req apigen.ListIncidentItemsRequestObject) (apigen.ListIncidentItemsResponseObject, error) {

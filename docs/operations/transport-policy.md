@@ -124,8 +124,8 @@ upgrade maintenance listener uses the same certificate and profile.
 ## Owned-client authentication (#1654)
 
 DEC-23 (owner-confirmed 2026-12-05; the
-[#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)
-are pending owner confirmation). Operator guide:
+[#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-confirmed-2026-12-30)
+confirmed by the owner on 2026-12-30). Operator guide:
 [post-quantum server authentication](../site/src/content/docs/docs/configuration.mdx).
 
 | Client trust | Strict | Compat |

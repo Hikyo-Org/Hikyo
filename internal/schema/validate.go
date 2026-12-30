@@ -499,13 +499,19 @@ const maxListedMemberBytes = 200
 // listMembers quotes declared members for a failure. Members are schema, never
 // instance data (a secret key cannot declare them).
 func listMembers(members []string) string {
-	list := strconv.Quote(members[0])
-	for i, m := range members[1:] {
+	var list string
+	for i, m := range members {
 		next := strconv.Quote(m)
-		if len(list)+len(next) > maxListedMemberBytes {
-			return fmt.Sprintf("%s and %d more", list, len(members)-1-i)
+		if i > 0 {
+			next = ", " + next
 		}
-		list += ", " + next
+		if len(list)+len(next) > maxListedMemberBytes {
+			if i == 0 {
+				return "too long to list"
+			}
+			return fmt.Sprintf("%s and %d more", list, len(members)-i)
+		}
+		list += next
 	}
 	return list
 }

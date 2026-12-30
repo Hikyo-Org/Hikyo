@@ -148,6 +148,9 @@ member with `definitions-edit` on the project can use:
 hikyo env delete ENV_ID --org ORG_ID --project PROJECT_ID --confirm ENV_NAME
 ```
 
+A member without read access to the environment confirms with its ID instead:
+`--confirm ENV_ID`.
+
 **This permanently deletes the entire environment, including unrelated values,
 drafts, snapshots, pins and secret lineage.** Review the complete scope before
 running it. There is no selective historical-key erasure implied by this command.
