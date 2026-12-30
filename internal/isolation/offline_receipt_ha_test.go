@@ -157,8 +157,9 @@ func offlineReceiptRotateWhileLocked(t *testing.T, db *store.DB, kr *crypto.Keyr
 	if db.Engine() == store.EngineSQLite {
 		before = db.SQLiteWrite().Stats().WaitCount
 	}
+	revisions := revisionSvc(t, db)
 	go func() {
-		_, err := revisionSvc(t, db).RotateTokenKey(t.Context(), service.LocalPrincipal(root))
+		_, err := revisions.RotateTokenKey(t.Context(), service.LocalPrincipal(root))
 		rotateDone <- err
 	}()
 	ticker := time.NewTicker(time.Millisecond)
