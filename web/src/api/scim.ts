@@ -315,7 +315,8 @@ export function useScimDirectoryGroups(
 // Every SCIM administration route is `manage-members@org` and MFA-mandatory, so
 // on this surface a 403 IS the second-factor refusal (the same pin members and
 // grants rely on) and a 404 is the uniform "not available OR does not exist"
-// answer, never an oracle for which the two it is.
+// answer, never an oracle for which the two it is. Creating a binding also
+// needs `instance-config`; without it the answer is that same 404.
 
 const scimRefusals: Readonly<Partial<Record<number, string>>> = {
   401: commonRefusalText.sessionEnded,

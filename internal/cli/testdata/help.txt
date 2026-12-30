@@ -679,7 +679,7 @@ oidc federation:
 
   Bindings are listed and revoked through "sa credential".
 scim provisioning (org scope; the identity provider's own wire is not a CLI surface):
-  hikyo scim binding create --org O --provider <provider> --kind oidc|saml
+  hikyo scim binding create --org O --provider <provider> --kind oidc|saml   needs an instance administrator
       [--subject-source ATTR]                      default externalId; userName is refused
       [--nameid-format URI] [--nameid-qualifier Q] [--nameid-qualifier-present]
       [--nameid-sp-qualifier Q] [--nameid-sp-qualifier-present]   SAML only

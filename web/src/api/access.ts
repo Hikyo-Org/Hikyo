@@ -413,7 +413,7 @@ export function revokeOutcomeText(
   person: (id: string) => string,
 ): string {
   if (survivor === undefined) {
-    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and sessions carrying that authority are gone.`;
+    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and they may have to sign in again.`;
   }
   const origins = survivor.origins
     .map((origin) => `${origin.kind}: ${origin.kind === 'manual' ? person(origin.subject) : origin.subject}`)
@@ -636,8 +636,8 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * useCreateGrants posts ONE create per checked capability, in order, and stops
  * at the first refusal.
  *
- * Sequential rather than concurrent, and it matters: each create advances the
- * target principal's session generation inside its own transaction, and the
+ * Sequential rather than concurrent, and it matters: each create settles the
+ * target principal's sessions inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
  * shape `access member remove` has at project and instance scope.

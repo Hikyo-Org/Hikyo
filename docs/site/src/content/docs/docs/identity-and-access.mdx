@@ -325,9 +325,10 @@ the pinned directory. If you trust more than one instance, add
 
 Removal revokes everything the person holds in the organisation: grants at every
 scope, access rules, temporary access and developer credentials. It cancels
-their open access requests and ends all their sessions. Either all of it happens
-or none of it, and each revoked item keeps its own audit event. You can remove
-yourself; that signs you out.
+their open access requests. Either all of it happens or none of it, and each
+revoked item keeps its own audit event. The person may have to sign in again;
+someone who also belongs to an organisation you do not administer stays signed
+in. You can remove yourself; that signs you out.
 
 When the person only had open access requests here, removal cancels those and
 leaves their sessions and developer credentials alone.
@@ -340,8 +341,9 @@ If the command ends without an answer, check what the person still holds before
 you run it again. A second run also removes access they were given since.
 
 Grants in other organisations and at instance scope stay. An instance grant can
-still give access to this organisation. The person signs in again to use them. Developer credentials they have in other organisations stop
-working, as after any revoked grant, so they mint new ones there.
+still give access to this organisation. If the removal signs the person out, their
+developer credentials in other organisations stop working too, so they mint new
+ones there.
 
 The removal is refused, and changes nothing, when:
 

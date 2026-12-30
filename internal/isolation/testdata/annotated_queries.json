@@ -3841,14 +3841,14 @@
     "engine": "postgres",
     "name": "RotationRtClaimDueRun",
     "annotation": "instance-scoped",
-    "hash": "20ac23e94c0d54d284cda7c8db68d32ab81172943caaea748d9c6ba911eebdc7",
+    "hash": "e7eac572ca32ea94c0b0febacd886055487e75244bbcecaca83daee624de49a2",
     "reason": "RotationRuntime closed scheduler claims one due run across tenants under the per-org concurrency cap; writes bind the selected immutable chain and the claim token. Selections: an in-flight run, a pre-publish run whose candidate is not confirmed dropped (the candidate reconciler, published_revision IS NULL only; the in-flight and reconciler selections skip a rotation a restore holds, because the archive may not know a publish the live instance made and a drop would kill a credential consumers fetched), a post-publish run that still owes the revoke of its superseded role (the revoke-obligation loop), and a settled run whose delivered credential is due an extension."
   },
   {
     "engine": "postgres",
     "name": "RotationRtDueRotation",
     "annotation": "instance-scoped",
-    "hash": "cb750408f1c71f116a5394b34fdce7abbf6e25d44f400f49a680af29490ae997",
+    "hash": "65f76b3b2e9e9fc9297f3c469149e46292d679328587b6738294be54671c240e",
     "reason": "RotationRuntime closed scheduler picks one due rotation across tenants under the per-org concurrency cap; the run is then created under the recorded authority's proof and binds the selected immutable chain."
   },
   {
@@ -3883,7 +3883,7 @@
     "engine": "postgres",
     "name": "RuntimeDynamicClaimDueLease",
     "annotation": "instance-scoped",
-    "hash": "29acf34d40a14f9adc61eab1f35f124425ee2a97d76e2f98823cbf49cf072670",
+    "hash": "62a17e6e17a3043df71896a8ac3be0317e06a3820b4c282859a8d2687f706d67",
     "reason": "DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token."
   },
   {
@@ -4041,7 +4041,7 @@
     "engine": "postgres",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "896064f8657efa87226742640506e246641372ce1425156e3f7ac1e2ad3d5d13"
+    "hash": "c0cc5359c849b5af0da45c084ce5133ea3454ef7efe90a5524ce6ba72ddc309b"
   },
   {
     "engine": "postgres",
@@ -8124,14 +8124,14 @@
     "engine": "sqlite",
     "name": "RotationRtClaimDueRun",
     "annotation": "instance-scoped",
-    "hash": "b5fd5d5b839c2421f0a6fee2112102b02d78d7d3156693fd6986ae3398f2df0a",
+    "hash": "056a11fedde5f12c91b0a5455bf0b200bcc7bcd294de136c1205376e871c4ecc",
     "reason": "RotationRuntime closed scheduler claims one due run across tenants under the per-org concurrency cap; writes bind the selected immutable chain and the claim token. Selections: an in-flight run, a pre-publish run whose candidate is not confirmed dropped (the candidate reconciler, published_revision IS NULL only; the in-flight and reconciler selections skip a rotation a restore holds, because the archive may not know a publish the live instance made and a drop would kill a credential consumers fetched), a post-publish run that still owes the revoke of its superseded role (the revoke-obligation loop), and a settled run whose delivered credential is due an extension."
   },
   {
     "engine": "sqlite",
     "name": "RotationRtDueRotation",
     "annotation": "instance-scoped",
-    "hash": "a485fef6d95e79e71b3e4111e8b2024e0241917e019d82b398ca8fb64e1de054",
+    "hash": "e53b6b30d79c7586bac70959cc6e31f236102436b2d0e1a5ef8564f01a2ae36a",
     "reason": "RotationRuntime closed scheduler picks one due rotation across tenants under the per-org concurrency cap; the run is then created under the recorded authority's proof and binds the selected immutable chain."
   },
   {
@@ -8166,7 +8166,7 @@
     "engine": "sqlite",
     "name": "RuntimeDynamicClaimDueLease",
     "annotation": "instance-scoped",
-    "hash": "a3ec69ad8017dc0f7eff8a09cdc0c4f6653403a76cbf39d6e67cde26e69c1ff3",
+    "hash": "e8a1c636dd58e34e92769ac4b2a551d3f78130b787a5a88ebb51d34f8241ce9d",
     "reason": "DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token."
   },
   {
@@ -8324,7 +8324,7 @@
     "engine": "sqlite",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "40062b1fa416bebf73b53261fcbc18accb98220557ddf471cd5a59ddb410b727"
+    "hash": "fc42b9832c86dcd550ad82cba0aa71adc497040b455b714fd38968c9dfce19e2"
   },
   {
     "engine": "sqlite",

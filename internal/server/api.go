@@ -704,6 +704,7 @@ func (a *API) admitAuthenticatedRequests(next http.Handler) http.Handler {
 // API route group. Only accounting is shared; each resolver still reads live.
 func (a *API) withRequestAdmission(ctx context.Context, sourceIP string) context.Context {
 	ctx = operation.WithRequestAdmission(ctx, a.RequestBudget.AdmitAuthenticatedAPI)
+	ctx = operation.WithMachineRefusals(ctx, a.RequestBudget)
 	if a.Admission != nil {
 		ctx = operation.WithPreauthenticationAdmission(ctx, func() error { return a.Admission.AdmitDiscovery(sourceIP) })
 		ctx = operation.WithLiveSessions(ctx, a.Admission)

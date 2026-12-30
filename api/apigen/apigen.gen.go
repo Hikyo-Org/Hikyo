@@ -5593,6 +5593,9 @@ type AddRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -6529,6 +6532,9 @@ type CloneEnvironmentRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -6711,6 +6717,9 @@ type CreateEnvironmentRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6903,6 +6912,9 @@ type CreateProjectRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -8017,6 +8029,9 @@ type EmergencyAccessInput struct {
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
+//
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
 // JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -8513,7 +8528,7 @@ type GrantList struct {
 }
 
 // GrantOrigin One origin holding a grant row alive. A row exists while at least one
-// origin holds it and is revoked, with the session-generation advance,
+// origin holds it and is revoked, with immediate effect,
 // when its last origin is released. Origins are never consulted by
 // authorization: authority is the bare (principal, capability, scope)
 // triple.
@@ -10875,6 +10890,9 @@ type Remote struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -11044,6 +11062,9 @@ type RenameRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -11078,6 +11099,9 @@ type RenameRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -14021,6 +14045,9 @@ type ProviderSlugPath = string
 // (non-empty, no control characters, no surrounding whitespace) is
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
+//
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length

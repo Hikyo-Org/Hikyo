@@ -467,7 +467,7 @@ func (s *Auth) LoginChallengeWebauthnFinish(ctx context.Context, challengeID str
 			if err := s.respondToClone(ctx, az, account, stored, now); err != nil {
 				return err
 			}
-			s.Admission.RecordFailure(account.ID)
+			attempt.cloned = true
 			attempt.refused = sessionRefusedUnauthenticated
 			return nil
 		}
@@ -496,6 +496,9 @@ func (s *Auth) LoginChallengeWebauthnFinish(ctx context.Context, challengeID str
 	})
 	if err != nil {
 		return LoginResult{}, err
+	}
+	if attempt.cloned {
+		s.Admission.RecordFailure(account.ID)
 	}
 	if refused := attempt.refusal(); refused != nil {
 		return LoginResult{}, refused

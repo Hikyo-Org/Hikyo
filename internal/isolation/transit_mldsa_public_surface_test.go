@@ -336,7 +336,7 @@ func TestTransitMLDSA65APILifecycle(t *testing.T) {
 		}
 		srv := httptest.NewServer(server.New(&server.API{
 			Auth: admin.auth, Orgs: &service.Orgs{DB: db}, Version: "transit-mldsa65-api",
-			Transit: &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: keyring})},
+			Transit: &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{})},
 		}, nil))
 		defer srv.Close()
 		admin.auth.ExternalOrigin = srv.URL

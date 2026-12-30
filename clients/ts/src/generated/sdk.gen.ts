@@ -1345,18 +1345,19 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * Revokes, in one transaction, everything the principal holds in this
  * organisation: grants at organisation, project and environment scope,
  * member access rules, temporary access and developer credentials. It
- * also closes their open access requests and ends their sessions, as any
- * single revocation does. When open requests are all it finds, sessions and
+ * also closes their open access requests, and they may have to sign in
+ * again. Someone else who also belongs to an organisation the caller does
+ * not administer stays signed in, as after any single revocation. When open requests are all it finds, sessions and
  * developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
  * revocation is recorded as its own audit event.
  *
  * Grants in other organisations and at instance scope stay, and an
- * instance grant can still give access here. The person signs in again to
- * use them, and mints new developer credentials there:
- * the old ones stop working, as after any single revocation. The caller
+ * instance grant can still give access here. If the removal ends the
+ * person's sessions, their developer credentials in other organisations
+ * stop working too and must be minted again. The caller
  * needs the authority that revoking each grant, rule and temporary access
- * alone needs. A caller may remove themselves. A workspace session is
- * answered `not_found`.
+ * alone needs. A caller may remove themselves, which ends their own
+ * sessions. A workspace session is answered `not_found`.
  *
  * Refused as a `conflict`, changing nothing, when the principal is the
  * last who can manage members of the organisation, when SCIM provisioning
@@ -1443,7 +1444,8 @@ export const replaceRules = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Revoke one member access rule.
  *
- * Removes the rule whole and ends its holder's sessions. The caller needs
+ * Removes the rule whole, with immediate effect; the holder may have to
+ * sign in again. The caller needs
  * `manage-members` covering the complete rule selector on every project;
  * a rule it cannot reach answers exactly like one that does not exist.
  *
@@ -4063,7 +4065,9 @@ export const listScimBindings = <ThrowOnError extends boolean = false>(options: 
  * Create the organisation's SCIM binding for one identity provider.
  *
  * At most one binding per (organisation, provider): the concurrent-create
- * race resolves to one row and the loser is refused with `conflict`. The
+ * race resolves to one row and the loser is refused with `conflict`.
+ * Identity providers are instance-wide, so creation also needs
+ * `instance-config`; the organisation administers the binding from there. The
  * subject source and the NameID profile are immutable after creation, and
  * the provider reference is read-only — creating a binding grants no
  * authority over the provider it names. Creating the binding also creates
@@ -5422,7 +5426,7 @@ export const cancelAccessRequest = <ThrowOnError extends boolean = false>(option
 /**
  * End granted temporary access early.
  *
- * Releases the grants immediately and rotates the holder's sessions. The
+ * Releases the grants immediately; the holder may have to sign in again. The
  * holder may relinquish their own access; an eligible approver of the
  * policy or a project member manager may revoke anyone's. Idempotent.
  *

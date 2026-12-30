@@ -44,7 +44,7 @@ func TestSCIMCaseVariantImmutableExtensionLeafPersistsOnce(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		svc := scimSvc(db)
 		seedSCIMProvider(t, db, "leafcase", "https://leafcase.example.test", true)
-		binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+		binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 			ProviderKind: domain.ProviderOIDC, ProviderSlug: "leafcase",
 			SubjectSource: scimproto.SchemaEnterpriseExt + ":employeeNumber",
 		})

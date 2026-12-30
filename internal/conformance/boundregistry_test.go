@@ -215,8 +215,8 @@ var Registry = []Bound{
 	// §20 audit ops.
 	bound("audit-free-text", "Audit free text", "ops-spec §20", "truncation to freetext.FreeTextBound", "audit audit_test", StatusSanitize,
 		goTest("internal/audit", "TestSanitizeFreeText")),
-	bound("audit-export-budget", "Audit exports 2/org · 6/instance", "ops-spec §20 (§179)", "admission.ErrOverloaded (uniform 429) via service.Budget", "service.TestAuditExportChargesExpensiveBudget + service.TestBudgetInstanceConcurrencyIsSeparateFromOrg", StatusEnforced,
-		goTest("internal/service", "TestAuditExportChargesExpensiveBudget")),
+	bound("audit-export-budget", "Audit exports 2/org · 6/instance", "ops-spec §20 (§179)", "admission.ErrOverloaded (uniform 429) via service.Budget", "conformance scenarioBudgetExportSlotsHeld (running exports fill the org and instance slots) + service.TestBudgetInstanceConcurrencyIsSeparateFromOrg", StatusEnforced,
+		goHelper("internal/conformance", "scenarioBudgetExportSlotsHeld")),
 	bound("expensive-path-default-budget", "Expensive-path fail-closed default 60/min·principal · 8/org", "ops-spec §10 (§179)", "budgetDefault charged at each default-expensive method; classification totality closes 'unbudgeted by omission' at build time", "conformance TestBudgetClassificationIsTotal (every authz op classified — build breaks on a new unclassified op) + scenarioDefaultBudgetChargedEndToEnd (a default-expensive method really trips the default 429) + service.TestBudgetDefaultEnforces (mechanism)", StatusEnforced,
 		goHelper("internal/conformance", "scenarioDefaultBudgetChargedEndToEnd")),
 

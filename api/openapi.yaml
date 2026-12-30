@@ -3037,18 +3037,19 @@ paths:
         Revokes, in one transaction, everything the principal holds in this
         organisation: grants at organisation, project and environment scope,
         member access rules, temporary access and developer credentials. It
-        also closes their open access requests and ends their sessions, as any
-        single revocation does. When open requests are all it finds, sessions and
+        also closes their open access requests, and they may have to sign in
+        again. Someone else who also belongs to an organisation the caller does
+        not administer stays signed in, as after any single revocation. When open requests are all it finds, sessions and
         developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
         revocation is recorded as its own audit event.
 
         Grants in other organisations and at instance scope stay, and an
-        instance grant can still give access here. The person signs in again to
-        use them, and mints new developer credentials there:
-        the old ones stop working, as after any single revocation. The caller
+        instance grant can still give access here. If the removal ends the
+        person's sessions, their developer credentials in other organisations
+        stop working too and must be minted again. The caller
         needs the authority that revoking each grant, rule and temporary access
-        alone needs. A caller may remove themselves. A workspace session is
-        answered `not_found`.
+        alone needs. A caller may remove themselves, which ends their own
+        sessions. A workspace session is answered `not_found`.
 
         Refused as a `conflict`, changing nothing, when the principal is the
         last who can manage members of the organisation, when SCIM provisioning
@@ -3236,7 +3237,8 @@ paths:
       tags: [access]
       summary: Revoke one member access rule.
       description: |
-        Removes the rule whole and ends its holder's sessions. The caller needs
+        Removes the rule whole, with immediate effect; the holder may have to
+        sign in again. The caller needs
         `manage-members` covering the complete rule selector on every project;
         a rule it cannot reach answers exactly like one that does not exist.
       x-hikyo-class: tenant
@@ -9528,7 +9530,9 @@ paths:
       summary: Create the organisation's SCIM binding for one identity provider.
       description: |
         At most one binding per (organisation, provider): the concurrent-create
-        race resolves to one row and the loser is refused with `conflict`. The
+        race resolves to one row and the loser is refused with `conflict`.
+        Identity providers are instance-wide, so creation also needs
+        `instance-config`; the organisation administers the binding from there. The
         subject source and the NameID profile are immutable after creation, and
         the provider reference is read-only — creating a binding grants no
         authority over the provider it names. Creating the binding also creates
@@ -9536,7 +9540,7 @@ paths:
         `scim-provision` grant, atomically.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-binding.create
-      x-hikyo-formula: [manage-members@org]
+      x-hikyo-formula: [instance-config@instance, manage-members@org]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       requestBody:
@@ -13205,7 +13209,7 @@ paths:
       tags: [access]
       summary: End granted temporary access early.
       description: |
-        Releases the grants immediately and rotates the holder's sessions. The
+        Releases the grants immediately; the holder may have to sign in again. The
         holder may relinquish their own access; an eligible approver of the
         policy or a project member manager may revoke anyone's. Idempotent.
       x-hikyo-class: tenant
@@ -21820,6 +21824,9 @@ components:
         enforced in the domain rather than restated as a pattern here — two
         grammars would be two things to keep in sync.
 
+        An organisation, project or environment is refused a new name in the
+        form of a Hikyo id. A stored name in that form keeps working.
+
         **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
         `maxLength` below counts Unicode code points, which is the only length
         JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -25560,7 +25567,7 @@ components:
       required: [kind, subject]
       description: |
         One origin holding a grant row alive. A row exists while at least one
-        origin holds it and is revoked, with the session-generation advance,
+        origin holds it and is revoked, with immediate effect,
         when its last origin is released. Origins are never consulted by
         authorization: authority is the bare (principal, capability, scope)
         triple.

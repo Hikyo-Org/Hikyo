@@ -1681,7 +1681,7 @@ func (s *Keys) Delete(ctx context.Context, actor Actor, scope domain.Scope, id s
 		}
 		// Member access rules naming this key by id lose that item; a rule
 		// left with nothing to reach is revoked.
-		if err := releaseKeyRules(ctx, r, az, p, caller.Principal, scope, id); err != nil {
+		if err := releaseKeyRules(ctx, r, az, p, caller, scope, id); err != nil {
 			return err
 		}
 		if err := cascadePersonalForKey(ctx, r, p, caller.Principal, before, PersonalCauseKeyDeleted); err != nil {

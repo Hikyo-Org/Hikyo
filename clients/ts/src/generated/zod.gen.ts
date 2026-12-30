@@ -1931,6 +1931,9 @@ export const zMyOrgList = z.object({
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
  *
+ * An organisation, project or environment is refused a new name in the
+ * form of a Hikyo id. A stored name in that form keeps working.
+ *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
  * JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -3338,7 +3341,7 @@ export const zApplyTemplateRequest = z.object({
 
 /**
  * One origin holding a grant row alive. A row exists while at least one
- * origin holds it and is revoked, with the session-generation advance,
+ * origin holds it and is revoked, with immediate effect,
  * when its last origin is released. Origins are never consulted by
  * authorization: authority is the bare (principal, capability, scope)
  * triple.

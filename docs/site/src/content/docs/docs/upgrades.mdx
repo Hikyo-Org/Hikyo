@@ -44,6 +44,59 @@ unattended starts, image swaps and rollbacks.
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
 
+## Names in the form of an id upgrade notes
+
+An organisation, project or environment can no longer be created with, or
+renamed to, a name in the form of a Hikyo id, such as `org_` followed by a UUID.
+This applies to the web app, the CLI, the API, definitions and sign-up.
+
+- Existing names in that form keep working and do not block the upgrade. Rename
+  them: such a name can be mistaken for the object that has the id.
+- To find them, run this read-only query on the Hikyo database (PostgreSQL or
+  SQLite). No rows means there is nothing to do.
+
+  ```sql
+  SELECT 'organisation' AS kind, id, name FROM orgs
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'project', id, name FROM projects
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'environment', id, name FROM environments
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!';
+  ```
+
+## SCIM binding and session upgrade notes
+
+- Creating a SCIM binding now needs an instance administrator, because identity
+  providers are shared by the whole instance. Existing bindings keep working and
+  organisation administrators keep managing them, but one that is deleted needs
+  an instance administrator to create it again.
+- Review existing bindings after upgrading; the upgrade changes none of them. As
+  an instance administrator, take the organisation ids from `hikyo org list` and
+  run `hikyo scim binding list --org <org-id>` for each. This needs
+  `manage-members`, which the instance administrator template includes.
+- Keep a binding when that organisation is meant to provision people through the
+  listed provider. A binding can add existing accounts that use its provider and
+  create new ones, so check every binding you do not recognise, and every
+  provider that several organisations share.
+- Before you remove one, agree it with the organisation and see what it grants
+  with `hikyo scim mapping list <binding-id> --org <org-id>`. Then run
+  `hikyo scim binding delete <binding-id> --org <org-id>`. This also deletes its
+  groups, mappings and provisioning credentials, so the provider stops syncing.
+- When an instance administrator deletes a binding, all access that only its
+  mappings granted ends, including an organisation administrator's. If the
+  organisation's administrators come only from a mapping, grant one by hand
+  first. Accounts and access granted by hand stay, so review the member list as
+  well.
+- When an organisation administrator changes the access of someone who also
+  belongs to an organisation they do not administer, or removes them as a
+  member, that person stays signed in. The change itself still applies immediately.
+- Audit consumers: `scim.user_provisioned` no longer has `disposition`, which
+  moved to `scim.account_linked` on the instance trail. `grant.revoked`
+  events on an organisation's trail have `sessions_revoked` only for SCIM
+  releases. Events already written keep both fields.
+
 ## Container memory upgrade notes
 
 The server now fits its sign-in memory budget to the container memory limit. No
