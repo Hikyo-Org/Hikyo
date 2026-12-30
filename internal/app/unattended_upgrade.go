@@ -51,6 +51,20 @@ type unattendedInstaller interface {
 	AssembleReleaseRoute(context.Context, selfupdate.PreparedNightly, []selfupdate.PreparedNightly) (string, error)
 }
 
+// unattendedImageInstaller is what finding the running image's own release needs.
+type unattendedImageInstaller interface {
+	unattendedInstaller
+	VerifyCachedRelease(context.Context, selfupdate.PreparedNightly, releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error)
+	RetainInstalledBundle(directory string)
+}
+
+// runningImage is what this process says about itself. Its signed release proves it.
+type runningImage struct {
+	claim   []byte
+	version string
+	sha256  releaseidentity.Digest
+}
+
 type unattendedRouteInstaller struct{ unattendedInstaller }
 
 func (i unattendedRouteInstaller) PrepareNightlySource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
@@ -118,16 +132,39 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 	if err != nil {
 		return cleanup, err
 	}
-	source := updatecheck.NewGitHubSource(client)
-	target, cached := cachedUnattendedImage(ctx, cfg, directory, claim, pinned, installer)
+	executable, err := os.Executable()
+	if err != nil {
+		return cleanup, err
+	}
+	digest, err := fileDigest(executable)
+	if err != nil {
+		return cleanup, err
+	}
+	running := runningImage{claim: claim, version: declaration.Version, sha256: releaseidentity.Digest(strings.TrimPrefix(digest, "sha256:"))}
+	return cleanup, runUnattendedImage(ctx, cfg, options, directory, root, pinned, running, installer, updatecheck.NewGitHubSource(client))
+}
+
+// runUnattendedImage finds the signed release of the running image, upgrades the
+// installation to it when needed, and then records the image as the installed one.
+func runUnattendedImage(ctx context.Context, cfg *config.Config, options UnattendedUpgradeOptions, directory string, root []byte, pinned releasetrust.PinnedTrust, running runningImage, installer unattendedImageInstaller, source automaticReleaseSource) error {
+	log := Logger(cfg.Dev)
+	// Before the download, which already removes other bundles.
+	installed, keep, err := installedUnattendedImage(ctx, cfg, directory)
+	if err != nil {
+		return err
+	}
+	if keep {
+		installer.RetainInstalledBundle(installed.BundleDirectory)
+	}
+	target, cached := cachedUnattendedImage(ctx, cfg, directory, running.claim, pinned, installer)
 	if !cached {
-		target, cached = cachedSecurityStageImage(ctx, cfg, directory, claim, pinned, installer)
+		target, cached = cachedSecurityStageImage(ctx, cfg, directory, running.claim, pinned, installer)
 	}
 	if !cached {
-		log.Info("unattended upgrade: downloading and verifying the signed release of the running image; the server starts after this", "version", declaration.Version)
-		release, err := source.ReleaseByVersion(ctx, declaration.Version)
+		log.Info("unattended upgrade: downloading and verifying the signed release of the running image; the server starts after this", "version", running.version)
+		release, err := source.ReleaseByVersion(ctx, running.version)
 		if err != nil {
-			return cleanup, err
+			return err
 		}
 		channel := updatecheck.ChannelStable
 		if release.Prerelease {
@@ -135,39 +172,34 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 		}
 		target, err = installer.PrepareRelease(ctx, updatecheck.Status{Available: true, Channel: channel, LatestVersion: release.Version, Prerelease: release.Prerelease, Immutable: release.Immutable, Assets: release.Assets, URL: release.URL})
 		if err != nil {
-			return cleanup, err
+			return err
 		}
 	}
 	bundle, err := upgradebundle.Load(ctx, target.BundleDirectory, pinned, releaseidentity.SnapshotFloor{})
 	if err != nil {
-		return cleanup, err
+		return err
 	}
-	node, err := bundle.MatchBuild(claim)
+	node, err := bundle.MatchBuild(running.claim)
 	if err != nil || node.Identity() != target.Identity {
-		return cleanup, errors.New("downloaded release differs from exact running image")
+		return errors.New("downloaded release differs from exact running image")
 	}
 	if err := buildcompat.Verify(node); err != nil {
-		return cleanup, err
+		return err
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return cleanup, err
+	if running.sha256 != target.BinarySHA256 {
+		return errors.New("running image payload differs from authenticated release executable")
 	}
-	digest, err := fileDigest(executable)
-	if err != nil || strings.TrimPrefix(digest, "sha256:") != string(target.BinarySHA256) {
-		return cleanup, errors.New("running image payload differs from authenticated release executable")
-	}
-	if !cached {
+	if !cached && !keep {
 		if err := recordUnattendedImage(directory, target); err != nil {
-			return cleanup, err
+			return err
 		}
 	}
-	log.Info("unattended upgrade: running image matches its signed release; preparing the database", "version", declaration.Version)
+	log.Info("unattended upgrade: running image matches its signed release; preparing the database", "version", running.version)
 	if err := runPreparedUnattended(ctx, cfg, options, directory, root, pinned, installer, source, target); err != nil {
-		return cleanup, err
+		return err
 	}
 	target.BundleDirectory = cfg.Upgrade.BundleDirectory
-	return cleanup, recordUnattendedImage(directory, target)
+	return recordUnattendedImage(directory, target)
 }
 
 // recordUnattendedImage persists the exact admitted image and its bundle. Operator
@@ -337,8 +369,7 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	// Refuse before ANY state is written, and only where this run would export:
 	// the journal pins the target image, so a refusal after it would leave the
-	// previous image unable to start ("requires its original exact image"), also
-	// where the recorded release does not refuse it already (#2245). A
+	// previous image unable to start ("requires its original exact image"). A
 	// source already frozen for backup (backup-preparing) cannot be undone here
 	// and is the one case that keeps refusing; see the operator guide.
 	exports := (state.Pending.Phase == upgrade.Healthy && !state.Maintenance || state.Pending.Phase == upgrade.BackupPreparing) &&
@@ -520,7 +551,47 @@ func readUnattendedImage(directory string) (selfupdate.PreparedNightly, error) {
 	return prepared, nil
 }
 
-func cachedUnattendedImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer *selfupdate.Installer) (selfupdate.PreparedNightly, bool) {
+// installedUnattendedImage reports whether the image record names the image that
+// runs this installation. A new image leaves that record and its bundle alone until
+// it was admitted itself: the installed image starts from them, without a download,
+// when the new one refuses to upgrade. The download would refuse it as a rollback,
+// because the new release is recorded as the newest accepted one by then.
+//
+// The database decides, not the record: an image from before this rule recorded
+// itself before it was admitted. Without this installation's own database the image
+// cannot go on, so it stops before anything is recorded. Only the security
+// coordinator may be replacing that database, and its journal names the image that
+// it puts back.
+func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory string) (selfupdate.PreparedNightly, bool, error) {
+	image, err := readUnattendedImage(directory)
+	if err != nil {
+		return image, false, nil
+	}
+	enrollment, enrolled, err := readUnattendedEnrollment(directory)
+	if err != nil {
+		return image, false, err
+	}
+	if !enrolled || enrollment.Instance == "" {
+		return image, false, nil
+	}
+	journal, err := readAutomaticJournal(filepath.Join(directory, "operation.json"))
+	if err != nil {
+		return image, false, err
+	}
+	if journal != nil && journal.Phase == "rolling-back" {
+		return image, journal.sourceIs(image.Identity), nil
+	}
+	state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), Path: cfg.Store.Path, DSN: cfg.Store.DSN})
+	if err != nil {
+		return image, false, fmt.Errorf("read the database of this unattended installation: %w", err)
+	}
+	if state.InstanceID != enrollment.Instance {
+		return image, false, errors.New("unattended enrollment differs from installed database")
+	}
+	return image, state.Applied == (releaseidentity.Source{Release: image.Identity}), nil
+}
+
+func cachedUnattendedImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller) (selfupdate.PreparedNightly, bool) {
 	prepared, err := readUnattendedImage(directory)
 	if err != nil {
 		return prepared, false

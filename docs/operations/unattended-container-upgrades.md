@@ -222,6 +222,35 @@ With no ready Kubernetes backend, a fresh navigation may receive an ingress
 unavailable page before the application loads. The browser maintenance screen
 does not replace an external ingress error page.
 
+A target that refuses before it writes its journal leaves the installation as it was:
+an unsupported route, custody that differs from the backup policy, a published
+configuration revision that awaits Apply. `unattended/image.json` keeps naming the
+installed image, and its bundle stays, until the database is admitted for the target.
+So the source image starts from its own verified release, without a download. A
+download would refuse it, because the target's release is already recorded as the
+newest accepted one; that record is never lowered. The database decides which image is
+the installed one. When the database of this installation is absent, unreadable or
+another one, the target stops before it downloads or records anything, unless the
+security coordinator is restoring that database. The bundle of the source stays until
+the next bundle is assembled.
+
+This holds for a target from after 1.2.0, with any source. Limits:
+
+- With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source
+  that checks strict release trust then refuses its own older list.
+- A target up to and including 1.2.0 that refused has already named itself in
+  `image.json`. The source then stops with `rollback or equivocation refused`. To use
+  the source again, start its image with `HIKYO_UPGRADE_UNATTENDED=false`,
+  `HIKYO_UPGRADE_BUNDLE` naming a
+  [bundle of its own release](manual-upgrades.md#assemble-a-public-stable-bundle-offline)
+  and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` naming `unattended/operator.pub`. Remove these
+  three again before you start a target.
+- A source that was revoked in the meantime starts, as at an ordinary restart.
+- After a failure later than that, the source starts only as described next. Once the
+  journal is at `write-intent`, also when nothing was written yet, only a rollback by
+  the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
+  failed preparation.
+
 A target that fails before the database is written leaves the source frozen under
 `backup-preparing` with the journal at `preparing`: only the control row changed,
 at the same generation and schema. The target marks the journal and idles without

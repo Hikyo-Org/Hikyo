@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
@@ -51,6 +52,8 @@ type unattendedChildFixture struct {
 	// second one without a usable operator key. The first administrator is created by the
 	// container acceptance script, which runs a real server first.
 	Operator string
+	// Image starts Target the way a container does, from finding its own release on.
+	Image bool
 }
 
 type unattendedFixtureInstaller struct{ releases []selfupdate.PreparedNightly }
@@ -113,6 +116,18 @@ func TestUnattendedCoordinatorChild(t *testing.T) {
 	installer := unattendedFixtureInstaller{fixture.Releases}
 	// As the server does. This installation never saved a managed configuration.
 	options := UnattendedUpgradeOptions{PreparedConfiguration: func(*config.Config) error { return nil }}
+	if fixture.Image {
+		claim, declaration, err := buildcompat.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := runningImage{claim: claim, version: declaration.Version, sha256: fixture.Target.BinarySHA256}
+		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json")}
+		if err := runUnattendedImage(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, running, images, images); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	if err := runPreparedUnattended(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, installer, installer, fixture.Target); err != nil {
 		t.Fatal(err)
 	}
@@ -356,6 +371,16 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if after, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || after.Applied.Release != identities[0] || after.Pending.Phase != upgrade.Healthy || after.Maintenance {
 				t.Fatalf("policy refusal changed the healthy source: %v", err)
 			}
+			previousImage := unattendedPreviousImage{directory: directory, record: filepath.Join(stateDir, "newest.json"), start: func(index int) error {
+				fixture.Image = true
+				defer func() { fixture.Image = false }()
+				return runChild(index)
+			}}
+			previousImage.startsAgainAfterARefusal(t, identities, func(refused func() error) error {
+				fixture.Config = *hybridConfig
+				defer func() { fixture.Config = plain }()
+				return refused()
+			})
 			// A refused host still starts on its CURRENT image, under the hybrid
 			// policy and under the plain one, because nothing was written.
 			fixture.Config = *hybridConfig
@@ -463,6 +488,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err != nil || state.Applied.Release != identities[1] || state.Maintenance {
 				t.Fatalf("replacement did not finish: %v", err)
 			}
+			previousImage.staysRefusedAfterTheUpgrade(t, identities)
 			unattendedOperatorCommands(t, engine, live, directory, identities[1], &fixture, runChild)
 			if err := runChild(0); err == nil {
 				t.Fatal("older image silently rolled back")
@@ -793,8 +819,9 @@ func attemptCopies(t *testing.T, directory string) []string {
 	return found
 }
 
-// `sudo hikyo upgrade` stops the service before its export would refuse an
-// unapplied configuration, so it asks first. A container does not ask.
+// The export refuses an unapplied configuration only after `sudo hikyo upgrade`
+// stopped the service, or after a container wrote its journal. Both ask first; the
+// name is from before the container did, and the race shards know the test by it.
 func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	source := upgradeDrillDatabase(t, store.EngineSQLite)
 	database, root := backupGateConfig(source), bytes.Repeat([]byte{61}, 32)
@@ -839,11 +866,10 @@ func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := host(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
-		t.Fatalf("host upgrade: %v, want a refusal", err)
-	}
-	if err := container(); err != nil {
-		t.Fatalf("a container must keep its late refusal (#2245): %v", err)
+	for name, check := range map[string]func() error{"host": host, "container": container} {
+		if err := check(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
+			t.Fatalf("%s upgrade: %v, want a refusal", name, err)
+		}
 	}
 }
 

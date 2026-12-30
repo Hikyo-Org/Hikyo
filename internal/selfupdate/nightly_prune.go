@@ -164,7 +164,7 @@ func (i *Installer) pruneOtherBundles(ctx context.Context, keep string) error {
 		return nil
 	}
 	return i.pruneNightlyEntries(ctx, func(name string) bool {
-		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep)
+		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep) && name != i.installedBundle
 	})
 }
 
