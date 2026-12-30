@@ -167,6 +167,7 @@ if [ "$head" = 1 ]; then
 	else
 		printf 'HTTP/2 302\r\ncontent-length: 0\r\n\r\nHTTP/2 200\r\nContent-Length: 43200000\r\n\r\n'
 	fi
+	[ "${INSTALLER_HEAD_FAIL:-}" != 1 ] || exit 18
 	exit 0
 fi
 printf '%s\n' "$url" >>"$INSTALLER_FIXTURE/downloads"
@@ -233,6 +234,11 @@ grep -Fx "hikyo install: downloading $archive (0s elapsed)" "$fixture_dir/instal
 	|| grep -E "^hikyo install: downloading $archive \([0-9]+s elapsed\)$" "$fixture_dir/install-error" >/dev/null \
 	|| { printf 'installer fixture failed: a size was guessed\n' >&2; exit 1; }
 unset INSTALLER_NO_SIZE
+rm -rf "$install_dir"
+INSTALLER_HEAD_FAIL=1 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: failed size request\n' >&2; exit 1; }
+! grep -F ' MB)' "$fixture_dir/install-error" >/dev/null \
+	|| { printf 'installer fixture failed: a size from a failed request\n' >&2; exit 1; }
+unset INSTALLER_HEAD_FAIL
 rm -rf "$install_dir"
 
 # Our progress lines must not stop the install when the stderr pipe breaks.
