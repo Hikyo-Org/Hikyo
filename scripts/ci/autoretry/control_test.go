@@ -10,7 +10,10 @@ import (
 	"unicode/utf8"
 )
 
-const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const (
+	head     = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	headRepo = 501
+)
 
 // fake serves canned GETs and records every write. A write fails when its
 // "METHOD path" is in fail.
@@ -52,17 +55,14 @@ func (f *fake) decode(v, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-func (f *fake) Pages(path string, target any) error {
+func (f *fake) Page(path string, n int, target any) error {
+	if n > 1 {
+		f.t.Fatalf("unexpected page %d of %s", n, path)
+	}
 	if strings.HasSuffix(path, "/comments?per_page=100") {
-		return f.decode([][]comment{{{ID: 20, Body: f.body, User: struct {
-			ID int64 `json:"id"`
-		}{botID}}}}, target)
+		return f.decode([]comment{botComment(20, f.body)}, target)
 	}
-	v, ok := f.get[path]
-	if !ok {
-		f.t.Fatalf("unexpected pages %s", path)
-	}
-	return f.decode([]any{v}, target)
+	return f.Get(path, target)
 }
 
 func (f *fake) Send(method, path string, fields map[string]string) error {
@@ -96,6 +96,12 @@ func (f *fake) Enqueue(id, oid string) error {
 	return f.fail["enqueue"]
 }
 
+func botComment(id int64, body string) comment {
+	cm := comment{ID: id, Body: body}
+	cm.User.ID = botID
+	return cm
+}
+
 func (f *fake) wrote(call string) bool {
 	for _, c := range f.calls {
 		if c == call {
@@ -106,7 +112,7 @@ func (f *fake) wrote(call string) bool {
 }
 
 func openPull(n int, sha string) map[string]any {
-	return map[string]any{"number": n, "state": "open", "head": map[string]string{"sha": sha}}
+	return map[string]any{"number": n, "state": "open", "head": map[string]any{"sha": sha, "repo": map[string]any{"id": headRepo}}}
 }
 
 func enabledState() state { return state{enabledBy: "marc", box: true} }
@@ -225,9 +231,9 @@ type racing struct {
 	done  bool
 }
 
-func (r *racing) Pages(path string, target any) error {
+func (r *racing) Page(path string, n int, target any) error {
 	r.reads++
-	return r.fake.Pages(path, target)
+	return r.fake.Page(path, n, target)
 }
 
 func (r *racing) Get(path string, target any) error {
@@ -239,7 +245,9 @@ func (r *racing) Get(path string, target any) error {
 }
 
 func failedRun(attempt int) workflowRun {
-	r := workflowRun{ID: 99, Name: "ci-feedback", HeadSHA: head, Event: "pull_request", Conclusion: "failure", Attempt: attempt}
+	r := workflowRun{ID: 99, Name: "ci-feedback", HeadSHA: head, Event: "pull_request", Conclusion: "failure", Attempt: attempt, HeadBranch: "fix/a&b"}
+	r.HeadRepository.ID = headRepo
+	r.HeadRepository.Owner.Login = "forker"
 	r.PullRequests = []struct {
 		Number int `json:"number"`
 	}{{7}}
@@ -255,7 +263,7 @@ func rerunFake(t *testing.T, s state, prHead string) *fake {
 
 func TestRerunWhenEnabledAndHeadCurrent(t *testing.T) {
 	f := rerunFake(t, enabledState(), head)
-	if err := (ctl{f, "o/r"}).rerun(failedRun(1)); err != nil {
+	if err := (ctl{f, "o/r"}).rerun(failedRun(1), 7); err != nil {
 		t.Fatal(err)
 	}
 	if !f.wrote("POST repos/o/r/actions/runs/99/rerun-failed-jobs") || !strings.Contains(f.body, "attempt 1 → 2") {
@@ -267,8 +275,22 @@ func TestRerunSkips(t *testing.T) {
 	stale := strings.Repeat("b", 40)
 	unticked := enabledState()
 	cases := map[string]func() (*fake, workflowRun){
-		"disabled":      func() (*fake, workflowRun) { return rerunFake(t, state{}, head), failedRun(1) },
-		"stale head":    func() (*fake, workflowRun) { return rerunFake(t, enabledState(), stale), failedRun(1) },
+		"disabled":   func() (*fake, workflowRun) { return rerunFake(t, state{}, head), failedRun(1) },
+		"stale head": func() (*fake, workflowRun) { return rerunFake(t, enabledState(), stale), failedRun(1) },
+		// Another fork can open a PR on the same commit.
+		"foreign repository": func() (*fake, workflowRun) {
+			f, r := rerunFake(t, enabledState(), head), failedRun(1)
+			r.HeadRepository.ID = headRepo + 1
+			return f, r
+		},
+		"deleted fork": func() (*fake, workflowRun) {
+			f, r := rerunFake(t, enabledState(), head), failedRun(1)
+			r.HeadRepository.ID = 0
+			gone := openPull(7, head)
+			gone["head"].(map[string]any)["repo"] = nil
+			f.get["repos/o/r/pulls/7"] = gone
+			return f, r
+		},
 		"attempt bound": func() (*fake, workflowRun) { return rerunFake(t, enabledState(), head), failedRun(3) },
 		"cancelled": func() (*fake, workflowRun) {
 			r := failedRun(1)
@@ -289,27 +311,81 @@ func TestRerunSkips(t *testing.T) {
 	for name, setup := range cases {
 		t.Run(name, func(t *testing.T) {
 			f, r := setup()
-			if err := (ctl{f, "o/r"}).rerun(r); err != nil || len(f.calls) != 0 {
+			if err := (ctl{f, "o/r"}).rerun(r, 7); err != nil || len(f.calls) != 0 {
 				t.Fatalf("must not rerun: %v %v", err, f.calls)
+			}
+			// All but the live attempt, which rerun alone reads, already stop the first job.
+			if n, err := (ctl{f, "o/r"}).locate(r); err != nil || n != 0 && name != "newer attempt" {
+				t.Fatalf("must not locate a PR: %d %v", n, err)
 			}
 		})
 	}
 }
 
-func TestRerunFindsForkPRByHead(t *testing.T) {
+const forkList = "repos/o/r/pulls?head=forker%3Afix%2Fa%26b&state=open&per_page=100"
+
+// GitHub lists no PR in the run of a fork, and its commit endpoint knows no open fork PR.
+func TestLocateFindsForkPRByHeadBranch(t *testing.T) {
 	f := rerunFake(t, enabledState(), head)
-	f.get["repos/o/r/commits/"+head+"/pulls"] = []any{openPull(7, head)}
+	f.get["repos/o/r/commits/"+head+"/pulls"] = []any{}
+	f.get[forkList] = []any{openPull(6, strings.Repeat("b", 40)), openPull(7, head)}
+	f.get["repos/o/r/pulls/6"] = openPull(6, strings.Repeat("b", 40))
 	r := failedRun(1)
 	r.PullRequests = nil
-	if err := (ctl{f, "o/r"}).rerun(r); err != nil || !f.wrote("POST repos/o/r/actions/runs/99/rerun-failed-jobs") {
+	if n, err := (ctl{f, "o/r"}).locate(r); err != nil || n != 7 || len(f.calls) != 0 {
+		t.Fatalf("got PR %d: %v %v", n, err, f.calls)
+	}
+	// Without a branch the filter would match every open PR.
+	r.HeadBranch = ""
+	if n, err := (ctl{f, "o/r"}).locate(r); err != nil || n != 0 {
+		t.Fatalf("a run without a head branch names no PR: %d %v", n, err)
+	}
+}
+
+func TestControlLocatesThenReruns(t *testing.T) {
+	path := eventFile(t, event{WorkflowRun: failedRun(1)})
+	output := t.TempDir() + "/output"
+	if err := os.WriteFile(output, []byte("before=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_OUTPUT", output)
+	for _, s := range []state{{}, enabledState()} { // the PR that did not opt in names nothing
+		if err := control("locate", rerunFake(t, s, head), "o/r", "workflow_run", path, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw, err := os.ReadFile(output); err != nil || string(raw) != "before=1\nnumber=7\n" {
+		t.Fatalf("output %q: %v", raw, err)
+	}
+	f := rerunFake(t, enabledState(), head)
+	if err := control("rerun", f, "o/r", "workflow_run", path, "7"); err != nil || !f.wrote("POST repos/o/r/actions/runs/99/rerun-failed-jobs") {
 		t.Fatalf("%v %v", err, f.calls)
 	}
+	for _, number := range []string{"", "0", "7x"} {
+		f := rerunFake(t, enabledState(), head)
+		if err := control("rerun", f, "o/r", "workflow_run", path, number); err == nil || len(f.calls) != 0 {
+			t.Fatalf("PR number %q must be refused: %v", number, f.calls)
+		}
+	}
+}
+
+func eventFile(t *testing.T, e event) string {
+	t.Helper()
+	raw, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func TestRerunFailureIsVisible(t *testing.T) {
 	f := rerunFake(t, enabledState(), head)
 	f.fail["POST repos/o/r/actions/runs/99/rerun-failed-jobs"] = errors.New("HTTP 403")
-	if err := (ctl{f, "o/r"}).rerun(failedRun(1)); err == nil || !strings.Contains(f.body, "failed: HTTP 403") {
+	if err := (ctl{f, "o/r"}).rerun(failedRun(1), 7); err == nil || !strings.Contains(f.body, "failed: HTTP 403") {
 		t.Fatalf("err=%v\n%s", err, f.body)
 	}
 }
@@ -328,7 +404,7 @@ func queueFake(t *testing.T, s state, entry, reasons string) *fake {
 	return f
 }
 
-const failedRemoval = `[{"__typename":"RemovedFromMergeQueueEvent","reason":"failed_checks"}]`
+const failedRemoval = `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_1","reason":"failed_checks"}]`
 
 func enqueued(f *fake) bool {
 	for _, q := range f.gql {
@@ -375,6 +451,9 @@ func TestRequeueSkips(t *testing.T) {
 			return queueFake(t, state{enabledBy: "marc", requeues: maxRequeues, box: true}, "null", failedRemoval), dequeued(head)
 		},
 		"head moved": func() (*fake, event) { return queueFake(t, enabledState(), "null", failedRemoval), dequeued(other) },
+		"removal without an id": func() (*fake, event) {
+			return queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","reason":"failed_checks"}]`), dequeued(head)
+		},
 		"wrong action": func() (*fake, event) {
 			e := dequeued(head)
 			e.Action = "enqueued"
@@ -514,11 +593,11 @@ func (a *absentThenPresent) Send(method, path string, fields map[string]string) 
 	return a.fake.Send(method, path, fields)
 }
 
-func (a *absentThenPresent) Pages(path string, target any) error {
+func (a *absentThenPresent) Page(path string, n int, target any) error {
 	if a.created == "" {
-		return a.fake.decode([][]comment{{}}, target)
+		return a.fake.decode([]comment{}, target)
 	}
-	return a.fake.Pages(path, target)
+	return a.fake.Page(path, n, target)
 }
 
 func TestPostCreatesOnlyWhenAbsent(t *testing.T) {
@@ -690,5 +769,161 @@ func TestBackfillStopsWhenTheReserveRunsOut(t *testing.T) {
 	d := &drains{fake: f}
 	if err := control("post", d, "o/r", "workflow_dispatch", path, ""); err != nil || len(f.calls) != 0 {
 		t.Fatalf("the backfill must stop before the first PR once the reserve is gone: %v %v", err, f.calls)
+	}
+}
+
+// A re-run requeue job may only finish what its first attempt started: a later
+// removal has its own job.
+func TestRequeueReplayIsBoundToItsRemoval(t *testing.T) {
+	t.Setenv("GITHUB_RUN_ID", "555")
+	attempt := func(f *fake, n string) error {
+		t.Setenv("GITHUB_RUN_ATTEMPT", n)
+		return (ctl{f, "o/r"}).requeue(dequeued(head))
+	}
+	later := `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_2","reason":"failed_checks"}]`
+
+	f := queueFake(t, enabledState(), "null", failedRemoval)
+	f.noApp = true
+	if err := attempt(f, "1"); err == nil || enqueued(f) {
+		t.Fatalf("the first attempt has no app token and must fail: %v", err)
+	}
+	first := f.body
+	f.noApp = false
+	if err := attempt(f, "2"); err != nil || !enqueued(f) {
+		t.Fatalf("a re-run for the same removal must requeue: %v\n%s", err, f.body)
+	}
+
+	// The PR was queued and removed again. Neither the first re-run nor the next
+	// one may adopt that removal, with or without the app token.
+	g := queueFake(t, enabledState(), "null", later)
+	g.body = first
+	for _, noApp := range []bool{true, false, false} {
+		g.noApp = noApp
+		if err := attempt(g, "2"); err != nil || enqueued(g) {
+			t.Fatalf("a re-run used a later removal: %v\n%s", err, g.body)
+		}
+	}
+	if s, _ := parseState(g.body); s.requeues != 0 || !strings.Contains(g.body, "Not requeued: this re-run job") {
+		t.Fatalf("the refusal must be visible and use no slot:\n%s", g.body)
+	}
+
+	// A first attempt that recorded nothing leaves nothing to finish.
+	h := queueFake(t, enabledState(), "null", failedRemoval)
+	if err := attempt(h, "2"); err != nil || enqueued(h) {
+		t.Fatalf("a re-run without a recorded removal must not requeue: %v\n%s", err, h.body)
+	}
+}
+
+// longHistory serves full comment pages, with the control comment on page 1 when marked.
+type longHistory struct {
+	*fake
+	marked bool
+	reads  int
+}
+
+func (l *longHistory) Page(path string, n int, target any) error {
+	if !strings.HasSuffix(path, "/comments?per_page=100") {
+		return l.fake.Page(path, n, target)
+	}
+	if l.reads++; l.reads > 40 {
+		return errors.New("unbounded listing")
+	}
+	page := make([]comment, pageSize)
+	for i := range page {
+		page[i] = comment{ID: int64(1000*n + i), Body: "chatter"}
+	}
+	if l.marked && n == 1 {
+		page[0] = botComment(20, l.body)
+	}
+	return l.decode(page, target)
+}
+
+func TestCommentListingLimitFailsSafe(t *testing.T) {
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
+	untick := func(f *fake) event {
+		e := toggleEvent(strings.Replace(f.body, "- [x] ", "- [ ] ", 1))
+		e.Changes.Body.From = f.body
+		return e
+	}
+	for name, act := range map[string]func(c ctl, f *fake) error{
+		"post":    func(c ctl, _ *fake) error { return c.post(7) },
+		"locate":  func(c ctl, _ *fake) error { _, err := c.locate(failedRun(1)); return err },
+		"rerun":   func(c ctl, _ *fake) error { return c.rerun(failedRun(1), 7) },
+		"requeue": func(c ctl, _ *fake) error { return c.requeue(dequeued(head)) },
+		"toggle":  func(c ctl, f *fake) error { return c.toggle(untick(f)) },
+		"record":  func(c ctl, _ *fake) error { return c.record(7, func(s *state) { s.add("x") }) },
+	} {
+		f := rerunFake(t, enabledState(), head)
+		l := &longHistory{fake: f}
+		if err := act(ctl{l, "o/r"}, f); !errors.Is(err, errPageLimit) || l.reads != 10 || len(f.calls) != 0 || len(f.gql) != 0 {
+			t.Errorf("%s must fail without a write: err=%v reads=%d calls=%v", name, err, l.reads, f.calls)
+		}
+	}
+	// The control comment is among the pages read, so a long tail changes nothing.
+	f := rerunFake(t, enabledState(), head)
+	l := &longHistory{fake: f, marked: true}
+	if err := (ctl{l, "o/r"}).toggle(untick(f)); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" {
+		t.Fatalf("the untick was lost:\n%s", f.body)
+	}
+}
+
+func TestForkPullListingLimitFailsSafe(t *testing.T) {
+	f := rerunFake(t, enabledState(), head)
+	full := make([]any, pageSize)
+	for i := range full {
+		full[i] = openPull(7, head)
+	}
+	f.get["repos/o/r/commits/"+head+"/pulls"] = full
+	f.get[forkList] = full
+	r := failedRun(1)
+	r.PullRequests = nil
+	if n, err := (ctl{f, "o/r"}).locate(r); !errors.Is(err, errPageLimit) || n != 0 {
+		t.Fatalf("a list that may be incomplete must name no PR: %d %v", n, err)
+	}
+}
+
+func TestDedupeIsBounded(t *testing.T) {
+	f := newFake(t, state{})
+	var duplicates []comment
+	for i := range 15 {
+		duplicates = append(duplicates, botComment(int64(100+i), marker))
+	}
+	if err := (ctl{f, "o/r"}).dedupe(duplicates); err != nil || len(f.calls) != 10 {
+		t.Fatalf("one run must delete at most 10 duplicates: %v %d", err, len(f.calls))
+	}
+}
+
+// manyPulls lists full pages of one open PR.
+type manyPulls struct {
+	*absentThenPresent
+	reads int
+}
+
+func (m *manyPulls) Page(path string, n int, target any) error {
+	if path != "repos/o/r/pulls?state=open&per_page=100" {
+		return m.absentThenPresent.Page(path, n, target)
+	}
+	if m.reads++; m.reads > 40 {
+		return errors.New("unbounded listing")
+	}
+	page := make([]any, pageSize)
+	for i := range page {
+		page[i] = openPull(7, head)
+	}
+	return m.decode(page, target)
+}
+
+func TestBackfillListingLimitIsVisible(t *testing.T) {
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls/7"] = openPull(7, head)
+	m := &manyPulls{absentThenPresent: &absentThenPresent{fake: f}}
+	if err := control("post", m, "o/r", "workflow_dispatch", eventFile(t, event{}), ""); !errors.Is(err, errPageLimit) || m.reads != 10 {
+		t.Fatalf("the backfill must fail at the limit: %v after %d pages", err, m.reads)
+	}
+	if !f.wrote("POST repos/o/r/issues/7/comments") {
+		t.Fatalf("the PRs it did list must still get the comment: %v", f.calls)
 	}
 }
