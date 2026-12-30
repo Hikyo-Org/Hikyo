@@ -105,7 +105,7 @@ describe('runOIDCCeremony', () => {
     vi.useFakeTimers();
     const { pending } = await startedCeremony();
     const refusal = expect(pending).rejects.toThrow(
-      'identity provider reauthentication timed out',
+      'The identity provider sign-in timed out. Try again.',
     );
     await vi.advanceTimersByTimeAsync(10 * 60 * 1_000);
 
