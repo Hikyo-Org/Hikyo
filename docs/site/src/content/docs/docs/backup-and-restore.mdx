@@ -28,7 +28,7 @@ keep the secrets apart from each other as described above:
 | Keep | Why |
 | --- | --- |
 | The archives from `hikyo backup export` | The data. `hikyo restore run` accepts only this kind of archive, never one from `hikyo backup upgrade-export`. |
-| The backup identity and the original root key | Opening an archive, and reading its values. |
+| The backup identity and the original root key (the one in use when the backup was made) | Opening an archive, and reading its values. |
 | **One** current custody bundle from `hikyo backup custody-export`, on another machine | It ties the installation to its operator key. Without it, or the original state directory, `restore run` and the server refuse. |
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
