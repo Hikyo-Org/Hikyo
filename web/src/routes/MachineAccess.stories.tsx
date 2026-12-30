@@ -88,10 +88,13 @@ const grant = (
   origins: [{ kind: 'direct', subject: 'dana@example.com' }],
   created_at: '2026-08-02T00:00:00Z',
 });
+// One grant was made by a person the same listing names.
+const GRANTER = 'prn_123e4567-e89b-12d3-a456-426614174019';
 const grants = {
-  count: 4,
+  count: 5,
   items: [
-    grant(0, GATEWAY.replace('msa_', 'prn_'), 'read', PROD),
+    { ...grant(0, GATEWAY.replace('msa_', 'prn_'), 'read', PROD), origins: [{ kind: 'manual', subject: GRANTER }] },
+    { ...grant(4, GRANTER, 'read', PROD), principal_name: 'Dana' },
     grant(1, GATEWAY.replace('msa_', 'prn_'), 'reveal', PROD),
     grant(2, GATEWAY.replace('msa_', 'prn_'), 'read', STAGING),
     grant(3, REPORT.replace('msa_', 'prn_'), 'read', PROD),
@@ -295,6 +298,7 @@ export const Populated: Story = {
       await expect(origin.title).toBe(origin.textContent);
       await expect(origin.title.length).toBeGreaterThan(0);
     }
+    await expect(origins.map((origin) => origin.textContent)).toContain(`manual: Dana (${GRANTER})`);
   },
 };
 
@@ -430,6 +434,22 @@ export const FederationTab: Story = {
     ).toBeVisible();
     await expect(canvas.getByText('repo:acme/gateway:ref:refs/heads/main')).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'Federated bindings', level: 2 }).closest('.card')).not.toBeNull();
+  },
+};
+
+// Replacing a binding of an account that reads a protected environment warns (#1822).
+export const BindingReachesProduction: Story = {
+  parameters: {
+    app: app([
+      { url: `${BASE}/environments/${PROD}/settings`, body: { protected: true, reauth_window_seconds: null } },
+      { url: `${BASE}/environments/${STAGING}/settings`, body: { protected: false, reauth_window_seconds: null } },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await openTab(canvas, 'Federation, 1');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Replace binding on api-gateway' }));
+    await expect(await within(document.body).findByText(/this binding reaches a protected environment/i)).toBeVisible();
   },
 };
 

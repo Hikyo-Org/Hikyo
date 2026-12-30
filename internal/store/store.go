@@ -384,6 +384,9 @@ type Remote struct {
 	SPKIPin   string
 	CreatedAt time.Time
 	CreatedBy domain.PrincipalID
+	// Kind is what the stored credential is (remotefetch.Kind*), recorded so
+	// that a listing need not unseal it. Information only.
+	Kind string
 }
 
 // NewRemote is one entry insert. It is the only carrier that names the sealed
@@ -396,6 +399,7 @@ type NewRemote struct {
 	CredentialSealed []byte
 	CreatedAt        time.Time
 	CreatedBy        domain.PrincipalID
+	Kind             string
 }
 
 // RemoteSnapshot is one entry's last-known directory listing.
@@ -463,6 +467,8 @@ type RemoteRepo interface {
 	Delete(ctx context.Context, p authz.Proof, id string) error
 	// WriteSnapshot records a SUCCESSFUL fetch, listing and all.
 	WriteSnapshot(ctx context.Context, p authz.Proof, s RemoteSnapshot) error
+	// RecordConnectionKind fills in the kind of an entry still 'unknown'.
+	RecordConnectionKind(ctx context.Context, p authz.Proof, remoteID, kind string) error
 	// RecordFetchFailure records the attempt and its outcome and PRESERVES the
 	// last known listing — that preservation is what makes "unreachable 2h,
 	// last known state shown" possible, and it is why failure is its own

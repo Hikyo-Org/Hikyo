@@ -126,6 +126,9 @@ type PostgresTransaction struct {
 	// serializable is a runtime write; preferIndexes says that sequential scans
 	// are off for the rest of it.
 	serializable, preferIndexes bool
+	// customPlans says that PostgreSQL plans for the values of each statement
+	// for the rest of the transaction.
+	customPlans bool
 	// bound says that row-level security policies apply to this login. scope is
 	// what the transaction can see now.
 	bound bool
@@ -146,6 +149,20 @@ func (t *PostgresTransaction) PreferIndexes(ctx context.Context) error {
 		return err
 	}
 	t.preferIndexes = true
+	return nil
+}
+
+// planForValues keeps PostgreSQL from running a generic plan for the rest of
+// the transaction. A paged audit read needs it: a generic plan cannot leave out
+// an open time range, and reads the time index of every org (#2171).
+func (t *PostgresTransaction) planForValues(ctx context.Context) error {
+	if t.customPlans {
+		return nil
+	}
+	if _, err := t.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+		return err
+	}
+	t.customPlans = true
 	return nil
 }
 

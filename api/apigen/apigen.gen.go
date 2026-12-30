@@ -4993,7 +4993,12 @@ type AccessPrincipal struct {
 
 // AccessQueue defines model for AccessQueue.
 type AccessQueue struct {
-	Items []AccessRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out.
+	HistoryTruncated *bool           `json:"history_truncated,omitzero"`
+	Items            []AccessRequest `json:"items"`
+
+	// LiveTotal How many live requests the environment has. Present only when not all of them are listed.
+	LiveTotal *int `json:"live_total,omitzero"`
 
 	// Offer What may be requested in this environment. The approver roster is deliberately absent.
 	Offer *AccessOffer `json:"offer,omitzero"`
@@ -5587,6 +5592,9 @@ type AddRemoteRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6524,6 +6532,9 @@ type CloneEnvironmentRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -6706,6 +6717,9 @@ type CreateEnvironmentRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6898,6 +6912,9 @@ type CreateProjectRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -7413,6 +7430,10 @@ type DeliveredKey struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID     `json:"key_id"`
 	Name  string `json:"name"`
@@ -7776,6 +7797,33 @@ type DirectoryOrg struct {
 	Projects []string `json:"projects"`
 }
 
+// DiscardDraftsRequest defines model for DiscardDraftsRequest.
+type DiscardDraftsRequest struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
+// DiscardDraftsResult defines model for DiscardDraftsResult.
+type DiscardDraftsResult struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
+// DraftVerdict Advisory verdict on the draft the caller just saved (API revision 26).
+// The save succeeded either way; publish is the authority. It is returned
+// to the draft's owner only and never carries the value.
+type DraftVerdict struct {
+	// Problem Why this key's own check failed. Absent when valid.
+	Problem *string `json:"problem,omitzero"`
+
+	// Valid The per-key verdict: false when publish would refuse this key's
+	// presence or value today. Constraints across a key group are not
+	// judged here and can still stop a publish.
+	Valid bool `json:"valid"`
+
+	// ValidationDeferred True when a config value holds `${`: this answer does not judge
+	// templates. The drafts list reports their verdict.
+	ValidationDeferred *bool `json:"validation_deferred,omitzero"`
+}
+
 // DynamicLease defines model for DynamicLease.
 type DynamicLease struct {
 	// CreatedAt RFC 3339 UTC, microsecond precision.
@@ -7977,6 +8025,9 @@ type EmergencyAccessInput struct {
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
+//
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
 // JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -8077,6 +8128,12 @@ type Error struct {
 		// refusals of the same class are byte-identical.
 		Message string `json:"message"`
 
+		// PartialCopy Present only on a `copyValues` refusal or fault that came after
+		// at least one destination had committed: those values are live,
+		// with the Surface-1 findings they produced. Never on
+		// `unauthenticated`. Names keys and environments, never values.
+		PartialCopy *CopyValuesResult `json:"partial_copy,omitzero"`
+
 		// Widening A key folder move (member-access-rules ADR D9), or an environment
 		// rename, creation or deletion (revision 22), alone or in a definitions
 		// plan, that gives principals access through their member access
@@ -8125,6 +8182,10 @@ type ExportedValue struct {
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// Name The canonical key grammar: uppercase ASCII, digits and underscore, no
 	// leading digit. It is the environment-variable-safe grammar every
@@ -9963,6 +10024,11 @@ type PasskeyList struct {
 // It never carries the staged value. A draft holds real material and that
 // material is reveal-gated exactly as a published one is.
 type PendingChange struct {
+	// Advisory Advisory verdict on the draft the caller just saved (API revision 26).
+	// The save succeeded either way; publish is the authority. It is returned
+	// to the draft's owner only and never carries the value.
+	Advisory *DraftVerdict `json:"advisory,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
@@ -10784,6 +10850,14 @@ type RegistrationPolicyPutRequest struct {
 // credential field: the stored credential is write-only after storage and
 // is not retrievable through any surface.
 type Remote struct {
+	// ConnectionKind What the stored credential is: a pasted static credential, or a
+	// pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+	// should be paired again. `unknown` marks an entry stored before the
+	// kind was recorded, until a list or show reads it; a stored pairing of a form
+	// this build cannot read stays `unknown`. Information only: no
+	// access or trust decision depends on it.
+	ConnectionKind string `json:"connection_kind"`
+
 	// CreatedAt RFC 3339 UTC, microsecond precision.
 	CreatedAt Timestamp `json:"created_at"`
 	CreatedBy string    `json:"created_by"`
@@ -10806,6 +10880,9 @@ type Remote struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10976,6 +11053,9 @@ type RenameRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -11010,6 +11090,9 @@ type RenameRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -13306,6 +13389,10 @@ type ValueCell struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID `json:"key_id"`
 
@@ -13950,6 +14037,9 @@ type ProviderSlugPath = string
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
+//
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
 // JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -14392,6 +14482,12 @@ type DeleteAdapterParams struct {
 	KeepRemote *bool `form:"keep_remote" json:"keep_remote,omitzero"`
 }
 
+// RevokeAdapterCredentialParams defines parameters for RevokeAdapterCredential.
+type RevokeAdapterCredentialParams struct {
+	// AbandonCleanup Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
+}
+
 // QueryProjectAuditParams defines parameters for QueryProjectAudit.
 type QueryProjectAuditParams struct {
 	// From Inclusive lower time bound (recorded-at). Absent means the epoch.
@@ -14534,6 +14630,12 @@ type CreateDefinitionsPlanParams struct {
 type DeleteDynamicProviderParams struct {
 	// RevokeAll Revoke every live lease of this provider before deleting it.
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
+}
+
+// RevokeDynamicProviderCredentialParams defines parameters for RevokeDynamicProviderCredential.
+type RevokeDynamicProviderCredentialParams struct {
+	// AbandonCleanup Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
 }
 
 // ListEnvironmentsParams defines parameters for ListEnvironments.
@@ -15335,6 +15437,9 @@ type RenewLeaseJSONRequestBody = RenewLeaseRequest
 
 // ChangeEnvironmentParameterJSONRequestBody defines body for ChangeEnvironmentParameter for application/json ContentType.
 type ChangeEnvironmentParameterJSONRequestBody ChangeEnvironmentParameterJSONBody
+
+// DiscardPendingDraftsJSONRequestBody defines body for DiscardPendingDrafts for application/json ContentType.
+type DiscardPendingDraftsJSONRequestBody = DiscardDraftsRequest
 
 // SetMyPersonalValueJSONRequestBody defines body for SetMyPersonalValue for application/json ContentType.
 type SetMyPersonalValueJSONRequestBody = SetPersonalValueRequest
@@ -17196,7 +17301,7 @@ type ServerInterface interface {
 	UpdateAdapterOrigin(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
 	// RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
+	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams)
 	// SetAdapterCredential Replace the write-only Forgejo token.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
 	SetAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
@@ -17271,7 +17376,7 @@ type ServerInterface interface {
 	ShowDynamicProvider(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
 	// RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
+	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams)
 	// SetDynamicProviderCredential Replace the write-only admin credential.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
 	SetDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
@@ -17410,6 +17515,9 @@ type ServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -19192,7 +19300,7 @@ func (_ Unimplemented) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Reques
 
 // RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19342,7 +19450,7 @@ func (_ Unimplemented) ShowDynamicProvider(w http.ResponseWriter, r *http.Reques
 
 // RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19619,6 +19727,12 @@ func (_ Unimplemented) ChangeEnvironmentParameter(w http.ResponseWriter, r *http
 // ListPendingDrafts Preview the caller's pending drafts in one environment.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 func (_ Unimplemented) ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DiscardPendingDrafts Discard the caller's own pending drafts.
+// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+func (_ Unimplemented) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -26274,8 +26388,24 @@ func (siw *ServerInterfaceWrapper) RevokeAdapterCredential(w http.ResponseWriter
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeAdapterCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter)
+		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27614,8 +27744,24 @@ func (siw *ServerInterfaceWrapper) RevokeDynamicProviderCredential(w http.Respon
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeDynamicProviderCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider)
+		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -30227,6 +30373,50 @@ func (siw *ServerInterfaceWrapper) ListPendingDrafts(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPendingDrafts(w, r, org, project, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardPendingDrafts operation middleware
+func (siw *ServerInterfaceWrapper) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", chi.URLParam(r, "environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardPendingDrafts(w, r, org, project, environment)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38713,6 +38903,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending", wrapper.ListPendingDrafts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard", wrapper.DiscardPendingDrafts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts", wrapper.ListPersonalValueCounts)
@@ -63964,6 +64157,20 @@ func (response TestAdapterTarget404JSONResponse) VisitTestAdapterTargetResponse(
 	return err
 }
 
+type TestAdapterTarget409JSONResponse struct{ ConflictJSONResponse }
+
+func (response TestAdapterTarget409JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TestAdapterTarget500JSONResponse struct{ InternalJSONResponse }
 
 func (response TestAdapterTarget500JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
@@ -64543,6 +64750,7 @@ type RevokeAdapterCredentialRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
 	Adapter AdapterID `json:"adapter"`
+	Params  RevokeAdapterCredentialParams
 }
 
 type RevokeAdapterCredentialResponseObject interface {
@@ -64595,6 +64803,20 @@ func (response RevokeAdapterCredential404JSONResponse) VisitRevokeAdapterCredent
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAdapterCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeAdapterCredential409JSONResponse) VisitRevokeAdapterCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -67545,6 +67767,7 @@ type RevokeDynamicProviderCredentialRequestObject struct {
 	Org      OrgID             `json:"org"`
 	Project  ProjectID         `json:"project"`
 	Provider DynamicProviderID `json:"provider"`
+	Params   RevokeDynamicProviderCredentialParams
 }
 
 type RevokeDynamicProviderCredentialResponseObject interface {
@@ -67597,6 +67820,20 @@ func (response RevokeDynamicProviderCredential404JSONResponse) VisitRevokeDynami
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDynamicProviderCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeDynamicProviderCredential409JSONResponse) VisitRevokeDynamicProviderCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -73235,6 +73472,145 @@ func (response ListPendingDrafts500JSONResponse) VisitListPendingDraftsResponse(
 type ListPendingDrafts503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ListPendingDrafts503JSONResponse) VisitListPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDraftsRequestObject struct {
+	Org         OrgID         `json:"org"`
+	Project     ProjectID     `json:"project"`
+	Environment EnvironmentID `json:"environment"`
+	Body        *DiscardPendingDraftsJSONRequestBody
+}
+
+type DiscardPendingDraftsResponseObject interface {
+	VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error
+}
+
+type DiscardPendingDrafts200JSONResponse DiscardDraftsResult
+
+func (response DiscardPendingDrafts200JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DiscardPendingDrafts400JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DiscardPendingDrafts401JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DiscardPendingDrafts403JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DiscardPendingDrafts404JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DiscardPendingDrafts409JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response DiscardPendingDrafts429JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts500JSONResponse struct{ InternalJSONResponse }
+
+func (response DiscardPendingDrafts500JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response DiscardPendingDrafts503JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -93888,6 +94264,9 @@ type StrictServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(ctx context.Context, request ListPendingDraftsRequestObject) (ListPendingDraftsResponseObject, error)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(ctx context.Context, request DiscardPendingDraftsRequestObject) (DiscardPendingDraftsResponseObject, error)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(ctx context.Context, request ListPersonalValueCountsRequestObject) (ListPersonalValueCountsResponseObject, error)
@@ -100517,12 +100896,13 @@ func (sh *strictHandler) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeAdapterCredential operation middleware
-func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	var request RevokeAdapterCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Adapter = adapter
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeAdapterCredential(ctx, request.(RevokeAdapterCredentialRequestObject))
@@ -101278,12 +101658,13 @@ func (sh *strictHandler) ShowDynamicProvider(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeDynamicProviderCredential operation middleware
-func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	var request RevokeDynamicProviderCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Provider = provider
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeDynamicProviderCredential(ctx, request.(RevokeDynamicProviderCredentialRequestObject))
@@ -102753,6 +103134,41 @@ func (sh *strictHandler) ListPendingDrafts(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPendingDraftsResponseObject); ok {
 		if err := validResponse.VisitListPendingDraftsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardPendingDrafts operation middleware
+func (sh *strictHandler) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	var request DiscardPendingDraftsRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.Environment = environment
+
+	var body DiscardPendingDraftsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiscardPendingDrafts(ctx, request.(DiscardPendingDraftsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardPendingDrafts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardPendingDraftsResponseObject); ok {
+		if err := validResponse.VisitDiscardPendingDraftsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -2775,6 +2775,13 @@ fieldset.field > legend {
   padding: 20px;
 }
 
+/* A command wider than a phone wraps instead of widening the page. */
+.matrix__cli {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .matrix-editor__hint {
   margin: 0;
   color: var(--tx-dim);
@@ -5944,6 +5951,13 @@ label.chk:has(input:disabled) {
 
 .capability__name {
   color: var(--tx);
+}
+
+/* A grant origin carries a name and a whole id: it wraps inside a phone dialog. */
+.capability .badge.mono {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* A row of capability tags (CapabilityTag), wherever capabilities are listed

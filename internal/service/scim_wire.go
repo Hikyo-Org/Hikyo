@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/scimproto"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -39,6 +40,10 @@ func resolveSCIMCredential(ctx context.Context, az *authz.TxAuthorizer, a Actor,
 		return authz.Identity{}, err
 	}
 	if bindingID != a.scimBinding {
+		// The refusal is recorded, so it spends the credential's own allowance.
+		if err := operation.AdmitMachine(ctx, string(identity.Principal)); err != nil {
+			return authz.Identity{}, err
+		}
 		// §8 requires the mismatch to be AUDITED. The event is NOT written here:
 		// this transaction is about to fail, and an event inside a rolled-back
 		// transaction is not a record. wireTx writes it afterwards, in its own
@@ -62,7 +67,7 @@ func (mismatchError) Unwrap() error { return ErrSCIMBindingMismatch }
 
 // recordMismatch writes the durable refusal record in its OWN transaction.
 func (s *SCIM) recordMismatch(ctx context.Context, m mismatchError) error {
-	return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		e, err := newAuditEvent(ctx, audit.EventSCIMCredentialRefused, "",
 			audit.Object{Type: "scim-binding", ID: m.binding}, audit.OutcomeFailure, "",
 			audit.Payload{
@@ -73,6 +78,10 @@ func (s *SCIM) recordMismatch(ctx context.Context, m mismatchError) error {
 		}
 		return az.RecordAuthEvent(ctx, e)
 	})
+	if err == nil {
+		operation.ChargeRefusal(ctx)
+	}
+	return err
 }
 
 // wireTx is the shape every wire operation shares: authenticate, authorize,

@@ -152,6 +152,7 @@ import {
   deleteSshProfile,
   diffRevisions,
   diffValues,
+  discardPendingDrafts,
   emergencyAccess,
   enrolPasskeyFinish,
   enrolPasskeyStart,
@@ -600,6 +601,7 @@ import type {
   DeleteSshProfileData,
   DiffRevisionsData,
   DiffValuesData,
+  DiscardPendingDraftsData,
   EmergencyAccessData,
   EnrolPasskeyFinishData,
   EnrolPasskeyStartData,
@@ -1025,6 +1027,7 @@ import {
   zDeleteSshProfileResponse,
   zDiffRevisionsResponse,
   zDiffValuesResponse,
+  zDiscardPendingDraftsResponse,
   zEmergencyAccessResponse,
   zEnrolPasskeyFinishResponse,
   zEnrolPasskeyStartResponse,
@@ -1418,6 +1421,7 @@ export const deleteScimMappingOp: BodyOperation<DeleteScimMappingData, typeof zD
 export const deleteSshProfileOp: BodyOperation<DeleteSshProfileData, typeof zDeleteSshProfileResponse> = /* @__PURE__ */ new GeneratedBodyOperation(deleteSshProfile, [200], zDeleteSshProfileResponse);
 export const diffRevisionsOp: BodyOperation<DiffRevisionsData, typeof zDiffRevisionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(diffRevisions, [200], zDiffRevisionsResponse);
 export const diffValuesOp: BodyOperation<DiffValuesData, typeof zDiffValuesResponse> = /* @__PURE__ */ new GeneratedBodyOperation(diffValues, [200], zDiffValuesResponse);
+export const discardPendingDraftsOp: BodyOperation<DiscardPendingDraftsData, typeof zDiscardPendingDraftsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(discardPendingDrafts, [200], zDiscardPendingDraftsResponse);
 export const emergencyAccessOp: BodyOperation<EmergencyAccessData, typeof zEmergencyAccessResponse> = /* @__PURE__ */ new GeneratedBodyOperation(emergencyAccess, [200], zEmergencyAccessResponse);
 export const enrolPasskeyFinishOp: BodyOperation<EnrolPasskeyFinishData, typeof zEnrolPasskeyFinishResponse> = /* @__PURE__ */ new GeneratedBodyOperation(enrolPasskeyFinish, [200], zEnrolPasskeyFinishResponse);
 export const enrolPasskeyStartOp: BodyOperation<EnrolPasskeyStartData, typeof zEnrolPasskeyStartResponse> = /* @__PURE__ */ new GeneratedBodyOperation(enrolPasskeyStart, [200], zEnrolPasskeyStartResponse);

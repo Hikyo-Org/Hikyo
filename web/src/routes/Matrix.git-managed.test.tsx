@@ -132,6 +132,8 @@ vi.mock('../api/matrix.ts', async (importActual) => {
     }),
     useCreateKey: () => ({ mutateAsync: mocks.create, isPending: false }),
     useInitializeMatrixValue: () => ({ mutateAsync: mocks.initialize, isPending: false }),
+    // No draft until the opening value has written one.
+    useCurrentDraftVersion: () => async () => (mocks.initialize.mock.calls.length === 0 ? undefined : 'pcv_opening'),
     useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({ mutate: mocks.publish, isPending: false, isError: false, error: null }),
@@ -228,7 +230,7 @@ describe('Matrix declaration availability by definitions source', () => {
 
   it('stages supplied first values through initialization without publishing them', async () => {
     mocks.create.mockResolvedValue({ id: 'key_new' });
-    mocks.initialize.mockResolvedValueOnce({ findings: [{ rule_id: 'test-rule', locator: 'NEW_KEY', acknowledgement: 'keep-token' }] });
+    mocks.initialize.mockResolvedValueOnce({ version_id: 'pcv_opening', findings: [{ rule_id: 'test-rule', locator: 'NEW_KEY', acknowledgement: 'keep-token' }] });
     mocks.initialize.mockResolvedValue({ findings: [] });
     const view = await render();
     const open = [...view.container.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'New key');

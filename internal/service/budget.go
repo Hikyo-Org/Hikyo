@@ -116,6 +116,8 @@ type Budget struct {
 	// Machine fetches share one token bucket across every credential for a
 	// service-account principal, including federated credentials.
 	machineFetch map[domain.PrincipalID]machineFetchBucket
+	// Recorded refusals of sessionless principals, one token bucket each.
+	machineRefusals map[string]machineFetchBucket
 	// Human network requests share one token bucket per authenticated session.
 	humanAPI map[string]machineFetchBucket
 }
@@ -331,7 +333,8 @@ var (
 		},
 	}
 	// budgetTransit is the transit data-plane bucket (#156). Both keys resolve
-	// only after authorization, so it is charged in-tx via chargeOnce.
+	// only after authorization, so useKey authorizes in a read transaction and
+	// charges between it and the write.
 	budgetTransit = budgetCategory{
 		name: "transit",
 		rates: []budgetRateRule{

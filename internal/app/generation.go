@@ -240,7 +240,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	transitRuntime := store.NewTransitRuntime(db)
 	transitService := &service.Transit{
 		DB: db, Keyring: kr, Budget: budget,
-		Custody: transit.NewRegistry(&transit.Software{Keyring: kr}),
+		Custody: transit.NewRegistry(&transit.Software{}),
 	}
 	if owner.haCoord != nil {
 		// Installation-wide transit rate counters under HA (transit ADR D9).
@@ -451,6 +451,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			RefusePublicAdmin: cfg.RefusePublicAdmin,
 			LoopbackIsHost:    cfg.LoopbackIsHost,
 			Admission:         limiter,
+			Refusals:          budget,
 			Version:           Version,
 			CursorSealer:      cursorSealer,
 			RecordMachineUse: func(ctx context.Context, presented string, activity service.CallerActivity) {

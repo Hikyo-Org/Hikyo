@@ -125,10 +125,24 @@ var SpecYAML []byte
 // Revision 26 adds the caller's own affordances: `can_edit` and
 // `can_edit_declaration` on a listed value cell and `can_reset_credential` on a
 // grant listing (#1803). Revision 25 had already shipped in a nightly without
-// them. Older servers omit them.
-// Revision 26 also adds the cancel of a preparing instance configuration apply
-// (#1786).
-const Revision = 26
+// them. Older servers omit them. Revision 26 also adds discarding the caller's
+// own pending drafts. Revision 26 also adds the cancel of a preparing instance
+// configuration apply (#1786).
+// Revision 26 also adds the advisory verdict on a staged draft (#1799).
+// Revision 26 also declares the conflict an adapter connection test answers,
+// for an unreachable receiver and the refusals that already could (#1820).
+// Revision 26 also adds a remote's `connection_kind`.
+// Revision 26 also adds `partial_copy` on a copy that fails part-way (#1846).
+// Revision 26 also adds `abandon_cleanup` to the adapter and dynamic provider
+// credential revocations, which now refuse while cleanup still needs the
+// credential (#1039).
+// Revision 26 also flags deprecated keys on delivered, exported and listed
+// values (#1805).
+// Revision 26 also adds `delivery-target-report/2`, which admits the
+// `TrustDegraded` condition (#1676).
+// Revision 27 bounds the access-request queue by liveness instead of age and
+// adds its optional `history_truncated` and `live_total`.
+const Revision = 27
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

@@ -18,21 +18,25 @@ import (
 )
 
 // The transit data plane (#156, transit ADR D2-D9). Every operation runs the
-// same core, useKey: authorize crypto-use, charge the transit budget, lock and
-// read the key, apply the key's own policy, run the operation at the custody
-// provider, and record exactly one transit.operation event. A refusal after the
-// formula passed is recorded through the durable capture path (it survives the
-// rollback the refusal causes) and never names more than its closed cause.
+// same core, useKey: authorize crypto-use, charge the transit budget, then in one
+// write transaction authorize again, lock and read the key, apply the key's own
+// policy, run the operation at the custody provider, and record exactly one
+// transit.operation event. A refusal after the formula passed is recorded
+// through the durable capture path (it survives the rollback the refusal causes)
+// and never names more than its closed cause.
 
 // transitUse is the per-operation context handed to an operation body.
 type transitUse struct {
-	s       *Transit
-	scope   domain.Scope
-	r       store.Repos
-	proof   authz.Proof
-	key     store.TransitKeyRecord
-	op      string
-	refusal func(outcome audit.Outcome, cause string, version uint32, err error) error
+	s     *Transit
+	scope domain.Scope
+	r     store.Repos
+	proof authz.Proof
+	key   store.TransitKeyRecord
+	op    string
+	// sealer serves software custody; sealerErr is why it is missing.
+	sealer    *crypto.ProjectSealer
+	sealerErr error
+	refusal   func(outcome audit.Outcome, cause string, version uint32, err error) error
 }
 
 // useResult is what an operation body reports for its audit record.
@@ -41,36 +45,34 @@ type useResult struct {
 	outBytes int
 }
 
-// chargeTransit charges the principal and organization rate limits unless
-// charged already records a successful charge, including across transaction retries. Shared counter
-// failures and exhausted limits return overload errors; failed charges may
-// already have incremented shared counters.
-func (s *Transit) chargeTransit(ctx context.Context, charged *bool, principal domain.PrincipalID, org domain.OrgID, now time.Time) error {
-	if *charged {
-		return nil
+// chargeTransit charges the principal and organization rate limits once per
+// operation. Shared counter failures and exhausted limits return overload
+// errors; failed charges may already have incremented shared counters. The
+// shared counters take their own pooled connection, so the caller must hold no
+// open transaction.
+func (s *Transit) chargeTransit(ctx context.Context, principal domain.PrincipalID, org domain.OrgID, now time.Time) error {
+	if s.Shared == nil {
+		_, err := s.Budget.acquire(budgetTransit, budgetKeys{Principal: principal, Org: org})
+		return err
 	}
-	if s.Shared != nil {
-		window := now.UTC().Truncate(time.Minute)
-		for _, bucket := range []struct {
-			name, subject string
-			limit         int64
-		}{
-			{"transit-principal", string(principal), BudgetTransitRatePerMin},
-			{"transit-org", string(org), BudgetTransitOrgRatePerMin},
-		} {
-			n, err := s.Shared.BumpWindow(ctx, bucket.name, bucket.subject, window)
-			if err != nil {
-				// Fail closed: a limiter that cannot count admits nothing.
-				return fmt.Errorf("%w: transit rate limiter unavailable", errTransitOverloaded)
-			}
-			if n > bucket.limit {
-				return fmt.Errorf("%w: transit rate limit", errTransitOverloaded)
-			}
+	window := now.UTC().Truncate(time.Minute)
+	for _, bucket := range []struct {
+		name, subject string
+		limit         int64
+	}{
+		{"transit-principal", string(principal), BudgetTransitRatePerMin},
+		{"transit-org", string(org), BudgetTransitOrgRatePerMin},
+	} {
+		n, err := s.Shared.BumpWindow(ctx, bucket.name, bucket.subject, window)
+		if err != nil {
+			// Fail closed: a limiter that cannot count admits nothing.
+			return fmt.Errorf("%w: transit rate limiter unavailable", errTransitOverloaded)
 		}
-		*charged = true
-		return nil
+		if n > bucket.limit {
+			return fmt.Errorf("%w: transit rate limit", errTransitOverloaded)
+		}
 	}
-	return s.Budget.chargeOnce(charged, budgetTransit, budgetKeys{Principal: principal, Org: org})
+	return nil
 }
 
 // useKey authorizes and rate-limits an environment key operation, enforces key
@@ -87,15 +89,33 @@ func (s *Transit) useKey(ctx context.Context, actor Actor, scope domain.Scope, n
 	if s.Custody == nil {
 		return ErrTransitCustodyUnavailable
 	}
-	charged := false
-	now := store.CanonTime(s.now())
+	// The charge and the sealer below can each take a pooled connection, so
+	// neither may run while a transaction holds one. Only an authorized caller
+	// may spend the organization's budget, so authorize in a read that ends
+	// first; the write authorizes again.
+	var principal domain.PrincipalID
+	if err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		az.AttributeDenials(audit.Object{Type: "transit-key", ID: name})
+		caller, _, err := authorize(ctx, az, actor, authz.OpTransitUse, scope, store.CanonTime(s.now()))
+		principal = caller.Principal
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := s.chargeTransit(ctx, principal, scope.Org, s.now()); err != nil {
+		return err
+	}
+	// Resolved here for the same reason. Verification needs only public metadata.
+	// A failure matters only once the key turns out to be in software custody.
+	var sealer *crypto.ProjectSealer
+	var sealerErr error
+	if op != TransitOpVerify {
+		sealer, sealerErr = s.projectSealer(ctx, string(scope.Org), string(scope.Project))
+	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		az.AttributeDenials(audit.Object{Type: "transit-key", ID: name})
-		caller, proof, err := authorize(ctx, az, actor, authz.OpTransitUse, scope, now)
+		caller, proof, err := authorize(ctx, az, actor, authz.OpTransitUse, scope, store.CanonTime(s.now()))
 		if err != nil {
-			return err
-		}
-		if err := s.chargeTransit(ctx, &charged, caller.Principal, scope.Org, now); err != nil {
 			return err
 		}
 		key, err := r.Transit().GetKeyForUse(ctx, proof, name)
@@ -116,7 +136,7 @@ func (s *Transit) useKey(ctx context.Context, actor Actor, scope domain.Scope, n
 			return newAuditEvent(ctx, audit.EventTransitOperation, caller.Principal,
 				audit.Object{Type: "transit-key", ID: key.ID}, outcome, "", payload)
 		}
-		u := &transitUse{s: s, scope: scope, r: r, proof: proof, key: key, op: op}
+		u := &transitUse{s: s, scope: scope, r: r, proof: proof, key: key, op: op, sealer: sealer, sealerErr: sealerErr}
 		u.refusal = func(outcome audit.Outcome, cause string, version uint32, causeErr error) error {
 			ev, err := event(outcome, version, 0, cause)
 			if err != nil {
@@ -232,9 +252,13 @@ func (u *transitUse) material(ctx context.Context, v uint32) (transit.Custody, t
 	if err != nil {
 		return fail(err)
 	}
+	t.Sealer = u.sealer
 	p, err := u.availableCustody(ctx, v)
 	if err != nil {
 		return fail(err)
+	}
+	if p.Kind() == transit.CustodySoftware && u.sealerErr != nil {
+		return fail(u.sealerErr)
 	}
 	return p, t, transitVersion(m), nil
 }

@@ -87,7 +87,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, capabilityError(req.Destination, err)
 	}
 	if len(accounts) != 1 || accounts[0] != req.Destination.Owner {
-		return adapter.Connection{}, fmt.Errorf("cloudflare: token reaches %d accounts; refused as overbroad, scope the token to exactly account %s", len(accounts), req.Destination.Owner)
+		return adapter.Connection{}, fmt.Errorf("%w: cloudflare: token reaches %d accounts; refused as overbroad, scope the token to exactly account %s", adapter.ErrCredentialUnsuitable, len(accounts), req.Destination.Owner)
 	}
 	if err := req.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
@@ -111,7 +111,7 @@ func (m *Module) checkToken(ctx context.Context, account string) (TokenStatus, e
 		return TokenStatus{}, fmt.Errorf("cloudflare: token verification failed: %w", err)
 	}
 	if token.Status != "active" {
-		return TokenStatus{}, fmt.Errorf("%w: token status is %q", adapter.ErrProviderAuth, token.Status)
+		return TokenStatus{}, fmt.Errorf("%w: token is not active", adapter.ErrProviderAuth)
 	}
 	if !token.ExpiresAt.IsZero() && !token.ExpiresAt.After(m.now()) {
 		return TokenStatus{}, fmt.Errorf("%w: token expired at %s", adapter.ErrProviderAuth, token.ExpiresAt.Format(time.RFC3339))

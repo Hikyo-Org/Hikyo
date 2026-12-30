@@ -49,7 +49,7 @@ func TestTransitTrimFencesConfigurationAndPreservesUnprocessedMaterial(t *testin
 			t.Fatal(err)
 		}
 		provider := &interleavedTrimCustody{Custody: ext}
-		svc.Custody = transit.NewRegistry(&transit.Software{Keyring: svc.Keyring}, provider)
+		svc.Custody = transit.NewRegistry(&transit.Software{}, provider)
 		provider.beforeDestroy = func() {
 			if _, err := svc.ConfigureKey(ctx, actor, transitScope, key.Name, service.ConfigureTransitKeyRequest{MinDecryptVersion: &one}); !errors.Is(err, domain.ErrInvalid) {
 				t.Errorf("lowering fenced floor: %v", err)
@@ -148,7 +148,7 @@ func TestTransitPurgeFencesDelayedCancellation(t *testing.T) {
 		}
 		svc.Now = func() time.Time { return start.Add(25 * time.Hour) }
 		provider := &interleavedTrimCustody{Custody: ext}
-		svc.Custody = transit.NewRegistry(&transit.Software{Keyring: svc.Keyring}, provider)
+		svc.Custody = transit.NewRegistry(&transit.Software{}, provider)
 		provider.beforeDestroy = func() {
 			// Models cancellation timestamped before the deadline but delayed until
 			// the scheduler has crossed the destructive provider boundary.

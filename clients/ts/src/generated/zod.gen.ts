@@ -1929,6 +1929,9 @@ export const zMyOrgList = z.object({
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
  *
+ * An organisation, project or environment is refused a new name in the
+ * form of a Hikyo id. A stored name in that form keeps working.
+ *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
  * JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -1951,6 +1954,18 @@ export const zProject = z.object({
 export const zProjectList = z.object({
     items: z.array(zProject),
     count: z.int().gte(0)
+});
+
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
 });
 
 export const zRevisionPinRequest = z.object({
@@ -2004,6 +2019,14 @@ export const zRevisionPinReleaseResult = z.object({
 export const zRevisionPinList = z.object({
     items: z.array(zRevisionPin),
     count: z.int().gte(0)
+});
+
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
 });
 
 /**
@@ -2242,7 +2265,9 @@ export const zAccessRequest = z.object({
 
 export const zAccessQueue = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequest)
+    items: z.array(zAccessRequest),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 export const zRevisionDiffRequest = z.object({
@@ -3599,6 +3624,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 
@@ -3723,6 +3749,7 @@ export const zEnvironmentSignals = z.object({
 });
 
 export const zExportedValue = z.object({
+    deprecated: z.boolean().optional(),
     name: zKeyName,
     classification: zKeyClassification,
     revealed: z.boolean(),
@@ -3746,6 +3773,7 @@ export const zExportedValues = z.object({
  *
  */
 export const zValueCell = z.object({
+    deprecated: z.boolean().optional(),
     key_id: zId,
     name: zKeyName,
     classification: zKeyClassification,
@@ -3825,6 +3853,7 @@ export const zValueDiff = z.object({
  *
  */
 export const zDeliveredKey = z.object({
+    deprecated: z.boolean().optional(),
     snapshot_receipt: z.string().min(1).max(4096).optional(),
     key_id: zId,
     name: z.string().max(256),
@@ -4036,7 +4065,8 @@ export const zError = z.object({
         message: z.string(),
         detail: z.string().nullish(),
         widening: zWideningRefusal.optional(),
-        findings: z.array(zScanFinding).optional()
+        findings: z.array(zScanFinding).optional(),
+        partial_copy: zCopyValuesResult.optional()
     })
 });
 
@@ -4979,6 +5009,7 @@ export const zRemote = z.object({
     spki_pin: z.string().max(64),
     created_at: zTimestamp,
     created_by: z.string().max(64),
+    connection_kind: z.string().max(32),
     state: z.enum([
         'ok',
         'unreachable',
@@ -5626,7 +5657,9 @@ export const zAccessRequestWritable = z.object({
 
 export const zAccessQueueWritable = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequestWritable)
+    items: z.array(zAccessRequestWritable),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 /**
@@ -9219,6 +9252,19 @@ export const zListPendingDraftsPath = z.object({
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
 
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
+
 export const zRollbackRevisionBody = zRollbackRequest;
 
 export const zRollbackRevisionPath = z.object({
@@ -9768,6 +9814,10 @@ export const zRevokeAdapterCredentialPath = z.object({
     adapter: zId
 });
 
+export const zRevokeAdapterCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
+});
+
 /**
  * Credential revoked. No job was enqueued.
  */
@@ -10044,6 +10094,10 @@ export const zRevokeDynamicProviderCredentialPath = z.object({
     org: zId,
     project: zId,
     provider: zId
+});
+
+export const zRevokeDynamicProviderCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
 });
 
 /**

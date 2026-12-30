@@ -61,7 +61,7 @@ var authRuleRows = []authRuleRow{
 	{Kinds: humanOrMachine | authAllowsDeveloperCredential, Operations: authOperations("run")},
 	{Kinds: authAllowsUnauthenticated, Operations: authOperations(
 		"login",
-		"context create", "context list", "context show", "context delete", "config get", "config set",
+		"context create", "context list", "context show", "context delete", "context export-trust", "config get", "config set",
 		"account establish-credential", "account recovery begin",
 		"account passkey enrol", "account passkey list", "account passkey remove",
 		"definitions scaffold", "file-sync doctor", "scan",
@@ -149,7 +149,7 @@ var authRuleRows = []authRuleRow{
 	)},
 	{Kinds: humanOrMachine, Operations: authOperations(
 		"env list", "env show", "env create", "env delete",
-		"values set", "values copy", "values publish", "pin list", "revision show",
+		"values set", "values copy", "values publish", "values discard", "pin list", "revision show",
 		"definitions check", "definitions plan", "definitions apply",
 		"key create", "key rename", "key declare", "key reclassify", "key update", "key set-group", "key delete",
 		"key group create", "key group rename", "key group delete",

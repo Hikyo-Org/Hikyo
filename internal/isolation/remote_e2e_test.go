@@ -324,6 +324,18 @@ func runRemoteLifecycle(t *testing.T, db *store.DB) {
 	if _, err := remotes.ShowRemote(ctx, admin, "peer-b"); err != nil {
 		t.Fatalf("remote.show: %v", err)
 	}
+	// The kind is recorded at add time. An entry stored before that is
+	// 'unknown' until a fetch, which unseals the credential anyway.
+	if added.Kind != remotefetch.KindStatic {
+		t.Fatalf("added kind = %q, want static", added.Kind)
+	}
+	execRaw(t, db, `UPDATE remotes SET connection_kind = 'unknown'`)
+	if shown, err := remotes.ShowRemote(ctx, admin, "peer-b"); err != nil || shown.Kind != remotefetch.KindStatic {
+		t.Fatalf("show of an unrecorded entry = %q, %v", shown.Kind, err)
+	}
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM remotes WHERE connection_kind = 'static'`); n != 1 {
+		t.Fatalf("the fetch did not record the kind, rows = %d", n)
+	}
 
 	// Credential rejected is its OWN loud state, distinct from unreachable.
 	// The coalescing window would otherwise serve the previous round, so the

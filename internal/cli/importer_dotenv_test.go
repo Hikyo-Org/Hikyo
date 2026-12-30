@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/cli"
+	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -115,6 +117,7 @@ func TestValuesImportFromDotenvUndeclaredPrintsTheWayToDeclare(t *testing.T) {
 		"warning: TYPOO_KEY:",
 		"declared in this project: TYPOO_KEY",
 		"hikyo definitions scaffold --from ",
+		" --output-file hikyo-import.json\n",
 		"hikyo definitions plan --file hikyo-import.json" + target + "\n",
 		"hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target,
 	} {
@@ -176,5 +179,34 @@ func TestValuesImportFromDotenvNamesConflictsAndNeverComparesSecrets(t *testing.
 		if strings.Contains(stderr.String()+stdout.String(), leak) {
 			t.Errorf("output echoes a value %q", leak)
 		}
+	}
+}
+
+// The printed next step writes the bundle itself: a shell redirect saves UTF-16
+// in Windows PowerShell 5.1 (#2301).
+func TestScaffoldWritesTheBundleItself(t *testing.T) {
+	dir := t.TempDir()
+	// A checkout made under umask 002 is group-writable.
+	if err := os.Chmod(dir, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	env, out := filepath.Join(dir, ".env"), filepath.Join(dir, "bundle.json")
+	if err := os.WriteFile(env, []byte("NAME=value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	ios := cli.IO{Stdout: &stdout, Stderr: &stderr, Env: cli.Env{Getenv: func(string) string { return "" }}}
+	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", env, "--output-file", out}); code != cli.ExitOK || stdout.Len() != 0 {
+		t.Fatalf("exit=%d stdout=%q stderr=%s", code, stdout.String(), stderr.String())
+	}
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := definitions.Parse(raw); err != nil || !strings.Contains(string(raw), "NAME") {
+		t.Fatalf("bundle %q: %v", raw, err)
+	}
+	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", env, "--output-file", out}); code != cli.ExitRefused {
+		t.Fatalf("an existing file was not refused: exit=%d", code)
 	}
 }

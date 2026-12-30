@@ -219,6 +219,25 @@ func TestHashedAssetsPreferAvailablePrecompressedRepresentations(t *testing.T) {
 	}
 }
 
+// A coding named only in a second Accept-Encoding field still counts (#2302).
+func TestAcceptEncodingReadsEveryField(t *testing.T) {
+	srv := uiServer(t)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/assets/app-deadbeef.js", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Add("Accept-Encoding", "identity")
+	req.Header.Add("Accept-Encoding", "gzip")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if got := resp.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+}
+
 func TestIndexPrefersPrecompressedRepresentationWithoutChangingRevalidation(t *testing.T) {
 	srv := uiServer(t)
 	resp, body := getEncoded(t, srv, http.MethodGet, "/login", htmlAccept, "br, gzip")

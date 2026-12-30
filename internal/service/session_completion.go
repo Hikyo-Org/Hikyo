@@ -34,6 +34,9 @@ type sessionCompletionAttempt struct {
 	// retryAfter is the refusing budget window's wait when refused is
 	// sessionRefusedOverloaded, so the committed 429 advertises it (#806).
 	retryAfter time.Duration
+	// cloned reports a committed clone response. The caller records the account
+	// failure after the transaction: the shared limiter takes its own connection.
+	cloned bool
 }
 
 // refusal is the committed refusal as the error returned to the caller. A

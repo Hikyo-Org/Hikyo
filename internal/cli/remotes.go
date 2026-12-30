@@ -389,12 +389,12 @@ func remoteTable(l apigen.RemoteList) Table {
 			state += " (" + humanAge(*r.StaleForSeconds) + " old)"
 		}
 		rows = append(rows, []string{
-			r.Name, r.Url, state, derefString(r.Version),
+			r.Name, r.Url, state, r.ConnectionKind, derefString(r.Version),
 			optionalInt(r.OrgCount), optionalInt(r.ProjectCount),
 		})
 	}
 	return Table{
-		Columns: []string{"NAME", "URL", "STATE", "VERSION", "ORGS", "PROJECTS"},
+		Columns: []string{"NAME", "URL", "STATE", "KIND", "VERSION", "ORGS", "PROJECTS"},
 		Rows:    rows,
 		JSON:    l,
 	}

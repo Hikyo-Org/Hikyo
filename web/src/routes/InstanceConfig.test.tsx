@@ -59,6 +59,42 @@ describe('managed instance configuration', () => {
    expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
   } finally { await view.unmount(); }
  });
+ it('drops the held preparation when cancel finds the job ended', async () => {
+  const held = { ...prepared, job: { ...preparedJob, prepared: false } };
+  let phase: 'idle' | 'preparing' | 'ended' = 'idle';
+  const view = await mount((request) => {
+   const path = new URL(request.url).pathname;
+   if (path === '/api/v1/instance/config/apply/cancel') { phase = 'ended'; return json({ error: { code: 'conflict', message: 'refused' } }, 409); }
+   if (path === '/api/v1/instance/config/apply') { phase = 'preparing'; return json(held, 202); }
+   return path === '/api/v1/instance/config' ? json(phase === 'preparing' ? held : active) : null;
+  });
+  try {
+   await settleTask();
+   await act(async () => button(view.container, 'Apply selected revision').click()); await settleTask();
+   expect(view.container.textContent).toContain('Dismiss preparation');
+   await act(async () => button(view.container, 'Cancel pending apply').click()); await settleTask();
+   expect(view.container.textContent).not.toContain('Dismiss preparation');
+   expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
+  } finally { await view.unmount(); }
+ });
+
+ it('says when the apply had already ended instead of claiming a cancel', async () => {
+  const writes: string[] = [];
+  const view = await mount(async (request) => {
+   const path = new URL(request.url).pathname;
+   if (request.method === 'POST') { writes.push(`${path} ${await request.text()}`); return json({ ...active, job: { ...preparedJob, state: 'failed', error: 'preparation_timeout' } }); }
+   return path === '/api/v1/instance/config' && writes.length === 0 ? json({ ...active, state: 'pending', job: preparedJob }) : null;
+  });
+  try {
+   await settleTask();
+   expect(view.container.textContent).toContain('An apply of r3 is being prepared');
+   await act(async () => button(view.container, 'Cancel pending apply').click()); await settleTask();
+   expect(writes).toEqual(['/api/v1/instance/config/apply/cancel {"job_id":"job-prepared"}']);
+   expect(view.container.textContent).toContain('That apply had already ended (preparation_timeout)');
+   expect(view.container.textContent).not.toContain('Nothing was applied');
+   expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
+  } finally { await view.unmount(); }
+ });
  it('names the missing grant when instance references are refused', async () => {
   const view = await mount((request) => new URL(request.url).pathname.endsWith('/remotes') ? json({ error: { code: 'forbidden', message: 'not permitted' } }, 403) : null);
   try {

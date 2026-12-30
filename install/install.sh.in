@@ -16,6 +16,18 @@ fail() {
 	exit 1
 }
 
+# Display only: failing to write this line must not fail the install.
+started=$(date +%s) || started=0
+progress() {
+	(trap '' PIPE; printf 'hikyo install: %s (%ss elapsed)\n' "$*" "$(($(date +%s) - started))" >&2) || :
+}
+
+# Downloaded metadata names files before anything authenticates it, so only
+# these characters of a name or URL may reach the terminal.
+printable() {
+	printf '%s' "$1" | LC_ALL=C tr -cd 'A-Za-z0-9._+~:/-'
+}
+
 sha256_file() {
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum "$1" | awk '{print $1}'
@@ -97,11 +109,13 @@ artifact_budget=268435456
 
 download() {
 	[ "$#" -eq 3 ] || fail 'download requires url, output and byte budget'
-	curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent --show-error \
+	# --globoff: a bracket in a name is neither a URL range nor echoed raw.
+	curl --globoff --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent --show-error \
 		--connect-timeout 15 --max-time 300 --max-filesize "$3" "$1" -o "$2" \
-		|| fail "download failed: $1"
+		|| fail "download failed: $(printable "$1")"
 }
 
+progress 'downloading the release trust documents'
 download "$source_url/release/trust/root.json" "$scratch/root.json" "$trust_budget"
 [ "$(sha256_file "$scratch/root.json")" = "$root_sha256" ] || fail 'pinned trust-root hash mismatch'
 mkdir -p "$scratch/scripts/release" "$scratch/scripts/lib"
@@ -120,6 +134,7 @@ if [ "$stable_verifiers" != '{}' ]; then
 	platform="${os}_${arch}"
 	stable_verifier_sha=$(printf '%s' "$stable_verifiers" | jq -er --arg platform "$platform" '.[$platform] | select(test("^[0-9a-f]{64}$"))') \
 		|| fail 'missing pinned stable verifier for this platform'
+	progress 'downloading the release verifier'
 	download "$base_url/hikyo-release-verifier_$platform" "$scratch/stable-verifier" "$artifact_budget"
 	[ "$(sha256_file "$scratch/stable-verifier")" = "$stable_verifier_sha" ] || fail 'pinned stable verifier hash mismatch'
 	chmod +x "$scratch/stable-verifier"
@@ -128,7 +143,7 @@ if [ "$stable_verifiers" != '{}' ]; then
 fi
 jq -r '[.recovery.public_key, .bootstrap_primary.public_key] | unique[]' "$scratch/root.json" |
 while IFS= read -r key_name; do
-	safe_public_key_name "$key_name" || fail "unsafe public-key name $key_name"
+	safe_public_key_name "$key_name" || fail "unsafe public-key name $(printable "$key_name")"
 	download "$source_url/release/trust/$key_name" "$scratch/$key_name" "$trust_budget"
 done
 recovery_name=$(jq -er '.recovery.public_key' "$scratch/root.json")
@@ -137,7 +152,7 @@ jq -e '.primary_keys as $keys | ($keys | type == "array" and length > 0 and leng
 	|| fail 'invalid or duplicate public-key inventory'
 jq -r '.primary_keys[].public_key' "$scratch/metadata.json" | sort -u |
 while IFS= read -r key_name; do
-	safe_public_key_name "$key_name" || fail "unsafe public-key name $key_name"
+	safe_public_key_name "$key_name" || fail "unsafe public-key name $(printable "$key_name")"
 	[ "$key_name" != "$recovery_name" ] || fail 'primary key cannot replace recovery key'
 	# Keep the bootstrap primary fetched from the pinned source. Its hash is
 	# checked by the verifier; metadata cannot overwrite those trusted bytes.
@@ -148,6 +163,7 @@ done
 bundle="$scratch/bundle"
 mkdir -p "$bundle"
 (umask 077 && mkdir -p "$state_dir")
+progress 'downloading the release manifest'
 download "$base_url/release-manifest.json" "$bundle/release-manifest.json" "$trust_budget"
 download "$base_url/release-manifest.sigstore.json" "$bundle/release-manifest.sigstore.json" "$trust_budget"
 # Refuse before any artifact download or trust-state write. The format of the
@@ -226,14 +242,19 @@ jq -e '.artifacts as $artifacts | ($artifacts | type == "array" and length > 0 a
 	([$artifacts[].name] | all(type == "string")) and
 	([$artifacts[].name] | unique | length) == ($artifacts | length)' "$bundle/release-manifest.json" >/dev/null \
 	|| fail 'invalid or duplicate artifact inventory'
+artifact_count=$(jq -r '.artifacts | length' "$bundle/release-manifest.json")
+artifact_index=0
 jq -r '.artifacts[].name' "$bundle/release-manifest.json" | while IFS= read -r name; do
-	safe_name "$name" || fail "unsafe artifact name $name"
+	safe_name "$name" || fail "unsafe artifact name $(printable "$name")"
+	artifact_index=$((artifact_index + 1))
+	progress "downloading artifact $artifact_index of $artifact_count: $(printable "$name")"
 	download "$base_url/$name" "$bundle/$name" "$artifact_budget"
 	if [ "$stable_verifiers" = '{}' ] || { [ "$name" != stable-policy.json ] && [ "$name" != stable-policy.sigstore.json ]; }; then
 		download "$base_url/$name.sigstore.json" "$bundle/$name.sigstore.json" "$trust_budget"
 	fi
 done
 
+progress "verifying the release and its $artifact_count artifacts"
 "$scratch/scripts/release/verify-bundle.sh" \
 	--root "$scratch/root.json" \
 	--metadata "$scratch/metadata.json" \
@@ -243,6 +264,7 @@ done
 	--published \
 	--latest
 
+progress 'unpacking and installing the verified executable'
 archive="hikyo_${version}_${os}_${arch}"
 case "$os" in
 	Linux | Darwin) archive="$archive.tar.gz" ;;

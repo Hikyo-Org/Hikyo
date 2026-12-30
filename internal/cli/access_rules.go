@@ -245,8 +245,15 @@ func withWideningCeremony(ctx context.Context, client *Client, st *State, ios IO
 	tried := map[string]bool{}
 	for {
 		env := wideningEnv(err)
-		if env == "" || tried[env] {
+		if env == "" {
 			return err
+		}
+		// Named again: that window ran out (one code opens one environment, a
+		// code works once) or is bound elsewhere. Another ceremony would loop.
+		if tried[env] {
+			return failf(ExitRefused, "the reauthentication over %s no longer counted when the change was sent again, so nothing was written; "+
+				"with many environments the first window expires before the last one opens, so raise the reauthentication window "+
+				"or make the change in the browser", env)
 		}
 		tried[env] = true
 		if session == nil {

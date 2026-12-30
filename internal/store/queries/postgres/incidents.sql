@@ -42,14 +42,17 @@ SELECT sqlc.arg(id), incidents.id, sqlc.arg(owner_function), sqlc.arg(object_kin
 FROM incidents WHERE incidents.id = sqlc.arg(incident_id) AND incidents.status = 'open'
 ON CONFLICT DO NOTHING;
 
--- Keyset paging in id order keeps every read bounded and stable.
+-- Keyset paging in id order keeps every read bounded and stable. The key is the
+-- first 28 characters of the id, which stay when an open item is renewed, so a
+-- listing read across a renewal neither repeats the item nor misses it (#2342). Byte order
+-- (COLLATE "C"): some locales sort hex digits out of time order.
 -- hikyo:reason The ledger read pages one incident's items by id after the operation authorized credential-reset at the incident scope, bounded by the limit.
 -- hikyo:authn-resolution
 -- name: ListIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = sqlc.arg(incident_id) AND id > sqlc.arg(after_id)
-ORDER BY id
+WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) COLLATE "C" > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28)
+ORDER BY substr(id, 1, 28) COLLATE "C"
 LIMIT sqlc.arg(row_limit);
 
 -- hikyo:reason Resume pages the open items of one incident (pending, unknown, blocked) by id after the operation authorized credential-reset at the incident scope, bounded by the limit.
@@ -57,8 +60,8 @@ LIMIT sqlc.arg(row_limit);
 -- name: ListOpenIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = sqlc.arg(incident_id) AND id > sqlc.arg(after_id) AND outcome IN ('pending', 'unknown', 'blocked')
-ORDER BY id
+WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) COLLATE "C" > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28) AND outcome IN ('pending', 'unknown', 'blocked')
+ORDER BY substr(id, 1, 28) COLLATE "C"
 LIMIT sqlc.arg(row_limit);
 
 -- hikyo:reason Closing and the opened event count one incident's items by outcome after the operation authorized credential-reset at the incident scope.
@@ -108,3 +111,19 @@ WHERE incident_items.incident_id = sqlc.arg(incident_id)
     OR (incident_items.outcome = 'attested' AND incident_items.owner_function = 'external_identity.remove'
         AND (incident_items.object_id = sqlc.arg(principal_id)
           OR incident_items.object_id IN (SELECT external_identities.id FROM external_identities JOIN accounts ON accounts.id = external_identities.account_id WHERE accounts.principal_id = sqlc.arg(principal_id)))));
+
+-- hikyo:reason A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only ids of incidents owned by that org or by the instance are selected and none reach the caller.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsHoldingObject :many
+SELECT DISTINCT incidents.id FROM incidents
+JOIN incident_items ON incident_items.incident_id = incidents.id
+WHERE incidents.status = 'open' AND incidents.org_id IN (sqlc.arg(org_id), '') AND incident_items.object_kind = sqlc.arg(object_kind) AND incident_items.object_id = sqlc.arg(object_id)
+ORDER BY incidents.id;
+
+-- hikyo:reason A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one.
+-- hikyo:authn-resolution
+-- name: ReopenCleanupAbandonedItem :many
+UPDATE incident_items SET id = CASE WHEN outcome = 'attested' THEN CAST(sqlc.arg(new_id) AS TEXT) ELSE substr(id, 1, 28) || substr(CAST(sqlc.arg(new_id) AS TEXT), 29) END, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = sqlc.arg(at)
+WHERE incident_id = sqlc.arg(incident_id) AND owner_function = 'cleanup.abandoned' AND object_kind = sqlc.arg(object_kind) AND object_id = sqlc.arg(object_id)
+  AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
+RETURNING id;

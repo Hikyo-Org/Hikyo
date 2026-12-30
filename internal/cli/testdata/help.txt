@@ -31,6 +31,7 @@ contexts:
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
   hikyo context delete --instance <ref>            forget a trust-store entry
+  hikyo context export-trust <name>                print the trust bundle for --trust-file
   hikyo config get <key> [--instance REF]
   hikyo config set <key> <value> [--instance REF]
       the one key is reauth.method: auto (default) asks for an authenticator code first and
@@ -53,7 +54,7 @@ managed configuration:
                                                  preview or adopt effective settings
   hikyo instance-config apply --revision N --expected-generation N
       [--idempotency-key KEY] [--confirm-restored-credentials]
-  hikyo instance-config cancel                   cancel an apply still being prepared
+  hikyo instance-config cancel [--job ID]        cancel an apply still being prepared
   hikyo instance-config test-email --revision N --expected-generation N --to ADDRESS
 
 diagnostics:
@@ -134,6 +135,7 @@ values:                                            --env selects the environment
   hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
       [--overwrite KEY,KEY]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
+  hikyo values discard --versions <id,id>           drop your own drafts before they publish
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
                                                  restore preview token; protected envs reviewed by automation
@@ -159,7 +161,8 @@ import:                                            authors artifacts, then stops
   nothing already set is overwritten without naming it.
 
 definitions:                                       reviewable Git-managed catalogue flow
-  hikyo definitions scaffold --from <.env>          offline: an additive bundle, every key config + TODO
+  hikyo definitions scaffold --from <.env> [--output-file PATH]
+                                                    offline: an additive bundle, every key config + TODO
   hikyo definitions export [--portable] [--output-file PATH] [--project P]
   hikyo definitions check --file PATH [-o table|json]
       exits 0 when equal, 1 when different, 2 on error
@@ -255,7 +258,7 @@ adapters:
       [--aws-auth ambient|assume-role|web-identity] [--aws-role-arn <arn>]
       [--aws-external-id <id>] [--aws-session-seconds 900-3600]
       [--aws-region <region>] [--aws-sts-origin <https-origin>]
-  hikyo adapter credential revoke --adapter <adapter>
+  hikyo adapter credential revoke --adapter <adapter> [--abandon-cleanup]
   hikyo adapter target add --adapter <adapter> --env E --kind <kind> --owner <owner>
       [--repo <repo>] [--destination-environment <name>]
       [--visibility all|private|selected] [--selected-repository-ids <id,...>]
@@ -305,7 +308,7 @@ dynamic secrets:
   hikyo dynamic-provider list [-o table|json]
   hikyo dynamic-provider show <provider> [-o table|json]
   hikyo dynamic-provider credential set --provider <provider> [--stdin | --value-file PATH]
-  hikyo dynamic-provider credential revoke --provider <provider>
+  hikyo dynamic-provider credential revoke --provider <provider> [--abandon-cleanup]
   hikyo dynamic-provider delete <provider> [--revoke-all]
   hikyo lease mint --provider <provider> --env E --ttl <duration>
       [--output-file PATH | --dangerously-print]
