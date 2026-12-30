@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,15 @@ func checkCertificatePages(t *testing.T, limit int, read func(after string, limi
 		if len(ids) > service.CertificatePageLimit {
 			t.Fatalf("limit %d: a page of %d certificates", limit, len(ids))
 		}
+		validHere := 0
+		for _, id := range ids {
+			if strings.HasPrefix(id, "seed_valid_") {
+				validHere++
+			}
+		}
+		if validHere > limit {
+			t.Fatalf("limit %d: a page of %d valid certificates", limit, validHere)
+		}
 		if truncated {
 			cut++
 		}
@@ -86,6 +96,10 @@ func checkCertificatePages(t *testing.T, limit int, read func(after string, limi
 			t.Fatalf("limit %d: %s listed %d times", limit, row.id, seen[row.id])
 		case row.revoked || row.validUntil.Before(time.Now()):
 			ended += seen[row.id]
+			// Ordered by when they ended: every lapsed one and revoked 50 to 149.
+			if want := strings.HasPrefix(row.id, "seed_gone_") || row.id >= "seed_revoked_0050"; want != (seen[row.id] == 1) {
+				t.Fatalf("limit %d: %s retained = %v, want %v", limit, row.id, seen[row.id] == 1, want)
+			}
 		default:
 			valid += seen[row.id]
 		}

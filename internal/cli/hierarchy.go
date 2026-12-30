@@ -365,17 +365,24 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 					"--confirm %q does not name environment %s, which is called %q. Refusing rather than deleting something you did not name",
 					confirm, id, env.Name)
 			}
-		} else if reason := environmentHolds(ctx, client, target); reason != "" {
-			return failf(ExitRefused,
-				"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean (its id if you cannot read it)",
-				reason)
 		}
 		if len(confirmWidening) > 0 {
 			target += "?" + url.Values{"confirm_widening": {strings.Join(confirmWidening, ",")}}.Encode()
 		}
 		// Deleting the last environment an `all` rule excepts widens it and needs
 		// --confirm-widening; the ceremony runs only if the server asks.
-		attempt := func() error { return client.Do(ctx, http.MethodDelete, target, nil, nil) }
+		// Checked before every attempt: the ceremony waits for a person, and a
+		// draft saved meanwhile must not be deleted unconfirmed.
+		attempt := func() error {
+			if confirm == "" {
+				if reason := environmentHolds(ctx, client, base+"/"+url.PathEscape(id)); reason != "" {
+					return failf(ExitRefused,
+						"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean (its id if you cannot read it)",
+						reason)
+				}
+			}
+			return client.Do(ctx, http.MethodDelete, target, nil, nil)
+		}
 		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true}, attempt); err != nil {
 			return err
 		}

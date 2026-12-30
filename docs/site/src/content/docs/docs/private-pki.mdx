@@ -154,9 +154,9 @@ hikyo cert issue --token-file /run/secrets/hikyo-token --env prod --profile web 
 
 ## Retained issuance history
 
-`hikyo cert list` and the web app show every certificate that can still be used
-or revoked, plus the 200 that ended most recently. Both say so when older ended
-ones are left out. The API returns the list in pages of at most 500.
+`hikyo cert list` and the web app show every certificate that is neither expired
+nor revoked, plus the 200 per environment that ended most recently. Both say so
+when older ended ones are left out. The API returns the list in pages of at most 500.
 
 Hikyo retains certificate issuance history, including expired certificates and
 failed issuance attempts. Deleting a service account with this history returns

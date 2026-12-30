@@ -351,4 +351,8 @@ func TestEnumFailureListsMembersWithinBound(t *testing.T) {
 	if !strings.Contains(got, `: "implicit", "starttls", "member-000"`) || !strings.HasSuffix(got, " more") || len(got) > 400 {
 		t.Errorf("message = %q", got)
 	}
+	long := compile(t, schema.Config, rule(schema.Rule{Type: schema.TypeEnum, Members: []string{strings.Repeat("m", schema.MaxEnumMemberBytes)}}))
+	if got := long.Validate("x").Errors[0].Message; !strings.HasSuffix(got, ": too long to list") {
+		t.Errorf("message = %q", got)
+	}
 }

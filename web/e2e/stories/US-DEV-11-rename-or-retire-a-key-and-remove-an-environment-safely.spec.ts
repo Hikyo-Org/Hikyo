@@ -97,6 +97,8 @@ criterion('US-DEV-11/AC1', async () => {
 });
 
 criterion('US-DEV-11/AC2', async () => {
+  // Named targets are covered by the CLI test TestKeyRenameListsTargets.
+  expect(renamed.code, said(renamed)).toBe(0);
   expect(said(renamed), 'rename says which adapter and operator targets read the old name; this story has none').toMatch(/no adapter target holding this key/i);
 });
 
