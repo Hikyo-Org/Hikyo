@@ -37,6 +37,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -554,8 +555,13 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	diagnostics.Printf(ctx, 1, "restore: reading reconciliation status")
 	var status service.Status
 	err = withReconciliation(ctx, cfg, func(s reconciliationService) error { var err error; status, err = s.Status(ctx); return err })
+	// Not refused before the write: the rotation that such a backup needs works on
+	// the restored database.
+	if errors.Is(err, upgradegate.ErrBeforeOperatorRotation) {
+		return fmt.Errorf("the data is restored, do not restore it again, but the server cannot start on it before hikyo upgrade operator rotate --local-break-glass: %w", err)
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("the data is written, but the check after it failed: %w", err)
 	}
 	log.Warn("restore complete: every pre-restore authentication artifact is now inert",
 		"engine", manifest.Engine, "credential_epoch", status.State.CredentialEpoch,
@@ -953,6 +959,12 @@ func runDrillSteps(ctx context.Context, cfg *config.Config, scratch store.Config
 		}
 		return nil
 	})
+	if err != nil && report.FailedStep == "" {
+		report.FailedStep = "admission"
+	}
+	if errors.Is(err, upgradegate.ErrBeforeOperatorRotation) {
+		err = errors.New("the backup is older than the operator key custody of this installation, so a drill cannot prove it; the installation itself is not affected: drill a newer backup")
+	}
 	return manifest, err
 }
 

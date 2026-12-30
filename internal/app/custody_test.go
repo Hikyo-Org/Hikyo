@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
@@ -119,12 +121,20 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		})
 		refusedUntilStarted(host)
 
-		// The backup from before that rotation is older than the custody. The restore
-		// writes the data and stops, and the same rotation is the way on.
+		// The backup from before that rotation is older than the custody. A drill of it
+		// says nothing about this installation, which is fine.
+		var report service.DrillReport
+		_, err := runDrillSteps(t.Context(), &host, upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine)), archive,
+			vault.BackupUnlock(), fixture.Root, "", domain.Scope{}, &report)
+		if err == nil || errors.Is(err, upgradegate.ErrBeforeOperatorRotation) || !strings.Contains(err.Error(), "the installation itself is not affected") || report.FailedStep != "admission" {
+			t.Fatalf("drill of a backup from before the rotation: %q %v", report.FailedStep, err)
+		}
+
+		// The restore writes the data and says that the same rotation is the way on.
 		target = upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine))
 		host.Store.Path, host.Store.DSN = target.Path, target.DSN
 		host.Upgrade.EvidenceDirectory, host.Upgrade.CiphertextPath = "", ""
-		if err := restore(host); err == nil || !strings.Contains(err.Error(), "predates durable operator epoch floor") {
+		if err := restore(host); !errors.Is(err, upgradegate.ErrBeforeOperatorRotation) || !strings.Contains(err.Error(), "the data is restored, do not restore it again") || !strings.Contains(err.Error(), "--local-break-glass") {
 			t.Fatalf("restore of a backup from before the rotation: %v", err)
 		}
 		rotate(host, own.PrimaryPublic)

@@ -231,7 +231,7 @@ func (c OperatorCustody) Check(state upgrade.State) error {
 	if err := state.Validate(); err != nil {
 		return err
 	}
-	if err := c.CheckSource(state.InstanceID, state.RestoreEpoch); err != nil {
+	if err := c.CheckInstallation(state.InstanceID); err != nil {
 		return err
 	}
 	return c.file.value.check(state)

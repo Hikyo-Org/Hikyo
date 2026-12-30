@@ -526,9 +526,10 @@ FROM upgrade_control c, auth_instance_state a;
   prints for that public key.
 - `issued_at` is the current time in UTC, in whole seconds.
 
-The mode is `prior-key` when the prior key signs. If `restore run` stopped with
-`predates durable operator epoch floor`, the data is already restored: rotate, and do
-not restore again. Private custody stays on that operator host.
+The mode is `prior-key` when the prior key signs. If `restore run` ended with
+`the data is restored, do not restore it again`, rotate with break glass and go on
+with that database.
+Private custody stays on that operator host.
 
 The durable journal coordinates the installation pin and database
 epoch transition across crashes. Rotation retains maintenance and invalidates

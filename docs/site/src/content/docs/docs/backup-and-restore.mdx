@@ -520,13 +520,16 @@ data. Evidence from before the restore is not accepted.
 
 An operator key rotation needs these steps as well.
 
-A backup from before an operator key rotation can be refused with `predates durable
-operator epoch floor` or `predates the durable operator epoch floor`. That is the
-protection against old credentials, so do not answer it with an older state
-directory. The supported way on is a local break-glass rotation with the original
-root key, described in the
+With a backup from before an operator key rotation, `restore run` can end with
+`the data is restored, do not restore it again`, and the server then refuses the
+database with `predates the durable operator epoch floor`. That is the protection
+against old credentials, so do not answer it with an older state directory. The
+supported way on is a local break-glass rotation with the original root key, described
+in the
 [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation).
-Take a new backup after every rotation.
+When neither message appears, the age of the backup is no reason to rotate. A restore
+drill of such a backup can fail too. That says nothing about the installation itself:
+drill a newer backup, and do not rotate. Take a new backup after every rotation.
 
 An installation enrolled for
 [controlled configuration rollouts](/docs/configuration-rollouts/) must enroll
