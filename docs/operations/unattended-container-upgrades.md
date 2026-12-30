@@ -352,6 +352,10 @@ used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source
      sudo cat /srv/hikyo/upgrade/unattended/migration-error.log
      ```
 
+     **Read only its end,** after `follow what it printed instead:`. There is the reason, for example
+     `database or disk is full`. The numbered steps before it are for upgrades by hand: do not
+     follow them for a container.
+
      If that file does not exist or does not help, go back instead. Then start the same new image.
      It upgrades the copy.
    - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
