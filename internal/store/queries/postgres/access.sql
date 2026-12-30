@@ -176,10 +176,34 @@ SELECT id, org_id, project_id, environment_id, request_id, principal_id, decisio
 FROM access_votes
 WHERE org_id = $1 AND project_id = $2 AND environment_id = $3 AND request_id = $4 AND principal_id = $5;
 
+-- ReadAccessPolicy is GetAccessPolicy without the row lock, for read transactions.
+-- name: ReadAccessPolicy :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND id = $3;
+
+-- ReadAccessPolicyForEnvironment is GetAccessPolicyForEnvironment without the row lock, for read transactions.
+-- name: ReadAccessPolicyForEnvironment :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
+ORDER BY environment_id DESC LIMIT 1;
+
 -- name: ListAccessVotes :many
 SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
 FROM access_votes
 WHERE org_id = $1 AND project_id = $2 AND environment_id = $3 AND request_id = $4
+ORDER BY created_at, id;
+
+-- name: ListAccessVotesForRequests :many
+SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
+FROM access_votes
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id) AND environment_id = sqlc.arg(chain_env_id)
+  AND request_id = ANY(sqlc.arg(request_ids)::text[])
 ORDER BY created_at, id;
 
 -- SelectDueAccessRequests is one bounded installation-wide sweep batch: open

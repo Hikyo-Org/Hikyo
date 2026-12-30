@@ -825,3 +825,40 @@ func TestAccessVoteRefusesSupersededPolicy(t *testing.T) {
 		})
 	}
 }
+
+// The list's statements must not grow with the live requests (#2387): not the
+// votes, and not the authority of a caller who may decide.
+func TestAccessQueueSendsAFixedNumberOfStatements(t *testing.T) {
+	counter := &statementCounter{names: map[string]int{}}
+	db := openObservedPostgres(t, counter)
+	h := newAccessHarness(t, db)
+	input := h.policy(nil, custodian, alice)
+	input.MinApprovals = 2
+	if _, err := h.access.CreatePolicy(t.Context(), service.LocalPrincipal(orgAdmin), h.proj, input); err != nil {
+		t.Fatal(err)
+	}
+	actor := h.session(custodian, false)
+	var counts []map[string]int
+	added := 0
+	for _, live := range []int{2, 8} {
+		for ; added < live; added++ {
+			h.approve(h.request("read"))
+		}
+		counts = append(counts, counter.during(t, func() error {
+			queue, err := h.access.Queue(t.Context(), actor, h.scope)
+			if err != nil {
+				return err
+			}
+			if len(queue.Requests) != live {
+				return fmt.Errorf("queue of %d returned %d requests", live, len(queue.Requests))
+			}
+			for _, req := range queue.Requests {
+				if !req.CanApprove || req.Approvals != 1 || len(req.Votes) != 1 {
+					return fmt.Errorf("request view: %+v", req)
+				}
+			}
+			return nil
+		}))
+	}
+	assertFixedStatements(t, counts[0], counts[1])
+}

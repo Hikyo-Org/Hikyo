@@ -568,7 +568,7 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
-		eligible, err := approverEligible(ctx, r, az, p, approvers, caller.Principal)
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, caller.Principal)
 		if err != nil {
 			return err
 		}
@@ -898,7 +898,7 @@ func staleRefusal(cause string) error {
 // approverEligible reports whether principal is a currently-eligible approver:
 // named directly, or an active member of a named SCIM group. A machine
 // principal (no account) is never eligible.
-func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
+func approverEligible(ctx context.Context, scim store.SCIMMembershipReader, az *authz.TxAuthorizer, p authz.Proof,
 	approvers []store.ApprovalApprover, principal domain.PrincipalID) (bool, error) {
 	for _, a := range approvers {
 		if a.Kind == store.ApprovalApproverPrincipal && a.SubjectID == string(principal) {
@@ -916,7 +916,7 @@ func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer
 		if a.Kind != store.ApprovalApproverSCIMGroup {
 			continue
 		}
-		user, err := r.SCIM().UserByAccount(ctx, p, a.ScopeBindingID, account.ID)
+		user, err := scim.UserByAccount(ctx, p, a.ScopeBindingID, account.ID)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -926,7 +926,7 @@ func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer
 		if !user.Active {
 			continue
 		}
-		members, err := r.SCIM().MembershipsForUser(ctx, p, a.ScopeBindingID, user.ID)
+		members, err := scim.MembershipsForUser(ctx, p, a.ScopeBindingID, user.ID)
 		if err != nil {
 			return false, err
 		}
@@ -957,7 +957,7 @@ func countEligibleApprovals(ctx context.Context, r store.Repos, az *authz.TxAuth
 		if v.PrincipalID == req.RequesterPrincipalID && !policy.AllowSelfApproval {
 			continue
 		}
-		eligible, err := approverEligible(ctx, r, az, p, approvers, domain.PrincipalID(v.PrincipalID))
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, domain.PrincipalID(v.PrincipalID))
 		if err != nil {
 			return 0, err
 		}

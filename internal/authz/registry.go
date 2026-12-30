@@ -1471,6 +1471,7 @@ const (
 	StoreAccessVoteInsert         StoreOp = "access.InsertVote"
 	StoreAccessVoteGet            StoreOp = "access.GetVote"
 	StoreAccessVoteList           StoreOp = "access.ListVotes"
+	StoreAccessVoteListBatch      StoreOp = "access.ListVotesForRequests"
 
 	// Audit trails (#45). INSERT and SELECT only — the append-only invariant
 	// lives at the query layer; these are the only store doors to it. The
@@ -1780,6 +1781,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestActiveInOrg: true,
 	StoreAccessVoteGet:            true,
 	StoreAccessVoteList:           true,
+	StoreAccessVoteListBatch:      true,
 	StoreAccessRequestSelectDue:   true,
 	StoreAccessRequestCounts:      true,
 }
@@ -3818,7 +3820,7 @@ var operationTable = map[Operation]opSpec{
 		auditedNone: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestList: true,
-			StoreAccessVoteList: true, StoreAccessPolicyGet: true,
+			StoreAccessVoteListBatch: true, StoreAccessPolicyGet: true,
 			StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
 			StoreAccessBypasserGet: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
