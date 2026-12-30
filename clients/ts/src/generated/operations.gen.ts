@@ -251,6 +251,7 @@ import {
   listMySessions,
   listOauth2Providers,
   listOidcProviders,
+  listOpenIncidents,
   listOrgEmailInvitations,
   listOrgGrants,
   listOrgRules,
@@ -700,6 +701,7 @@ import type {
   ListMySessionsData,
   ListOauth2ProvidersData,
   ListOidcProvidersData,
+  ListOpenIncidentsData,
   ListOrgEmailInvitationsData,
   ListOrgGrantsData,
   ListOrgRulesData,
@@ -1125,6 +1127,7 @@ import {
   zListMySessionsResponse,
   zListOauth2ProvidersResponse,
   zListOidcProvidersResponse,
+  zListOpenIncidentsResponse,
   zListOrgEmailInvitationsResponse,
   zListOrgGrantsResponse,
   zListOrgRulesResponse,
@@ -1519,6 +1522,7 @@ export const listMyPersonalValuesOp: BodyOperation<ListMyPersonalValuesData, typ
 export const listMySessionsOp: BodyOperation<ListMySessionsData, typeof zListMySessionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listMySessions, [200], zListMySessionsResponse);
 export const listOauth2ProvidersOp: BodyOperation<ListOauth2ProvidersData, typeof zListOauth2ProvidersResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOauth2Providers, [200], zListOauth2ProvidersResponse);
 export const listOidcProvidersOp: BodyOperation<ListOidcProvidersData, typeof zListOidcProvidersResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOidcProviders, [200], zListOidcProvidersResponse);
+export const listOpenIncidentsOp: BodyOperation<ListOpenIncidentsData, typeof zListOpenIncidentsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOpenIncidents, [200], zListOpenIncidentsResponse);
 export const listOrgEmailInvitationsOp: BodyOperation<ListOrgEmailInvitationsData, typeof zListOrgEmailInvitationsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgEmailInvitations, [200], zListOrgEmailInvitationsResponse);
 export const listOrgGrantsOp: BodyOperation<ListOrgGrantsData, typeof zListOrgGrantsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgGrants, [200], zListOrgGrantsResponse);
 export const listOrgRulesOp: BodyOperation<ListOrgRulesData, typeof zListOrgRulesResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgRules, [200], zListOrgRulesResponse);

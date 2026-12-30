@@ -104,12 +104,12 @@ func nameAuditActors(ctx context.Context, az *authz.TxAuthorizer, page *AuditPag
 	names := newPrincipalNames()
 	page.ActorNames = make(map[string]string)
 	for _, event := range page.Events {
-		name, err := names.get(ctx, az, domain.PrincipalID(event.Actor.ID))
+		name, err := names.get(ctx, az, actorSubject(event))
 		if err != nil {
 			return err
 		}
 		if name != "" {
-			page.ActorNames[event.Actor.ID] = name
+			page.ActorNames[event.Actor.ID] = actorLabel(event, name)
 		}
 	}
 	return nil

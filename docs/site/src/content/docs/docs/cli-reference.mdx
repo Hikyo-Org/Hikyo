@@ -225,7 +225,7 @@ to be asked for an authenticator code if one is enrolled.
 | `definitions`, `import` | Author and apply the reviewable catalogue, and stage values from other systems. |
 | `scan` | Scan files, staged changes, and Git history for credentials, locally, with the server's ruleset. See [Scan repositories and CI](/docs/repository-scanning/). |
 | `remote`, `remote-credential`, `remote-pairing`, `remote-invite` | Peer instances, the credentials they present, and pairing a new peer by request or invitation. |
-| `incident` | Open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, and close it. See [Incident containment](/docs/incident-containment/). |
+| `incident` | List open incidents, open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, and close it. See [Incident containment](/docs/incident-containment/). |
 | `rotate-*`, `reencrypt` | Key rotation ceremonies and the re-encryption that completes a project or instance rotation. |
 
 The lease, certificate and rotation duration flags (`--ttl`, `--default-ttl`, `--max-ttl`, `--interval`,
@@ -697,7 +697,14 @@ the server, separately from the trail scope.
 
 Filters are `--from` and `--to` (RFC3339), `--actor` (principal ID),
 `--actor-name`, `--operation`, `--object-type`, `--object-id` (the same `*`
-wildcards as the API), `--correlation-id`, and repeatable `--outcome`. Query
+wildcards as the API), `--correlation-id`, `--key`, and repeatable `--outcome`.
+`--key` takes a key id or name and finds the key's own events and the deliveries
+of it. By name it misses events that record no name, such as a denial on the
+key, so the id is the fuller search; a delivery or a restore recorded by an
+older server carries the name alone. `audit
+query --newest-first` pages from the latest event back; `--after-seq` then
+continues with older events. An export is always in trail order. Actor names
+show the person behind a developer credential. Query
 pages return `next_after_seq`, `upper_seq` and `exhausted`. Continue with
 `--after-seq` and the original `--to-seq` ceiling. Interactive pages are
 allocation ordered; concurrent PostgreSQL commits can require a fresh query

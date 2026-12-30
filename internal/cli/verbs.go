@@ -307,12 +307,12 @@ diagnostics:
       [--limit N] [--after-seq N --to-seq N]
       Filters: --from/--to RFC3339, --actor ID, --actor-name GLOB,
       --operation GLOB, --outcome VALUE (repeatable), --object-type GLOB,
-      --object-id GLOB, --correlation-id ID. Login failures are instance events.
+      --object-id GLOB, --correlation-id ID, --key ID|NAME. Login failures are instance events.
   hikyo audit export (--instance-scope | --org O [--project P [--env E]])
       emits JSONL to stdout; instance collection requires a human session
       Filters: --from/--to RFC3339, --actor ID, --actor-name GLOB,
       --operation GLOB, --outcome VALUE (repeatable), --object-type GLOB,
-      --object-id GLOB, --correlation-id ID. Login failures are instance events.
+      --object-id GLOB, --correlation-id ID, --key ID|NAME. Login failures are instance events.
   hikyo doctor [--instance REF] [-o table|json] [--evidence]
                                                  report health or JSON collection evidence
   hikyo update channel stable|nightly|off           choose local release track
@@ -612,6 +612,7 @@ incident containment:
   hikyo incident open --scope org --org O [-o table|json]
   hikyo incident open --scope project --org O --project P [-o table|json]
   hikyo incident open --scope adapter --org O --project P --adapter A [-o table|json]
+  hikyo incident list (--org O | --instance-wide) [-o table|json]
   hikyo incident show <incident> [-o table|json]
   hikyo incident items <incident> [--open] [--limit N] [--after ITEM] [-o table|json]
   hikyo incident resume <incident> [--yes] [-o table|json]
