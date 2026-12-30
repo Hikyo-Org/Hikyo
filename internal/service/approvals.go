@@ -142,6 +142,21 @@ type ApprovalVoteView struct {
 	CreatedAt     time.Time
 }
 
+// selfApprovalError names the refusal of one's own approval. It is still an
+// unauthorized outcome; only an eligible approver of their own request gets it,
+// so the wire's 403 may carry the reason.
+type selfApprovalError struct{ detail string }
+
+func (e selfApprovalError) Error() string      { return "unauthorized: service: " + e.detail }
+func (e selfApprovalError) Unwrap() error      { return domain.ErrUnauthorized }
+func (e selfApprovalError) SafeDetail() string { return e.detail }
+
+var (
+	ErrApprovalSelfApproval error = selfApprovalError{"you cannot approve your own request under this policy"}
+	// ErrAccessSelfApproval is the same refusal for temporary access.
+	ErrAccessSelfApproval error = selfApprovalError{"you cannot approve your own access request under this policy"}
+)
+
 // ApprovalRequestView is a request as the review surface reads it.
 type ApprovalRequestView struct {
 	RequesterName    string
@@ -162,6 +177,10 @@ type ApprovalRequestView struct {
 	Approvals        int
 	KeyIDs           []string
 	Votes            []ApprovalVoteView
+	// SelfApprovalRefused is set in the list for the caller's own request
+	// when its policy does not let them approve it.
+	SelfApprovalRefused bool
+	allowSelfApproval   *bool
 }
 
 // ApprovalCeremonyBinding is the approval-authorized preflight used by clients
@@ -428,7 +447,7 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 	var out []ApprovalRequestView
 	var truncated bool
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		_, p, err := authorize(ctx, az, actor, authz.OpApprovalRequestRead, scope, now)
+		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalRequestRead, scope, now)
 		if err != nil {
 			return err
 		}
@@ -449,6 +468,8 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 			if isActiveRequest(req.State) && !now.Before(req.ExpiresAt) {
 				view.State = string(store.ApprovalStateExpired)
 			}
+			view.SelfApprovalRefused = isActiveRequest(req.State) && now.Before(req.ExpiresAt) &&
+				view.Requester == string(caller.Principal) && view.allowSelfApproval != nil && !*view.allowSelfApproval
 			out = append(out, view)
 		}
 		return nil
@@ -578,7 +599,7 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		}
 		self := caller.Principal == domain.PrincipalID(req.RequesterPrincipalID)
 		if decision == store.ApprovalDecisionApprove && self && !policy.AllowSelfApproval {
-			return fmt.Errorf("%w: the requester cannot approve their own change under this policy", domain.ErrUnauthorized)
+			return ErrApprovalSelfApproval
 		}
 		digest, err := s.requestPreviewDigest(ctx, r, az, caller, p, scope, req)
 		if err != nil {
@@ -1070,7 +1091,7 @@ func requestViewWithVotes(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	// Report the same live quorum merge enforces. A recorded vote stops counting
 	// when its principal loses approver membership or publish authority.
 	if policy, err := r.Approvals().GetPolicy(ctx, p, req.PolicyID); err == nil {
-		view.MinApprovals = policy.MinApprovals
+		view.MinApprovals, view.allowSelfApproval = policy.MinApprovals, &policy.AllowSelfApproval
 		approvers, err := r.Approvals().ListApprovers(ctx, p, req.PolicyID)
 		if err != nil {
 			return ApprovalRequestView{}, err

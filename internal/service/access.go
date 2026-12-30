@@ -72,9 +72,6 @@ var (
 	// not grant every requested capability themselves: approval never grants
 	// what the approver could not.
 	ErrAccessApproverCannotGrant = fmt.Errorf("%w: service: an approver may approve only capabilities they could grant", domain.ErrUnauthorized)
-	// ErrAccessSelfApproval refuses a requester approving their own request
-	// under a policy that does not permit it.
-	ErrAccessSelfApproval = fmt.Errorf("%w: service: the requester cannot approve their own access under this policy", domain.ErrUnauthorized)
 	// ErrAccessNotBypasser refuses emergency access by a principal the policy
 	// does not name.
 	ErrAccessNotBypasser = fmt.Errorf("%w: service: not a named emergency-access principal of this policy", domain.ErrUnauthorized)
@@ -450,6 +447,11 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 			if err != nil {
 				return err
 			}
+			// Past its time is expired whether or not the sweep has run.
+			if req.State == store.AccessStateOpen && !now.Before(req.ReviewExpiresAt) ||
+				req.State == store.AccessStateGranted && req.ExpiresAt != nil && !now.Before(*req.ExpiresAt) {
+				view.State = string(store.AccessStateExpired)
+			}
 			if req.State == store.AccessStateOpen && interactiveHuman(caller) && now.Before(req.ReviewExpiresAt) {
 				policy, err := views.policy(ctx, p, req.PolicyID)
 				if err != nil {
@@ -591,7 +593,10 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 			return fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
 		}
 		if !now.Before(req.ReviewExpiresAt) {
-			return fmt.Errorf("%w: the request's review window has lapsed", domain.ErrConflict)
+			return &detailErr{
+				detail: "the request has expired; file a new one",
+				err:    fmt.Errorf("%w: the request's review window has lapsed", domain.ErrConflict),
+			}
 		}
 		policy, err := r.Access().GetPolicy(ctx, p, req.PolicyID)
 		cause := ""
