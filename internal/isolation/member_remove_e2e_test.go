@@ -186,6 +186,46 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	})
 }
 
+// A session that outlives the removal reaches nothing in the org from its next
+// request on, and the org's developer credential stops working.
+func TestRemovedMemberOpenSessionLosesTheOrg(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := ceremonyFixture(t, db, "leaver-open-session")
+		leaver := domain.PrincipalID(f.admin.boot.PrincipalID)
+		minted, token := mintDeveloper(t, db, &f, time.Hour, false)
+		// Membership in both orgs only: no authority from instance scope.
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`'`)
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id = 'org_a' AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id = 'org_a' AND principal_id = '`+string(leaver)+`'`)
+		grantOrgCap(t, db, "g_open_read", leaver, domain.CapRead)
+		grantOrgCap(t, db, "g_open_reveal", leaver, domain.CapReveal)
+		grantInOrgB(t, db, leaver)
+
+		_, projects, _ := services(t, db)
+		delivery := deliverySvc(t, db)
+		if _, err := projects.Get(t.Context(), service.Bearer(token), prjScope()); err != nil {
+			t.Fatalf("the session before the removal: %v", err)
+		}
+		if _, err := delivery.Fetch(t.Context(), minted.Value, envScope(envA1), "", service.FetchOptions{}); err != nil {
+			t.Fatalf("the developer credential before the removal: %v", err)
+		}
+
+		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver); err != nil {
+			t.Fatal(err)
+		}
+		if !sessionLives(t, db, token) {
+			t.Fatal("the removal ended the session")
+		}
+		if _, err := projects.Get(t.Context(), service.Bearer(token), prjScope()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("the open session in the org after the removal = %v, want not found", err)
+		}
+		if _, err := delivery.Fetch(t.Context(), minted.Value, envScope(envA1), "", service.FetchOptions{}); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("the developer credential after the removal = %v, want unauthenticated", err)
+		}
+	})
+}
+
 // Removing yourself ends your own sessions, also when you belong to an org you
 // do not administer.
 func TestRemoveMemberYourselfEndsSessions(t *testing.T) {
