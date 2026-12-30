@@ -7,13 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WhoAmI } from '../api/session.ts';
 import { AccountEntry } from './Shell.tsx';
 
-const logoutMutate = vi.hoisted(() => vi.fn());
+const logout = vi.hoisted(() => ({ mutate: vi.fn(), isError: false }));
 
 vi.mock('../api/session.ts', async (importOriginal) => {
   const session = await importOriginal<typeof import('../api/session.ts')>();
   return {
     ...session,
-    useLogout: () => ({ isPending: false, mutate: logoutMutate }),
+    useLogout: () => ({ isPending: false, isError: logout.isError, mutate: logout.mutate }),
   };
 });
 
@@ -73,6 +73,7 @@ async function renderAccountEntry(who: WhoAmI = session): Promise<{
 }
 
 afterEach(() => {
+  logout.isError = false;
   document.body.replaceChildren();
 });
 
@@ -105,10 +106,11 @@ describe('account menu', () => {
     await act(async () => trigger.click());
     expect(container.querySelector('[role="menu"]')).toBeNull();
 
-    const [, options] = logoutMutate.mock.lastCall ?? [];
+    const [, options] = logout.mutate.mock.lastCall ?? [];
+    logout.isError = true;
     await act(async () => options.onError());
 
-    expect(container.querySelector('[role="menu"]')).not.toBeNull();
+    expect(container.querySelector('[role="menu"] [role="alert"]')?.textContent).toContain('Sign-out failed');
     await unmount();
   });
 
