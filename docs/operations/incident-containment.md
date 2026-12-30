@@ -21,7 +21,7 @@ Operators lose time by mistaking one of these for containment.
 
 | Action | What it does | What it does not do |
 | --- | --- | --- |
-| Reset issuance (`account reset-credential`, `admin reset-credential`) | Advances the target's generation, deletes its sessions, revokes its developer delegations, issues a one-time establishment authority | It does not replace the password. The old password and every enrolled factor or linked IdP still sign in until establishment completes, and even then they are not revoked |
+| Reset issuance (`account reset-credential`, `admin reset-credential`) | Advances the target's generation, deletes its sessions, revokes its developer delegations, issues a one-time establishment authority | A plain reset does not replace the password. The old password and every enrolled factor or linked IdP still sign in until establishment completes, and even then factors and linked IdPs are not revoked. `admin reset-credential --factors` ends the password and the local second factors at once, not linked identities |
 | Ordinary `logout` | Ends one session | Leaves developer delegations active until expiry or explicit revocation (a locked decision) |
 | `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs. Refused while a scrub job or route move is pending |
 | `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role. Refused while a lease or rotation run still needs the credential |
@@ -179,7 +179,8 @@ a session created by a still-valid old password or factor cannot read or regrant
 3. Deliver the authority out of band to the verified owner, who runs
    `hikyo account establish-credential --instance INSTANCE --as USER|EMAIL`.
 4. **Do not regrant while a compromised password, factor, IdP, provisioner or policy
-   writer can still act.** A reset replaces at most the password. Remove or replace the
+   writer can still act.** A plain reset replaces at most the password; `admin reset-credential --factors` also
+   removes it and the local second factors. Remove or replace the
    other methods through their owners: enrolled factors, passkeys and recovery codes
    (`account factor`, `account passkey`, `account recovery-codes regenerate`) and
    linked identities (4.5).
@@ -428,7 +429,9 @@ not exist: run `hikyo account factor step-up` and retry.
   establishment completed while this incident holds the account in its current containment,
   and an attested item for each linked identity. An establishment completed under an earlier
   containment, or while another incident held the account, does not count: after a handover,
-  run a new reset and establishment while the receiving incident holds it. Without `--yes`
+  run a new reset and establishment while the receiving incident holds it.
+  `admin reset-credential --factors` removes the password, so until a new one is established
+  the account counts as having none here. Without `--yes`
   it stops. The server answers an unknown incident with not found before it verifies any
   proof (the CLI still asks for the code first); with a valid proof, an unknown account and
   an account the incident did not contain answer the same not found. The web Incidents page has the same action. Release revives nothing. With

@@ -1239,6 +1239,11 @@ func (a *TxAuthorizer) RemoveExternalIdentity(ctx context.Context, id string) er
 	return a.r.DeleteExternalIdentity(ctx, id)
 }
 
+// RemovePasswordCredential deletes an account's local password.
+func (a *TxAuthorizer) RemovePasswordCredential(ctx context.Context, accountID string) error {
+	return a.r.DeletePasswordCredentialForAccount(ctx, accountID)
+}
+
 // RemoveRecoveryCodes deletes an account's recovery batch.
 func (a *TxAuthorizer) RemoveRecoveryCodes(ctx context.Context, accountID string) error {
 	return a.r.DeleteRecoveryCodesForAccount(ctx, accountID)
