@@ -234,6 +234,11 @@ another one, the target stops before it downloads or records anything, unless th
 security coordinator is restoring that database. The bundle of the source stays until
 the next bundle is assembled.
 
+While an upgrade is unfinished, its journal names the target and the bundle, and that
+bundle also stays, whatever image starts in between. So the target starts again from its
+own verified release, without a release lookup or a download. A route with an
+intermediate release, or an online revocation check, can still need the network.
+
 This holds for a target from after 1.2.0, with any source. Limits:
 
 - With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source

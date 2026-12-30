@@ -54,6 +54,8 @@ type unattendedChildFixture struct {
 	Operator string
 	// Image starts Target the way a container does, from finding its own release on.
 	Image bool
+	// Offline is a container start that cannot reach the release source.
+	Offline bool
 }
 
 type unattendedFixtureInstaller struct{ releases []selfupdate.PreparedNightly }
@@ -122,7 +124,7 @@ func TestUnattendedCoordinatorChild(t *testing.T) {
 			t.Fatal(err)
 		}
 		running := runningImage{claim: claim, version: declaration.Version, sha256: fixture.Target.BinarySHA256}
-		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json")}
+		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json"), fixture.Offline}
 		if err := runUnattendedImage(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, running, images, images); err != nil {
 			t.Fatal(err)
 		}
@@ -450,6 +452,12 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if engine == store.EngineSQLite {
 				unattendedRestartNamesTheRecoverySteps(t, live, directory, runChild)
 			}
+			// From "write-intent" on, the source may not start again, so the target must
+			// finish without the release source: image.json still names the source.
+			if image, _ := previousImage.state(t); image.Identity != identities[0] {
+				t.Fatalf("an interrupted upgrade replaced the installed image: %+v", image)
+			}
+			fixture.Image, fixture.Offline = true, true
 			// The server is killed once the migration is complete, before its health check.
 			if err := runCandidate("'" + original.BinaryPath + "' \"$@\" && kill -9 $PPID"); err == nil {
 				t.Fatal("the killed server finished the upgrade")
@@ -467,6 +475,10 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
+			}
+			fixture.Image, fixture.Offline = false, false
+			if image, _ := previousImage.state(t); image.Identity != identities[1] {
+				t.Fatalf("installed image after the resumed upgrade: %+v", image)
 			}
 			if upgraded, err := readAutomaticJournal(filepath.Join(directory, "operation.json")); err != nil {
 				t.Fatal(err)

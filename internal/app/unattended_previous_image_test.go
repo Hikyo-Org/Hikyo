@@ -24,6 +24,8 @@ import (
 type unattendedFixtureImages struct {
 	unattendedFixtureInstaller
 	record string
+	// offline refuses what a container without a network cannot reach.
+	offline bool
 }
 
 type unattendedFixtureRecord struct {
@@ -49,6 +51,13 @@ func readFixtureRecord(path string) (record unattendedFixtureRecord, err error) 
 		return record, err
 	}
 	return record, json.Unmarshal(raw, &record)
+}
+
+func (f unattendedFixtureImages) ReleaseByVersion(ctx context.Context, version string) (updatecheck.Release, error) {
+	if f.offline {
+		return updatecheck.Release{}, errors.New("release source unreachable")
+	}
+	return f.unattendedFixtureInstaller.ReleaseByVersion(ctx, version)
 }
 
 func (f unattendedFixtureImages) PrepareRelease(_ context.Context, status updatecheck.Status) (selfupdate.PreparedNightly, error) {
@@ -80,7 +89,7 @@ func (f unattendedFixtureImages) VerifyCachedRelease(_ context.Context, prepared
 	return selfupdate.PreparedNightly{}, errors.New("release not found")
 }
 
-func (f unattendedFixtureImages) RetainInstalledBundle(directory string) {
+func (f unattendedFixtureImages) RetainBundle(directory string) {
 	record, err := readFixtureRecord(f.record)
 	record.Retained = directory
 	if err := errors.Join(err, record.write(f.record)); err != nil {

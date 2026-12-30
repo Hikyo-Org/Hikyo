@@ -55,7 +55,7 @@ type unattendedInstaller interface {
 type unattendedImageInstaller interface {
 	unattendedInstaller
 	VerifyCachedRelease(context.Context, selfupdate.PreparedNightly, releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error)
-	RetainInstalledBundle(directory string)
+	RetainBundle(directory string)
 }
 
 // runningImage is what this process says about itself. Its signed release proves it.
@@ -154,9 +154,31 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 		return err
 	}
 	if keep {
-		installer.RetainInstalledBundle(installed.BundleDirectory)
+		installer.RetainBundle(installed.BundleDirectory)
 	}
-	target, cached := cachedUnattendedImage(ctx, cfg, directory, running.claim, pinned, installer)
+	journal, err := readAutomaticJournal(filepath.Join(directory, "operation.json"))
+	if err != nil {
+		return err
+	}
+	unfinished := journal != nil && journal.Phase != "complete"
+	if unfinished {
+		installer.RetainBundle(journal.Runtime.BundleDirectory)
+	}
+	recorded, err := readUnattendedImage(directory)
+	target, cached := selfupdate.PreparedNightly{}, false
+	if err == nil {
+		target, cached = cachedUnattendedImage(ctx, cfg, recorded, running.claim, pinned, installer)
+	}
+	// The record stays on the installed image until this one is admitted, but the
+	// source may not start after "write-intent". So the target of an unfinished
+	// upgrade starts again from what its journal names, without a download.
+	if !cached && unfinished {
+		target, cached = cachedUnattendedImage(ctx, cfg, selfupdate.PreparedNightly{
+			Identity:        journal.Target,
+			Directory:       selfupdate.CachedReleaseDirectory(downloadCache(directory), journal.Target),
+			BundleDirectory: journal.Runtime.BundleDirectory,
+		}, running.claim, pinned, installer)
+	}
 	if !cached {
 		target, cached = cachedSecurityStageImage(ctx, cfg, directory, running.claim, pinned, installer)
 	}
@@ -591,11 +613,9 @@ func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory
 	return image, state.Applied == (releaseidentity.Source{Release: image.Identity}), nil
 }
 
-func cachedUnattendedImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller) (selfupdate.PreparedNightly, bool) {
-	prepared, err := readUnattendedImage(directory)
-	if err != nil {
-		return prepared, false
-	}
+// cachedUnattendedImage reports whether prepared is the running image. prepared
+// comes from a state file and is only a hint: the signed release proves it again.
+func cachedUnattendedImage(ctx context.Context, cfg *config.Config, prepared selfupdate.PreparedNightly, claim []byte, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller) (selfupdate.PreparedNightly, bool) {
 	floor := releaseidentity.SnapshotFloor{}
 	state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), Path: cfg.Store.Path, DSN: cfg.Store.DSN})
 	if err == nil {
