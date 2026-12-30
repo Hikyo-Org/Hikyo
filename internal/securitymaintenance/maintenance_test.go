@@ -1838,3 +1838,63 @@ func TestSecurityOperatorReconcileAcceptsAReleaseThatFollowsARollback(t *testing
 		t.Fatalf("reconcile refused a release that follows a rollback: %v %+v", err, state)
 	}
 }
+
+// A failed attempt keeps its cause and, once it keeps failing, its protection
+// gap across a scheduled wait and a check (#2368).
+func TestSecurityPendingFailureSurvivesWaitsAndChecks(t *testing.T) {
+	for _, reason := range []string{"maintenance_window", "staged_rollout", "retry_backoff", ""} {
+		status := Status{Phase: "blocked", Reason: reason, Applicable: []string{"A"}, RetryAttempts: gapAfterAttempts}
+		if reason == "" {
+			status.Phase = "applicable"
+		}
+		if !status.ProtectionGap() {
+			t.Errorf("%s %q with repeated failures hides the protection gap", status.Phase, reason)
+		}
+		status.RetryAttempts = gapAfterAttempts - 1
+		if status.ProtectionGap() {
+			t.Errorf("%s %q reports a gap before the failure repeats", status.Phase, reason)
+		}
+	}
+}
+
+func TestSecurityCheckAndClosedWindowKeepThePendingFailure(t *testing.T) {
+	e, _, d := fixtureEngine(t)
+	now := time.Date(2026, 11, 1, 1, 29, 0, 0, time.UTC)
+	e.Now = func() time.Time { return now }
+	f := e.Feed.(*fixtureFeed)
+	f.catalog.IssuedAt, f.catalog.ExpiresAt = now.Add(-time.Hour), now.Add(48*time.Hour)
+	enrollFixture(t, e)
+	first, err := e.RunOnce(t.Context(), false)
+	if err != nil || first.Selected == nil {
+		t.Fatalf("no target selected: %+v %v", first, err)
+	}
+	// Three failed attempts at the selected target, still backing off.
+	for range gapAfterAttempts {
+		first.noteFailure(first.Selected.Identity, now, false, errors.New("pull failed"))
+	}
+	if err := e.Store.locked(t.Context(), func() error { return e.Store.Save(first) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name, reason string
+		arrange      func()
+	}{
+		{"check during backoff", "retry_backoff", func() {}},
+		{"window closed after backoff", "maintenance_window", func() {
+			e.Policy.WindowStartMinute, e.Policy.WindowDurationMinutes = 300, 30
+			now = now.Add(retryCap)
+		}},
+	} {
+		step.arrange()
+		state, err := e.RunOnce(t.Context(), false)
+		if err != nil && !errors.Is(err, ErrProtectionGap) {
+			t.Fatal(err)
+		}
+		if state.Phase != "blocked" || state.Reason != step.reason || state.Detail != "last failure: pull failed" || !state.ProtectionGap() {
+			t.Fatalf("%s: phase=%s reason=%s detail=%q gap=%v", step.name, state.Phase, state.Reason, state.Detail, state.ProtectionGap())
+		}
+	}
+	if d.applies() != 0 {
+		t.Fatal("a check applied")
+	}
+}
