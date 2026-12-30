@@ -347,7 +347,7 @@ server:
   enabled: true
 
 operator:
-  # Off by default, because of what it may do. In every watched namespace it can
+  # Off by default from the release after 1.2.0, because of what it may do. In every watched namespace it can
   # get, create, update and patch any Secret (also delete with
   # nativeSecretTypes) and, with triggerRollouts, patch Deployments,
   # StatefulSets and DaemonSets. It can also create Secrets in the release

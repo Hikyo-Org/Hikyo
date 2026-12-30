@@ -10,7 +10,8 @@ archive with a compatible binary, not running a down migration.
 ## Helm chart operator default upgrade notes
 
 **Operator action if you run the Kubernetes operator from the chart, before you
-upgrade:** the chart's `operator.enabled` now defaults to `false`. A release
+upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
+defaults to `false`. A release
 that relied on the old default loses the operator Deployment, its service
 account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
 syncing. Their Secrets stay, but deleting a `HikyoSecret` waits on its finalizer
