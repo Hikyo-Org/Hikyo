@@ -393,6 +393,14 @@ export type Certificate = {
 
 export type CertificateList = {
     certificates: Array<Certificate>;
+    /**
+     * Set when more certificates follow: pass it as `after`.
+     */
+    next_after?: string;
+    /**
+     * True on the page with the ended certificates when older ones exist that no page lists.
+     */
+    history_truncated?: boolean;
 };
 
 export type CertificateIssueRequest = {
@@ -1427,6 +1435,14 @@ export type SshCertificate = {
 
 export type SshCertificateList = {
     items: Array<SshCertificate>;
+    /**
+     * Set when more certificates follow: pass it as `after`.
+     */
+    next_after?: string;
+    /**
+     * True on the page with the ended certificates when older ones exist that no page lists.
+     */
+    history_truncated?: boolean;
 };
 
 export type IssueSshCertificateRequest = {
@@ -42069,11 +42085,27 @@ export type ListSshCertificatesData = {
          */
         environment: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Most valid certificates on this page. A page never holds more than 500 certificates in all.
+         */
+        limit?: number;
+        /**
+         * The `next_after` a previous page returned. Absent reads the first page.
+         */
+        after?: string;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates';
 };
 
 export type ListSshCertificatesErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
     /**
      * No usable authentication artifact was presented. Uniform: absent,
      * malformed, unknown, expired, revoked and epoch-superseded artifacts
@@ -42124,7 +42156,7 @@ export type ListSshCertificatesError = ListSshCertificatesErrors[keyof ListSshCe
 
 export type ListSshCertificatesResponses = {
     /**
-     * Certificate list, newest first, at most 500.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
      */
     200: SshCertificateList;
 };
@@ -43907,11 +43939,27 @@ export type ListCertificatesData = {
          */
         environment: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Most valid certificates on this page. A page never holds more than 500 certificates in all.
+         */
+        limit?: number;
+        /**
+         * The `next_after` a previous page returned. Absent reads the first page.
+         */
+        after?: string;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates';
 };
 
 export type ListCertificatesErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
     /**
      * No usable authentication artifact was presented. Uniform: absent,
      * malformed, unknown, expired, revoked and epoch-superseded artifacts
@@ -43962,7 +44010,7 @@ export type ListCertificatesError = ListCertificatesErrors[keyof ListCertificate
 
 export type ListCertificatesResponses = {
     /**
-     * Certificates.
+     * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
      */
     200: CertificateList;
 };
