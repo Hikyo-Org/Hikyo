@@ -310,11 +310,6 @@ function AuditTrail({ org, project, instance = false }: { readonly org: string; 
               placeholder="DB_PASSWORD or key id"
             />
           </label>
-          <Checkbox
-            label="Newest first"
-            checked={draft.newestFirst}
-            onChange={(event) => setDraft((current) => ({ ...current, newestFirst: event.target.checked }))}
-          />
           <label className="field">
             <span className="field__label">Correlation id</span>
             <input
@@ -322,6 +317,11 @@ function AuditTrail({ org, project, instance = false }: { readonly org: string; 
               onChange={(event) => set('correlationId', event.target.value)}
             />
           </label>
+          <Checkbox
+            label="Newest first"
+            checked={draft.newestFirst}
+            onChange={(event) => setDraft((current) => ({ ...current, newestFirst: event.target.checked }))}
+          />
         </div>
         <div className="actions">
           <Button type="submit" variant="primary">
