@@ -8,6 +8,11 @@ Branch `dunky13/owned-client-pq-pinning`, stacked on
 Merge #1671 first. If it changes, merge its branch into this one with
 `git merge --signoff -S`; do not rebase.
 
+**Update 2026-12-30.** PR #1675 is merged and the owner confirmed DEC-23 and the
+choices under "Owner decisions" as built
+([amendment 3](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
+The status above and the "pending" wording below are the record of 2026-12-04.
+
 Threat model: classical asymmetric keys are forgeable, ML-KEM and ML-DSA hold.
 Decision: DEC-23 of the [post-quantum migration ADR](../adr/post-quantum-migration.md),
 review-derived and **pending owner confirmation**.

@@ -55,7 +55,7 @@ func testRegistry(t *testing.T, names ...string) (*Registry, <-chan string) {
 		err := Register(registry, ToolSpec{
 			Name: name, Description: "Read one test value.",
 			ServiceOperation: "service.Keys.List", Contract: testContract(t, name),
-			AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+			AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 		}, func(ctx context.Context, bearer Bearer, input echoInput) (echoOutput, error) {
 			contract, ok := operation.FromContext(ctx)
 			if !ok || contract.ID != "mcp:"+name {
@@ -443,7 +443,7 @@ func TestDiscoveryAdmissionAndToolConcurrencyAreBounded(t *testing.T) {
 	release := make(chan struct{})
 	if err := Register(blocking, ToolSpec{
 		Name: "wait", Description: "Wait for release.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "wait"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "wait"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) {
 		close(started)
 		<-release
@@ -490,7 +490,7 @@ func TestToolDeadlineAndAuthorizationHeaderAreBounded(t *testing.T) {
 	called := make(chan struct{}, 1)
 	if err := Register(registry, ToolSpec{
 		Name: "deadline", Description: "Report deadline.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "deadline"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "deadline"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(ctx context.Context, _ Bearer, _ echoInput) (echoOutput, error) {
 		called <- struct{}{}
 		deadline, ok := ctx.Deadline()
@@ -557,7 +557,7 @@ func TestValidatedStaticNotificationReturns202WithoutBody(t *testing.T) {
 	largeRegistry := NewRegistry()
 	if err := Register(largeRegistry, ToolSpec{
 		Name: "large", Description: strings.Repeat("x", MaxStaticResponseBytes), ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "large"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "large"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) { return echoOutput{}, nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +669,7 @@ func TestToolErrorsAreSafeAndExecutionIsBounded(t *testing.T) {
 	registry := NewRegistry()
 	err := Register(registry, ToolSpec{
 		Name: "failure", Description: "Fail safely.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "failure"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "failure"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) {
 		return echoOutput{}, errors.New("database row contains CANARY-SECRET")
 	})
@@ -689,7 +689,7 @@ func TestAuthenticatedRateLimitUsesUniformHTTPResponse(t *testing.T) {
 	registry := NewRegistry()
 	err := Register(registry, ToolSpec{
 		Name: "limited", Description: "Refuse a limited call.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "limited"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "limited"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) {
 		return echoOutput{}, fmt.Errorf("CANARY-RATE-DETAIL: %w", ErrRateLimited)
 	})
@@ -710,7 +710,7 @@ func TestUnauthenticatedBearerUsesUniformHTTP401(t *testing.T) {
 	registry := NewRegistry()
 	err := Register(registry, ToolSpec{
 		Name: "unauthenticated", Description: "Refuse an invalid bearer.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "unauthenticated"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "unauthenticated"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) {
 		return echoOutput{}, fmt.Errorf("CANARY-AUTH-DETAIL: %w", domain.ErrUnauthenticated)
 	})
@@ -875,7 +875,7 @@ func TestCancellationReachesRegisteredOperation(t *testing.T) {
 	cancelled := make(chan struct{})
 	err := Register(registry, ToolSpec{
 		Name: "wait", Description: "Wait for cancellation.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "wait"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "wait"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(ctx context.Context, _ Bearer, _ echoInput) (echoOutput, error) {
 		close(started)
 		<-ctx.Done()
@@ -955,7 +955,7 @@ func TestMCPClassifiesTheAdminChannel(t *testing.T) {
 			if err := Register(registry, ToolSpec{
 				Name: "echo", Description: "Read one test value.",
 				ServiceOperation: "service.Keys.List", Contract: testContract(t, "echo"),
-				AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+				AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 			}, func(ctx context.Context, _ Bearer, input echoInput) (echoOutput, error) {
 				public, refused = localsocket.Public(ctx)
 				called = true

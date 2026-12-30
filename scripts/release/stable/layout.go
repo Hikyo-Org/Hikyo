@@ -17,7 +17,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func verifyReleaseLayout(directory string, release releasetrust.VerifiedRelease, keyless bool) error {
+// verifyReleaseInventory checks that the authenticated manifest describes a
+// complete release. It reads no artifact.
+func verifyReleaseInventory(release releasetrust.VerifiedRelease, keyless bool) error {
 	counts := map[string]int{}
 	diskImages := 0
 	packages, binaries, verifiers := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -102,11 +104,38 @@ func verifyReleaseLayout(directory string, release releasetrust.VerifiedRelease,
 	if chart.ImageRepository != image.Image || chart.ImageDigest != image.Digest {
 		return errors.New("chart and image digest identity differ")
 	}
-	for _, pair := range []struct{ kind, ref, digest string }{{"image", image.Image, image.Digest}, {"chart", chartDigest.Chart, chartDigest.Digest}} {
+	for _, pair := range ociSubjects(image, chartDigest) {
 		a, ok := payloads[pair.kind]
 		if !ok || a.Subject != pair.ref+"@"+pair.digest || a.Digest != pair.digest {
 			return errors.New("OCI payload differs from manifest subject")
 		}
+	}
+	return nil
+}
+
+func ociSubjects(image, chartDigest releasetrust.Artifact) []struct{ kind, ref, digest string } {
+	return []struct{ kind, ref, digest string }{{"image", image.Image, image.Digest}, {"chart", chartDigest.Chart, chartDigest.Digest}}
+}
+
+// verifyReleaseContents checks what the artifacts of a complete release say
+// against the manifest that verifyReleaseInventory accepted.
+func verifyReleaseContents(directory string, release releasetrust.VerifiedRelease) error {
+	var image, chartDigest, chart releasetrust.Artifact
+	payloads := map[string]releasetrust.Artifact{}
+	for _, a := range release.Artifacts() {
+		switch a.Kind {
+		case "image":
+			image = a
+		case "chart-digest":
+			chartDigest = a
+		case "chart":
+			chart = a
+		case "oci-payload":
+			payloads[a.SubjectKind] = a
+		}
+	}
+	for _, pair := range ociSubjects(image, chartDigest) {
+		a := payloads[pair.kind]
 		raw, err := readDocument(directory, a.Name)
 		if err != nil {
 			return err

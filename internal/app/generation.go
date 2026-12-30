@@ -460,6 +460,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			},
 			// The MCP package owns no telemetry sink; a slot release that fails
 			// after a committed call is surfaced through the app's logger here.
+			OnRecordFailure: func(tool string, err error) {
+				log.Warn("mcp read refused: its audit event was not written", "tool", tool, "err", err)
+			},
 			OnReleaseFailure: func(operation string, err error) {
 				log.Warn("mcp admission release failed after a successful call", "operation", operation, "err", err)
 			},
