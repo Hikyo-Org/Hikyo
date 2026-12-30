@@ -700,8 +700,11 @@ The target staging Pod copies the admitted workload's required mounts and
 configuration on the source node, without a controller token or published
 service. It prepares every route artifact before the source is replaced, and
 refuses the same configuration as [on Compose](#compose-from-nothing). The Pod is
-removed when it is done, also after a failure: `detail` then has the reason that
-Kubernetes gives and the end of the log.
+removed when it is done, also after a failure. When it ran and failed, `detail` has the
+reason that Kubernetes gives and the end of the log. When it never started, for example
+because its image cannot be pulled, `detail` has only `context deadline exceeded`: look
+at the Pod and its events while the coordinator waits.
+
 Success requires Pod readiness, an independently derived runtime image digest,
 and exact local applied-state/schema evidence. A Deployment update or `/readyz`
 alone does not establish the outcome.

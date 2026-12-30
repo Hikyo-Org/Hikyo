@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/multicall"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/securitystatus"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -54,6 +55,8 @@ type kubernetesFixture struct {
 	stageArgs  []string
 	// stageFailure fails the `stage` one-shot and is its log.
 	stageFailure string
+	// logsFailure is the error of reading a failed `stage` one-shot's log.
+	logsFailure error
 	// conflicts fails that many Deployment writes; finalized keeps a deleted stage Pod for that many reads.
 	conflicts, finalized int
 	// admit is the API server's admission of a stage Pod, which may add to its spec.
@@ -180,7 +183,7 @@ func (f *kubernetesFixture) Exec(_ context.Context, _, _ string, command []strin
 
 func (f *kubernetesFixture) Logs(context.Context, string, string) ([]byte, error) {
 	if f.command == "stage" && f.stageFailure != "" {
-		return []byte(f.stageFailure), nil
+		return []byte(f.stageFailure), f.logsFailure
 	}
 	if f.command == "inspect" && f.inspectRow == nil {
 		return []byte(f.logLine), nil
@@ -1336,11 +1339,65 @@ func TestKubernetesPrepareTellsWhyTheStagePodFailed(t *testing.T) {
 	f := newKubernetesFixture(t)
 	f.stageFailure = "password=CANARY\nhikyo security-maintenance: the backup policy is hybrid\n"
 	_, err := f.executor.Prepare(t.Context(), f.target)
-	if err == nil || !strings.Contains(err.Error(), "Pod failed: container server: OOMKilled (exit code 137)") || !strings.Contains(err.Error(), "the backup policy is hybrid") || strings.Contains(err.Error(), "CANARY") {
+	if err == nil || !strings.Contains(err.Error(), "Pod failed: container server ended: OOMKilled (exit code 137)") || !strings.Contains(err.Error(), "the backup policy is hybrid") || strings.Contains(err.Error(), "CANARY") {
 		t.Fatalf("the failed stage Pod was reported as: %v", err)
 	}
 	if _, err := f.client.CoreV1().Pods("hikyo").Get(t.Context(), "hikyo-security-stage", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("the failed stage Pod is still there: %v", err)
+	}
+}
+
+// The published detail is short, so a long log or an odd quote must leave both the
+// reason and the end of the log in it.
+func TestKubernetesStageFailureFitsThePublishedDetail(t *testing.T) {
+	const end = "hikyo security-maintenance: the backup policy is hybrid"
+	const killed = "container server ended: OOMKilled (exit code 137)"
+	unreadable := errors.New("the log is gone")
+	for name, c := range map[string]struct {
+		message, log string
+		logs         error
+		want         []string
+	}{
+		"long log":        {log: strings.Repeat("goroutine 1 [running]\n", 400) + "password=CANARY\n" + end + "\n", want: []string{killed, end}},
+		"long last line":  {log: "start\n" + end + strings.Repeat(` "CANARY"`, 200), want: []string{killed, end}},
+		"quote in status": {message: `it's an "odd status`, log: end, want: []string{end}},
+		"long status":     {message: "The node was low on resource" + strings.Repeat(` "CANARY"`, 200), log: end, want: []string{"The node was low on resource", end}},
+		"unreadable log":  {log: "", logs: unreadable, want: []string{killed, unreadable.Error()}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newKubernetesFixture(t)
+			f.admit = func(pod *corev1.Pod) { pod.Status.Message = c.message }
+			f.stageFailure, f.logsFailure = c.log+"\n", c.logs
+			_, err := f.executor.Prepare(t.Context(), f.target)
+			if err == nil || !errors.Is(err, c.logs) && c.logs != nil {
+				t.Fatalf("the failed stage Pod was reported as: %v", err)
+			}
+			detail := securitystatus.Detail(err.Error(), 1024)
+			for _, want := range c.want {
+				if !strings.Contains(detail, want) {
+					t.Errorf("the published detail lacks %q: %s", want, detail)
+				}
+			}
+			if len(err.Error()) > 1024 || strings.Contains(err.Error(), "CANARY") {
+				t.Errorf("%d bytes: %v", len(err.Error()), err)
+			}
+		})
+	}
+}
+
+func TestPodFailureReadsEveryReason(t *testing.T) {
+	t.Parallel()
+	ended := func(name, reason string, code int32) corev1.ContainerStatus {
+		return corev1.ContainerStatus{Name: name, State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: reason, ExitCode: code}}}
+	}
+	for want, status := range map[string]corev1.PodStatus{
+		": container root-key-stage ended: Error (exit code 1)": {InitContainerStatuses: []corev1.ContainerStatus{ended("root-key-stage", "Error", 1)}, ContainerStatuses: []corev1.ContainerStatus{{Name: "server"}}},
+		": Evicted\nThe node was low on resource: memory.":      {Reason: "Evicted", Message: "The node was low on resource: memory."},
+		": container server ended: Error (exit code 2)":         {ContainerStatuses: []corev1.ContainerStatus{ended("proxy", "Completed", 0), ended("server", "Error", 2)}},
+	} {
+		if got := podFailure(&corev1.Pod{Status: status}, nil); got != want {
+			t.Errorf("podFailure = %q, want %q", got, want)
+		}
 	}
 }
 

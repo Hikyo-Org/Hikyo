@@ -106,7 +106,7 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 			operator := func(args ...string) error {
 				return RunUpgradeOperator(t.Context(), &cfg, append(args, "--new-public-key", public), &said)
 			}
-			if err := operator("statement", "--local-break-glass", "--out", unsigned); err != nil || !strings.Contains(said.String(), "with the new operator key") {
+			if err := operator("statement", "--local-break-glass", "--out", unsigned); err != nil || !strings.Contains(said.String(), "with the new operator key") || !strings.Contains(said.String(), " --local-break-glass --root-key-file PATH\n") {
 				t.Fatalf("write the rotation statement: %q %v", said.String(), err)
 			}
 			statement, err := os.ReadFile(unsigned)
@@ -134,6 +134,14 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 			t.Fatalf("restore as a manual installation: %v", err)
 		}
 		own := rotate(host)
+		// The prior key signs an ordinary rotation, and the printed command takes any path.
+		var said strings.Builder
+		spaced := filepath.Join(t.TempDir(), "my rotation.json")
+		if err := RunUpgradeOperator(t.Context(), &host, []string{"statement", "--new-public-key", keep("my next.pub", trustfixture.New(t).PrimaryPublic), "--out", spaced}, &said); err != nil ||
+			!strings.Contains(said.String(), "with the prior operator key") || strings.Contains(said.String(), "--local-break-glass") ||
+			!strings.Contains(said.String(), "written to "+spaced+".") || !strings.Contains(said.String(), "--statement '"+spaced+"' --signature FILE --new-public-key '"+filepath.Join(keys, "my next.pub")+"'\n") {
+			t.Fatalf("a statement for the prior key: %q %v", said.String(), err)
+		}
 		restoreEvidenceSignedBy(t, &host, vault.Recipient(), vault.BackupUnlock(), fixture.Root, own.PrimaryPublic, func(raw []byte) []byte {
 			return trustfixture.Sign(t, own.PrimarySigner, raw)
 		})

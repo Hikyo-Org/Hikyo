@@ -330,7 +330,7 @@ hybrid). With a hybrid `HIKYO_BACKUP_RECIPIENTS`, `sudo hikyo upgrade` and the
 container upgrade refuse before any backup because their custody identity is
 X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
-[Hybrid post-quantum recipients](/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
+[Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
 On the operator custody host, use the reported ciphertext and receipt paths,
 the same public trust and an independently empty scratch target:
@@ -517,8 +517,8 @@ hikyo upgrade operator rotate --statement /operator/rotation.json \
 
 When the prior key is lost, use break glass: give `statement` the option
 `--local-break-glass`, sign with the **new** key, and give `rotate` the options
-`--local-break-glass --root-key-file PATH`, with the original root key. The
-statement looks like this:
+`--local-break-glass --root-key-file PATH`, with the root key that the installation uses
+now. The statement looks like this:
 
 ```json
 {
@@ -537,7 +537,7 @@ statement looks like this:
 
 The mode is `prior-key` when the prior key signs. A statement is valid only for the
 state that it names. When `rotate` answers `operator transition does not match current
-authority`, make a new one.
+authority`, make a new one, with another `--out` file, and sign that one.
 
 Releases up to 1.1.0 have `rotate` but not `statement`: write the JSON yourself there.
 `instance_id`, `restore_epoch` and `recovery_incarnation` (the column `incarnation`) are
@@ -555,7 +555,7 @@ epoch transition across crashes. Rotation retains maintenance and invalidates
 pending proof. After success update the separately mounted `operator.pub` to the
 new public key and prepare fresh export/drill evidence before reactivation.
 Like a restore, the rotation ends every password, session and machine credential and
-blocks every principal: [reconcile them](/docs/backup-and-restore/#5-reconcile-identities)
+blocks every principal: [reconcile them](https://hikyo.app/docs/backup-and-restore/#5-reconcile-identities)
 and give your administrator a new password.
 Never overwrite the installation journal or restore an old copy as a rotation
 shortcut.
@@ -572,4 +572,4 @@ attestations cannot reactivate it. Export and drill again for that current
 incarnation before boot admission, then reconcile principals individually. The
 restored server refuses tenant data until an administrator confirms the restored
 credentials with an Apply of the managed configuration.
-Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.
+Use [backup and restore](https://hikyo.app/docs/backup-and-restore/) for the recovery commands.

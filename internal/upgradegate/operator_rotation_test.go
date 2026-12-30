@@ -158,18 +158,39 @@ func TestDraftOperatorRotation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := db.ExecContext(t.Context(), `UPDATE auth_instance_state SET credential_epoch=9 WHERE id=1`); err != nil {
-				t.Fatal(err)
+			defer func() { _ = db.Close() }()
+			credentials := func(epoch int64) {
+				t.Helper()
+				if _, err := db.ExecContext(t.Context(), `UPDATE auth_instance_state SET credential_epoch=$1 WHERE id=1`, epoch); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := db.Close(); err != nil {
-				t.Fatal(err)
-			}
+			credentials(9)
 			draft := func(public []byte, mode backupreceipt.RotationMode) ([]byte, error) {
 				return DraftOperatorRotation(t.Context(), req.Store, req.StateDirectory, public, mode)
 			}
 			if _, err := draft(prior.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "already uses this operator key") {
 				t.Fatalf("draft for the same key: %v", err)
 			}
+			// refused asks for a draft over the given custody, which it then puts back.
+			refused := func(custody []byte, want string) {
+				t.Helper()
+				path := filepath.Join(req.StateDirectory, operatorCustodyName)
+				kept, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, custody, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("draft over other custody: %v, want %q", err, want)
+				}
+				if err := os.WriteFile(path, kept, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refused(bytes.ReplaceAll(pinned, []byte(before.InstanceID), []byte("ins_"+strings.Repeat("0", 32))), "installation authority mismatch")
 			first, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
 			if err != nil {
 				t.Fatal(err)
@@ -181,9 +202,11 @@ func TestDraftOperatorRotation(t *testing.T) {
 			if err := restart(); err != nil {
 				t.Fatalf("the installation does not start after a draft: %v", err)
 			}
+			var result upgrade.State
 			rotate := func(statement []byte, boundary string) error {
 				interrupted := errors.New("simulated process loss after durable boundary")
-				_, err := RotateOperator(t.Context(), OperatorRotationRequest{Store: req.Store, StateDirectory: req.StateDirectory, NewPublicKey: next.PrimaryPublic, Statement: statement, Signature: trustfixture.Sign(t, prior.PrimarySigner, statement),
+				var err error
+				result, err = RotateOperator(t.Context(), OperatorRotationRequest{Store: req.Store, StateDirectory: req.StateDirectory, NewPublicKey: next.PrimaryPublic, Statement: statement, Signature: trustfixture.Sign(t, prior.PrimarySigner, statement),
 					afterBoundary: func(reached string) error {
 						if reached == boundary {
 							return interrupted
@@ -200,9 +223,14 @@ func TestDraftOperatorRotation(t *testing.T) {
 			if err := rotate(first, "journal-durable"); err != nil {
 				t.Fatal(err)
 			}
+			refused(bytes.ReplaceAll(custody(), []byte(before.SchemaDigest), bytes.Repeat([]byte("a"), 64)), "journal differs from database")
+			credentials(12)
 			second, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if bytes.Equal(first, second) {
+				t.Fatal("the second statement is the first one again")
 			}
 			if err := rotate(second, "database-committed"); err != nil {
 				t.Fatal(err)
@@ -210,8 +238,37 @@ func TestDraftOperatorRotation(t *testing.T) {
 			if _, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "run the same rotate command again") {
 				t.Fatalf("draft during an unfinished rotation: %v", err)
 			}
-			if err := rotate(second, ""); err != nil {
+			if err := rotate(second, ""); err != nil || result.RestoreEpoch != 13 {
+				t.Fatalf("epoch after the rotation: %d %v", result.RestoreEpoch, err)
+			}
+		})
+	}
+}
+
+// No statement can rotate the key before the first healthy start, so none is written.
+func TestDraftOperatorRotationNeedsAHealthyRelease(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			req, claim, verify := signedFreshGate(t, engine)
+			prior, next := trustfixture.New(t), trustfixture.New(t)
+			req.StateDirectory, req.InitialOperatorPublicKey = t.TempDir(), prior.PrimaryPublic
+			if err := os.Chmod(req.StateDirectory, 0700); err != nil {
 				t.Fatal(err)
+			}
+			if _, err := run(t.Context(), req, claim, upgrade.Production, verify); err != nil {
+				t.Fatal(err)
+			}
+			state, err := upgrade.InspectControl(t.Context(), req.Store)
+			if err != nil || state.Applied.IsRelease() {
+				t.Fatalf("the installation is already healthy: %v", err)
+			}
+			_, draft := DraftOperatorRotation(t.Context(), req.Store, req.StateDirectory, next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			_, rotate := RotateOperator(t.Context(), rotationRequest(t, req, state, prior, next, backupreceipt.PriorKeyRotation))
+			for name, err := range map[string]error{"draft": draft, "rotation": rotate} {
+				if err == nil || !strings.Contains(err.Error(), "started healthy once") {
+					t.Errorf("%s before the first healthy start: %v", name, err)
+				}
 			}
 		})
 	}

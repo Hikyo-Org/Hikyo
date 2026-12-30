@@ -61,13 +61,13 @@ its state directory, always use that one and not a bundle.
 
 With unattended container upgrades the state directory also holds the operator's
 keys, encrypted with the root key, in `unattended`. A Linux host that uses
-`sudo hikyo upgrade` keeps those keys elsewhere, by default in
-`/etc/hikyo/upgrade-keys`. Neither is in the bundle: keep a private copy of that
+`sudo hikyo upgrade` or the automatic security updates keeps those keys elsewhere, by
+default in `/etc/hikyo/upgrade-keys`. Neither is in the bundle: keep a private copy of that
 directory too, never beside the root key. It repairs the same host, but it does not
 bring a lost one back. For that, also keep a copy of two public things from the Linux
-host: `/var/lib/hikyo-upgrade/operator.pub`, and the directory that
-`HIKYO_UPGRADE_BUNDLE` names in `/var/lib/hikyo-upgrader/runtime.env`. Copy that
-directory again after every upgrade.
+host, by default at these paths: `/var/lib/hikyo-upgrade/operator.pub`, and the
+directory that `HIKYO_UPGRADE_BUNDLE` names in `/var/lib/hikyo-upgrader/runtime.env`.
+Copy that directory again after every upgrade, also an automatic one.
 
 ## 1. Generate a backup identity
 
@@ -465,13 +465,15 @@ place with a
 `hikyo upgrade operator statement` writes the statement, and you sign it. Sign with
 that key in step 6 too.
 
-**With `sudo hikyo upgrade` on a Linux host**, the operator key also exists only in an
-encrypted vault, and no command signs a restore with it, so a copy of the vault does
+**With `sudo hikyo upgrade` or the automatic security updates on a Linux host**, the
+operator key also exists only in an encrypted vault, and no command signs a restore with it, so a copy of the vault does
 not help. Go on as a manual installation too. As root on the new host:
 
 1. Do steps 1 to 4 of the
    [native recipe](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md#native),
-   with your **original** root key instead of a new one. Do not run its ceremony.
+   with **the release that the lost host ran**, because your copy of the bundle belongs
+   to it, and with the root key that the lost host used when the backup was made, instead
+   of a new one. Do not run its ceremony.
 2. Put your copies of `operator.pub` and of the bundle directory in
    `/srv/hikyo-public`, readable for everyone, and add these lines to
    `/etc/hikyo/hikyo.env`. The service unit can write only in `/var/lib/hikyo`, so the
@@ -541,6 +543,9 @@ not help. Go on as a manual installation too. As root on the new host:
      other machine, as the
      [offline drill](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade)
      in the runbook.
+   - Put the three evidence files in `/srv/restore-evidence`, and give them to the
+     service: `chown -R hikyo:hikyo /srv/restore-evidence`. The commands write them with
+     mode 0600, so the server cannot read a copy that root owns.
    - Start the server with `systemctl enable --now hikyo.service`.
    - Give `admin reset-credential` the option `--output-file /srv/restore/new-password`:
      it finds no terminal to show the authority on.

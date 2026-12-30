@@ -17,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/multicall"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
+	"github.com/Hikyo-Org/hikyo/internal/securitystatus"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
@@ -653,7 +654,7 @@ func (e *Executor) runStagePod(ctx context.Context, d *appsv1.Deployment, stage 
 	raw, err = e.pods.Logs(logs, stage.Name, e.c.Kubernetes.Container)
 	if ended.Status.Phase == corev1.PodFailed {
 		// The Pod goes with its log, so the reason is told here.
-		return nil, errors.Join(fmt.Errorf("security deployment: target one-shot Pod failed%s", stderrTail(append(podFailure(ended), raw...), nil)), err)
+		return nil, errors.Join(fmt.Errorf("security deployment: target one-shot Pod failed%s", podFailure(ended, raw)), err)
 	}
 	if err != nil {
 		return nil, err
@@ -661,16 +662,43 @@ func (e *Executor) runStagePod(ctx context.Context, d *appsv1.Deployment, stage 
 	return raw, nil
 }
 
-// podFailure is what Kubernetes says about a failed Pod. The log is empty when the
-// kernel or the kubelet ended it.
-func podFailure(pod *corev1.Pod) []byte {
+// The reason and the end of the log fit together in the 1024 bytes of the published
+// `detail`, with the text around them.
+const podReasonBytes, podLogBytes = 256, 640
+
+// podFailure is what Kubernetes says about a failed Pod, then the end of its log. The
+// log is empty when the kernel or the kubelet ended it. Each part is scrubbed on its
+// own, so an odd quote in the one cannot hide the other.
+func podFailure(pod *corev1.Pod, raw []byte) string {
 	reasons := []string{pod.Status.Reason, pod.Status.Message}
 	for _, status := range slices.Concat(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses) {
 		if ended := status.State.Terminated; ended != nil && ended.ExitCode != 0 {
-			reasons = append(reasons, fmt.Sprintf("container %s: %s (exit code %d)", status.Name, ended.Reason, ended.ExitCode))
+			reasons = append(reasons, fmt.Sprintf("container %s ended: %s (exit code %d)", status.Name, ended.Reason, ended.ExitCode))
 		}
 	}
-	return []byte(strings.TrimSpace(strings.Join(reasons, "\n")) + "\n")
+	reason := scrubbedHead(strings.Join(reasons, "\n"), podReasonBytes)
+	log := strings.TrimSpace(securitystatus.Redact(printableText(string(raw))))
+	for len(log) > podLogBytes {
+		_, rest, found := strings.Cut(log, "\n")
+		if !found {
+			log = scrubbedHead(log, podLogBytes) // one long line: its start
+			break
+		}
+		log = rest
+	}
+	text := ""
+	for _, part := range []string{reason, log} {
+		if part != "" {
+			text += ": " + part
+		}
+	}
+	return text
+}
+
+// scrubbedHead scrubs again after the cut: a marker without its closing quote would
+// make the next scrub hide everything after it.
+func scrubbedHead(text string, max int) string {
+	return securitystatus.Redact(securitystatus.Detail(strings.TrimSpace(printableText(text)), max))
 }
 
 func (e *Executor) applyKubernetes(ctx context.Context, j *deploymentJournal) error {

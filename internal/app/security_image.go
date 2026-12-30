@@ -266,8 +266,8 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 
 // requireStagedCustodyMatchesPolicy asks what the target asks before it writes its
 // journal. The target only exits then, and the driver waits for its deadline before it
-// puts the source back; here the source still serves. It logs nothing: the driver reads
-// the whole output of this process as one observation.
+// puts the source back; here the source still serves. It logs nothing: on ECS the driver
+// accepts exactly one log event.
 func requireStagedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, directory, instance string) error {
 	root, err := resolveRootKey(cfg, slog.New(slog.DiscardHandler))
 	if err != nil {

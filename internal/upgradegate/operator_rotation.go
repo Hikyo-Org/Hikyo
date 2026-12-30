@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
 
@@ -75,11 +76,13 @@ func RotateOperator(ctx context.Context, request OperatorRotationRequest) (upgra
 				return err
 			}
 		}
-		incarnation, _ := before.RecoveryIncarnation.MarshalText()
 		if !committed {
 			strongest = max(strongest, f.value.EpochFloor)
 		}
-		live := backupreceipt.LiveSource{InstanceID: before.InstanceID, Engine: request.Store.Engine, Source: before.Applied, SourceSchemaSHA256: before.SchemaDigest, MigrationSHA256: before.MigrationDigest, RestoreEpoch: before.RestoreEpoch, RecoveryIncarnation: backupreceipt.Nonce(incarnation), Generation: before.Generation}
+		live, err := rotationSource(before, request.Store.Engine)
+		if err != nil {
+			return err
+		}
 		transition, err := backupreceipt.VerifyKeyTransition(pin, request.NewPublicKey, request.Statement, request.Signature, backupreceipt.RotationSource{Live: live, MaxKnownCredentialEpoch: strongest}, time.Now().UTC())
 		if err != nil {
 			return err
@@ -153,6 +156,20 @@ func RotateOperator(ctx context.Context, request OperatorRotationRequest) (upgra
 	return result, nil
 }
 
+// rotationSource is the installation that a rotation changes. Before the first healthy
+// start there is no applied release, and no statement can be valid.
+func rotationSource(state upgrade.State, engine releaseidentity.Engine) (backupreceipt.LiveSource, error) {
+	if !state.Applied.IsRelease() {
+		return backupreceipt.LiveSource{}, errors.New("the operator key can be rotated only after the installation has started healthy once")
+	}
+	incarnation, err := state.RecoveryIncarnation.MarshalText()
+	if err != nil {
+		return backupreceipt.LiveSource{}, err
+	}
+	live := backupreceipt.LiveSource{InstanceID: state.InstanceID, Engine: engine, Source: state.Applied, SourceSchemaSHA256: state.SchemaDigest, MigrationSHA256: state.MigrationDigest, RestoreEpoch: state.RestoreEpoch, RecoveryIncarnation: backupreceipt.Nonce(incarnation), Generation: state.Generation}
+	return live, live.Validate()
+}
+
 // DraftOperatorRotation fills in the statement for a rotation to newPublicKey with the
 // values that RotateOperator compares, unsigned. It changes neither the database nor
 // the custody.
@@ -209,11 +226,11 @@ func DraftOperatorRotation(ctx context.Context, store upgrade.Config, stateDirec
 			return err
 		}
 		strongest = max(strongest, custody.EpochFloor)
-		incarnation, err := state.RecoveryIncarnation.MarshalText()
+		live, err := rotationSource(state, store.Engine)
 		if err != nil {
 			return err
 		}
-		draft = backupreceipt.Rotation{Format: backupreceipt.RotationFormat, Mode: mode, InstanceID: state.InstanceID, RecoveryIncarnation: backupreceipt.Nonce(incarnation), RestoreEpoch: state.RestoreEpoch, MaxKnownCredentialEpoch: strongest, NextEpoch: strongest + 1, CurrentKeyID: current.KeyID(), NewKeyID: next.KeyID(), IssuedAt: time.Now().UTC().Truncate(time.Second)}
+		draft = backupreceipt.Rotation{Format: backupreceipt.RotationFormat, Mode: mode, InstanceID: state.InstanceID, RecoveryIncarnation: live.RecoveryIncarnation, RestoreEpoch: state.RestoreEpoch, MaxKnownCredentialEpoch: strongest, NextEpoch: strongest + 1, CurrentKeyID: current.KeyID(), NewKeyID: next.KeyID(), IssuedAt: time.Now().UTC().Truncate(time.Second)}
 		return draft.Validate()
 	})
 	if err != nil {

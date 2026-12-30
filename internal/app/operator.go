@@ -10,6 +10,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
 
@@ -99,8 +100,8 @@ func writeOperatorStatement(ctx context.Context, cfg *config.Config, args []stri
 	}
 	_, err = fmt.Fprintf(out, `Unsigned rotation statement written to %[1]s. Nothing was changed.
 Sign exactly this file with the %[2]s operator key. Then stop the server and run:
-  hikyo upgrade operator rotate --statement %[1]s --signature FILE --new-public-key %[3]s%[4]s
+  hikyo upgrade operator rotate --statement %[5]s --signature FILE --new-public-key %[3]s%[4]s
 If the rotation answers "operator transition does not match current authority", make a new statement.
-`, *path, signer, *public, more)
+`, *path, signer, freetext.ShellWord(*public), more, freetext.ShellWord(*path))
 	return err
 }

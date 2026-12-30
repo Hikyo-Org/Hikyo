@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -31,6 +32,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
@@ -917,14 +919,37 @@ func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	container := func() error {
 		return requireUnattendedCustodyMatchesPolicy(t.Context(), devConfig(t), database, bytes.Clone(root), "")
 	}
-	if err := errors.Join(host(), container()); err != nil {
+	// The stored policy is empty and the environment's is hybrid, which staging must not use.
+	staging := bootstrapConfig(t, hybridRecipients(t, 1)[0])
+	staging.Store.Path = source.Path
+	staging.RootKeyFile = filepath.Join(t.TempDir(), "root-key")
+	if err := os.WriteFile(staging.RootKeyFile, []byte(hex.EncodeToString(root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := upgrade.InspectControl(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := upgradecustody.CreateLocal(filepath.Join(directory, "custody"), bytes.Clone(root), state.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.Close()
+	stage := func() error {
+		return requireStagedCustodyMatchesPolicy(t.Context(), staging, directory, state.InstanceID)
+	}
+	if err := errors.Join(host(), container(), stage()); err != nil {
 		t.Fatalf("an applied configuration was refused: %v", err)
 	}
 	drillExec(t, db, `INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org_config','prj_config','env_config',2,1,'operator',`+at+`)`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for name, check := range map[string]func() error{"host": host, "container": container} {
+	for name, check := range map[string]func() error{"host": host, "container": container, "staged": stage} {
 		if err := check(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
 			t.Fatalf("%s upgrade: %v, want a refusal", name, err)
 		}

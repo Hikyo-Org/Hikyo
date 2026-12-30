@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -343,7 +344,36 @@ func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
 // The coordinator asks for the policy while the source still serves. The target would
 // ask it only after the source stopped (#2412).
 func TestSecurityStageRefusesAHybridPolicyWhileTheSourceServes(t *testing.T) {
-	gatefixture.SkipSQLiteUnderRace(t)
+	for _, engine := range []config.Engine{config.EngineSQLite, config.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) { stageRefusesAHybridPolicy(t, engine) })
+	}
+	// Staging needs a signed release, so its source shows that the answer stops it
+	// and that nothing there logs.
+	raw, err := os.ReadFile("security_image.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(raw)
+	if !strings.Contains(source, "\n\tif err := requireStagedCustodyMatchesPolicy(ctx, cfg, directory, state.InstanceID); err != nil {\n\t\treturn observed, err\n\t}\n") {
+		t.Fatal("staging does not stop at the refusal of the backup policy")
+	}
+	if strings.Count(source, "slog.") != 2*strings.Count(source, "slog.New(slog.DiscardHandler)") {
+		t.Fatal("staging has a logger that writes")
+	}
+	calls := firstCalls(t, "security_image.go", "stageSecurityImage")
+	order := []string{"HardenProcess", "ApplyMemoryLimit", "requireStagedCustodyMatchesPolicy", "writeAutomaticFile"}
+	for i, name := range order {
+		if calls[name] == token.NoPos || i > 0 && calls[name] < calls[order[i-1]] {
+			t.Fatalf("staging does not call %v in this order", order)
+		}
+	}
+}
+
+func stageRefusesAHybridPolicy(t *testing.T, engine config.Engine) {
+	t.Helper()
+	if engine == config.EngineSQLite {
+		gatefixture.SkipSQLiteUnderRace(t)
+	}
 	_, classical, err := backup.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -352,6 +382,10 @@ func TestSecurityStageRefusesAHybridPolicyWhileTheSourceServes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := bootstrapConfig(t, recipient)
 			cfg.Listen = "127.0.0.1:0"
+			if engine == config.EnginePostgres {
+				postgres := nodePostgresConfig(t)
+				cfg.Store, cfg.Upgrade.StateDirectory = postgres.Store, postgres.Upgrade.StateDirectory
+			}
 			server, err := Boot(t.Context(), cfg, testLogger())
 			if err != nil {
 				t.Fatal(err)
@@ -380,10 +414,12 @@ func TestSecurityStageRefusesAHybridPolicyWhileTheSourceServes(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = output.Close() }()
-			terminal := os.Stderr
-			os.Stderr = output
+			stdout, stderr, logger := os.Stdout, os.Stderr, slog.Default()
+			os.Stdout, os.Stderr = output, output
+			slog.SetDefault(slog.New(slog.NewTextHandler(output, nil)))
 			err = requireStagedCustodyMatchesPolicy(t.Context(), cfg, directory, state.InstanceID)
-			os.Stderr = terminal
+			os.Stdout, os.Stderr = stdout, stderr
+			slog.SetDefault(logger)
 			if (name == "hybrid") != errors.Is(err, ErrHybridPolicyClassicalCustody) || (name == "classical" && err != nil) {
 				t.Fatalf("staging under a %s policy: %v", name, err)
 			}
@@ -391,12 +427,5 @@ func TestSecurityStageRefusesAHybridPolicyWhileTheSourceServes(t *testing.T) {
 				t.Fatalf("staging logged %d bytes: %v", info.Size(), err)
 			}
 		})
-	}
-	calls := firstCalls(t, "security_image.go", "stageSecurityImage")
-	order := []string{"HardenProcess", "ApplyMemoryLimit", "requireStagedCustodyMatchesPolicy", "writeAutomaticFile"}
-	for i, name := range order {
-		if calls[name] == token.NoPos || i > 0 && calls[name] < calls[order[i-1]] {
-			t.Fatalf("staging does not call %v in this order", order)
-		}
 	}
 }
