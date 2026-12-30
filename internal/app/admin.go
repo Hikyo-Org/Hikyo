@@ -339,8 +339,11 @@ func printMachineAccess(w io.Writer, principal string, halt bool, access service
 	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %d\n", len(access.Rotations))
 	for _, r := range access.Rotations {
 		held := ""
-		if r.RestoreHeld {
-			held = " (held by a restore: NOT halted, and it can run once the hold is released)"
+		if r.RestoreHeld && r.State != "halted" {
+			held = " (held by a restore: NOT halted)"
+			if r.State == "active" {
+				held = " (held by a restore: NOT halted, and it can run once the hold is released)"
+			}
 		}
 		_, _ = fmt.Fprintf(w, "  %s %s %s%s\n", r.ID, scopeLabel(r.Scope), r.State, held)
 	}

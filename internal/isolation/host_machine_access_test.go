@@ -101,12 +101,33 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		for i := range 101 {
 			seedRotation(t, db, fmt.Sprintf("rot_bulk_%03d", i), "org_a", "prj_a1", "env_a1", incLimited)
 		}
+		pages := events("incident.host_rotations_halted", "audit_instance_events")
 		if bulk, err := auth.BreakGlassMachineAccess(ctx, incLimited, true); err != nil || bulk.Halted != 101 || bulk.Partial {
 			t.Fatalf("bulk halt = %d partial %v, %v", bulk.Halted, bulk.Partial, err)
 		}
+		if n := events("incident.host_rotations_halted", "audit_instance_events") - pages; n != 2 {
+			t.Fatalf("page records = %d, want one per page", n)
+		}
+		// A listing that fails after the halt still says and records what was
+		// halted.
+		seedRotation(t, db, "rot_after_fail", "org_a", "prj_a1", "env_a1", incLimited)
+		recorded := events("incident.host_rotations_halted", "audit_instance_events")
+		execRaw(t, db, `ALTER TABLE developer_credentials RENAME TO developer_credentials_gone`)
+		failed, err := auth.BreakGlassMachineAccess(ctx, incLimited, true)
+		execRaw(t, db, `ALTER TABLE developer_credentials_gone RENAME TO developer_credentials`)
+		if err == nil || failed.Halted != 1 || events("incident.host_rotations_halted", "audit_instance_events") != recorded+1 {
+			t.Fatalf("failed listing after a halt = %+v, %v", failed, err)
+		}
+		// Past the cap the listing says it is partial.
+		for i := range 900 {
+			seedRotation(t, db, fmt.Sprintf("rot_cap_%03d", i), "org_a", "prj_a1", "env_a1", incLimited)
+		}
+		if capped, err := auth.BreakGlassMachineAccess(ctx, incLimited, false); err != nil || !capped.Partial || len(capped.Rotations) != 1000 {
+			t.Fatalf("1002 rotations = %d partial %v, %v", len(capped.Rotations), capped.Partial, err)
+		}
 		// A repeat halts nothing again.
 		again, err := auth.BreakGlassMachineAccess(ctx, incTarget, true)
-		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 103 {
+		if err != nil || again.Halted != 0 || events("rotation.configured", "audit_tenant_events") != 104 {
 			t.Fatalf("repeat = %+v, %v", again, err)
 		}
 	})

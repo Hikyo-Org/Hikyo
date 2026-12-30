@@ -178,7 +178,9 @@ func (s *Auth) haltRotationsOf(ctx context.Context, principal domain.PrincipalID
 			}
 			var err error
 			next, err = rotationPage(ctx, r, az, principal, after, hostHaltPage, func(proof authz.Proof, _ domain.Scope, record store.RotationRecord) error {
-				if record.RestoreHold {
+				// A restore holds halted rotations too; only one this halt would
+				// still have changed counts as passed over.
+				if record.RestoreHold && record.State != store.RotationStateHalted {
 					held++
 					return nil
 				}
@@ -280,17 +282,17 @@ func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, princ
 }
 
 func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, principal domain.PrincipalID, out *MachineAccess) error {
-	after := ""
+	after, cut := "", false
 	for {
 		next, err := rotationPage(ctx, r, az, principal, after, authz.MaxIncidentPage, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
 			if len(out.Rotations) == hostMachineAccessRows {
-				out.Partial = true
+				out.Partial, cut = true, true
 				return nil
 			}
 			out.Rotations = append(out.Rotations, HostRotation{ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold})
 			return nil
 		})
-		if err != nil || next == "" || len(out.Rotations) == hostMachineAccessRows {
+		if err != nil || next == "" || cut {
 			return err
 		}
 		after = next
