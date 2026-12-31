@@ -290,9 +290,10 @@ their own connections and were not measured.
 | `X25519MLKEM768:X25519` | `x25519mlkem768`, hybrid | accepted |
 | `X25519MLKEM768` | `x25519mlkem768`, hybrid | refused in the handshake |
 
-`TestDatabaseTLSGroupIsDecidedByTheServer` in `internal/dynamic/postgres` reads
-the group from the finished handshake of each real connection. CI runs it in the
-step that proves the dynamic-secret lifecycle over TLS.
+Two tests read the group from the finished handshake of each real connection:
+`TestProviderTLSGroupIsDecidedByTheServer` in `internal/dynamic/postgres` and the
+`primary store TLS group` case of `TestRotationExecutorRealPostgres` in
+`internal/isolation`. CI starts the TLS server for both.
 
 To make the key exchange hybrid, first check that the server's OpenSSL is 3.5 or
 newer (`openssl version` in the official image). Then run this as a database

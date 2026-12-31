@@ -4,57 +4,20 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
-	"github.com/Hikyo-Org/hikyo/internal/crypto"
-	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
-	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
-	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
-// connTracer records the TLS state of the connection each query runs on.
-type connTracer struct{ states []tls.ConnectionState }
-
-func (c *connTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	if session, ok := conn.PgConn().Conn().(*tls.Conn); ok {
-		c.states = append(c.states, session.ConnectionState())
-	}
-	return ctx
-}
-
-func (*connTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
-
 // The server decides whether Hikyo's database connections are post-quantum
-// (#1181). The primary store's pool and the dynamic provider offer the hybrid
-// group, but PostgreSQL 18 does not enable it by default, so the default
-// connection is classical. The group is the one the finished handshake
-// negotiated, not a configured value. Migration and upgrade sessions open their
-// own connections and are not measured.
-func TestDatabaseTLSGroupIsDecidedByTheServer(t *testing.T) {
+// (#1181). The dynamic provider offers the hybrid group, but PostgreSQL 18 does
+// not enable it by default, so the default connection is classical. The group is
+// the one the finished handshake negotiated, not a configured value.
+// internal/isolation measures the primary store the same way.
+func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 	provider, _ := targetProvider(t)
-	dsn, err := url.Parse(os.Getenv("HIKYO_TEST_DYNAMIC_PG_DSN"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn.User = url.UserPassword(dsn.User.Username(), os.Getenv("HIKYO_TEST_DYNAMIC_PG_PASSWORD"))
-	query := dsn.Query()
-	query.Set("sslmode", "verify-full")
-	query.Set("sslrootcert", os.Getenv("HIKYO_TEST_DYNAMIC_PG_CA"))
-	dsn.RawQuery = query.Encode()
-	root, err := crypto.GenerateRootKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	admission, gated := testfixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(store.EnginePostgres), DSN: dsn.String()}, store.MigrationsFS, "migrations/postgres", root)
-
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	// Each change uses a fresh connection, so the reset cannot inherit a broken one.
@@ -90,7 +53,7 @@ func TestDatabaseTLSGroupIsDecidedByTheServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The reload is asynchronous; a new session shows when it is in effect.
-			var dynamicState tls.ConnectionState
+			var state tls.ConnectionState
 			for {
 				conn, err := provider.connect(ctx)
 				if err != nil {
@@ -101,7 +64,7 @@ func TestDatabaseTLSGroupIsDecidedByTheServer(t *testing.T) {
 					t.Fatal(err)
 				}
 				if session, ok := conn.PgConn().Conn().(*tls.Conn); ok {
-					dynamicState = session.ConnectionState()
+					state = session.ConnectionState()
 				}
 				if err := conn.Close(ctx); err != nil {
 					t.Fatal(err)
@@ -116,26 +79,10 @@ func TestDatabaseTLSGroupIsDecidedByTheServer(t *testing.T) {
 				}
 			}
 
-			tracer := &connTracer{}
-			db, err := store.Open(ctx, store.Config{Engine: store.EnginePostgres, DSN: gated.DSN, PostgresTracer: tracer}, admission)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := db.Close(); err != nil {
-				t.Error(err)
-			}
-			if len(tracer.states) == 0 {
-				t.Fatal("the primary store made no observed TLS connection")
-			}
-			for owner, states := range map[string][]tls.ConnectionState{"dynamic provider": {dynamicState}, "primary store": tracer.states} {
-				for _, state := range states {
-					version, group := tlspolicy.VersionName(state.Version), tlspolicy.GroupName(state.CurveID)
-					if version != "tls1.3" || group != tc.negotiated {
-						t.Errorf("%s negotiated %s %s, want tls1.3 %s", owner, version, group, tc.negotiated)
-					}
-				}
-				t.Logf("%s: server ssl_groups=%s negotiated version=%s group=%s", owner, tc.serverGroups,
-					tlspolicy.VersionName(states[0].Version), tlspolicy.GroupName(states[0].CurveID))
+			version, group := tlspolicy.VersionName(state.Version), tlspolicy.GroupName(state.CurveID)
+			t.Logf("server ssl_groups=%s negotiated version=%s group=%s", tc.serverGroups, version, group)
+			if version != "tls1.3" || group != tc.negotiated {
+				t.Errorf("negotiated %s %s, want tls1.3 %s", version, group, tc.negotiated)
 			}
 
 			// The same client without its hybrid group.
