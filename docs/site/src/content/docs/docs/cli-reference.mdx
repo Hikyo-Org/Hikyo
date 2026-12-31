@@ -407,8 +407,9 @@ artifact matches every requested name exactly. See
 prefixing, scopes, and teardown behavior.
 
 An `attention_required` move is always addressed explicitly with `--move`.
-Supplying the new route replaces its pending claims and resumes activation;
-credential set with `--move` replaces only that origin move's pending
+Supplying the new route replaces its pending claims and resumes activation. That is
+refused while the move still owns names on the old route: cancel it then.
+`adapter credential set` with `--move` replaces only that origin move's pending
 credential. `--cancel-move` atomically restores the old route and queues its
 reconverge. These forms cannot mutate the live credential by ambiguity.
 

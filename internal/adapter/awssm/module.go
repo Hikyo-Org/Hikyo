@@ -134,7 +134,7 @@ func verifyARN(arn, account, region string) error {
 		return fmt.Errorf("%w: secret lives in another account than the configured %s", adapter.ErrDestinationID, account)
 	}
 	if region != "" && parts[3] != region {
-		return fmt.Errorf("%w: secret lives in another region than the configured %s", adapter.ErrDestinationID, region)
+		return fmt.Errorf("%w: secret lives in another region than the configured one", adapter.ErrDestinationID)
 	}
 	return nil
 }

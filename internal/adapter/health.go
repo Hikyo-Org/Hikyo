@@ -76,7 +76,7 @@ func ClassifyError(err error) ErrorClass {
 		return ErrorClassProviderLimit
 	case errors.Is(err, ErrIndeterminate), errors.Is(err, ErrOperatorReview), errors.Is(err, ErrDestinationID), errors.Is(err, ErrVersionFloor), errors.Is(err, ErrAckForged):
 		return ErrorClassProviderAmbiguous
-	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrSuperseded), errors.As(err, &input):
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrSuperseded), errors.Is(err, ErrCredentialUnsuitable), errors.Is(err, ErrRejected), errors.As(err, &input):
 		return ErrorClassRefused
 	}
 	if _, ok := ProviderRetryAt(err); ok {

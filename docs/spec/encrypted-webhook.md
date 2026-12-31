@@ -195,6 +195,13 @@ in the same revision reuses it; a new revision derives a new one.
 | no acknowledgement (transport error, timeout, non-200, oversized, malformed, wrong media type) | **dispatched**, outcome **unknown** | retried with the same idempotency key |
 | forged acknowledgement (unpinned key, bad signature, wrong digest or idempotency key) | **dispatched** (the receiver may have applied it), outcome failure | **terminal**, needs attention |
 
+A route move does not retry a definite refusal of its scrub or its activation: a
+verified `conflict` or `rejected/*`, a 3xx or 4xx answer other than 408, 412 and 429, or an
+address that the network policy of the instance does not allow. It stops with
+`attention_required`, because a move that retries cannot be cancelled. The exception is
+`rejected/unauthorized` for a scrub: the names that remain are released and stay at the
+receiver, and the move goes on.
+
 Ambiguity is never reported as success. A crash between receiver apply and
 acknowledgement surfaces as `unknown`; the retry is answered
 `already_applied`, which alone advances the target to owned.

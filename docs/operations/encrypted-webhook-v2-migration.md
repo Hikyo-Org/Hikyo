@@ -186,6 +186,13 @@ refuses to start on a mismatched fingerprint, a protocol 2 target without the
 ML-DSA material, ML-DSA material on a protocol 1 target, an unused
 `signing_key_file_mldsa65`, or a key file readable by group or other.
 
+> **Warning:** adding a target sends test messages with a **wrong binding on
+> purpose** (below). A receiver that locks a namespace, a sender or an address after
+> wrong bindings would lock, and Hikyo then refuses the target. So before you add
+> one, make sure that the receiver does not count test messages (`op` is `probe`), or
+> switch that lock off meanwhile. Expect failed attempts in the receiver's log and
+> alerts.
+
 The fingerprint changes, so Hikyo targets bound under the protocol 1 entry fail
 closed with a destination mismatch before any request. Re-bind them: prune
 through the old boundary first (or retain them and have the receiver operator
@@ -197,12 +204,6 @@ acknowledgement keys and the hybrid identity**. For the identity it sends 16 tes
 messages after the first one, about half of them with a **wrong binding on
 purpose**. The receiver must refuse exactly those, and answer all 16 within 15
 seconds. One wrong or missing answer refuses the target.
-
-> **Warning:** a receiver that locks a namespace, a sender or an address after
-> wrong bindings would lock here, and Hikyo then refuses the target. Make sure
-> first that the receiver does not count test messages (`op` is `probe`), or switch
-> that lock off while you add the target. Expect failed attempts in the
-> receiver's log and alerts.
 
 `hikyo adapter test` on a target that exists already sends one message and does not
 repeat the check of the identity.

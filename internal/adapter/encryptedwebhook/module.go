@@ -183,17 +183,13 @@ func (m *Module) proveRecipient(ctx context.Context, gate func(context.Context) 
 	if err != nil {
 		return err
 	}
-	length := len(encoded) - len(`""`)
 	wrong := *m
-	for wrong.Binding == m.Binding {
-		text := rand.Text()
-		wrong.Binding = strings.Repeat(text, length/len(text)+1)[:length]
-	}
+	wrong.Binding = otherBinding(m.Binding, len(encoded)-len(`""`))
 	var coins [recipientProofs]byte
 	if _, err := rand.Read(coins[:]); err != nil {
 		return err
 	}
-	for _, coin := range coins {
+	for i, coin := range coins {
 		sender, status, reason := m, webhookenvelope.AckApplied, ""
 		if coin%2 == 1 {
 			sender, status, reason = &wrong, webhookenvelope.AckRejected, ReasonUnauthorized
@@ -205,22 +201,51 @@ func (m *Module) proveRecipient(ctx context.Context, gate func(context.Context) 
 		if err := gate(ctx); err != nil {
 			return err
 		}
+		message := fmt.Sprintf("test message %d of %d", i+1, recipientProofs)
+		if proof.Err() != nil && ctx.Err() == nil {
+			return fmt.Errorf("%w: the time limit had passed before %s was sent", adapter.ErrRecipientProof, message)
+		}
 		ack, err := m.API.Deliver(proof, sealed)
 		if err != nil && ctx.Err() != nil {
 			return err
 		}
-		if errors.Is(err, ErrNoAck) {
-			err = adapter.ReceiverUnreachable(err)
-		}
-		// A missing answer refuses too: a retry would send wrong bindings again and again.
-		if err != nil {
-			return fmt.Errorf("%w: %w", adapter.ErrRecipientProof, err)
-		}
-		if ack.Status != status || ack.Reason != reason {
-			return adapter.ErrRecipientProof
+		if err != nil || ack.Status != status || ack.Reason != reason {
+			// Final also without an answer: a retry would send wrong bindings again and again.
+			return fmt.Errorf("%w: %s: %w", adapter.ErrRecipientProof, message, proofFailure(err, ack, status, reason))
 		}
 	}
 	return nil
+}
+
+// proofFailure is the cause for the server log. The caller reads a fixed reason instead.
+func proofFailure(err error, ack webhookenvelope.Ack, status webhookenvelope.AckStatus, reason string) error {
+	switch {
+	case errors.Is(err, ErrNoAck):
+		return fmt.Errorf("%w: %w", adapter.ReceiverUnreachable(err), err)
+	case err != nil:
+		return err
+	}
+	return fmt.Errorf("the answer was %q %q, want %q %q", ack.Status, knownReason(ack.Reason), status, reason)
+}
+
+// knownReason keeps any other text of the receiver out of the server log. It knows the
+// binding and could send it back as a reason.
+func knownReason(reason string) string {
+	switch reason {
+	case "", ReasonUnauthorized, ReasonExistsUnowned, "stale_revision", "generation_mismatch", "wrong_target":
+		return reason
+	}
+	return "another reason"
+}
+
+// otherBinding makes a random binding of the given length that is not the right one.
+func otherBinding(right string, length int) string {
+	for {
+		text := rand.Text()
+		if other := strings.Repeat(text, length/len(text)+1)[:length]; other != right {
+			return other
+		}
+	}
 }
 
 // ackError maps a verified non-success ack to the seam's error vocabulary.
@@ -229,12 +254,12 @@ func ackError(ack webhookenvelope.Ack, what string) error {
 	case webhookenvelope.AckApplied, webhookenvelope.AckAlreadyApplied:
 		return nil
 	case webhookenvelope.AckConflict:
-		return fmt.Errorf("%w: %s (%s)", adapter.ErrConflict, what, ack.Reason)
+		return fmt.Errorf("%w: %s (%s)", adapter.ErrConflict, what, knownReason(ack.Reason))
 	}
 	if ack.Reason == ReasonUnauthorized {
 		return fmt.Errorf("%w: receiver refused the binding for %s", adapter.ErrProviderAuth, what)
 	}
-	return fmt.Errorf("encrypted-webhook: receiver rejected %s (%s)", what, ack.Reason)
+	return fmt.Errorf("%w: %s (%s)", adapter.ErrRejected, what, knownReason(ack.Reason))
 }
 
 // Plan is value-blind and network-free: a receiver exposes no read, so an

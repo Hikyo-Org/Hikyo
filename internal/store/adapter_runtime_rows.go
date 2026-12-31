@@ -9,7 +9,7 @@ import (
 
 func workerExecutionMetadata(c adapterWorkerLoadExecutionQueryRow, targetID, environmentID string) (AdapterExecution, error) {
 	if len(c.CredentialCiphertext) == 0 {
-		return AdapterExecution{}, fmt.Errorf("%w: adapter credential is absent", adapter.ErrProviderAuth)
+		return AdapterExecution{}, fmt.Errorf("%w: %w", adapter.ErrNoStoredCredential, adapter.ErrProviderAuth)
 	}
 	out := AdapterExecution{Provider: c.Provider, Origin: c.Origin, CredentialOwnerID: c.ID, CredentialCiphertext: append([]byte(nil), c.CredentialCiphertext...), Transport: AdapterTransport{SPKIPin: c.SpkiPin, CABundlePEM: c.CaBundlePem, AllowPersonalToken: c.AllowPersonalToken == 1}}
 	out.Target.ID = targetID
