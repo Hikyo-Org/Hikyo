@@ -712,9 +712,10 @@ the instance here too.
   give nothing until a held write does; a new and still empty project, environment or key that
   existing access already covers; policies for access and sign-up, which give nothing by themselves;
   copying, restoring, editing and publishing values, which change a value and not who may read an
-  environment; sending values to another system through an adapter, which needs `reveal` in each
-  environment concerned and a fresh confirmation;
-  renewing a pin that still delivers, and releasing a pin;
+  environment; sending values to another system through an adapter: a new target, more keys or
+  another address needs `reveal` in each environment concerned and a fresh confirmation, and a
+  publish goes only to targets that are already set up; renewing a pin that shows the workload
+  nothing more, now or later, and releasing a pin;
   the settings of a federation issuer, which instance
   configuration owns; credentials Hikyo holds for another system and the
   scheduled rotations that replace them; instance connections; and the host-local

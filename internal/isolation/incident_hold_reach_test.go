@@ -473,6 +473,11 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 		if err := pin(historian.Principal, 3); !errors.Is(err, service.ErrIncidentHold) {
 			t.Errorf("setting that pin again with reveal-history = %v, want ErrIncidentHold", err)
 		}
+		// Delivery asks for the person's grants and not for their session.
+		weak := service.Bearer(seedSessionFactors(t, db, identAdmin, `["password"]`))
+		if _, err := pins.Set(t.Context(), weak, envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: 3}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("setting it again in a session without a second factor = %v, want ErrIncidentHold", err)
+		}
 		execRaw(t, db, `UPDATE grants SET env_id = 'env_a1' WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
 
 		// A value that was config then and is secret now.

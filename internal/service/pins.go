@@ -259,13 +259,14 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 			return err
 		}
 		if gains && !historyGated {
-			// Once it is no longer current, delivery asks whoever set the pin for this too.
-			if gains, err = az.CallerHolds(ctx, caller, authz.OpPinSetHistory, scope); err != nil {
+			// Once it is no longer current, delivery asks whether whoever set the pin holds
+			// this, whatever session they used here.
+			if gains, err = az.RegistrationAuthorityHolds(ctx, caller.Principal, authz.OpPinSetHistory, scope); err != nil {
 				return err
 			}
 		}
-		// A value that was config in that revision and is secret now goes to a workload
-		// that only reads.
+		// A value that was config in that revision and is, or once was, secret goes to a
+		// workload that only reads.
 		gains = gains || slices.ContainsFunc(disclosedSecrets, func(e store.SnapshotEntry) bool { return e.Classification != string(schema.Secret) })
 		if gains && renewing {
 			// Renewing adds nothing while the pin delivers, now and later.
