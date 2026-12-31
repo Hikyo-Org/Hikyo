@@ -524,7 +524,7 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			return err
 		}
 
-		if err := refuseUnderIncident(ctx, az, caller.Principal, sa.PrincipalID, scope); err != nil {
+		if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
 			return err
 		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{

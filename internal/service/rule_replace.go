@@ -115,8 +115,11 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 				return err
 			}
 			add.rule.ID = id
-			if err := refuseRuleUnderIncident(ctx, az, add.caller.Principal, add.rule); err != nil {
-				return err
+			// Narrowing a rule takes access away, which an incident never holds.
+			if !slices.ContainsFunc(revoked, add.rule.Within) {
+				if err := refuseRuleUnderIncident(ctx, az, add.caller, add.rule); err != nil {
+					return err
+				}
 			}
 			if err := az.CreateRule(ctx, add.rule, add.caller.Principal, now, func() (string, error) { return newID("rli") }); err != nil {
 				return err

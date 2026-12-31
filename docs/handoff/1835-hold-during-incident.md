@@ -14,6 +14,10 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   error, not an exemption. First-boot setup and instance connections write their
   grants elsewhere and are not held.
 - A sign-up is refused before the budget, next to the policy check.
+- The restore drill sets `Identities.drill`, because the scratch copy of an old
+  release has no incidents table.
+- `domain.Rule.Within` decides whether a replaced rule is a narrowing. It answers
+  false when it cannot tell.
 - `Incidents.relist` runs before a resume spends its proof. It reuses the
   enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
   make without a responder must not be added there, or a suspected account could

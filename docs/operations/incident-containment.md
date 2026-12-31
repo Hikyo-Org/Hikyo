@@ -53,8 +53,8 @@ an old value.
    targets whose grants lie in exactly one org. Instance-capability targets have no
    network reset path and need the host-local command. Removing a member needs
    `manage-members` at the addressed scope. While an incident is open, only a holder of
-   `credential-reset` can give access or mint credentials in its area, and still needs the
-   permission for that action. Before you open one, make sure that somebody holds
+   `credential-reset`, signed in with a second factor, can give access or mint credentials in
+   its area, and still needs the permission for that action. Before you open one, make sure that somebody holds
    `credential-reset` together with `manage-members` and `manage-identities` there: nobody
    else can make a second such person afterwards.
 4. **A clean second manager** at every affected org and at instance scope, with
@@ -514,9 +514,10 @@ not exist: run `hikyo account factor step-up` and retry.
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
   replaces the list with the current one and asks you to confirm again. The server also
-  lists the scope again before it runs anything. If a credential, invitation, lease or
-  member appeared since the last listing, it joins the incident and the call stops with the
-  same conflict. Other new objects, such as a session, join it without stopping the call and
+  lists the scope again before it runs anything. If a credential, invitation or lease
+  appeared since the last listing, it joins the incident and the call stops with the same
+  conflict. The next resume revokes it, also when a responder minted it as a replacement: mint
+  replacements after the last resume. Other new objects, such as a session, join it without stopping the call and
   wait for the next resume. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand

@@ -83,7 +83,7 @@ func (s *DeveloperCredentials) Mint(ctx context.Context, actor Actor, scope doma
 		if settings.Protected {
 			return refuse("protected-environment", domain.ErrNotFound)
 		}
-		if err := refuseUnderIncident(ctx, az, caller.Principal, caller.Principal, scope); errors.Is(err, ErrIncidentHold) {
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); errors.Is(err, ErrIncidentHold) {
 			return refuse("incident-hold", err)
 		} else if err != nil {
 			return err

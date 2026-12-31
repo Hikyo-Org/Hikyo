@@ -218,7 +218,7 @@ func (s *EmailInvitations) Send(ctx context.Context, actor Actor, spec EmailInvi
 			return err
 		}
 		expires := now.Add(EmailInvitationLifetime)
-		if err := refuseUnderIncident(ctx, az, caller.Principal, "", scope); err != nil {
+		if err := refuseUnderIncident(ctx, az, caller, "", scope); err != nil {
 			return err
 		}
 		id, err := az.UpsertOrgEmailInvitation(ctx, authz.EmailInvitation{

@@ -344,7 +344,7 @@ func (s *Rules) Create(ctx context.Context, actor Actor, spec RuleSpec) (RuleVie
 			return err
 		}
 		rule.ID = id
-		if err := refuseRuleUnderIncident(ctx, az, caller.Principal, rule); err != nil {
+		if err := refuseRuleUnderIncident(ctx, az, caller, rule); err != nil {
 			return err
 		}
 		if err := az.CreateRule(ctx, rule, caller.Principal, now, func() (string, error) { return newID("rli") }); err != nil {

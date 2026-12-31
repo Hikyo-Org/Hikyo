@@ -75,8 +75,8 @@ and shows its ledger, with the same resume, attest and close actions.
 
 From the moment you open an incident until you close it, only an incident
 responder can add access or credentials in its area. A responder is someone who
-holds `credential-reset` where the incident belongs: in its organisation, or on
-the instance. A responder still needs the permission for the action itself, such
+holds `credential-reset` where the incident belongs, in its organisation or on
+the instance, and is signed in with a second factor. A responder still needs the permission for the action itself, such
 as `manage-members` for a grant. So before you open an incident, make sure that
 somebody holds both.
 
@@ -101,11 +101,14 @@ Held are:
   and access that a SCIM push, a sign-up or an accepted invitation would give;
 - new email invitations;
 - new machine credentials and federation bindings, developer credentials, SCIM
-  credentials, database leases, SSH certificates and PKI certificates.
+  credentials, database leases, SSH certificates and PKI certificates;
+- turning on machine reveal for a project, and widening the networks a service
+  account may use.
 
 Not held are:
 
-- taking access away, revoking credentials and deactivating users;
+- taking access away: revoking, narrowing a rule or a network list, and
+  deactivating users;
 - credentials and access that exist already, and renewing a database lease or a
   PKI certificate;
 - signing in, setting up an account, linking a sign-in, and changing a password
@@ -119,9 +122,12 @@ Not held are:
   without a member manager.
 
 A workload that asks for a **new** database lease or certificate while an
-incident covers its project is refused until the incident closes. A SCIM push
-that would give access is refused as a whole and can be repeated by the identity
-provider later; one that only takes access away goes through.
+incident covers its project is refused until the incident closes.
+
+A SCIM push that would give access is refused as a whole, also when the same push
+takes access away from someone else. The identity provider can repeat it later.
+To take one person's access away now, deactivate the user at the provider, or
+send a push that only removes.
 
 ## Read the ledger
 
@@ -178,19 +184,23 @@ again, check them, and resume again. In the web dialog, a conflict replaces the
 list with the current items and asks you to confirm again.
 
 Before it runs anything, the server also lists the scope again. When a new
-credential, invitation, lease or member appeared since the last listing, it is
-added to the incident and the call stops with a conflict: nothing runs and no
-code is spent. List the items, check the new ones and resume again.
+credential, invitation or lease appeared since the last listing, it is added to
+the incident and the call stops with a conflict: nothing runs and no code is
+spent. List the items, check the new ones and resume again.
+
+The next resume revokes what was added, also a replacement that a responder made.
+So replace credentials after your last resume.
 
 Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
 person cannot hold off their own containment by signing in again and again.
 
-The second listing has limits. It does not report new grants and rules, which an
-incident only counts, or certificates, which it does not list. It does not see
-objects beyond the number a source can list, or a source you may not read. An
-account that is already contained is not listed again: nothing new can appear on
-it.
+The second listing has limits. It does not report new grants and rules, or the
+people a responder gave access; open the incident on the same scope again to list
+those people. It does not report certificates, an object the incident already
+lists, objects beyond the number a source can list, or a source you may not read.
+An account that is already contained is not listed again: nothing new can appear
+on it.
 
 Resume skips two kinds of open item and counts them as skipped:
 

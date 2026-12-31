@@ -449,7 +449,7 @@ WHERE incidents.status = 'open' AND (
     (incidents.scope_kind = 'org' AND (CAST($1 AS TEXT) = '' OR incidents.org_id = $1))
     OR (incidents.scope_kind = 'project' AND (CAST($1 AS TEXT) = '' OR (incidents.org_id = $1
         AND (CAST($2 AS TEXT) = '' OR incidents.scope_id = $2))))
-    OR (incidents.scope_kind = 'account' AND incidents.org_id IN ('', $1)
+    OR (incidents.scope_kind = 'account' AND (CAST($1 AS TEXT) = '' OR incidents.org_id IN ('', $1))
         AND incidents.scope_id IN ($3, $4))
 )
 ORDER BY incidents.id

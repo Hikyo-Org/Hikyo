@@ -711,7 +711,7 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 				return err
 			}
 			if approvals >= policy.MinApprovals {
-				if err := grantAccess(ctx, r, az, p, scope, caller.Principal, req, policy, approvals, now); err != nil {
+				if err := grantAccess(ctx, r, az, p, scope, caller, req, policy, approvals, now); err != nil {
 					return err
 				}
 			}
@@ -961,7 +961,7 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		}); err != nil {
 			return err
 		}
-		if err := writeAccessGrantRows(ctx, az, caller.Principal, caller.Principal, scope, id, caps, now, expires); err != nil {
+		if err := writeAccessGrantRows(ctx, az, caller, caller.Principal, scope, id, caps, now, expires); err != nil {
 			return err
 		}
 		ev, err := domainEvent(ctx, audit.EventAccessBypassed, caller.Principal,
@@ -1334,7 +1334,7 @@ func countAccessApprovalVotes(votes []store.AccessVote, req store.AccessRequest,
 // grantAccess moves an open request to granted and writes one time-bound row
 // per capability. The expiry is absolute and never beyond the policy maximum
 // at the pinned version.
-func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope, approver domain.PrincipalID,
+func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope, approver authz.Identity,
 	req store.AccessRequest, policy store.AccessPolicy, approvals int, now time.Time) error {
 	duration := min(req.DurationSeconds, policy.MaxDurationSeconds)
 	expires := now.Add(time.Duration(duration) * time.Second)
@@ -1349,7 +1349,7 @@ func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p a
 	if err := writeAccessGrantRows(ctx, az, approver, holder, scope, req.ID, req.Capabilities, now, expires); err != nil {
 		return err
 	}
-	ev, err := domainEvent(ctx, audit.EventAccessGranted, approver,
+	ev, err := domainEvent(ctx, audit.EventAccessGranted, approver.Principal,
 		audit.Object{Type: "access-request", ID: req.ID}, audit.Payload{
 			"target_principal": string(holder), "capabilities": slices.Clone(req.Capabilities),
 			"expires_at": expires.Format(time.RFC3339Nano), "approvals": approvals,
@@ -1363,7 +1363,7 @@ func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p a
 // writeAccessGrantRows adds one environment grant per capability, all sharing
 // the request and absolute expiry. It returns the first ID-generation or grant
 // write error; the caller owns rollback of any rows already written.
-func writeAccessGrantRows(ctx context.Context, az *authz.TxAuthorizer, maker, holder domain.PrincipalID, scope domain.Scope,
+func writeAccessGrantRows(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, holder domain.PrincipalID, scope domain.Scope,
 	requestID string, caps []string, now, expires time.Time) error {
 	if err := refuseUnderIncident(ctx, az, maker, holder, scope); err != nil {
 		return err

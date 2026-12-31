@@ -38,7 +38,7 @@ WHERE incidents.status = 'open' AND (
     (incidents.scope_kind = 'org' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR incidents.org_id = sqlc.arg(org_id)))
     OR (incidents.scope_kind = 'project' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR (incidents.org_id = sqlc.arg(org_id)
         AND (CAST(sqlc.arg(project_id) AS TEXT) = '' OR incidents.scope_id = sqlc.arg(project_id)))))
-    OR (incidents.scope_kind = 'account' AND incidents.org_id IN ('', sqlc.arg(org_id))
+    OR (incidents.scope_kind = 'account' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR incidents.org_id IN ('', sqlc.arg(org_id)))
         AND incidents.scope_id IN (sqlc.arg(maker), sqlc.arg(holder)))
 )
 ORDER BY incidents.id;

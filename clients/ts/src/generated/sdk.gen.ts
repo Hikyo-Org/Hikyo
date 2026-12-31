@@ -2997,8 +2997,8 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
  *
- * It first lists the incident's scope again. When a credential, invitation,
- * lease or member account appeared since the last listing, that joins the
+ * It first lists the incident's scope again. When a credential, invitation
+ * or lease appeared since the last listing, that joins the
  * ledger and the call is a `409` that runs nothing and spends no proof. Other
  * new objects join the ledger and wait for the next resume.
  *

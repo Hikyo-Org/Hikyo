@@ -515,7 +515,7 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 			return err
 		}
 		// Renewal is not held: it continues a certificate that already exists.
-		if err := refuseUnderIncident(ctx, az, caller.Principal, caller.Principal, scope); err != nil {
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
 			return err
 		}
 		if err := s.pkiCallerGate(ctx, az, caller, scope, policy, req.GenerateKey, true, now); err != nil {

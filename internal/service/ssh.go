@@ -1046,7 +1046,7 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 			return issued{}, err
 		}
 		fingerprint := sshca.Fingerprint(userPub)
-		if err := refuseUnderIncident(ctx, az, caller.Principal, caller.Principal, scope); err != nil {
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
 			return issued{}, err
 		}
 		if err := r.SSH().InsertCertificate(ctx, proof, store.SSHCertificateCreate{

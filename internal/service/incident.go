@@ -747,16 +747,11 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 	if err != nil {
 		return res, err
 	}
-	added, later, err := s.relist(ctx, actor, id)
+	covered, later, err := s.relist(ctx, actor, id)
 	if err != nil {
 		return res, err
 	}
-	if added > 0 {
-		return res, &detailErr{
-			err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
-			detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing was run. List the open items again and confirm them", added),
-		}
-	}
+	added := 0
 	var ids []string
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, s.now())
@@ -765,6 +760,10 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		}
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is closed", domain.ErrConflict)
+		}
+		// What appeared commits with this transaction, and the proof stays unspent.
+		if added, err = addNew(ctx, az, caller, inc, covered, s.now()); err != nil || added > 0 {
+			return err
 		}
 		if evidence.kind != reauthEvidenceExempt {
 			if err := s.Auth.ConsumeReauthEvidence(ctx, az, evidence, caller.Principal); err != nil {
@@ -777,13 +776,17 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		if confirmed != nil && api.IncidentItemsDigest(ids) != *confirmed {
 			return fmt.Errorf("%w: the incident's open items are not the set you confirmed (it has %d now); list them again", domain.ErrConflict, len(ids))
 		}
-		if later != nil {
-			_, err = addNew(ctx, az, caller, inc, later, s.now())
-		}
+		_, err = addNew(ctx, az, caller, inc, later, s.now())
 		return err
 	})
 	if err != nil {
 		return res, err
+	}
+	if added > 0 {
+		return res, &detailErr{
+			err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
+			detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing was run. List the open items again and confirm them", added),
+		}
 	}
 	if s.AfterSnapshot != nil {
 		s.AfterSnapshot()
@@ -796,12 +799,15 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 	return res, nil
 }
 
-// relist enumerates an open incident's scope again, as opening it again does, and
-// adds the new objects the hold covers to the ledger. It returns how many those
-// were, and the rest of what it found, for the caller to add. A scope that is gone
-// and an account that is contained have nothing new to list. A source this caller
-// may not read is left as the ledger has it.
-func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (added int, later *collector, err error) {
+// relist enumerates an open incident's scope again, as opening it again does. It
+// writes nothing: covered are the objects of the kinds the hold covers, later is the
+// rest. A scope that is gone, an account that is contained and one whose owning org
+// moved have nothing to list here. A source this caller may not read is left as the
+// ledger has it. People given access since the opening are left out, with their
+// linked identities: only a responder can have added them, for instance as the clean
+// manager a containment waits for, and containing them would undo that.
+func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered, later *collector, err error) {
+	covered, later = &collector{}, &collector{}
 	now := s.now()
 	var found *collector
 	var inc authz.Incident
@@ -825,42 +831,34 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (added i
 		return err
 	})
 	if err != nil || found == nil {
-		return 0, nil, err
+		return covered, later, err
 	}
 	err = s.readTenantSources(ctx, actor, found)
 	if inc.ScopeKind == domain.IncidentScopeAdapter && errors.Is(err, domain.ErrNotFound) {
-		return 0, nil, nil // the adapter was deleted
+		return covered, later, nil // the adapter was deleted
 	}
 	if err != nil {
-		return 0, nil, err
+		return covered, later, err
 	}
-	covered := &collector{census: found.census}
-	later = &collector{census: found.census}
+	covered.census, later.census = found.census, found.census
 	for _, c := range found.cands {
 		switch {
 		case c.unread:
+		case inc.ScopeKind == domain.IncidentScopeOrg && (c.kind == domain.ObjectKindAccount || c.kind == domain.ObjectKindExternalIdentity):
 		case heldKinds[c.kind]:
 			covered.cands = append(covered.cands, c)
 		default:
 			later.cands = append(later.cands, c)
 		}
 	}
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
-		if err != nil || inc.Status != domain.IncidentOpen {
-			return err
-		}
-		added, err = addNew(ctx, az, caller, inc, covered, now)
-		return err
-	})
-	return added, later, err
+	return covered, later, nil
 }
 
 // heldKinds are the ledger objects only a responder can add while the incident is
-// open. An account appears in an org incident when a person is given access.
+// open.
 var heldKinds = map[string]bool{
-	domain.ObjectKindAccount: true, domain.ObjectKindDeveloperCred: true, domain.ObjectKindMachineCredential: true,
-	domain.ObjectKindSCIMCredential: true, domain.ObjectKindEmailInvitation: true, domain.ObjectKindLease: true,
+	domain.ObjectKindDeveloperCred: true, domain.ObjectKindMachineCredential: true, domain.ObjectKindSCIMCredential: true,
+	domain.ObjectKindEmailInvitation: true, domain.ObjectKindLease: true,
 }
 
 // addNew adds what the ledger lacks and records it as a repeated open does.
@@ -874,17 +872,35 @@ func addNew(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, 
 }
 
 // accessOfIncident rebuilds what opening inc authorized, for a caller already
-// authorized for it. domain.ErrNotFound means the scope is gone or, for an
-// account, contained.
+// authorized for it. domain.ErrNotFound means there is nothing to list again: the
+// scope is gone, or an account is contained or no longer the owning org's alone.
 func accessOfIncident(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident) (incidentAccess, error) {
 	out := incidentAccess{caller: caller, kind: inc.ScopeKind, scopeID: inc.ScopeID, org: inc.OrgID}
 	var err error
 	if inc.ScopeKind == domain.IncidentScopeAccount {
-		if out.account, err = az.AccountByPrincipal(ctx, domain.PrincipalID(inc.ScopeID)); err != nil {
+		if inc.OrgID != "" {
+			if _, err = az.ResolveChain(ctx, domain.Scope{Org: inc.OrgID}); err != nil {
+				return out, err
+			}
+		}
+		target := domain.PrincipalID(inc.ScopeID)
+		if out.account, err = az.AccountByPrincipal(ctx, target); err != nil {
 			return out, err
 		}
-		out.footprint, err = az.PrincipalFootprintOrgs(ctx, domain.PrincipalID(inc.ScopeID))
-		return out, err
+		grants, err := az.GrantsForResetTarget(ctx, target)
+		if err != nil {
+			return out, err
+		}
+		if out.footprint, err = az.PrincipalFootprintOrgs(ctx, target); err != nil {
+			return out, err
+		}
+		// The caller was authorized for the owning org. An account that has reached
+		// further since then needs more, so opening it again decides.
+		org, instanceCap, orgs := classifyResetTarget(grants, out.footprint)
+		if instanceCap || inc.OrgID != "" && (orgs != 1 || domain.OrgID(org) != inc.OrgID) {
+			return out, domain.ErrNotFound
+		}
+		return out, nil
 	}
 	project := ""
 	switch inc.ScopeKind {

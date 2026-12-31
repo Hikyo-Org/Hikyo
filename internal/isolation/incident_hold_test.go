@@ -179,6 +179,24 @@ func TestIncidentHoldsRules(t *testing.T) {
 		if !errors.Is(err, service.ErrIncidentHold) {
 			t.Errorf("replacing rules = %v, want ErrIncidentHold", err)
 		}
+		// Narrowing one is no new access: from both projects to the held one, edit to edit.
+		closeIncidentRows(t, db)
+		wide, err := rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: grantee, Capability: domain.CapPin, Org: orgA, Where: where(false, prjA1, prjA2)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		replace := func(id string, w domain.Where) ([]service.RuleView, error) {
+			return rules.Replace(t.Context(), service.LocalPrincipal(orgAdmin), service.ReplaceRulesSpec{Target: grantee, Org: orgA, Revoke: []string{id},
+				Create: []service.RuleSpec{{Target: grantee, Capability: domain.CapPin, Org: orgA, Where: w}}})
+		}
+		narrow, err := replace(wide.ID, where(false, prjA1))
+		if err != nil {
+			t.Fatalf("narrowing a rule: %v", err)
+		}
+		if _, err := replace(narrow[0].ID, where(false, prjA1, prjA2)); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("widening it again = %v, want ErrIncidentHold", err)
+		}
 	})
 }
 
@@ -194,6 +212,98 @@ func TestIncidentHoldsMachineCredentials(t *testing.T) {
 			_, err := r.ident.MintCredential(t.Context(), admin, prjScope(), sa.ID, service.MintRequest{})
 			return err
 		})
+	})
+}
+
+// Two switches give credentials that exist more reach. They are held in that
+// direction and free in the other.
+func TestIncidentHoldsMachineWidening(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newFedRig(t, db)
+		admin := service.LocalPrincipal(identAdmin)
+		sa, err := r.ident.CreateServiceAccount(t.Context(), admin, prjScope(), "held-net", domain.ClassWorkload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		networks := func(list ...string) error {
+			_, err := r.ident.SetAllowedNetworks(t.Context(), admin, prjScope(), sa.ID, list, true)
+			return err
+		}
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_hold_ps', '`+string(identAdmin)+`', 'project-settings', 'org_a', 'prj_a1', `+ts+`), ('g_hold_rv', '`+string(identAdmin)+`', 'reveal', 'org_a', 'prj_a1', `+ts+`)`)
+		seedOrigins(t, db)
+		reveal := func(on bool) error {
+			_, err := (&service.ProjectSettings{DB: db}).SetMachineReveal(t.Context(), admin, prjScope(), on)
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		if err := networks("10.0.0.0/8"); err != nil {
+			t.Fatalf("narrowing the networks: %v", err)
+		}
+		if err := networks("10.0.0.0/8", "192.0.2.0/24"); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("widening the networks = %v, want ErrIncidentHold", err)
+		}
+		if err := reveal(true); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("turning machine reveal on = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		if err := reveal(true); err != nil {
+			t.Fatal(err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		if err := reveal(false); err != nil {
+			t.Fatalf("turning machine reveal off: %v", err)
+		}
+	})
+}
+
+// A responder is one with the session they use, not only by their grants: without
+// a second factor they could not open the incident either.
+func TestIncidentHoldAsksTheSession(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		makeResponder(t, db, orgAdmin)
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		mint := func(name, factors string) error {
+			session := service.Bearer(seedSessionFactors(t, db, orgAdmin, factors))
+			sa, err := identitySvc(db).CreateServiceAccount(t.Context(), session, prjScope(), name, domain.ClassWorkload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = identitySvc(db).MintCredential(t.Context(), session, prjScope(), sa.ID, service.MintRequest{})
+			return err
+		}
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_hold_mi', '`+string(orgAdmin)+`', 'manage-identities', 'org_a', `+ts+`)`)
+		seedOrigins(t, db)
+		if err := mint("one-factor", `["password"]`); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a responder signed in with a password only = %v, want ErrIncidentHold", err)
+		}
+		if err := mint("two-factors", `["password","totp"]`); err != nil {
+			t.Fatalf("a responder with a second factor: %v", err)
+		}
+	})
+}
+
+// An incident whose org is gone belongs to the instance: its responder is not held,
+// and an account incident can still be resumed.
+func TestIncidentHoldOfADeletedOrg(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		openIncidentRow(t, db, domain.IncidentScopeOrg, "org_gone", "org_gone")
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incTarget), "org_gone")
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_gone_mm', '`+string(incInstance)+`', 'manage-members', `+ts+`), ('g_hold_gone_root', '`+string(orgAdmin)+`', 'manage-members', `+ts+`)`)
+		seedOrigins(t, db)
+		give := func(actor domain.PrincipalID) error {
+			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(actor), service.GrantSpec{Target: reader, Capability: domain.CapRead, Scope: domain.Scope{}})
+			return err
+		}
+		if err := give(orgAdmin); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("an instance-wide grant by a bystander = %v, want ErrIncidentHold", err)
+		}
+		if err := give(incInstance); err != nil {
+			t.Fatalf("the same by an instance responder: %v", err)
+		}
+		if _, err := w.svc.Resume(t.Context(), w.as(incInstance), "inc_account_"+string(incTarget)+"_org_gone", "", nil); err != nil {
+			t.Fatalf("resuming an account incident whose org is gone: %v", err)
+		}
 	})
 }
 
@@ -454,6 +564,26 @@ func TestIncidentResumeIsNotHeldOffBySigningIn(t *testing.T) {
 		}
 		if open != 1 {
 			t.Fatalf("open session items = %d, want the new one", open)
+		}
+	})
+}
+
+// The clean manager a responder adds while an org incident is open must not be
+// contained by the next resume.
+func TestIncidentResumeLeavesAPersonAddedByAResponder(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		id := w.openOrg(t, incResponder)
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_clean', 'usr_grantee', 'clean', 'Clean', `+ts+`)`)
+		if _, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(incResponder), service.GrantSpec{Target: grantee, Capability: domain.CapManageMembers, Scope: orgAScope}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.containmentState(t, grantee); got == "contained" {
+			t.Fatal("the resume contained the person a responder just added")
 		}
 	})
 }
