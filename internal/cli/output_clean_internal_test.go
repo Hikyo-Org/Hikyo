@@ -151,3 +151,43 @@ func TestOnlyNamesDoubleATypedEscape(t *testing.T) {
 		}
 	}
 }
+
+// Different names must never show the same. The token mix reaches the spelled
+// out escape; the character mix covers every string up to four runes.
+func TestCleanedNamesNeverCollide(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"a\\\u200db", `a\u200db`},
+		{"a\\\\\u200d", `a\\u200d`},
+		{"a\u200d", `a\u200d`},
+	} {
+		if first, second := cleanName(pair[0]), cleanName(pair[1]); first == second {
+			t.Errorf("%q and %q both show as %q", pair[0], pair[1], first)
+		}
+	}
+	for _, mix := range []struct {
+		parts  []string
+		length int
+	}{
+		{[]string{`\`, "\u200d", "u200d", "a"}, 5},
+		{[]string{"a", "u", `\`, "\u200d", "\x1b", "x"}, 4},
+	} {
+		seen := map[string]string{}
+		names := []string{""}
+		for range mix.length {
+			var longer []string
+			for _, name := range names {
+				for _, part := range mix.parts {
+					longer = append(longer, name+part)
+				}
+			}
+			names = longer
+			for _, name := range names {
+				shown := cleanName(name)
+				if other, taken := seen[shown]; taken && other != name {
+					t.Fatalf("%q and %q both show as %q", other, name, shown)
+				}
+				seen[shown] = name
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -27,13 +28,14 @@ func idWithName(id string, name *string) string {
 }
 
 // cleanName is for display only: a comparison or a request uses the original.
-// It takes a name as stored, once: a typed \x, \u or \U gets a second backslash
-// so that it does not read as an escape.
+// It takes a name as stored, once: backslashes before x, u, U or a character that
+// gets escaped are doubled, so typed text never reads as an escape. An escape
+// then follows an odd number of backslashes, typed text an even number.
 func cleanName(name string) string {
-	return cleanText(typedEscapes.Replace(name))
+	return cleanText(typedEscapes.ReplaceAllString(name, "${1}${1}${2}"))
 }
 
-var typedEscapes = strings.NewReplacer(`\x`, `\\x`, `\u`, `\\u`, `\U`, `\\U`)
+var typedEscapes = regexp.MustCompile(`(\\+)([xuU\p{Cc}\p{Cf}\p{Zl}\p{Zp}])`)
 
 // cleanText is cleanName for text that may already hold escapes, such as a
 // table cell or a server message. Cleaning it again changes nothing.
