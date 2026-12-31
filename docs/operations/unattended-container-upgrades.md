@@ -214,6 +214,9 @@ The command refuses, with a distinct message and no change to state, when:
   `HIKYO_UPGRADE_TARGET_MANIFEST`, `HIKYO_UPGRADE_EVIDENCE`, `HIKYO_UPGRADE_BACKUP`
   or `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` is also set, because an unattended installation has one source for them.
 
+`hikyo backup keygen` and `hikyo backup rewrap` are the exception. They use only the files
+that you name, so none of this stops them.
+
 The Compose example sets `HIKYO_ROOT_KEY_FILE` in the container environment, and the
 chart already does, so `docker exec` and `kubectl exec` find the root key. The image
 has no shell, `cat` or `tar`, so `kubectl cp` and `docker exec cat` do not work. Move
@@ -253,13 +256,15 @@ A target that refuses before it writes its journal leaves the installation as it
 an unsupported route, custody that differs from the backup policy, a published
 configuration revision that awaits Apply. `unattended/image.json` keeps naming the
 installed image, and its bundle stays, until the database is admitted for the target.
-So the source image starts from its own verified release, without a download. A
-download would refuse it, because the target's release is already recorded as the
-newest accepted one; that record is never lowered. The database decides which image is
-the installed one. When the database of this installation is absent, unreadable or
-another one, the target stops before it downloads or records anything, unless the
-security coordinator is restoring that database. The bundle of the source stays until
-the next bundle is assembled.
+So the source image starts from its own verified release, without a download. The target's
+release is already recorded as the newest accepted one, and that record is never lowered:
+an older image that needs a download is refused, except the installed one, the target of
+an unfinished upgrade, and the image of a first start that already enrolled the
+installation. An installed image up to and including 1.2.0 is refused too. The database
+decides which image is the installed one. When the database of this installation is
+absent, unreadable or another one, the target stops before it downloads or records
+anything, unless the security coordinator is restoring that database. The bundle of the
+source stays until the next bundle is assembled.
 
 While an upgrade is unfinished, its journal names the target and the bundle, and that
 bundle also stays when another image starts in between. From `write-intent` on, the
@@ -267,9 +272,23 @@ target starts again from its own verified release, without a release lookup or a
 download, also when that release was revoked in the meantime: the source may not start
 any more. Before `write-intent` it asks for the current release trust again, unless it
 was aborted and only idles, or the security coordinator staged it. A route with an
-intermediate release, or an online revocation check, can still need the network. With
-strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between with a
-newer trust list can still block the unfinished target.
+intermediate release, or an online revocation check, can still need the network.
+
+With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between can
+record a newer trust list. If the target has a PQ signature set, the older list in its
+kept bundle is then refused. The target downloads its own release again and checks it
+under the current list. The same happens when the security coordinator staged the target
+and an intermediate release in its route has a PQ signature set. That needs the release
+source and the evidence for that list, and a release that was revoked in the meantime
+stays refused.
+
+If such a target cannot go on after `write-intent`, first restore the release source or
+add the missing evidence. When that is not possible, remove the three PQ settings and
+approve the digest of each release in its route, as in
+[Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release). The
+target then starts from its kept bundle with the older list, so first check yourself that
+no newer list revokes these releases. The source may not start any more: without the
+target, only a rollback by the security coordinator or a recovery by an operator is left.
 
 In two states the target does not go on after a restart. At `restore-required` it refuses
 the upgrade, and an operator has to recover the installation. There is one exception: when
@@ -280,8 +299,14 @@ coordinator has restored the source.
 
 This holds for a target from after 1.2.0, with any source. Limits:
 
-- With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source
-  that checks strict release trust then refuses its own older list.
+- With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, the source can be refused in two
+  ways. When a newer image recorded a newer trust list and the source has a PQ signature
+  set, a source up to and including 1.2.0 refuses its own older list; a later one
+  downloads its own release again, with the same needs as the target above. And when a
+  target that has a PQ signature set began to prepare the upgrade, no older release starts
+  under the pinned PQ root any more.
+  [Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release) says
+  how to start the source then.
 - A target up to and including 1.2.0 that refused has already named itself in
   `image.json`. The source then stops with `rollback or equivocation refused`. To use
   the source again, start its image with `HIKYO_UPGRADE_UNATTENDED=false`,
@@ -292,7 +317,8 @@ This holds for a target from after 1.2.0, with any source. Limits:
   [when neither image starts](#when-neither-image-starts), and
   [after a failed database change](#after-a-failed-database-change) for the way back with
   your own copy of the database.
-- A source that was revoked in the meantime starts, as at an ordinary restart.
+- A source that was revoked in the meantime starts, as at an ordinary restart, unless it
+  has to download its release again.
 - After a failure later than that, the source starts only as described next. Once the
   journal is at `write-intent`, also when nothing was written yet, only a rollback by
   the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
