@@ -216,14 +216,18 @@ Remote PostgreSQL DSNs must name the host explicitly and use `sslmode=verify-ful
 for certificate and hostname verification. CA-only `sslmode=verify-ca` and
 plaintext connections to a non-loopback database host are refused.
 
-PostgreSQL 18 negotiates a classical key exchange by default. To make Hikyo's
-database connection use the post-quantum hybrid group, set
-`ssl_groups = 'X25519MLKEM768:X25519'` on a server built with OpenSSL 3.5 or
-newer, such as the official `postgres:18` image, and reload its configuration.
+PostgreSQL 18 negotiates a classical key exchange by default. Hikyo's database
+connection can use the post-quantum hybrid group when the server has `ssl = on`,
+the DSN uses `sslmode=verify-full`, and the server is built with OpenSSL 3.5 or
+newer, such as the official `postgres:18` image. Note the current value of
+`SHOW ssl_groups`, set `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'`, and
+reload the server configuration.
+
 Then check that the server log does not say `SSL configuration was not reloaded`.
-If it does, the log line before it names the cause, for example an OpenSSL build
-without the group. Fix that or restore the previous `ssl_groups` value before any
-restart, because PostgreSQL would not start.
+If it does, the log line before it names the cause. Fix that cause before any
+PostgreSQL restart, because the server would not start. If the cause is the group,
+restore the previous `ssl_groups` value. When the reload succeeded, restart Hikyo,
+because open connections keep their old key exchange.
 
 Use a dedicated database and role. Back up the Hikyo archive through
 `hikyo backup export`; a generic PostgreSQL dump does not replace Hikyo's

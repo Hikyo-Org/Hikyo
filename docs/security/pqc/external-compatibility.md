@@ -204,7 +204,7 @@ so a classical chain is never assumed.
 | X10 | OIDC id_token and JWKS signing (I17, I18) | OIDC/JOSE; RFC 9964 defines JOSE `ML-DSA-65` | `go-oidc` v3.21.0, `go-jose` v4.1.9 (rechecked `dev` pin; candidate v4.1.6; ML-DSA in `mldsa.go` since v4.1.8, Go 1.27 build tag; not accepted by Hikyo's allowlists) | Token validity | n/a | Accepts RS256/384/512, ES256/384/512, PS256/384/512 only (`oidcrp.go:34-38`, `oidcfed.go:119,128`) | IdP JWKS over X11 | Admin reconfigures; re-fetch |
 | X11 | Federation TLS: discovery, JWKS, token, userinfo, SAML metadata (I17) | HTTPS (`federationhttp/client.go:137`, `ca.go:57`, `oidcfed.go:343`, `oauth2rp.go:68` default transport). **SAML metadata leg:** `saml_providers.go:977` clones `http.DefaultTransport`, keeping ambient `ProxyFromEnvironment`, and `:1115` runs TLS to an `https://` proxy before the nested session; the proxy is outside any claim | IdP peer unknown | Token or assertion | Peer-controlled; Go default offered; unknown | Chain not observed | IdP CA or WebPKI | Re-fetch |
 | X12 | SAML SP and IdP signing (I18) | XML-DSig; allowlist `samlsp/response.go:43` | `gosaml2` v0.12.0, `goxmldsig` v1.6.1 (latest release 2026-08-04; RSA and ECDSA only, no ML-DSA); an ML-DSA identifier exists only in an Internet-Draft ([draft-eastlake-rfc9231bis-xmlsec-uris-11](https://datatracker.ietf.org/doc/html/draft-eastlake-rfc9231bis-xmlsec-uris), 2026-11-19, latest revision at 2026-11-23; the URIs are unchanged from -09 (2026-08-21), `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65`), not an RFC or W3C Recommendation | Assertion window; SP key 10 years | n/a | RSA-SHA256/384/512, ECDSA-SHA256/384/512; SP key RSA-3072 | IdP metadata, confirmed | SP key rollover |
-| X13 | Database client crypto: primary and dynamic PostgreSQL (I12, I13) | PostgreSQL TLS; `verify-full` required except `localhost`, loopback IPs and unix sockets (`config.go:1395-1408`, `postgres.go:94`) | `pgx` v5.14.1; PostgreSQL 18 default `ssl_groups` `X25519:prime256v1` ([docs](https://www.postgresql.org/docs/current/runtime-config-connection.html)) | Database copies | Server-controlled; hybrid needs an operator-set group on an OpenSSL build that has it ([measured 2026-12-31](#database-result-x13-f-07)) | Not asserted by the test; classical in its fixture | Operator CA | Database restore |
+| X13 | Database client crypto: primary and dynamic PostgreSQL (I12, I13) | PostgreSQL TLS; `verify-full` required except `localhost`, loopback IPs and unix sockets (`config.go:1533-1571`, `postgres.go:94`) | `pgx` v5.14.1; PostgreSQL 18 default `ssl_groups` `X25519:prime256v1` ([docs](https://www.postgresql.org/docs/current/runtime-config-connection.html)) | Database copies | Server-controlled; hybrid needs an operator-set group on an OpenSSL build that has it ([measured 2026-12-31](#database-result-x13-f-07)) | Not asserted by the test; classical in its fixture | Operator CA | Database restore |
 | X14 | Cloud and provider key custody (I08, I22) | Hikyo custody is software only (DEC-12); no KMS key is used for Hikyo's own keys | AWS KMS [key specs](https://docs.aws.amazon.com/kms/latest/developerguide/asymmetric-key-specs.html) (undated page): `ML_DSA_44/65/87`, `ML_KEM_512/768/1024`, `SYMMETRIC_DEFAULT` AES-256-GCM | n/a | n/a | n/a | n/a | n/a |
 | X15 | SOPS, kubeconfig and OpenBao imports, ambient SDK sources, **and key services SOPS contacts** (I28, I30) | SOPS file decryption with the ambient keyring: age, GPG, and KMS, Vault Transit and the other SOPS key sources `gcpkms`, `azkv`, `hcvault`, `hckms`; "a file encrypted to a KMS or Vault Transit key CONTACTS THAT KEY SERVICE" (`importer/sops.go:20-23`, `cli/importer.go:233`); `importer/k8s.go:66,251`, `importer/vault.go:267` | `sops` v3.13.3, `client-go` v0.37.2 (rechecked `dev` pin; candidate v0.37.1), `openbao/api/v2` v2.7.1; key-service builds unknown | Source ciphertext and data keys | Source key policy (age X25519, PGP, KMS) and source TLS | Source | Source operator | Re-import |
 | X16 | Third-party trust services (I26, I27, I31, I32; E-03) | Sigstore, Kyverno image verification and chart policy, Apple, OS packages, Go checksum database, commit signing | Read 2026-11-23: the sources read state no PQ issuance or signing in production. **Sigstore:** [Post-Quantum Cryptography for Sigstore](https://blog.sigstore.dev/pqc-sigstore/) (2026-10-02) targets a production-ready PQC public instance for mid-2027, names ML-DSA, and keeps the classical instance running until a turndown tentatively 2029 or 2030; it describes no PQC capability as live and keeps Rekor v1 the default. It supersedes the [2025-06-06 post](https://blog.sigstore.dev/post-quantum-2025/) ("will wait for reliable and vetted PQCA to be part of Go's `crypto` package"); [Trail of Bits, 2026-01-29](https://blog.trailofbits.com/2026/01/29/building-cryptographic-agility-into-sigstore/) describes algorithm-agility work and ML-DSA prototypes, not a deployment. **Apple:** [Apple Platform Security, quantum-secure cryptography](https://support.apple.com/guide/security/secc7c82e533/web) (published 2026-01-28) lists iMessage PQ3 (iOS 17.4), quantum-secure TLS in the developer networking APIs and CryptoKit ML-KEM and ML-DSA (iOS 26), and SSH key exchange (macOS 26); it makes no statement that code signing, update signing or certificate issuance is post-quantum. **OS packages:** [Red Hat, 2025-10-07, updated 2026-02-27](https://developers.redhat.com/articles/2025/10/07/signing-rpm-packages-using-quantum-resistant-cryptography) calls RPM hybrid ML-DSA signing (RPM 6, RHEL 10.1) a technology preview "not intended for production use" and does not say Red Hat's own repositories are signed with it; [Ubuntu 26.04 post](https://discourse.ubuntu.com/t/post-quantum-support-in-the-upcoming-26-04-lts/76840) (2026-02-12) covers key exchange and library ML-DSA, not archive signing; no Debian or Ubuntu archive PQ signing statement found. **Commit signing:** [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980) (June 2026) standardizes ML-DSA+Ed25519 composite OpenPGP signatures, but [GitHub's commit-signature documentation](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) lists only GPG, SSH and S/MIME verification and says nothing on PQ. **Kyverno:** no PQ statement found in the v1.17 or v1.18 announcements or the `verifyImages` docs (latest release v1.20.0, 2026-11-12, release notes not read in full) and no PQ issue in its repository. **Go checksum database:** no PQ statement found; the [design](https://go.googlesource.com/proposal/+/refs/heads/master/design/25530-sumdb.md) signs tree heads and allows a new log URL, and no Go issue on PQ signing was found | Release and source history | n/a | None found for Kyverno, Apple signing, Debian or Ubuntu archives, sumdb or GitHub commit verification; Sigstore, Red Hat RPM and OpenPGP are plans, previews or specs | Service operators | Vendor process |
@@ -287,33 +287,38 @@ their own connections and were not measured.
 | Server `ssl_groups` | Negotiated group | The provider without its hybrid group |
 | --- | --- | --- |
 | `X25519:prime256v1` (default) | `x25519`, classical | accepted |
-| `X25519MLKEM768:X25519` | `x25519mlkem768`, hybrid | accepted |
+| `X25519MLKEM768:X25519:prime256v1` | `x25519mlkem768`, hybrid | accepted |
 | `X25519MLKEM768` | `x25519mlkem768`, hybrid | refused in the handshake |
 
-Two tests read the group from the finished handshake of each real connection:
+Two tests read the group from finished handshakes of real connections:
 `TestProviderTLSGroupIsDecidedByTheServer` in `internal/dynamic/postgres` and the
 `primary store TLS group` case of `TestRotationExecutorRealPostgres` in
 `internal/isolation`. CI starts the TLS server for both.
 
-To make the key exchange hybrid, first check that the server's OpenSSL is 3.5 or
-newer (`openssl version` in the official image). Then run this as a database
-superuser:
+To make the key exchange hybrid, the server needs `ssl = on` and the DSN needs
+`sslmode=verify-full`: without TLS there is no key exchange, and the log check
+below shows nothing. Check that the server's OpenSSL is 3.5 or newer
+(`openssl version` in the official image), and note the current value of
+`SHOW ssl_groups`. Then run this as a database superuser:
 
 ```sql
-ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519';
+ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519:prime256v1';
 SELECT pg_reload_conf();
 ```
 
-Then read the server log. With an OpenSSL that lacks the group both statements
+The value keeps both default groups, because the setting applies to every client
+of the server. Then read the server log. With an OpenSSL that lacks the group both statements
 still succeed, the log says `SSL configuration was not reloaded`, the old groups
 stay in use, and the next server start fails. While the server still runs,
-`ALTER SYSTEM RESET ssl_groups` followed by a reload undoes the change. After a
-failed start, remove the `ssl_groups` line from `postgresql.auto.conf`. Existing
-sessions keep their group until they reconnect.
+`ALTER SYSTEM RESET ssl_groups` followed by a reload returns to the value in
+`postgresql.conf` or the default. If an earlier `ALTER SYSTEM` had set the noted
+value, set that value again instead. After a failed start, correct or remove the
+`ssl_groups` line in `postgresql.auto.conf`. Existing sessions keep their group
+until they reconnect, so restart Hikyo after a successful reload.
 
 The limits stay: this is a test negotiation, not an observed production one.
 Hikyo does not require or report the group, and a server that also allows
-`X25519` still accepts a classical client. The result says nothing about the
+classical groups still accepts a classical client. The result says nothing about the
 certificate, which was classical in this fixture. E-08 stays.
 
 ### Residual risk by route class

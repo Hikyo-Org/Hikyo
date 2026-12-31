@@ -42,8 +42,10 @@ func testAllowedCIDRs(t *testing.T) []netip.Prefix {
 //	HIKYO_TEST_DYNAMIC_PG_CA   path to the PEM the server's cert chains to
 //	HIKYO_TEST_DYNAMIC_PG_GRANT_ROLE  a pre-existing role to grant leases (required)
 //
-// The target must be disposable and the admin a superuser: the TLS group test
-// changes the server-wide ssl_groups and resets it. It is skipped locally when
+// scripts/ci/start-dynamic-pg.sh starts such a target. It must be disposable,
+// PostgreSQL 18 or newer built with OpenSSL 3.5 or newer, and the admin a
+// superuser: the TLS group tests here and in internal/isolation change the
+// server-wide ssl_groups and reset it. The test is skipped locally when the DSN is
 // unset and fails loud under CI, exactly as the isolation harness gates
 // HIKYO_TEST_POSTGRES_DSN.
 func targetProvider(t *testing.T) (*Provider, string) {

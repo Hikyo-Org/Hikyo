@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -18,38 +17,47 @@ import (
 // internal/isolation measures the primary store the same way.
 func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 	provider, _ := targetProvider(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	// Each change uses a fresh connection, so the reset cannot inherit a broken one.
-	setGroups := func(ctx context.Context, statement string) error {
-		admin, err := provider.connect(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = admin.Exec(ctx, statement)
+	// One session makes every change. It outlives a reload, so the reset works even
+	// when the server refuses new connections from this client.
+	admin, err := provider.connect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	setGroups := func(statement string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := admin.Exec(ctx, statement)
 		if err == nil {
 			_, err = admin.Exec(ctx, "SELECT pg_reload_conf()")
 		}
-		return errors.Join(err, admin.Close(ctx))
+		return err
+	}
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
+	// ssl_groups is server-wide. The store half in internal/isolation takes the
+	// same lock, so runs that share a target wait for each other.
+	lockCtx, unlock := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer unlock()
+	if _, err := admin.Exec(lockCtx, "SELECT pg_advisory_lock(1181)"); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := setGroups(ctx, "ALTER SYSTEM RESET ssl_groups"); err != nil {
+		if err := setGroups("ALTER SYSTEM RESET ssl_groups"); err != nil {
 			t.Error(err)
 		}
 	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 
 	for _, tc := range []struct {
 		name, statement, serverGroups, negotiated string
 		classicalRefused                          bool
 	}{
 		{"server default", "ALTER SYSTEM RESET ssl_groups", "X25519:prime256v1", "x25519", false},
-		{"hybrid preferred", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519'", "X25519MLKEM768:X25519", "x25519mlkem768", false},
+		{"hybrid preferred", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519:prime256v1'", "X25519MLKEM768:X25519:prime256v1", "x25519mlkem768", false},
 		{"hybrid only", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768'", "X25519MLKEM768", "x25519mlkem768", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := setGroups(ctx, tc.statement); err != nil {
+			if err := setGroups(tc.statement); err != nil {
 				t.Fatal(err)
 			}
 			// The reload is asynchronous; a new session shows when it is in effect.

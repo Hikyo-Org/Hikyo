@@ -38,32 +38,48 @@ func runPrimaryStoreTLSGroup(t *testing.T, target realPGTarget) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	dsn := admin.Config().ConnString()
-	if err := admin.Close(t.Context()); err != nil {
-		t.Fatal(err)
-	}
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	admission, gated := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(store.EnginePostgres), DSN: dsn}, store.MigrationsFS, "migrations/postgres", root)
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	t.Cleanup(func() {
+	// One session makes every change. It outlives a reload, so the reset works even
+	// when the server refuses new connections from this client.
+	setGroups := func(statement string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		target.admin(ctx, t, "ALTER SYSTEM RESET ssl_groups")
-		target.admin(ctx, t, "SELECT pg_reload_conf()")
+		_, err := admin.Exec(ctx, statement)
+		if err == nil {
+			_, err = admin.Exec(ctx, "SELECT pg_reload_conf()")
+		}
+		return err
+	}
+	// ssl_groups is server-wide. The provider half in internal/dynamic/postgres
+	// takes the same lock, so runs that share a target wait for each other.
+	lockCtx, unlock := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer unlock()
+	if _, err := admin.Exec(lockCtx, "SELECT pg_advisory_lock(1181)"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := setGroups("ALTER SYSTEM RESET ssl_groups"); err != nil {
+			t.Error(err)
+		}
 	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	for _, tc := range []struct{ name, statement, serverGroups, negotiated string }{
 		{"server default", "ALTER SYSTEM RESET ssl_groups", "X25519:prime256v1", "x25519"},
-		{"hybrid preferred", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519'", "X25519MLKEM768:X25519", "x25519mlkem768"},
+		{"hybrid preferred", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519:prime256v1'", "X25519MLKEM768:X25519:prime256v1", "x25519mlkem768"},
 		{"hybrid only", "ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768'", "X25519MLKEM768", "x25519mlkem768"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			target.admin(ctx, t, tc.statement)
-			target.admin(ctx, t, "SELECT pg_reload_conf()")
+			if err := setGroups(tc.statement); err != nil {
+				t.Fatal(err)
+			}
 			// The reload is asynchronous; a new session shows when it is in effect.
 			for {
 				conn, err := target.adminConn(ctx)
