@@ -755,20 +755,32 @@ expect_ok gt
 expect_runs 12 13
 rm scripts/ci/run-go-tool.sh
 git checkout -q -- scripts/ci
-# A commit without one of them runs this checkout's copy, so it is checked every time.
-runs=12
-for script in golangci-lint-new.sh go-affected-test.sh; do
-	git switch -q -c "gt-no-$script" gt
-	git rm -q "scripts/ci/$script"
-	git commit -q -m "without $script"
+# A commit without a check's script runs this checkout's copy, so that check runs
+# every time and still refuses. The other check is recorded as usual.
+without() { # SCRIPT: a branch gt-no-SCRIPT, pushed from the checkout of gt
+	git switch -q -c "gt-no-$1" gt
+	git rm -q "scripts/ci/$1"
+	git commit -q -m "without $1"
 	git switch -q gt
-	for _ in 1 2; do
-		runs=$((runs + 1))
-		expect_ok "gt-no-$script"
-		expect_runs "$runs" $((runs + 1))
-	done
-	! grep -F "$(git rev-parse "gt-no-$script")" "$gitdir/hikyo-go-passes" >/dev/null || fail "a pass without the commit's own $script was recorded"
-done
+}
+without golangci-lint-new.sh
+expect_ok gt-no-golangci-lint-new.sh
+expect_runs 13 14
+expect_ok gt-no-golangci-lint-new.sh
+expect_runs 14 14
+echo 1 >"$logs/golangci-fail"
+expect_refused 'golangci-lint reported issues' gt-no-golangci-lint-new.sh
+rm "$logs/golangci-fail"
+expect_runs 15 14
+without go-affected-test.sh
+expect_ok gt-no-go-affected-test.sh
+expect_runs 16 15
+expect_ok gt-no-go-affected-test.sh
+expect_runs 16 16
+echo 1 >"$logs/gotest-fail"
+expect_refused 'Go tests failed' gt-no-go-affected-test.sh
+rm "$logs/gotest-fail"
+expect_runs 16 17
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
 expect_runs 17 18
@@ -789,18 +801,21 @@ mkdir "$gitdir/hikyo-go-passes"
 expect_ok gt3
 grep -F 'could not be recorded' "$out" >/dev/null || fail 'an unwritable pass file gave no warning'
 rm -rf "$gitdir/hikyo-go-passes"
-mkdir "$root/nomv"
-# Only for the pass file: the Go test lock needs mv too.
-cat >"$root/nomv/mv" <<STUB
+# Neither a failed write nor a failed rename of the pass file leaves a temporary file.
+for tool in tail mv; do
+	mkdir "$root/no$tool"
+	# Only for the pass file: the Go test lock needs mv too.
+	cat >"$root/no$tool/$tool" <<STUB
 #!/bin/sh
-case "\$1" in *hikyo-go-passes*) exit 1 ;; esac
-exec "$(command -v mv)" "\$@"
+case "\$*" in '-n 50' | *hikyo-go-passes*) exit 1 ;; esac
+exec "$(command -v "$tool")" "\$@"
 STUB
-chmod +x "$root/nomv/mv"
-push_with "PATH=$root/nomv:$PATH"
-grep -F 'could not be recorded' "$out" >/dev/null || fail 'a failed rename of the pass file gave no warning'
-for left in "$gitdir"/hikyo-go-passes*; do
-	[ ! -e "$left" ] || fail 'a pass that could not be recorded left its temporary file'
+	chmod +x "$root/no$tool/$tool"
+	push_with "PATH=$root/no$tool:$PATH"
+	grep -F 'could not be recorded' "$out" >/dev/null || fail "a pass file that $tool could not write gave no warning"
+	for left in "$gitdir"/hikyo-go-passes*; do
+		[ ! -e "$left" ] || fail "a pass that $tool could not record left $left"
+	done
 done
 # A failed lint is not recorded either.
 git switch -q -c gt-bad gt

@@ -387,8 +387,9 @@ placeholder stands in for `internal/webui/dist`.
 Once golangci-lint or the Go tests pass, the hook records it for that commit,
 merge base, Go toolchain and settings, `CI`, the `HIKYO_*` variables other than
 `HIKYO_PREPUSH_*`, and the hook itself. Another push of the same commit then skips
-them. A commit without its own copy of the check scripts is always checked. The
-newest 50 passes are kept in
+them. A check always runs when the commit does not have its script
+(`scripts/ci/golangci-lint-new.sh` or `scripts/ci/go-affected-test.sh`). The newest
+50 passes are kept in
 `$(git rev-parse --git-common-dir)/hikyo-go-passes`, which all worktrees share.
 Delete that file to run the checks again.
 

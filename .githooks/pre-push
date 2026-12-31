@@ -116,11 +116,12 @@ go_state() {
 # local state. A state that cannot be read never reuses or records a pass.
 # Git opens the connection before this hook, so a remote can drop it during a
 # long run; the next push of the same commit then goes straight through.
-once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
-	# A commit that predates one of the check scripts runs this checkout's copy, with
-	# its pins and configs. The key does not hold those, so such a commit is always checked.
-	if ! { git cat-file -e "$2:scripts/ci/golangci-lint-new.sh" && git cat-file -e "$2:scripts/ci/go-affected-test.sh"; } 2>/dev/null; then
-		shift 3
+once_per_commit() { # NAME SCRIPT COMMIT MERGE_BASE COMMAND...
+	pass_key="$1 $3 $4"
+	# A commit that predates the check's SCRIPT runs this checkout's copy, with its pins
+	# and configs. The key does not hold those, so such a commit is always checked.
+	if ! git cat-file -e "$3:$2" 2>/dev/null; then
+		shift 4
 		"$@"
 		return
 	fi
@@ -128,14 +129,14 @@ once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
 		state=
 		printf 'pre-push: WARNING: go env, the environment or the hook could not be read, so earlier passes are not used\n' >&2
 	}
-	pass_key="$1 $2 $3 $state"
+	pass_key="$pass_key $state"
 	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
 	pass_file=$pass_file/hikyo-go-passes
 	if [ -n "$state" ] && has_pass "$pass_file" "$pass_key"; then
-		printf 'pre-push: %s already passed for %s\n' "$1" "$2" >&2
+		printf 'pre-push: %s already passed for %s\n' "$1" "$3" >&2
 		return 0
 	fi
-	shift 3
+	shift 4
 	"$@" || return 1
 	{ [ -n "$state" ] && record_pass "$pass_file" "$pass_key"; } ||
 		printf 'pre-push: WARNING: %s passed but could not be recorded; the next push repeats it\n' "$pass_key" >&2
@@ -522,7 +523,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOLANGCI:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the golangci-lint ratchet for %s; the advisory PR check still runs it\n' "$local_ref" >&2
 		else
-			once_per_commit golangci-lint "$local_oid" "$merge_base" require_golangci "$local_oid" "$range_base" || exit 1
+			once_per_commit golangci-lint scripts/ci/golangci-lint-new.sh "$local_oid" "$merge_base" require_golangci "$local_oid" "$range_base" || exit 1
 		fi
 	fi
 
@@ -533,7 +534,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOTEST:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the affected Go tests for %s; CI still runs the full suites\n' "$local_ref" >&2
 		else
-			once_per_commit "affected Go tests" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
+			once_per_commit "affected Go tests" scripts/ci/go-affected-test.sh "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
 		fi
 	fi
 
