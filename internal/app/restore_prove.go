@@ -50,7 +50,7 @@ func restoredRefusal(state upgrade.State, directory string) error {
 	if state.Pending.Phase == upgrade.RestoreRequired && !state.Pending.Invalidated {
 		return fmt.Errorf("%w: the proof of this restored database failed. Stop this container, put an empty database in its place, and run hikyo restore run and hikyo restore prove again with %s", upgradegate.ErrRestoreRequired, image)
 	}
-	return fmt.Errorf("%w: this database was restored from a backup, or its operator key was rotated. After a restore, stop this container, run hikyo restore prove with %s, then start that image. After a rotation, go on as a manual installation, see \"Restore an unattended container\" in the guide Backup and restore", upgradegate.ErrRestoreRequired, image)
+	return fmt.Errorf("%w: this database was restored from a backup, or its operator key was rotated. After a restore, stop this container, run hikyo restore prove with %s, then start that image. After a rotation, keep this database, go on as a manual installation, and make new evidence: see section 6 of the guide Backup and restore", upgradegate.ErrRestoreRequired, image)
 }
 
 // errRestoredProofFailed is the end of a restored database: the gate recorded it.

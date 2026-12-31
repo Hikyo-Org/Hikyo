@@ -548,14 +548,19 @@ one of these is true:
 - The installed image cannot upgrade the backup in one step. `restore prove` then names
   both releases.
 - The operator key was rotated. The new key is not in the vault. The operator's public
-  key is then the one you rotated to, not the copy of `unattended/operator.pub`, and
-  you do not need the break-glass rotation.
+  key is then the one you rotated to, not the copy of `unattended/operator.pub`. You
+  need the break-glass rotation only when `restore run` ends with `the data is restored,
+  do not restore it again`. If you did not restore anything, keep the database and
+  start at [section 6](#6-prove-the-restore-and-start-the-server).
 - `HIKYO_PQ_EVIDENCE_DIR` is set, and the upgrade that failed recorded a newer trust list
   than the previous image has. `restore prove` then stops at the admission, every time.
   Restore with the newer release.
 
-While security maintenance rolls an upgrade back, both commands stop too. Let the
-rollback finish first.
+With [security maintenance](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md),
+both commands also stop while it rolls an upgrade back. Let a rollback that is running
+finish. When its `status` says that the rollback is refused, or on ECS, which has none,
+stop its timer or CronJob and go on here. If the commands still name `rolling-back`
+then, go on as a manual installation.
 
 1. Stop the server container. Set the database aside and put an empty one in its
    place: an empty data directory with the same owner and mode, or a new PostgreSQL
@@ -589,7 +594,7 @@ rollback finish first.
 4. Only now reconcile as in [step 5](#5-reconcile-identities), and go on with steps 4
    and 5 of [section 6](#6-prove-the-restore-and-start-the-server). Run these commands in
    the running container.
-5. With [security maintenance](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md),
+5. With security maintenance, start its timer or CronJob again if you stopped it, and
    run the `reconcile --confirm` command that its `status` prints. Automatic security
    updates stay blocked until then.
 
@@ -620,6 +625,7 @@ the claim `hikyo-restore`, readable by user 65532. You need `jq` where you run
 run_in_pod() {
   kubectl -n hikyo get deployment hikyo-hikyo -o json |
     jq -f restore-pod.jq --args -- "$@" | kubectl create -f -
+  kubectl -n hikyo wait --for=condition=PodScheduled pod/hikyo-restore --timeout=60s || return
   until kubectl -n hikyo logs --follow hikyo-restore -c server; do sleep 2; done
   kubectl -n hikyo delete pod hikyo-restore
 }
@@ -627,8 +633,9 @@ run_in_pod restore run --from /restore/<archive> --identity-file /restore/hikyo-
 run_in_pod restore prove
 ```
 
-When no output comes, the pod did not start: stop the command with Ctrl+C, look at
-`kubectl -n hikyo describe pod hikyo-restore`, delete that pod, and run the command again.
+When the wait times out or the same error keeps coming, the pod cannot start. Stop the
+command with Ctrl+C, look at `kubectl -n hikyo describe pod hikyo-restore`, remove the
+reason, delete that pod, and run the command again.
 Read the output of the first command before you run the second one. Scale the deployment
 back to one when `restore prove` says that the database is admitted.
 

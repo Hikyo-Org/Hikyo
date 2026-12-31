@@ -56,6 +56,21 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The rollback began after the command was resolved.
+	raced := enrolled(t)
+	unfinished(t, raced, "rolling-back")
+	if _, _, err := lockUnattended(raced.cfg); err == nil || !strings.Contains(err.Error(), "let the security coordinator finish its rollback first") {
+		t.Fatalf("lock during a rollback: %v", err)
+	}
+	unfinished(t, raced, "restore-required")
+	journal, release, err := lockUnattended(raced.cfg)
+	if err != nil || journal == nil {
+		t.Fatalf("the refusal kept the lock: %v", err)
+	}
+	if _, _, err := lockUnattended(raced.cfg); err == nil {
+		t.Fatal("two commands hold the coordinator lock")
+	}
+	release()
 	for _, test := range []struct {
 		name    string
 		change  func(*testing.T, installation)
@@ -104,6 +119,11 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 		{name: "proof during a rollback", command: []string{"restore", "prove"}, change: func(t *testing.T, i installation) {
 			unfinished(t, i, "rolling-back")
 		}, want: "let the security coordinator finish its rollback first"},
+		{name: "restore without an enrollment", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
+			if err := os.Remove(filepath.Join(i.directory, "enrollment.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "restore as a manual installation"},
 		{name: "restore without the state directory", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
 			if err := os.RemoveAll(i.directory); err != nil {
 				t.Fatal(err)

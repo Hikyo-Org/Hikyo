@@ -252,8 +252,9 @@ func TestUnattendedRestoreArgumentsReachTheResolver(t *testing.T) {
 		}
 	}
 	t.Setenv("HIKYO_DB", "sqlite:"+filepath.Join(state, "unattended.db"))
-	t.Setenv("HIKYO_ROOT_KEY", "")
-	t.Setenv("HIKYO_ROOT_KEY_FILE", "")
+	for _, name := range []string{"HIKYO_ROOT_KEY", "HIKYO_ROOT_KEY_FILE", "HIKYO_UPGRADE_BUNDLE", "HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY", "HIKYO_UPGRADE_TARGET_MANIFEST", "HIKYO_UPGRADE_EVIDENCE", "HIKYO_UPGRADE_BACKUP", "HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED"} {
+		t.Setenv(name, "")
+	}
 	t.Setenv("HIKYO_UPGRADE_UNATTENDED", "true")
 	t.Setenv("HIKYO_UPGRADE_STATE_DIR", state)
 	for command, want := range map[string]string{

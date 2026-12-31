@@ -160,6 +160,6 @@ An uncertain or failed schema write keeps the instance fenced. Preserve its
 journal and backup, and
 [restore your last backup](/docs/backup-and-restore/#restore-an-unattended-container)
 from `hikyo backup export` into an empty database. The backup that the upgrade made
-itself is not accepted. The guide says with which image. If security maintenance ran
-the upgrade, let it finish its rollback first. There is no automatic
+itself is not accepted. The guide says with which image. If security maintenance
+is rolling the upgrade back, let it finish first. There is no automatic
 database restore or old-image rollback. Removing the flag or deleting upgrade state cannot safely bypass recovery.

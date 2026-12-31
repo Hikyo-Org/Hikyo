@@ -72,6 +72,22 @@ func TestRestoreUnfinishedStates(t *testing.T) {
 	}
 }
 
+// lockProbe notes whether the coordinator lock was free when a command wrote to it.
+type lockProbe struct {
+	bytes.Buffer
+	path string
+	free bool
+}
+
+func (p *lockProbe) Write(raw []byte) (int, error) {
+	lock := flock.New(p.path)
+	if held, err := lock.TryLock(); err != nil || held {
+		p.free = true
+		_ = lock.Unlock()
+	}
+	return p.Buffer.Write(raw)
+}
+
 func TestRequireOneStep(t *testing.T) {
 	applied := releaseidentity.Source{Release: preparationIdentity("0.9.0", 1)}
 	for hops, want := range map[int]string{1: "", 2: "the backup is from release 0.9.0, which release 1.1.0 cannot upgrade in one step"} {
@@ -180,7 +196,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	if engine == store.EnginePostgres {
 		live.Upgrade.ScratchPostgresDSN = upgradeDrillDatabase(t, engine).DSN
 	}
-	var output bytes.Buffer
+	output := lockProbe{path: filepath.Join(directory, "coordinator.lock")}
 	restoring := func(change func(*config.Config), args ...string) error {
 		cfg := live
 		if err := resolveUnattendedOperator(ctx, &cfg, executable, true); err != nil {
@@ -190,6 +206,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 			change(&cfg)
 		}
 		output.Reset()
+		output.free = false
 		return RunRestore(ctx, &cfg, testLogger(), args, &output, nil, nil)
 	}
 	other := live
@@ -205,6 +222,9 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	}
 	if err := restoring(nil, "run", "--from", archive, "--identity-file", identity); err != nil {
 		t.Fatalf("restore run: %v", err)
+	}
+	if output.free {
+		t.Fatal("restore run does not hold the coordinator lock while it works")
 	}
 	if text := output.String(); !strings.Contains(text, "next: run hikyo restore prove") || strings.Index(text, "next: ") > strings.Index(text, "principal") {
 		t.Fatalf("the proof is not named before the reconciliation: %s", text)
@@ -234,8 +254,24 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		return found
 	}
 	untouched := records()
-	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), waiting) {
+	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), waiting) || !strings.Contains(err.Error(), "After a rotation, keep this database") {
 		t.Fatalf("start on the restored database without a proof: %v", err)
+	}
+	if untouched[0] != "" {
+		// The maintenance page is prepared beside the refusal. Neither journal fits the
+		// restored database, so the second line, that error, shows that it was tried.
+		if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || strings.Count(err.Error(), "\n") != 1 {
+			t.Fatalf("start on the restored database with a maintenance page: %v", err)
+		}
+	}
+	// Without evidence the gate refuses, and the restored database stays usable.
+	unproved := live
+	if err := resolveUnattendedOperator(ctx, &unproved, executable, true); err != nil {
+		t.Fatal(err)
+	}
+	unproved.AutoMigrate = true
+	if err := admitRestored(ctx, &unproved, fixture.Root, upgradegate.Boot, directory, nil, io.Discard); err == nil || errors.Is(err, errRestoredProofFailed) || !strings.Contains(err.Error(), "run hikyo restore prove again") || records() != untouched {
+		t.Fatalf("a proof that can be tried again: %v", err)
 	}
 	if _, stays, err := installedUnattendedImage(ctx, &live, directory); err != nil || !stays {
 		t.Fatalf("another image may replace the one that can prove the restore: %t %v", stays, err)
@@ -384,6 +420,9 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	}
 	if err := restoring(nil, "prove"); err != nil {
 		t.Fatalf("restore prove: %v", err)
+	}
+	if output.Len() == 0 || output.free {
+		t.Fatalf("restore prove does not hold the coordinator lock while it works: %q", output.String())
 	}
 	if err := start(live); err != nil {
 		t.Fatalf("start after the proof: %v", err)
