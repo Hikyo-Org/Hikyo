@@ -23,6 +23,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -444,7 +445,8 @@ func TestNativeSecurityFirstUseRefusalRetainsRunningSourceProof(t *testing.T) {
 	guard := &f.driver.prepared.SourceGuard
 	cache := t.TempDir()
 	pinned := f.proofs[f.target.Identity].Pinned
-	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)})
+	config := selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)}
+	installer, err := selfupdate.NewInstaller(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,12 +472,36 @@ func TestNativeSecurityFirstUseRefusalRetainsRunningSourceProof(t *testing.T) {
 	// First-use native enrollment has no previous host operation journal.
 	// Target preparation has advanced trust state, but the serving source
 	// remains an active consumer through both initial and refusal cleanup.
-	for range 2 {
-		if err := installer.PruneNightlyCache(t.Context(), automaticRetainedReleases(nil, guard)...); err != nil {
+	journal := filepath.Join(t.TempDir(), "operation.json")
+	if err := installer.PruneNightlyCache(t.Context(), automaticRetainedReleases(nil, guard)...); err != nil {
+		t.Fatal(err)
+	}
+	// Only the failed run's own route stays: it proves the source under the newest trust list.
+	route, older := filepath.Join(cache, "bundle-"+strings.Repeat("1", 64)+"-"+strings.Repeat("a", 64)), filepath.Join(cache, "bundle-"+strings.Repeat("2", 64)+"-"+strings.Repeat("a", 64))
+	for _, bundle := range []string{route, older} {
+		if err := os.Mkdir(bundle, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	journal := filepath.Join(t.TempDir(), "operation.json")
+	for _, run := range []struct {
+		trust releasetrust.ReleaseTrustSettings
+		kept  []string
+	}{
+		{releasetrust.ReleaseTrustSettings{PQRootFile: "/pin/root.json", PQEvidenceDir: "/evidence"}, []string{route}},
+		// Without the evidence no list is refused, so the route would only take space.
+		{releasetrust.ReleaseTrustSettings{PQRootFile: "/pin/root.json"}, nil},
+	} {
+		installer, err := selfupdate.NewInstaller(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := retireFailedDownloads(t.Context(), installer, run.trust, journal, route, nil, guard); err != nil {
+			t.Fatal(err)
+		}
+		if bundles, err := filepath.Glob(filepath.Join(cache, "bundle-*")); err != nil || !slices.Equal(bundles, run.kept) {
+			t.Fatalf("kept bundles %q, %v, want %q", bundles, err, run.kept)
+		}
+	}
 	if err := os.WriteFile(journal, []byte("unstarted preparing attempt"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -513,6 +539,37 @@ func TestNativeSecuritySourceProofUnavailableDoesNotQueryReleaseDiscovery(t *tes
 	identity, _ := json.Marshal(state.Applied.Release, jsonwire.Stable)
 	if err == nil || !strings.Contains(err.Error(), "source proof unavailable") || !strings.Contains(err.Error(), "sudo hikyo upgrade --release-identity '"+string(identity)+"'") {
 		t.Fatal("did not name the exact local source-proof command", err)
+	}
+}
+
+type rebuiltBundleVerifier struct {
+	asked selfupdate.PreparedNightly
+	built string
+}
+
+func (v *rebuiltBundleVerifier) VerifyInstalledRelease(_ context.Context, prepared selfupdate.PreparedNightly, _ releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error) {
+	v.asked = prepared
+	prepared.BundleDirectory = v.built
+	return prepared, nil
+}
+
+// The bundle of the installed release can be older than the trust list a target brought.
+// The proof then goes on with the bundle that verified, not with the configured one.
+func TestNativeSourceProofUsesTheBundleThatVerified(t *testing.T) {
+	f := newNativeDriverFixture(t)
+	source := f.inspection.state.Applied.Release
+	signed := f.proofs[source]
+	verifier := &rebuiltBundleVerifier{built: signed.Target.BundleDirectory}
+	configured := filepath.Join(t.TempDir(), "older bundle")
+	proof, err := proveNativeSource(t.Context(), verifier, signed.Pinned, nativeSecurityInstallation{SourceBundle: configured, SourceCache: "cache"}, f.inspection.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verifier.asked.BundleDirectory != configured || verifier.asked.Directory != selfupdate.CachedReleaseDirectory("cache", source) || verifier.asked.Identity != source {
+		t.Fatalf("asked for %+v", verifier.asked)
+	}
+	if proof.Target.BundleDirectory != signed.Target.BundleDirectory || proof.Release.Identity() != source || !proof.Bundle.Valid() {
+		t.Fatalf("proof %+v", proof.Target)
 	}
 }
 

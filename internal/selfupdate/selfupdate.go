@@ -84,10 +84,10 @@ func newInstaller(client *http.Client, executablePath func() (string, error)) *I
 	return &Installer{client: client, executablePath: executablePath, stageNightlies: StagesNightlies()}
 }
 
-// RetainBundle keeps a bundle while bundles for another release are assembled:
-// the one of the release that still runs the installation, which starts from it
-// again when the other one refuses to upgrade, and the one that an unfinished
-// upgrade resumes from.
+// RetainBundle keeps a bundle while bundles for another release are assembled or
+// the cache is cleaned: the one of the release that still runs the installation,
+// which starts from it again when the other one refuses to upgrade, the one that an
+// unfinished upgrade resumes from, and the route of an upgrade that failed.
 func (i *Installer) RetainBundle(directory string) {
 	i.retainedBundles = append(i.retainedBundles, filepath.Base(directory))
 }

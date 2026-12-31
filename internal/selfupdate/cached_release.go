@@ -70,3 +70,31 @@ func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNi
 	}
 	return prepared, nil
 }
+
+// VerifyInstalledRelease is VerifyCachedRelease for a release that is, or may again be,
+// installed. Preparing another release in the same cache records a newer trust list, and
+// strict trust then refuses the older one in the bundle kept for this release. A bundle in
+// the cache that holds this release under the newer list proves it without a network, such
+// as the route of the update. Otherwise the bundle is assembled again from the cached
+// archive under the current list. That fetches the list with its keys and policies, the two
+// files of every bridge in it and, for a nightly, nightly/policy.json. They are the same
+// for every installation: no request names this release.
+func (i *Installer) VerifyInstalledRelease(ctx context.Context, prepared PreparedNightly, floor releaseidentity.SnapshotFloor) (PreparedNightly, error) {
+	verified, err := i.VerifyCachedRelease(ctx, prepared, floor)
+	if !errors.Is(err, releasetrust.ErrPQRollback) {
+		return verified, err
+	}
+	kept, _ := filepath.Glob(filepath.Join(i.config.StateDir, "bundle-*"))
+	for _, bundle := range kept {
+		prepared.BundleDirectory = bundle
+		if verified, err := i.VerifyCachedRelease(ctx, prepared, floor); err == nil {
+			return verified, nil
+		}
+	}
+	bundle, assembleErr := i.AssembleReleaseRoute(ctx, prepared, nil)
+	if assembleErr != nil {
+		return PreparedNightly{}, errors.Join(err, assembleErr)
+	}
+	prepared.BundleDirectory = bundle
+	return i.VerifyCachedRelease(ctx, prepared, floor)
+}

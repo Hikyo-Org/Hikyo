@@ -19,6 +19,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -268,7 +269,8 @@ func (d *nativeSecurityDriver) observe(ctx context.Context) (nativeSecurityObser
 	}
 	observed.Engine = installation.Database.Engine
 	// Authenticate local source evidence independently of the checker build's
-	// application version and migrations. No installed-version request is sent.
+	// application version and migrations. No installed-version request is sent: at most
+	// the release trust list is read again, see VerifyInstalledRelease.
 	source, err := d.verifySource(ctx, installation, state)
 	if err != nil {
 		return result, err
@@ -345,13 +347,24 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if err != nil {
 		return result, err
 	}
+	result, err = proveNativeSource(ctx, installer, pinned, installation, state)
+	result.Installer = installer
+	return result, err
+}
+
+// proveNativeSource takes only VerifyInstalledRelease from the installer: the installed
+// release must stay provable after a target brought a newer trust list.
+func proveNativeSource(ctx context.Context, installer interface {
+	VerifyInstalledRelease(context.Context, selfupdate.PreparedNightly, releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error)
+}, pinned releasetrust.PinnedTrust, installation nativeSecurityInstallation, state upgrade.State) (preparedSecurityRelease, error) {
+	var result preparedSecurityRelease
 	identity := state.Applied.Release
 	directory := selfupdate.CachedReleaseDirectory(installation.SourceCache, identity)
-	prepared, err := installer.VerifyCachedRelease(ctx, selfupdate.PreparedNightly{Identity: identity, Directory: directory, BundleDirectory: installation.SourceBundle}, state.Floor)
+	prepared, err := installer.VerifyInstalledRelease(ctx, selfupdate.PreparedNightly{Identity: identity, Directory: directory, BundleDirectory: installation.SourceBundle}, state.Floor)
 	if err != nil {
 		return result, fmt.Errorf("native source proof unavailable: local signed bundle/archive verification failed; run %s: %w", nativeSourceEvidenceCommand(identity), err)
 	}
-	bundle, err := upgradebundle.Load(ctx, installation.SourceBundle, pinned, state.Floor)
+	bundle, err := upgradebundle.Load(ctx, prepared.BundleDirectory, pinned, state.Floor)
 	if err != nil {
 		return result, err
 	}
@@ -359,7 +372,7 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if err != nil {
 		return result, err
 	}
-	return preparedSecurityRelease{Installer: installer, Pinned: pinned, Target: prepared, Bundle: bundle, Release: release}, nil
+	return preparedSecurityRelease{Pinned: pinned, Target: prepared, Bundle: bundle, Release: release}, nil
 }
 
 // Reconcile refuses while the host upgrade journal is unfinished, so neither the

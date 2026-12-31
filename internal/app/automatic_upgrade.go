@@ -316,21 +316,11 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			}
 		}
 	}
-	// Failures can happen before a journal exists. Retire reproducible private
-	// cache work on ordinary errors too; preserve all public recovery material.
+	routeDirectory := ""
 	defer func() {
 		var next *AutomaticHandoff
 		if err != nil && !errors.As(err, &next) {
-			currentJournal, readErr := readAutomaticJournal(journalPath)
-			if readErr != nil || (currentJournal != nil && currentJournal.Phase != "complete") {
-				err = errors.Join(err, readErr, installer.PruneNightlyScratch(ctx))
-			} else {
-				if currentJournal != nil {
-					// A target started again completed its journal although the run failed.
-					keep = append(keep, currentJournal.Target)
-				}
-				err = errors.Join(err, installer.PruneNightlyCache(ctx, keep...))
-			}
+			err = errors.Join(err, retireFailedDownloads(ctx, installer, trust, journalPath, routeDirectory, previous, sourceGuard))
 		}
 	}()
 	source, err := newAutomaticReleaseSource()
@@ -386,6 +376,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	} else {
 		route, err = prepareAutomaticRoute(ctx, cfg, installer, source, target, pinned, database, previous)
 	}
+	routeDirectory = route.Directory
 	if err != nil {
 		return err
 	}
@@ -778,6 +769,27 @@ func restoreAutomaticUnstartedJournal(path string, previous *automaticJournal) e
 		return err
 	}
 	return filedurability.SyncDirectory(filepath.Dir(path))
+}
+
+// retireFailedDownloads removes reproducible private cache work after an ordinary error, which can
+// happen before a journal exists. It preserves all public recovery material.
+func retireFailedDownloads(ctx context.Context, installer *selfupdate.Installer, trust releasetrust.ReleaseTrustSettings, journalPath, route string, previous *automaticJournal, sourceGuard *nativeSecuritySourceGuard) error {
+	// The security coordinator proves the source again after this failure. Without a network
+	// the route can be its only proof under the trust list that this run brought. Only a
+	// pinned root with its evidence refuses the older list; otherwise the route is waste.
+	if trust.Pinned() && trust.PQEvidenceDir != "" {
+		installer.RetainBundle(route)
+	}
+	journal, err := readAutomaticJournal(journalPath)
+	if err != nil || (journal != nil && journal.Phase != "complete") {
+		return errors.Join(err, installer.PruneNightlyScratch(ctx))
+	}
+	keep := automaticRetainedReleases(previous, sourceGuard)
+	if journal != nil {
+		// A target started again completed its journal although the run failed.
+		keep = append(keep, journal.Target)
+	}
+	return installer.PruneNightlyCache(ctx, keep...)
 }
 
 func automaticRetainedReleases(previous *automaticJournal, sourceGuard *nativeSecuritySourceGuard) []releaseidentity.Identity {
