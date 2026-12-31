@@ -2997,18 +2997,26 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
  * spent by this one call. A caller who cannot see the incident gets the same
- * `404` as for a missing one, before any proof is verified. The surface
- * confirms the list of open items with the operator before it sends the call.
+ * `404` as for a missing one, before this call verifies `proof` or spends a
+ * sign-in. The surface confirms the list of open items with the operator before
+ * it sends the call.
  *
  * A caller whose account has no password, confirmed authenticator or passkey
  * sends an empty `proof` after a fresh OIDC sign-in made for this incident: an
  * `oidcStart` with purpose `reauth` and `environment_id` `incident:<id>`. The
- * provider must have an assurance policy, or the start is refused. The sign-in
+ * current session must come from that same provider, and the provider must have
+ * an assurance policy, or the start is refused. The sign-in
  * must carry an `auth_time` at most five minutes old, satisfy that policy and
  * include a recognized possession factor, or its callback is refused. This call
  * spends the sign-in and must arrive within those five minutes of `auth_time`;
  * after that, sign in again. Without a live sign-in the call is a `400` with the
- * detail `no_proof_credential` and spends nothing. SAML is not accepted.
+ * detail `no_proof_credential` and spends nothing. SAML and OAuth 2.0 are not
+ * accepted. An account whose only local credential is a passkey gets the same
+ * `400`, also after a sign-in; so does an account with neither a password nor a
+ * confirmed authenticator that sends a non-empty `proof`. Such a caller hands the
+ * incident to a responder who has a proof. An account that has a password or a
+ * confirmed authenticator must send it: an empty `proof` is then a `400` without
+ * that detail.
  *
  */
 export const resumeIncident = <ThrowOnError extends boolean = false>(options: Options<ResumeIncidentData, ThrowOnError>): RequestResult<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError> => (options.client ?? client).post<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError>({
@@ -3082,7 +3090,7 @@ export const closeIncident = <ThrowOnError extends boolean = false>(options: Opt
  * authority all answer the same `404`, and spend nothing. A caller whose account has
  * neither a password nor a confirmed authenticator gets `400` with the detail
  * `no_proof_credential` and spends nothing; hand the release to another responder
- * who has a proof credential (federated step-up is tracked in #1590).
+ * who has a proof credential. A sign-in at a provider is not accepted here.
  *
  */
 export const releaseIncidentPrincipal = <ThrowOnError extends boolean = false>(options: Options<ReleaseIncidentPrincipalData, ThrowOnError>): RequestResult<ReleaseIncidentPrincipalResponses, ReleaseIncidentPrincipalErrors, ThrowOnError> => (options.client ?? client).post<ReleaseIncidentPrincipalResponses, ReleaseIncidentPrincipalErrors, ThrowOnError>({

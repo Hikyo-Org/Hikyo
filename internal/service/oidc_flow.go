@@ -116,9 +116,11 @@ func (s *Auth) OIDCStart(ctx context.Context, slug, purpose, intent, signupOrg, 
 	if purpose == purposeLogin && intent == "" {
 		intent = IntentSignIn
 	}
-	// reauth scopes a window to one environment; without it the transaction
-	// CHECK would reject the row as a raw fault. Refuse loudly up front.
-	if purpose == purposeReauth && environmentID == "" {
+	// reauth scopes a window to one environment, or to one incident's resume
+	// (incidentReauthPrefix); without a target the transaction CHECK would reject
+	// the row as a raw fault. Refuse loudly up front.
+	incidentID, incidentTarget := strings.CutPrefix(environmentID, incidentReauthPrefix)
+	if purpose == purposeReauth && (environmentID == "" || incidentTarget && !isIncidentID(incidentID)) {
 		return OIDCStartResult{}, ErrReauthNoEnvironment
 	}
 	if purpose != purposeReauth && environmentID != "" {
@@ -786,7 +788,8 @@ func (s *Auth) completeLink(ctx context.Context, prov authz.OIDCProvider, txn au
 }
 
 // completeReauth validates a fresh federated authentication and opens a
-// reauthentication window over the transaction's environment. It is at least as
+// reauthentication window over the transaction's environment, or a
+// single-decision one for the incident whose resume it names. It is at least as
 // strict as completeLogin: it refuses when the pinned provider moved during the
 // exchange (A4 TOCTOU), when the provider has no assurance policy (A5), when
 // auth_time is absent or stale (A7), when the returned identity is not the

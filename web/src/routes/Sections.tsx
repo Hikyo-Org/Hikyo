@@ -289,7 +289,7 @@ export function ConsequencesDialog({
   confirmLabel: string;
   busyLabel: string;
   busy: boolean;
-  /** A step before the act that Cancel can still end: only confirm waits. */
+  /** Why confirm has to wait, such as a step before the act. Cancel still works. */
   waiting?: string | null;
   failure: string | null;
   onCancel: () => void;

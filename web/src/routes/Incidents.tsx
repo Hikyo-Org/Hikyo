@@ -220,15 +220,20 @@ function Ledger({ id }: { id: string }) {
   // is the resume proof (#1590). Release still needs one of the two.
   const oidcProvider = useSessionOIDCProvider();
   const inventory = useTotpStatus().data;
-  const signInProvider = !isAppMode() && inventory?.has_password === false && !inventory.confirmed && !inventory.has_passkey && inventory.can_reauth_oidc
-    ? oidcProvider
-    : null;
+  const needsSignIn = inventory?.has_password === false && !inventory.confirmed && !inventory.has_passkey && inventory.can_reauth_oidc;
+  const signInProvider = !isAppMode() && needsSignIn ? oidcProvider : null;
+  // What the dialog cannot ask for yet, or never here: no proof field is shown then.
+  const proofBlocked = inventory === undefined || (needsSignIn && !isAppMode() && oidcProvider === null)
+    ? 'Checking how your account confirms this. If this does not finish, reload the page.'
+    : needsSignIn && isAppMode()
+      ? 'Your account confirms this with a new sign-in at your identity provider. The desktop app cannot do that: open this incident in a browser.'
+      : null;
   // The running sign-in, so Cancel can end it.
   const [signingIn, setSigningIn] = useState<AbortController | null>(null);
   const proofId = useId();
 
   const confirmResume = async (shown: readonly IncidentItem[]) => {
-    if (signingIn !== null || (signInProvider === null && proof === '')) return;
+    if (signingIn !== null || proofBlocked !== null || (signInProvider === null && proof === '')) return;
     const sent = signInProvider === null ? proof : '';
     setProof('');
     if (signInProvider !== null) {
@@ -335,7 +340,7 @@ function Ledger({ id }: { id: string }) {
         <ConsequencesDialog
           title="Resume these items?"
           confirmLabel="Run open items"
-          waiting={signingIn === null ? null : 'Signing in…'}
+          waiting={signingIn === null ? proofBlocked : 'Signing in…'}
           busyLabel="Resuming…"
           busy={actions.resume.isPending}
           failure={feedback.failure}
@@ -348,7 +353,7 @@ function Ledger({ id }: { id: string }) {
               <li key={item.id}>{item.object_kind} {item.object_name === undefined ? null : `${item.object_name} `}<span className="mono">{item.object_id}</span>: {itemStateLabel(item)}</li>
             ))}
           </ul>
-          {signInProvider === null ? (
+          {proofBlocked !== null ? null : signInProvider === null ? (
             <div className="field">
               <label htmlFor={`${proofId}-proof`}>Code or password</label>
               <input id={`${proofId}-proof`} name="proof" type="password" autoComplete="one-time-code" required

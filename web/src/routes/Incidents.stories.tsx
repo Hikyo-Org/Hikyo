@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { zIncident, zIncidentItemList } from '@hikyo/zod';
+import { zAuthMethods, zIncident, zIncidentItemList } from '@hikyo/zod';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import type { z } from 'zod';
 
 import type { MockRoute } from '../../.storybook/withApp.tsx';
 import { expectLeftAlignedPage } from '../../.storybook/layout.ts';
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
+import { authenticatedIdentity } from '../testkit/identity.ts';
 import { Incidents } from './Incidents.tsx';
 
 const incidentId = 'inc_00000000-0000-0000-0000-000000000001';
@@ -132,14 +133,46 @@ export const AttestDialog: Story = {
   },
 };
 
+const factors = { url: '/api/v1/auth/totp', body: { confirmed: true, pending: false, has_password: true, has_passkey: false, can_reauth_oidc: false } };
+
 // Resume lists the open items and asks for the proof before anything runs.
 export const ResumeDialog: Story = {
-  parameters: Ledger.parameters,
+  parameters: { app: { ...Ledger.parameters?.['app'], responses: [itemsRoute({ body: items }), incidentRoute({ body: incident }), factors] } },
   play: async ({ canvas }) => {
     await canvas.findByRole('table');
     await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
     await waitFor(() => expect(canvas.getByText(/Resume runs each open item below/)).toBeVisible());
     await expect(canvas.getByLabelText('Code or password')).toBeVisible();
+  },
+};
+
+// An account with no local credential confirms with a new sign-in at its provider.
+export const ResumeDialogSignIn: Story = {
+  parameters: {
+    app: {
+      ...Ledger.parameters?.['app'],
+      identity: {
+        ...authenticatedIdentity,
+        session: { ...authenticatedIdentity.session, assurance: { ...authenticatedIdentity.session.assurance, method: 'oidc:corp', provider: 'corp' } },
+      },
+      responses: [
+        itemsRoute({ body: items }), incidentRoute({ body: incident }),
+        { url: '/api/v1/auth/totp', body: { ...factors.body, confirmed: false, has_password: false, can_reauth_oidc: true } },
+        {
+          url: '/api/v1/auth/methods',
+          body: {
+            local_login_enabled: true, signup_open: false, signup_paused: false, signup_methods: [],
+            providers: [{ slug: 'corp', display_name: 'Corporate IdP', kind: 'oidc' }],
+          } satisfies z.input<typeof zAuthMethods>,
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
+    await waitFor(() => expect(canvas.getByText(/Confirming opens Corporate IdP to sign you in again/)).toBeVisible());
+    await expect(canvas.queryByLabelText('Code or password')).toBeNull();
   },
 };
 

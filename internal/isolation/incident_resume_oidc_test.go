@@ -2,10 +2,16 @@ package isolation
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -77,10 +83,23 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		signIn("incident:" + id)
 		refusedAs("account with a password", service.ErrReauthProofRequired)
 		execRaw(t, db, `DELETE FROM password_credentials WHERE account_id IN (SELECT id FROM accounts WHERE principal_id = '`+string(principal)+`')`)
+		// So does an account with only an authenticator.
+		execRaw(t, db, `INSERT INTO totp_credentials (id, account_id, seed, dek_version, credential_epoch, row_version, last_step, created_step, confirmed_at, created_at) `+
+			`SELECT 'totp_resume', id, `+blobLit(db, []byte("seed"))+`, 1, (SELECT MAX(credential_epoch) FROM sessions), 1, 0, 0, `+ts+`, `+ts+` FROM accounts WHERE principal_id = '`+string(principal)+`'`)
+		refusedAs("account with an authenticator", service.ErrReauthProofRequired)
+		execRaw(t, db, `DELETE FROM totp_credentials WHERE id = 'totp_resume'`)
 		execRaw(t, db, `DELETE FROM reauth_windows WHERE environment_id LIKE 'incident:%'`)
 		refused("no sign-in for the incident")
-		signIn("incident:inc_other")
+		signIn("incident:" + wireNoIncId)
 		refused("sign-in for another incident")
+
+		// Only an incident ID in its canonical form is a target.
+		raw := strings.TrimPrefix(id, "inc_")
+		for _, target := range []string{"", "inc_other", raw, "inc_" + strings.ToUpper(raw), "inc_{" + raw + "}", id + " ", id + "\n"} {
+			if _, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", "incident:"+target, token, "", true); !errors.Is(err, service.ErrReauthNoEnvironment) {
+				t.Fatalf("reauth start for incident %q = %v, want the target refused", target, err)
+			}
+		}
 
 		signIn("incident:" + id)
 		execRaw(t, db, `UPDATE reauth_windows SET window_expires_at = '2000-01-01T00:00:00.000000Z' WHERE environment_id = 'incident:`+id+`'`)
@@ -102,8 +121,17 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		// The window ends five minutes after auth_time, not after the callback.
 		idp.AuthTime = time.Now().Add(-4 * time.Minute)
 		signInAt("incident:" + id)
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM reauth_windows WHERE environment_id = 'incident:`+id+`' AND window_expires_at < '`+time.Now().Add(2*time.Minute).UTC().Format(time.RFC3339)+`'`); n != 1 {
-			t.Fatalf("window is not anchored on auth_time")
+		// auth_time travels in whole seconds.
+		const at = "2006-01-02T15:04:05.000000Z"
+		end := idp.AuthTime.Add(5 * time.Minute).UTC().Truncate(time.Second)
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM reauth_windows WHERE environment_id = 'incident:`+id+`' AND window_expires_at >= '`+end.Format(at)+`' AND window_expires_at < '`+end.Add(time.Second).Format(at)+`'`); n != 1 {
+			t.Fatalf("the window does not end five minutes after auth_time")
+		}
+		// Both events of a completed sign-in name the incident.
+		for _, event := range []string{"auth.reauthenticated", "auth.oidc_login"} {
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = '`+event+`' AND correlation_id = '`+id+`'`); n == 0 {
+				t.Fatalf("no %s event is correlated to the incident", event)
+			}
 		}
 		// A passkey is a proof of its own kind: no sign-in stands in for it.
 		execRaw(t, db, `INSERT INTO webauthn_credentials (id, account_id, credential_id, public_key, aaguid, sign_count, transports, discoverable, backup_eligible, backup_state, label, credential_epoch, row_version, created_at) `+
@@ -112,13 +140,34 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		refusedAs("account with a passkey", service.ErrNoProofCredential)
 		execRaw(t, db, `DELETE FROM webauthn_credentials WHERE id = 'pk_resume'`)
 
-		signIn("incident:" + id)
-		wrong := "0000000000000000000000000000000000000000000000000000000000000000"
-		if err := resume(&wrong); !errors.Is(err, domain.ErrConflict) {
-			t.Fatalf("resume of another open set = %v, want a conflict", err)
+		// Over HTTP: start the sign-in, then resume with an empty proof and the listed
+		// items. The conflict before it spends nothing, and the sign-in works once.
+		srv := httptest.NewTLSServer(server.New(&server.API{Auth: auth, Incidents: incidents}, nil))
+		t.Cleanup(srv.Close)
+		env := accessWireEnv{srv: srv}
+		idp.AuthTime = time.Now()
+		status, body := env.callAs(t, token, http.MethodPost, api.PathPrefix+"/auth/oidc/strict/start", map[string]any{"purpose": "reauth", "environment_id": "incident:" + id, "browser": true})
+		if status != http.StatusOK {
+			t.Fatalf("sign-in start over HTTP = %d %s", status, body)
 		}
-		if err := resume(nil); err != nil {
-			t.Fatalf("resume after a fresh sign-in (unspent by the conflict): %v", err)
+		code, state := driveIdP(t, decodeWire[apigen.OidcStartResult](t, body).AuthorizationUrl+"&sub=responder")
+		done, err := auth.OIDCCallback(ctx, "strict", code, state, "", "", "", token)
+		if err != nil {
+			t.Fatalf("reauth callback: %v", err)
+		}
+		token = done.Login.SessionToken
+		open := strings.Fields(queryStrings(t, db, `SELECT id || ' ' FROM incident_items WHERE incident_id='`+id+`' AND outcome IN ('pending','unknown','blocked')`))
+		send := func(digest string) (int, []byte) {
+			return env.callAs(t, token, http.MethodPost, api.PathPrefix+"/incidents/"+id+"/resume", map[string]any{"proof": "", "items_digest": digest})
+		}
+		if status, body = send(strings.Repeat("0", 64)); status != http.StatusConflict {
+			t.Fatalf("resume of another open set = %d %s, want a conflict", status, body)
+		}
+		if status, body = send(api.IncidentItemsDigest(open)); status != http.StatusOK {
+			t.Fatalf("resume after a fresh sign-in (unspent by the conflict) = %d %s", status, body)
+		}
+		if got := decodeWire[apigen.IncidentResumeResult](t, body); len(open) == 0 || int(got.Examined+got.Skipped) != len(open) {
+			t.Fatalf("examined+skipped = %d, want the %d open items", got.Examined+got.Skipped, len(open))
 		}
 		refused("replayed sign-in")
 	})

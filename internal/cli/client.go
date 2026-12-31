@@ -279,11 +279,11 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 
 // noProofCredentialDetail is the wire detail of a refused incident resume or
 // release for an account with neither a password nor an authenticator. The CLI
-// maps it without knowing which command asked, so the text names no action (the
-// web dialog, web/src/api/incidents.ts, names its own).
+// maps it without knowing which command asked, so the text must be true for both
+// (the web dialog, web/src/api/incidents.ts, words each act on its own).
 const (
 	noProofCredentialDetail = "no_proof_credential"
-	noProofCredentialText   = "Your account has no password or authenticator to confirm this. Ask another responder who has one to run the command."
+	noProofCredentialText   = "Your account has no password or authenticator to confirm this. To resume an incident, you may be able to sign in again in the web app. Otherwise ask another responder who has one to run the command."
 )
 
 // classicalTrust returns the warning for a response whose server was

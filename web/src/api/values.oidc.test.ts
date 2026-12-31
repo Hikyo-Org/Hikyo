@@ -97,23 +97,23 @@ describe('runOIDCCeremony', () => {
     const { pending } = await startedCeremony();
     TestBroadcastChannel.latest?.emit({ state: 'state-195', ok: false, error: 'unauthenticated' });
 
-    await expect(pending).rejects.toThrow('Your identity provider refused this reauthentication. Try again.');
+    await expect(pending).rejects.toMatchObject({ name: 'OIDCCeremonyError', message: 'Your identity provider refused this reauthentication. Try again.' });
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 
   it('times out and closes the channel after the OIDC transaction lifetime', async () => {
     vi.useFakeTimers();
     const { pending } = await startedCeremony();
-    const refusal = expect(pending).rejects.toThrow(
-      'The identity provider sign-in timed out. Try again.',
-    );
+    const refusal = expect(pending).rejects.toMatchObject({
+      name: 'OIDCCeremonyError', message: 'The identity provider sign-in timed out. Try again.',
+    });
     await vi.advanceTimersByTimeAsync(10 * 60 * 1_000);
 
     await refusal;
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 
-  it('describes a start refusal as an identity-provider policy refusal', async () => {
+  it('says how to recover from a refused start', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ code: 'unauthenticated', message: 'unauthenticated' }), {
         status: 401,
@@ -122,7 +122,7 @@ describe('runOIDCCeremony', () => {
     );
 
     await expect(runOIDCCeremony('strict', 'env-production')).rejects.toThrow(
-      'identity provider refused this reauthentication',
+      'Sign in to Hikyo again through this provider',
     );
     expect(popup.close).toHaveBeenCalledOnce();
   });
@@ -135,7 +135,7 @@ describe('runOIDCCeremony', () => {
       }),
     );
 
-    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Enrol WebAuthn or TOTP');
+    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Add an authenticator app');
     expect(popup.close).toHaveBeenCalledOnce();
   });
 });

@@ -419,11 +419,17 @@ not exist: run `hikyo account factor step-up` and retry.
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
   replaces the list with the current one and asks you to confirm again. An account that has
   no password, authenticator or passkey resumes in the web app after signing in again at
-  its OIDC provider (the provider needs an assurance policy and must report `auth_time`).
-  From the CLI, or with a SAML or plain OAuth 2.0 sign-in, the server refuses with a `400`
-  whose detail is `no_proof_credential`: hand the incident to another responder who has a
-  password or an authenticator. The same holds for an account
-  whose only local credential is a passkey.
+  its OIDC provider, in a browser: neither the CLI nor the desktop app can do it. The
+  provider needs an assurance policy and must report `auth_time`, and `amr` must name a
+  possession factor (`hwk`, `swk` or `otp`; `mfa` alone is refused). Without such a
+  sign-in the server answers `400` with the detail `no_proof_credential`. If you get that
+  in the CLI, open the incident in the web app first. An account that signs in through SAML
+  or plain OAuth 2.0, or whose only local credential is a passkey, cannot resume this way.
+  An account that signs in through a provider can also
+  [set a password or enrol an authenticator](https://hikyo.app/docs/account-security/)
+  first, after verifying with a linked OIDC or OAuth 2.0 provider; an instance administrator
+  cannot while the instance requires the instance-admin step-up. Otherwise hand the incident
+  to another responder who has a password or an authenticator.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
   that held more objects than the ledger lists: resume skips it, it cannot be attested,

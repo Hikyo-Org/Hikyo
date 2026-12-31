@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -671,8 +674,9 @@ const resumePage = 100
 
 // errResumeNoProofCredential is ErrNoProofCredential with a stable wire detail, so
 // the operator surface can tell a responder with neither a password nor a
-// confirmed authenticator (a federated-only account: it needs a fresh OIDC sign-in
-// for this incident, or a responder who has a proof, #1590) from any other refusal.
+// confirmed authenticator from any other refusal. Resume and release answer it. For
+// resume, and only without a passkey, a fresh OIDC sign-in for the incident is the
+// other way (#1590); otherwise a responder who has a proof has to act.
 var errResumeNoProofCredential = &detailErr{err: ErrNoProofCredential, detail: "no_proof_credential"}
 
 // incidentProof checks the account-security proof an incident act that changes
@@ -707,6 +711,13 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 // incident: "incident:<id>" where an environment id would stand. No
 // environment id has this form, so no disclosure can consume the window.
 const incidentReauthPrefix = "incident:"
+
+// isIncidentID reports whether id has exactly the form newID("inc") produces.
+func isIncidentID(id string) bool {
+	raw, ok := strings.CutPrefix(id, "inc_")
+	parsed, err := uuid.Parse(raw)
+	return ok && err == nil && parsed.String() == raw
+}
 
 // consumeFederatedResumeProof spends a fresh OIDC sign-in as the resume proof
 // of an account with no password, authenticator or passkey (#1590). completeReauth

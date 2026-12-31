@@ -242,8 +242,8 @@ export function incidentFailureText(error: unknown, action: 'resume' | 'release'
   return statusText(
     error,
     {
-      // A federated-only responder has neither: the server names that case by its detail, and no
-      // proof the dialog could collect would help.
+      // The server names an account with neither by its detail: no code or password would help.
+      // Where a fresh OIDC sign-in can stand in for resume, the dialog offers that itself.
       400: (e) =>
         e.code === 'bad_request' && e.detail === noProofCredentialDetail
           ? `Your account has no password or authenticator to confirm this. Ask another responder with one to ${action === 'release' ? 'release the account' : 'resume the incident'}.`

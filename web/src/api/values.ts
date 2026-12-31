@@ -379,8 +379,10 @@ class OIDCCeremonyError extends Error {
  * Re-run the selected OIDC provider for an environment in a popup and await
  * its same-origin return. A blocked popup falls back to a full-page redirect.
  * Start refusals close the popup: 401 and 409 responses become
- * OIDCCeremonyError messages, while other API errors propagate. A missing
- * transaction state or a callback timeout rejects with an Error.
+ * OIDCCeremonyError messages, while other API errors propagate. A refused
+ * callback and a timeout also reject with OIDCCeremonyError; a missing
+ * transaction state rejects with a plain Error. The messages name no act,
+ * because disclosures, consent pages and incident resume all show them.
  */
 export async function runOIDCCeremony(
   providerSlug: string,
@@ -396,7 +398,7 @@ export async function runOIDCCeremony(
   // before any provider-controlled document is loaded.
   const popup = globalThis.open('', '_blank', 'popup=yes,width=520,height=680');
   if (popup === null && options.requirePopup === true) {
-    throw new OIDCCeremonyError('Allow popups for this site, then retry identity-provider confirmation. This consent page must stay open.');
+    throw new OIDCCeremonyError('Allow popups for this site and try again. This page must stay open while you sign in at your identity provider.');
   }
   if (popup !== null) popup.opener = null;
   let started;
@@ -410,7 +412,7 @@ export async function runOIDCCeremony(
     popup?.close();
     if (error instanceof ApiError && error.status === 401) {
       throw new OIDCCeremonyError(
-        'The identity provider refused this reauthentication. Its assurance policy may not permit disclosure reauthentication.',
+        'The identity provider sign-in could not start. Sign in to Hikyo again through this provider, then try again.',
       );
     }
     // A provider row with no assurance policy is refused by name at start
@@ -418,7 +420,7 @@ export async function runOIDCCeremony(
     // nothing about who is present. The remedy is a local possession factor.
     if (error instanceof ApiError && error.status === 409) {
       throw new OIDCCeremonyError(
-        'This sign-in provider cannot confirm it’s you again. Enrol WebAuthn or TOTP under Settings › Security and use it instead.',
+        'This sign-in provider cannot confirm it’s you again. Add an authenticator app under Settings › Security and use its code instead.',
       );
     }
     throw error;
@@ -470,7 +472,7 @@ export async function runOIDCCeremony(
       if (message['ok']) {
         resolve();
       } else {
-        // The message carries a wire code; the sentence is the one the return page shows.
+        // The message carries a wire code. The return page words the same refusal for its own tab.
         reject(new OIDCCeremonyError('Your identity provider refused this reauthentication. Try again.'));
       }
     };
