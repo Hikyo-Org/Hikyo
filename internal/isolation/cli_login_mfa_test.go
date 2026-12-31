@@ -462,10 +462,13 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		}
 		withCode := func(code string) string { return `,"totp_code":"` + code + `"` }
 		// expect signs in with the right password and requires one status and,
-		// for a refusal, exactly one new failure row with its cause.
+		// for a refusal with a cause, exactly one new failure row, with that cause.
+		failures := func() int64 {
+			return queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.login' AND outcome='failure'")
+		}
 		expect := func(what, extra string, want int, cause string) []byte {
 			t.Helper()
-			before := int64(0)
+			before, allBefore := int64(0), failures()
 			if cause != "" {
 				before = loginFailures(t, db, cause)
 			}
@@ -473,8 +476,8 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 			if status != want {
 				t.Fatalf("%s: %d %s, want %d", what, status, raw, want)
 			}
-			if cause != "" && loginFailures(t, db, cause) != before+1 {
-				t.Fatalf("%s left no %s failure row", what, cause)
+			if cause != "" && (loginFailures(t, db, cause) != before+1 || failures() != allBefore+1) {
+				t.Fatalf("%s did not leave exactly one failure row, %s", what, cause)
 			}
 			return raw
 		}
@@ -503,6 +506,15 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		if err != nil || !slices.Equal(id.Assurance.Factors, []string{"password", "totp"}) || id.Artifact != service.ArtifactCLI {
 			t.Fatalf("assurance = %v %v: %v", id.Assurance.Factors, id.Artifact, err)
 		}
+		// The code is the instance step-up too, and opens no reauthentication window.
+		setInstanceStepUp(t, db, true)
+		if got := withheldFor(t, auth, t.Context(), *minted.SessionToken); got != "" {
+			t.Fatalf("instance authority after a sign-in with its code is withheld: %s", got)
+		}
+		setInstanceStepUp(t, db, false)
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM reauth_windows"); n != 0 {
+			t.Fatalf("the sign-in opened %d reauthentication windows", n)
+		}
 		expect("replayed code", withCode(code), 409, "second-factor-replayed")
 		expect("browser with a code", withCode(code)+`,"artifact":"browser"`, 400, "")
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE CAST(payload AS TEXT) LIKE '%"+code+"%'"); n != 0 {
@@ -517,13 +529,20 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		wrong := totpCode(t, uri, clock.Add(-10*time.Minute))
 		sessions := queryInt(t, db, "SELECT COUNT(*) FROM sessions")
 		// A wrong code charges the factor budget the browser challenge shares...
+		crossings := "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.throttle_crossed'"
+		crossed := queryInt(t, db, crossings)
 		for range admission.FailuresBeforeBackoff + 1 {
 			expect("wrong code", withCode(wrong), 401, "bad-second-factor")
+		}
+		// Both budgets cross on the same attempt, which leaves one event.
+		if n := queryInt(t, db, crossings) - crossed; n != 1 {
+			t.Fatalf("one attempt over both thresholds left %d crossing events, want 1", n)
 		}
 		if _, err := auth.LoginChallengeTOTP(t.Context(), pending.Challenge.ID, totpCode(t, uri, clock)); !errors.Is(err, admission.ErrOverloaded) {
 			t.Fatalf("challenge after wrong CLI codes = %v, want overload", err)
 		}
-		// ...and the sign-in throttle.
+		// ...and the sign-in throttle: the password alone is held as well.
+		expect("no code in backoff", "", 429, "")
 		expect("right code in backoff", withCode(totpCode(t, uri, clock)), 429, "")
 		if queryInt(t, db, "SELECT COUNT(*) FROM sessions") != sessions {
 			t.Fatal("a refused sign-in minted a session")
@@ -541,6 +560,25 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		expect("no code while the factor is held", "", 400, "second-factor-required")
 		expect("right code while the factor is held", withCode(totpCode(t, uri, clock)), 429, "")
 
+		// A code beside a wrong password is not looked at: it charges no factor
+		// budget, and while the factor is held the answer stays a wrong password's.
+		if status, _ := login("incorrect password", withCode(wrong)); status != 401 {
+			t.Fatalf("wrong password while the factor is held = %d, want 401", status)
+		}
+		clock = clock.Add(time.Hour)
+		if _, err := auth.LocalLogin(t.Context(), "oidc-admin", admin.password, service.ArtifactBrowser); err != nil {
+			t.Fatal(err)
+		}
+		for range admission.FailuresBeforeBackoff + 1 {
+			if status, _ := login("incorrect password", withCode(wrong)); status != 401 {
+				t.Fatalf("wrong password with a wrong code = %d, want 401", status)
+			}
+		}
+		if auth.Admission.AccountInBackoff(t.Context(), queryStrings(t, db, "SELECT id FROM accounts WHERE username = 'oidc-admin'")) {
+			t.Fatal("a wrong password let a stranger hold the account's factor")
+		}
+		clock = clock.Add(time.Hour)
+
 		// A seed the server cannot open is its own fault, not a wrong code.
 		clock = clock.Add(30 * time.Second)
 		blob := "X'00'"
@@ -549,5 +587,45 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 		}
 		execRaw(t, db, "UPDATE totp_credentials SET seed = "+blob)
 		expect("unreadable seed", withCode(totpCode(t, uri, clock)), 401, "second-factor-unreadable")
+	})
+}
+
+// With both factors enrolled the code is enough, and two sign-ins with one code at
+// the same time mint one session.
+func TestCLILocalPasswordCodeBesideAPasskeyIsSingleUse(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		admin := bootstrapWebAuthnAdmin(t, db)
+		auth := admin.auth
+		clock := time.Now().UTC()
+		auth.Now = func() time.Time { return clock }
+		uri, err := auth.EnrolTOTPStart(t.Context(), admin.token, waPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		confirmed, err := auth.EnrolTOTPConfirm(t.Context(), admin.token, totpCode(t, uri, clock))
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(30 * time.Second)
+		enrolPasskeyWithCode(t, auth, t.Context(), confirmed.SessionToken, totpCode(t, uri, clock), webauthntest.New(waRPID, waOrigin))
+		clock = clock.Add(30 * time.Second)
+		code := totpCode(t, uri, clock)
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				out, err := auth.LocalLoginWithCode(t.Context(), waAdmin, waPassword, service.ArtifactCLI, code)
+				if err == nil && !slices.Equal(out.Assurance.Factors, []string{"password", "totp"}) {
+					err = errors.New("wrong assurance")
+				}
+				results <- err
+			}()
+		}
+		first, second := <-results, <-results
+		if (first == nil) == (second == nil) {
+			t.Fatalf("two sign-ins with one code = %v and %v, want exactly one session", first, second)
+		}
+		if n := loginFailures(t, db, "second-factor-replayed"); n != 1 {
+			t.Fatalf("%d replay rows, want 1", n)
+		}
 	})
 }

@@ -44,7 +44,7 @@ async function enrolledLogin() {
     body: { username: fixture.username, password: fixture.password, artifact: 'cli' }, throwOnError: false,
   });
   assert.equal(refused.response.status, 400, 'an enrolled factor cannot be skipped');
-  assert.equal(z.zError.parse(refused.error).error.code, 'bad_request');
+  assert.equal(z.zError.parse(refused.error).error.code, 'cli_login_factor_required');
   const challengeResponse = await call('localLogin', {
     body: { username: fixture.username, password: fixture.password, artifact: 'browser' },
   });

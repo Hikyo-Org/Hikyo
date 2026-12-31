@@ -1112,8 +1112,9 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 		if promptErr != nil {
 			return promptErr
 		}
-		code = strings.TrimSpace(code)
-		if len(code) != 6 {
+		// Many authenticator apps show the code in two groups.
+		code = strings.Join(strings.Fields(code), "")
+		if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
 			return failf(ExitRefused, "sign-in stopped: an authenticator code has 6 digits")
 		}
 		request.TotpCode = &code

@@ -207,7 +207,7 @@ func TestLoginProviderResolutionPrecedesBrowser(t *testing.T) {
 }
 
 func TestLoginDispatchAndSessionCustody(t *testing.T) {
-	for _, scenario := range []string{"browser", "local", "local-mfa", "local-totp", "local-totp-wrong", "local-totp-short"} {
+	for _, scenario := range []string{"browser", "local", "local-mfa", "local-totp", "local-totp-wrong", "local-totp-short", "local-totp-letters", "local-totp-used", "local-totp-held", "local-wrong-password"} {
 		t.Run(scenario, func(t *testing.T) {
 			local := scenario != "browser"
 			var start apigen.CLILoginStartRequest
@@ -239,6 +239,21 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					if scenario == "local-totp-wrong" {
 						w.WriteHeader(http.StatusUnauthorized)
 						_, _ = w.Write([]byte(`{"error":{"code":"unauthenticated","message":"authentication required"}}`))
+						return
+					}
+					if scenario == "local-wrong-password" {
+						w.WriteHeader(http.StatusUnauthorized)
+						_, _ = w.Write([]byte(`{"error":{"code":"unauthenticated","message":"authentication required"}}`))
+						return
+					}
+					if scenario == "local-totp-used" {
+						w.WriteHeader(http.StatusConflict)
+						_, _ = w.Write([]byte(`{"error":{"code":"conflict","message":"m","detail":"that code was already used; wait for the next code"}}`))
+						return
+					}
+					if scenario == "local-totp-held" {
+						w.WriteHeader(http.StatusTooManyRequests)
+						_, _ = w.Write([]byte(`{"error":{"code":"too_many_requests","message":"too many requests"}}`))
 						return
 					}
 					if scenario == "local-mfa" {
@@ -274,7 +289,10 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 					if scenario == "local-totp-short" {
 						return "42", nil
 					}
-					return " 424242 ", nil
+					if scenario == "local-totp-letters" {
+						return "4242ab", nil
+					}
+					return " 424 242 ", nil
 				}
 				return "local-secret", nil
 			}, OpenURL: func(string) error {
@@ -297,16 +315,18 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 			switch scenario {
 			case "browser":
 				wantPrompts, wantCodes = 0, nil
-			case "local-totp", "local-totp-wrong":
+			case "local-totp", "local-totp-wrong", "local-totp-used", "local-totp-held":
 				wantPrompts, wantCodes = 2, []string{"", "424242"}
-			case "local-totp-short":
+			case "local-totp-short", "local-totp-letters":
 				wantPrompts = 2
 			}
 			switch scenario {
-			case "local-mfa", "local-totp-short":
+			case "local-mfa", "local-totp-short", "local-totp-letters", "local-totp-used":
 				wantExit = ExitRefused
-			case "local-totp-wrong":
+			case "local-totp-wrong", "local-wrong-password":
 				wantExit = ExitAuth
+			case "local-totp-held":
+				wantExit = 7
 			}
 			if code := Run(t.Context(), ios, args); code != wantExit {
 				t.Fatalf("exit=%d stderr=%s", code, stderr.String())
@@ -322,7 +342,10 @@ func TestLoginDispatchAndSessionCustody(t *testing.T) {
 			if len(prompts) != wantPrompts || !slices.Equal(codes, wantCodes) {
 				t.Fatalf("prompts=%q codes=%q, want %d prompts and codes %q", prompts, codes, wantPrompts, wantCodes)
 			}
-			if scenario == "local-totp-short" && !strings.Contains(stderr.String(), "6 digits") {
+			if scenario == "local-totp-used" && !strings.Contains(stderr.String(), "wait for the next code") {
+				t.Fatalf("a used code lost its way on: %s", stderr.String())
+			}
+			if (scenario == "local-totp-short" || scenario == "local-totp-letters") && !strings.Contains(stderr.String(), "6 digits") {
 				t.Fatalf("a short code was not named: %s", stderr.String())
 			}
 			if scenario == "local-totp-wrong" && !strings.Contains(stderr.String(), "check the authenticator code") {
