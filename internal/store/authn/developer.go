@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -268,7 +269,7 @@ func (r *Resolver) LiveDeveloperCredentialsInOrg(ctx context.Context, org domain
 // person (not revoked, not expired, current epoch and authority generation), in
 // every org.
 func (r *Resolver) LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error) {
-	if authority == "" || limit < 1 {
+	if authority == "" || limit < 1 || limit > math.MaxInt32 {
 		return nil, domain.ErrInvalid
 	}
 	epoch, err := r.CredentialEpoch(ctx)
