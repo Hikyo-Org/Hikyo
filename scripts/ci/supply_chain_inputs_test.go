@@ -423,18 +423,18 @@ func supplyChainFilesOf(r supplyChainRepo, p string) []string {
 // there. The classifier is probed with it, since a rule for that file alone leaves the directory's
 // `dir/probe` fallback selecting the job. TestSupplyChainDataDirectoriesHaveASample keeps it complete.
 var supplyChainConsumedData = map[string]string{
-	"internal/releasetrust/testdata":                       "internal/releasetrust/testdata/stable-v1.1.0/release-manifest.json",
-	".github/workflows":                                    ".github/workflows/ci.yml",
+	".github/workflows": ".github/workflows/ci.yml",
 	"api/testdata/freeze/delete-deprecated-endpoint-fails": "api/testdata/freeze/delete-deprecated-endpoint-fails/base.yaml",
-	"chart/hikyo":                                          "chart/hikyo/templates/networkpolicy.yaml",
-	"chart/hikyo/crds":                                     "chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml",
-	"install/gitops":                                       "install/gitops/argo-cd.yaml",
-	"install/testdata":                                     "install/testdata/stable-workflow-v1.1.0/metadata.json",
-	"install/testdata/stable-workflow-v1.1.0":              "install/testdata/stable-workflow-v1.1.0/metadata.json",
-	"release/trust":                                        "release/trust/root.json",
-	"scripts/ci/managed-config-upgrade":                    "scripts/ci/managed-config-upgrade/requirements.txt",
-	"scripts/ops/audit-collector":                          "scripts/ops/audit-collector/rehearsal.Dockerfile",
-	"scripts/ops/audit-collector/systemd":                  "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
+	"chart/hikyo":      "chart/hikyo/templates/networkpolicy.yaml",
+	"chart/hikyo/crds": "chart/hikyo/crds/hikyo.dev_hikyosecrets.yaml",
+	"install/gitops":   "install/gitops/argo-cd.yaml",
+	"install/testdata": "install/testdata/stable-workflow-v1.1.0/metadata.json",
+	"install/testdata/stable-workflow-v1.1.0": "install/testdata/stable-workflow-v1.1.0/metadata.json",
+	"internal/releasetrust/testdata":          "internal/releasetrust/testdata/stable-v1.1.0/release-manifest.json",
+	"release/trust":                           "release/trust/root.json",
+	"scripts/ci/managed-config-upgrade":       "scripts/ci/managed-config-upgrade/requirements.txt",
+	"scripts/ops/audit-collector":             "scripts/ops/audit-collector/rehearsal.Dockerfile",
+	"scripts/ops/audit-collector/systemd":     "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
 }
 
 // supplyChainWithAllData returns d with every data file under each directory input as consumed, not

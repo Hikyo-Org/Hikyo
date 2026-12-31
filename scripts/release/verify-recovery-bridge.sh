@@ -9,7 +9,7 @@
 # BASE_TRUST is the committed trust tree before the ceremony, NEW_TRUST the
 # proposal. SOURCE_PROOFS and TARGET_PROOFS hold the published
 # release-manifest.json and upgrade-compatibility.json of the two releases
-# Authenticating those release proofs (Sigstore signatures, pinned root) is the
+# Authenticating those release proofs (their signatures, pinned root) is the
 # job of the authoring and assemble steps, not of this script. What it does check
 # is that both manifests are the ones the metadata authorizes under their own release
 # sequence, that the metadata or the stable policy authorizes the signer each names,

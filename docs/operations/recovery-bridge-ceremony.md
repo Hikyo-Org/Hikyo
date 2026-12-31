@@ -189,8 +189,9 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    An installation's control row holds the same digest as `release_root_digest`.
 
    Then download the published evidence for both releases. Steps 2 and 7
-   authenticate it against the pinned root and the releases' own Sigstore
-   signatures, and refuse anything unverified:
+   authenticate it against the pinned root and the releases' own
+   signatures (Sigstore, or the primary key for a legacy-signed release), and refuse
+   anything unverified:
 
    ```sh
    for v in "$SOURCE" "$TARGET"; do
