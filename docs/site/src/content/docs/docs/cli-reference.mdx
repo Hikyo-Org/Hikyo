@@ -491,7 +491,7 @@ not spell out.
   [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
 - **Restore proof.** `hikyo restore prove` lets a container with
   `HIKYO_UPGRADE_UNATTENDED=true` start on a database that `hikyo restore run` wrote.
-  See [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container).
+  Stop the server first, and run both commands with the image that was installed.
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See

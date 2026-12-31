@@ -301,7 +301,7 @@ acceptance must be demonstrated before claiming support. The design
 does not relax the platform-automation acceptance gate or authorize HA rolling
 migrations. See [the design and acceptance criteria](../design/unattended-container-upgrades.md).
 
-> **Restore proof amendment (proposed 2026-12-30, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), not reopened; not decided).** It applies only when the owner merges the pull request that adds it. Until now the vault's attestation key signed only for an automatic upgrade, so after a restore an installation could not start as an unattended one.
+> **Restore proof amendment (proposed 2026-12-30, decided by the owner 2026-12-31, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), reopened).** Until now the vault's attestation key signed only for an automatic upgrade, so after a restore an installation could not start as an unattended one.
 >
 > - One explicit command, `hikyo restore prove`, may also sign with that key: for a database of this installation that a restore left without valid evidence. It needs the same authority as the key itself, the runtime and the root key.
 > - It makes the same evidence as an upgrade: a new encrypted backup of the restored database, a scratch restore of it with the credential proof, and a signed attestation. The gate checks it as before.

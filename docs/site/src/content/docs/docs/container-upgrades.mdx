@@ -83,9 +83,6 @@ login. Delete `admin-authority` from the data directory once you have copied it 
 `hikyo admin`, `backup` and `restore` read back the release and operator pin the
 server admitted and pass the same signed-release and custody gate. They never
 enroll, migrate or start an updater, and they refuse while an upgrade is unfinished.
-Two commands are different: `restore run` and `restore prove` run while the server is
-stopped, also after an upgrade that failed, and `restore prove` can upgrade an older
-backup. See [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container).
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
 for the exact refusals.
 
@@ -153,15 +150,6 @@ has the way back. Three cases still refuse the previous image:
   recorded a newer trust list.
 
 Once an upgrade has finished, the previous image never starts again.
-
-## Restore your own backup
-
-After an upgrade that failed: if you have an archive from `hikyo backup export`, you can
-[restore it into an empty database](/docs/backup-and-restore/#restore-an-unattended-container),
-also without a copy of the database, and also where the next section names such a copy as
-the only tested way back. That guide says with which image, and what to do when it has no
-`hikyo restore prove`. The backup that the upgrade made itself is not accepted. If security maintenance is rolling the upgrade
-back, let it finish first.
 
 ## If recovery is required
 
