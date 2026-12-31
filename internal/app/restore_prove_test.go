@@ -255,7 +255,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	}
 	untouched := records()
 	refusal := start(live)
-	if !errors.Is(refusal, upgradegate.ErrRestoreRequired) || !strings.Contains(refusal.Error(), waiting) || !strings.Contains(refusal.Error(), "After a rotation, keep this database") {
+	if !errors.Is(refusal, upgradegate.ErrRestoreRequired) || !strings.Contains(refusal.Error(), waiting) || !strings.Contains(refusal.Error(), `After a rotation, keep this database and go on as a manual installation: see "Restore an unattended container"`) {
 		t.Fatalf("start on the restored database without a proof: %v", refusal)
 	}
 	// The maintenance page is prepared beside the refusal. No journal here fits the
@@ -293,7 +293,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	if err := os.WriteFile(rotated, trustfixture.New(t).PrimaryPublic, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoring(func(cfg *config.Config) { cfg.Upgrade.OperatorPublicKeyFile = rotated }, "prove"); !errors.Is(err, upgradegate.ErrOperatorKeyDiffers) || !strings.Contains(err.Error(), "go on as a manual installation") || records() != untouched {
+	if err := restoring(func(cfg *config.Config) { cfg.Upgrade.OperatorPublicKeyFile = rotated }, "prove"); !errors.Is(err, upgradegate.ErrOperatorKeyDiffers) || !strings.Contains(err.Error(), `go on as a manual installation, see "Restore an unattended container"`) || records() != untouched {
 		t.Fatalf("a proof with another operator key than the vault's: %v", err)
 	}
 	custodyPath := filepath.Join(live.Upgrade.StateDirectory, "operator-custody.json")

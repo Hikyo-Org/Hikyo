@@ -780,7 +780,12 @@ Go on as a manual installation instead when one of these is true. Follow the
   image, the bundle that `image.json` names is not enough.
   [Assemble one](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
   that holds the release of the backup, every release between, and the one that you start.
-  With more than one step, start each of those releases in order.
+- **More than one step.** Follow the rule for multiple hops in the
+  [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade):
+  before the export in step 6, set `HIKYO_UPGRADE_TARGET_MANIFEST` in `compose.env` to the
+  manifest SHA-256 of the last release. After the drill, run `in_container migrate` with
+  the image of each release after the one of the backup, in order. Start the server only
+  with the last one.
 - **Releases 1.0.0, 1.1.0 and 1.2.0.** The differences for them under
   [When the host is lost](#when-the-host-is-lost) hold here too.
 
