@@ -243,7 +243,8 @@ download would refuse it, because the target's release is already recorded as th
 newest accepted one; that record is never lowered. The database decides which image is
 the installed one. While an upgrade or the proof of a restore is unfinished, the image
 that was recorded before it stays the installed one. If an interruption left an older
-record behind, the journal names the installed image instead. When the database of this
+record behind, the journal names the installed image instead, except while a rollback
+runs. When the database of this
 installation is absent, unreadable or another one, the target stops before it downloads
 or records anything, unless the security coordinator is restoring that database. The
 bundle of the source stays until the next bundle is assembled.

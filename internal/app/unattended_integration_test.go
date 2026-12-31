@@ -997,14 +997,17 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 			t.Fatalf("a %q journal named an image that is not installed: %+v %t %v", other.Phase, image, keep, err)
 		}
 	}
-	// Once the target may have written, the journal alone names the source.
+	// Once the target may have written, the journal alone names the source: between two
+	// steps the database names neither that nor the recorded image.
+	source := identities[0]
+	source.ManifestSHA256 = releaseidentity.Hash([]byte("a source that the database does not name"))
 	for _, phase := range []string{"write-intent", "schema-applied", "hop-healthy", "restore-required"} {
 		begun := *journal
-		begun.Phase, begun.Aborted = phase, ""
+		begun.Phase, begun.Aborted, begun.Source.Identity = phase, "", releaseidentity.Source{Release: source}
 		if err := writeAutomaticJournal(journalPath, &begun); err != nil {
 			t.Fatal(err)
 		}
-		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || !keep || image.Identity != identities[0] {
+		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || !keep || image.Identity != source {
 			t.Fatalf("a %q journal did not name its source: %+v %t %v", phase, image, keep, err)
 		}
 	}

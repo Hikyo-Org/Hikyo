@@ -802,7 +802,7 @@ The cases are:
   `restore run` then usually stops with `archive source has no authenticated embedded
   schema route`, because the installation keeps only the releases of its last upgrade.
 - The server stopped right after an upgrade had finished, and the installed image never
-  started again. Both commands then refuse that image, because the record still names the
+  ran again successfully. Both commands then refuse that image, because the record still names the
   release before it. Do not follow their message, which asks for that older release: start
   the installed image as a manual installation.
 - The installed image cannot upgrade the backup in one step. `restore prove` then names
