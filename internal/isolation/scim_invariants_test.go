@@ -77,7 +77,7 @@ func TestSCIMOperationsCarryTheirFormula(t *testing.T) {
 			t.Errorf("%s: class = %v, want tenant", name, class)
 		}
 		// One exception: ending an access request needs a proof for its own
-		// environment. No route names it, and a deactivation authorizes it only
+		// environment. No route addresses it, and a deactivation authorizes it only
 		// after its own org-depth operation, for rows of that org.
 		want := domain.LevelOrg
 		if op == authz.OpSCIMUserEndAccess {

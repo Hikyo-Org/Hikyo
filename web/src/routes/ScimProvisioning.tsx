@@ -1088,9 +1088,9 @@ function DirectorySection({ org, binding }: { org: string; binding: ScimBinding 
   return (
     <Panel id="scim-directory" title="Directory">
       <p>
-        What the identity provider has provisioned into this organisation. Deactivating a user there
-        also ends the access given by hand here. A user deactivated by an earlier version of Hikyo
-        can still hold such grants and is flagged.
+        What the identity provider has provisioned into this organisation. When it leaves a person
+        without an active user, the access given to them by hand here ends too. A user deactivated
+        by an earlier version of Hikyo can still hold such grants and is flagged.
       </p>
 
       {users.isError ? <Alert>{scimReadFailureText(users.error)}</Alert> : null}

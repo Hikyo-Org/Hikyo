@@ -4365,7 +4365,8 @@ export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Op
  * mapping of this binding, and removes every member reference to them
  * from this binding's groups in the same transaction. Kept are the org's
  * last `manage-members` grant, grants of another binding, instance-scope
- * grants, and everything given by hand while another active user in this
+ * grants, issued dynamic database leases until they expire, and
+ * everything given by hand while another active user in this
  * binding belongs to the same account. The account, its sessions and its
  * identity links stay: other organisations' memberships and other
  * providers are not this provider's to end.

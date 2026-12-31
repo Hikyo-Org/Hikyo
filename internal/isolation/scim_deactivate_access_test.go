@@ -183,10 +183,13 @@ func runSCIMDeactivationEndsAccessGivenByHand(t *testing.T, db *store.DB) {
 	}
 	// The trail tells a grant given by hand from one the group gave.
 	payloads := queryStrings(t, db, `SELECT payload FROM audit_tenant_events WHERE type = 'grant.revoked' ORDER BY seq`)
-	for _, kind := range []string{`"origin_kind":"manual"`, `"origin_kind":"manual,scim"`, `"origin_kind":"break-glass"`} {
+	for _, kind := range []string{`"origin_kind":"manual"`, `"origin_kind":"manual,scim"`, `"origin_kind":"break-glass`} {
 		if !strings.Contains(payloads, kind) {
 			t.Errorf("no grant.revoked event carries %s", kind)
 		}
+	}
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.revoked' AND payload LIKE '%"origin_kind":"manual"%' AND payload LIKE '%"origin_binding"%'`); n != 0 {
+		t.Errorf("%d events name a binding for a grant given only by hand", n)
 	}
 	if manualRemains(t, db) != 0 {
 		t.Error("nothing given by hand remains, so nothing may warn about it")
@@ -297,6 +300,28 @@ func TestSCIMDeleteEndsAccessLeftByAnEarlierDeactivation(t *testing.T) {
 		}
 		if n := memberState(t, db, reader)["grants"]; n != 0 || manualRemains(t, db) != 0 {
 			t.Fatalf("%d grants and %d warnings left after the user was deleted", n, manualRemains(t, db))
+		}
+	})
+}
+
+// Deleting the flagged user while the account's other user is active keeps the
+// access, but the warning goes: its user is gone.
+func TestSCIMDeleteClearsTheWarningOfOneOfTwoUsers(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		p := attachSCIMPerson(t, db, "one-of-two", reader)
+		execRaw(t, db, `INSERT INTO external_identities (id, account_id, kind, issuer, subject, provider_id, credential_epoch, created_at) `+
+			`SELECT 'eid_two', id, 'oidc', 'https://one-of-two.example.test', 'two', 'one-of-two', 0, `+ts+` FROM accounts WHERE principal_id = '`+string(reader)+`'`)
+		p.create(t, "two")
+		seedManualRemains(t, db, p.binding, p.user)
+		before := memberState(t, db, reader)["grants"]
+		if err := p.s.DeleteUser(t.Context(), p.wire, orgA, p.binding, p.user); err != nil {
+			t.Fatal(err)
+		}
+		if n := memberState(t, db, reader)["grants"]; before == 0 || n != before {
+			t.Fatalf("grants went from %d to %d while the other user is active", before, n)
+		}
+		if n := manualRemains(t, db); n != 0 {
+			t.Fatalf("%d warnings left on a deleted user", n)
 		}
 	})
 }

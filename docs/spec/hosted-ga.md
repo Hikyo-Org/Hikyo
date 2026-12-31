@@ -99,7 +99,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 | [Regions][r1326] | RG1-RG11 | 2026-11-27 | `eu-nl` and `eu-de` first. A region is one country. Data stays there |
 | [Breach response and notification][r1318], [addendum BR16][r1318b16] | BR1-BR16 | 2026-11-27 | Notice deadlines, incident classes, guided rotation |
 | [Supply-chain posture][r1331], [addendum SC10][r1331a] | SC1-SC10 | 2026-11-27 | Two people per deploy, public deployment log, separate key origin |
-| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5 and SS6 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation. The owner rejected the one to SS20 on 2026-12-31 |
+| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation. One part of SS20 is answered: on 2026-12-31 the owner decided that access given by hand goes too |
 | [Member key custody][r1320] | KC1-KC12 | 2026-11-27 | Keys in the OS key store or a passphrase file, an agent, device transfer |
 | [HA and scaling][r1327] | HA1-HA17 | 2026-11-27 | Three zones, synchronous replication, site restore within 4 hours |
 | [Observability that respects Sealed][r1431] | O1-O13 | 2026-11-27 | Content-free logs, traces and alerts |
@@ -166,7 +166,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5 and SS6 in the addendum, and what section 7 changes.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum (the owner answered the part of SS20 about access given by hand), and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 
@@ -248,7 +248,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - When a person links a placeholder account to an existing one, an existing key record stays and the placeholder's slots are dropped. That can leave an environment below two key holders, with the usual alert (SS28).
 - A session holds a set of sign-ins (SS10). Reach is checked at the operation, not only at login.
 - Removing access always proceeds, with an alert (SS4). SY28 has two exceptions. A SCIM binding that waits for approval refuses `DELETE` and group changes, so only `active:false` takes access away. And removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. A bulk removal gives one alert (SS13).
-- SCIM `active:false` ends all access in the org, given by SCIM or by hand, blocks the org-bound link and ends its sign-ins (SS20, and the owner on 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
+- SCIM `active:false` ends all access in the org, given by SCIM or by hand (SS20, and the owner on 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). It also blocks the org-bound link and ends its sign-ins (SS20 as corrected†). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
 - Removing a provider deletes the accounts it leaves without any login (SS27). The last admin is kept, as under SY16. If accounts of key holders in a Sealed org would go, the removal waits until a person confirms it (SY28).
 - Provider pins and accepted sign-in methods are in the signed org policy (SS12, SS23, SY2).
 - SS25 to SS28 are owner decisions. They were added after the ticket's last review, so W10 checks them first.

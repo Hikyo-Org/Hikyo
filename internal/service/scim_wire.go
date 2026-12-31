@@ -670,7 +670,7 @@ func (s *SCIM) deprovision(
 		}
 	}
 	// A warning raised before deactivation removed hand grants is moot once those
-	// end, and one on a deleted user would have nothing left to clear it.
+	// end. One on a deleted user would stay until the binding goes.
 	var moot []string
 	if !activeElsewhere {
 		moot = append(others, user.ID)
