@@ -2903,7 +2903,8 @@ var registry = map[EventType]TypeSpec{
 		Retention:     RetentionSecurity,
 		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
 		Trails:        map[Trail]bool{TrailTenant: true},
-		// Set when someone else closed the request by removing its requester.
+		// Set when someone else closed the request by ending the requester's
+		// access in the org.
 		Schema: Schema{"target_principal": {Kind: KindString}},
 	},
 	EventAccessInvalidated: {
@@ -4561,8 +4562,8 @@ var scimDeprovisionSchema = Schema{
 	"resource_id":           {Kind: KindString, Required: true},
 	"account_id":            {Kind: KindString, Required: true},
 	"released_origin_count": {Kind: KindInt, Required: true, NonNegative: true},
-	// The honest remainder (ADR §5.3): manual grants in this org survive,
-	// because the IdP was not their source, and a human must decide about them.
+	// Manual grants in this org survive only while another active user of the
+	// same account in this binding keeps them (ADR §5.3).
 	"manual_grants_remain": {Kind: KindBool, Required: true},
 }
 

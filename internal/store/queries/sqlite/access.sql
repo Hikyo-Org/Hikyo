@@ -133,7 +133,7 @@ ORDER BY CASE WHEN state = 'expired' THEN COALESCE(expires_at, review_expires_at
 LIMIT sqlc.arg(page_limit);
 
 -- ListActiveAccessRequestsInOrg finds what one member still has requested or
--- granted anywhere in the org, for their removal (#1832).
+-- granted anywhere in the org, for ending all their access there (#1831, #1832).
 -- name: ListActiveAccessRequestsInOrg :many
 SELECT id, project_id, environment_id, capabilities, state, expires_at
 FROM access_requests

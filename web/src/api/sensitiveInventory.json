@@ -59,7 +59,8 @@
     "api/incidents.ts": "Incident reads and acts. The proof is passed to uncached sensitive mutations for resume and release; nothing else carries a secret. Reviewed 2026-12-30 (#1835): adds the list of open incidents, ids and scope only. The list now fails at its page cap instead of returning a part; no other data. Its limit message names the list route and the organisation id. Written by an agent; awaiting maintainer review.",
     "routes/Ceremony.tsx": "The reauthentication dialog holds only the typed authenticator code, in sensitive state. It now also shows the revision number of a restore or pin and one fixed sentence about restore coverage (#1806); neither is a value, and the code handling is unchanged. Written by an agent; awaiting maintainer review.",
     "api/personal.ts": "Personal value reads and writes. Set and reveal carry plaintext through useSensitiveMutation, so no input or result is retained; the cached mutations carry no value. The declared-keys read, shared with the matrix cache, now drops its list on a refusal (#2202) and carries no value. Written by an agent; awaiting maintainer review.",
-    "routes/CLILogin.tsx": "Consent page for a CLI or app sign-in. The URL holds the state or user code and non-secret provider and device hints; the loopback authorization code stays inside the one-shot sensitive mutation and leaves only in the callback redirect. Rate-limit refusals now render their wait time and keep the consent page; no result or secret is retained by the added paths."
+    "routes/CLILogin.tsx": "Consent page for a CLI or app sign-in. The URL holds the state or user code and non-secret provider and device hints; the loopback authorization code stays inside the one-shot sensitive mutation and leaves only in the callback redirect. Rate-limit refusals now render their wait time and keep the consent page; no result or secret is retained by the added paths.",
+    "routes/ScimProvisioning.tsx": "SCIM bindings, mappings, provisioning credentials and the user directory. The minted provisioning token keeps its existing one-shot handling. This change only rewrites the sentence above the directory (#1831): no value, input or mutation changed. Written by an agent; awaiting maintainer review."
   },
   "sources": {
     "api/access.ts": "7329c5188c7ef2a8ca141d1ba99d98cd2d85dab1000097d66c0aaa8eec500b28",
@@ -126,7 +127,7 @@
     "routes/RemotePairing.tsx": "d5e4329e418f70144bc70a91e94257c23cfa3045f85b6e3d951e0ef828f44bc2",
     "routes/Remotes.tsx": "ad52f6036d7fbb42eb8ac3e6b0374655d1cc9a573f3efee863a887c73ec24ccd",
     "routes/RevisionDiff.tsx": "ee87acbece3b4605604c06add20829948b9c5eb3a0845197d6bcaa85b474c6db",
-    "routes/ScimProvisioning.tsx": "abd33e3c3ac12009700de1bf32f3f6b2a5d43eec71e38ddd37e00a83f418aff5",
+    "routes/ScimProvisioning.tsx": "4197c2c1f91d9a652efa60769600592da8ac4123890ec64f4ff64f49e19ce96b",
     "routes/SignupVerify.tsx": "921f12ac062abe74c9b612fbf41216fe3f915eeabc4c1df26549046b18da539c",
     "routes/StepUpBanner.tsx": "cf42b23fbdf0ba7d167b467ef6f07ba74fc8412c74596eeb20d4f56c2b65a371",
     "routes/TransitOperations.tsx": "2e399f3ebd296b195ab7155cf798f37bd85d17cd3703c9d344aaaf8fdf71513d",

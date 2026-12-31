@@ -21,7 +21,7 @@ Binds the design system ([DESIGN.md](../../DESIGN.md) — dual theme dark-defaul
 
 **Secret scanning** ([secret-scanning.md](../adr/secret-scanning.md)) — finding presentation rides the locked editing surfaces (#21 reveal/edit, #29 chrome): S1 config-value warning is non-blocking with reclassify-as-secret primary action and sticky-dismissal secondary; S2 declaration block presents the finding (rule ID + locator, never matched text) with the content-bound acknowledgement flow. Microcopy stays within DESIGN.md's calm register — no security theater.
 
-**SCIM** ([scim-provisioning.md](../adr/scim-provisioning.md)) — binding admin, mapping authoring (blast warning at authoring time), origin chips per capability line on grant views, deprovision attention flag on accounts with surviving manual grants.
+**SCIM** ([scim-provisioning.md](../adr/scim-provisioning.md)): binding admin, mapping authoring (blast warning at authoring time), origin chips per capability line on grant views, attention flag on users whose manual grants an earlier version's deactivation left in place.
 
 **SAML** ([saml-sp.md](../adr/saml-sp.md)) — provider configuration on the existing instance-config surface; metadata fingerprint ceremony at trust establishment; diff-and-confirm on metadata refresh.
 

@@ -853,6 +853,7 @@ type txForwarded interface {
 	OrgEmailInvitationInOrg(ctx context.Context, id string, org domain.OrgID) (EmailInvitation, error)
 	OrgEmailInvitationByVerifier(ctx context.Context, verifier []byte) (EmailInvitation, error)
 	DeleteOrgEmailInvitationInOrg(ctx context.Context, id string, org domain.OrgID) (bool, error)
+	UnbindOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) error
 	ConsumeOrgEmailInvitation(ctx context.Context, id string, verifier []byte) (bool, error)
 	PruneExpiredOrgEmailInvitations(ctx context.Context, at time.Time) (int64, error)
 	OrgEmailInvitationOrgName(ctx context.Context, org domain.OrgID) (string, error)

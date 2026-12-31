@@ -465,6 +465,17 @@ For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/
 For a fresh Docker nightly and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
 
+## SCIM deactivation upgrade notes
+
+When an identity provider deactivates or deletes a user over SCIM, Hikyo now also
+ends the access in the organisation that was given by hand. The
+[SCIM page](/docs/scim/) lists the exceptions. The upgrade does not do this for
+users who were deactivated before it: that access stays until you end it. Check
+every inactive SCIM user, because the flag "deprovisioned, manual grants remain"
+(`manual_grants_remain` in the API) shows only grants, and not access rules,
+temporary access, open access requests or email invitations. To end the access,
+follow [Users deactivated by an earlier version](/docs/scim/#users-deactivated-by-an-earlier-version).
+
 ## Sign-in throttle upgrade notes
 
 Sign-in and recovery failure counters are now keyed by kind (the presented
