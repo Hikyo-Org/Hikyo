@@ -331,6 +331,35 @@ func TestSCIMDeactivationRecordsWhetherAGrantByHandRemains(t *testing.T) {
 	})
 }
 
+// Break-glass access counts as given by hand, and a later grant that only another
+// binding still gives does not undo the answer.
+func TestSCIMDeactivationRecordsBreakGlassAccessThatRemains(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		person := domain.PrincipalID("usr_glass")
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_glass', 'human', `+ts+`)`)
+		p := attachSCIMPerson(t, db, "glass", person)
+		execRaw(t, db, `INSERT INTO external_identities (id, account_id, kind, issuer, subject, provider_id, credential_epoch, created_at) `+
+			`SELECT 'eid_glass_2', id, 'oidc', 'https://glass.example.test', 'glass-2', 'glass', 0, `+ts+` FROM accounts WHERE principal_id = 'usr_glass'`)
+		p.create(t, "glass-2")
+		if _, err := grantSvc(db).BreakGlassGrant(t.Context(), service.GrantSpec{Target: person, Capability: domain.CapEdit, Scope: orgAScope}); err != nil {
+			t.Fatal(err)
+		}
+		// The deactivation reads grants in id order, so this one comes last.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('zz_shared', 'usr_glass', 'read', 'org_a', 'prj_a1', `+ts+`)`)
+		for i, binding := range []string{p.binding, "scb_other"} {
+			key := domain.SCIMOriginKey{Binding: binding, MappingRow: "map_glass", Group: "grp_glass"}
+			execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_glass_`+strconv.Itoa(i)+`', 'zz_shared', '`+string(domain.OriginSCIM)+`', '`+key.Subject()+`', `+ts+`)`)
+		}
+
+		p.setActive(t, p.user, false)
+
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins WHERE grant_id = 'zz_shared'`); n != 1 {
+			t.Fatalf("%d origins on the shared grant, want the other binding's only", n)
+		}
+		wantManualRecorded(t, db, true)
+	})
+}
+
 // A person deactivated by an earlier version keeps what they were given and the
 // warning about it. Deleting the user at the provider ends both.
 func TestSCIMDeleteEndsAccessLeftByAnEarlierDeactivation(t *testing.T) {
@@ -391,6 +420,7 @@ func TestSCIMDeactivationRetainsTheLastManagerGivenByHand(t *testing.T) {
 		if n := memberState(t, db, reader)["grants"]; n != 1 || !held(t, db, reader, domain.CapManageMembers, orgAScope) {
 			t.Fatalf("%d grants left, want only manage-members", n)
 		}
+		wantManualRecorded(t, db, false)
 		if kinds := queryStrings(t, db, `SELECT kind FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE principal_id = '`+string(reader)+`')`); strings.TrimSpace(kinds) != string(domain.OriginLockoutRetention) {
 			t.Fatalf("the kept grant's origins = %q, want only the retention", kinds)
 		}

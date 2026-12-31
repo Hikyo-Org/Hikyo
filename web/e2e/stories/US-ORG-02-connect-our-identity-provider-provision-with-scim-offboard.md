@@ -11,7 +11,7 @@ criteria:
     text: "Each listed IdP has a step-by-step guide that a tester can follow to a working sign-in."
     mode: todo
   - id: AC2
-    text: "SCIM `active:false` for the person's only active user in the binding ends, at the next request, their access in the organisation given by hand or by that binding's groups, and their developer credentials there. The account, its sessions, grants from another binding or for the whole instance, and the organisation's last `manage-members` grant stay."
+    text: "SCIM `active:false` for the person's only active user in the binding ends, at the next request, their access in the organisation given by hand or by that binding's groups, and their developer credentials there. The account, its sessions, grants from another binding or for the whole instance, and the organisation's last `manage-members` grant stay. A database credential already issued works until its lease expires or someone revokes it."
     mode: todo
   - id: AC3
     text: "The last org admin cannot be removed by SCIM."

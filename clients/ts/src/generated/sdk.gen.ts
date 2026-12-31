@@ -4265,7 +4265,7 @@ export const getScimCredential = <ThrowOnError extends boolean = false>(options:
  * Deactivating a user ends the grants made by hand in this org too, except
  * the org's last `manage-members` grant, unless another active user in this
  * binding belongs to the same account. A user
- * that an earlier version deactivated can still hold such grants, and
+ * that an earlier version deactivated can still hold grants given by hand, and
  * carries a flag that says so.
  *
  */
