@@ -929,8 +929,8 @@ func TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans(t *testing.T) 
 	if err != nil || !ok || job.ID != teardown.JobID || job.Kind != adapter.Scrub {
 		t.Fatalf("ClaimDue() = %+v, %v, %v", job, ok, err)
 	}
-	if _, err := runtime.LoadExecution(t.Context(), job); !errors.Is(err, adapter.ErrProviderAuth) {
-		t.Fatalf("LoadExecution() = %v, want terminal provider auth for revoked credential", err)
+	if _, err := runtime.LoadExecution(t.Context(), job); !errors.Is(err, adapter.ErrProviderAuth) || !errors.Is(err, adapter.ErrNoStoredCredential) {
+		t.Fatalf("LoadExecution() = %v, want terminal provider auth that names the revoked credential", err)
 	}
 	if err := runtime.Fail(t.Context(), job, 0, now, adapter.ErrProviderAuth); err != nil {
 		t.Fatal(err)

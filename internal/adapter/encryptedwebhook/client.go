@@ -77,6 +77,8 @@ func (e *ResponseError) Error() string {
 	return "encrypted-webhook: receiver answered status " + strconv.Itoa(e.Status) + " without an acknowledgement"
 }
 
+func (e *ResponseError) HTTPStatus() int { return e.Status }
+
 // ClientConfig is the transport half of an Endpoint.
 type ClientConfig struct {
 	Origin string
@@ -187,15 +189,15 @@ func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, 
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, sanitizeTransport(err))
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, &ResponseError{Status: resp.StatusCode})
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes+1))
 	if err != nil {
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read: %w", ErrNoAck, sanitizeTransport(err))
 	}
 	if int64(len(raw)) > c.maxBytes {
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, ErrOversizedResponse)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, &ResponseError{Status: resp.StatusCode})
 	}
 	if media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || media != ackType {
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: unexpected media type", ErrNoAck)

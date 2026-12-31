@@ -367,11 +367,10 @@ func (c *Client) setLease(seconds int64) {
 	c.renewAt = c.expires.Add(-min(renewMargin, ttl/2))
 }
 
-// loginError adds adapter.ErrProviderAuth to provider 4xx login or renewal
-// refusals other than rate limits, preserving the original error.
+// loginError adds adapter.ErrProviderAuth to definite 4xx refusals of a login or
+// a renewal, preserving the original error.
 func loginError(err error) error {
-	var response *ResponseError
-	if errors.As(err, &response) && response.Status >= 400 && response.Status < 500 && response.Status != http.StatusTooManyRequests {
+	if definitive(err) {
 		return errors.Join(adapter.ErrProviderAuth, err)
 	}
 	return err

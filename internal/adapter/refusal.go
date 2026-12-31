@@ -2,7 +2,10 @@ package adapter
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+
+	"github.com/Hikyo-Org/hikyo/internal/netpolicy"
 )
 
 // ErrConnectionRefused marks a connection test a receiver or provider answered
@@ -21,9 +24,19 @@ var ErrNoStoredCredential = errors.New("adapter: no stored credential")
 // identity where the instance administrator does not allow that.
 var ErrServerIdentityDisabled = errors.New("adapter: server identity is not allowed")
 
+// ErrRecipientProof marks an encrypted webhook receiver that did not tell test messages
+// with the binding from those with a wrong one, or did not answer them all. Its
+// acknowledgements then do not show that it can decrypt, so they count as forged.
+var ErrRecipientProof = fmt.Errorf("%w: the receiver did not prove that it holds the recipient key", ErrAckForged)
+
+// ErrRejected marks a verified acknowledgement of an encrypted webhook receiver that
+// refuses a request for another reason than its binding.
+var ErrRejected = errors.New("adapter: the receiver rejected the request")
+
 // InputError is a provider module's refusal of its own input by shape, before
 // any request: the credential, a transport option, the origin or the
-// destination. Its text is fixed and never quotes the input, so it is safe to
+// destination. The store uses it for a pending route without keys. Its text can
+// name a target or a region but never quotes a credential, so it is safe to
 // return to the caller.
 type InputError string
 
@@ -53,6 +66,26 @@ func statusOf(err error) int {
 	return 0
 }
 
+// blocked reports a connection that Hikyo itself does not make.
+func blocked(err error) bool {
+	return errors.Is(err, ErrRedirectRefused) || errors.Is(err, netpolicy.ErrNonPublic)
+}
+
+// refused reports a definite no, from the provider or from a check of the route. An outage,
+// a rate limit and an unknown outcome are none, so a retry can still help. A 3xx is a
+// redirect without a target. Vault answers 412 while a standby has not caught up.
+func refused(err error) bool {
+	var input InputError
+	if blocked(err) || errors.Is(err, ErrConflict) || errors.Is(err, ErrDestinationID) || errors.Is(err, ErrCredentialUnsuitable) ||
+		errors.Is(err, ErrVersionFloor) || errors.Is(err, ErrRejected) || errors.As(err, &input) {
+		return true
+	}
+	status := statusOf(err)
+	return status >= http.StatusMultipleChoices && status < http.StatusInternalServerError &&
+		status != http.StatusRequestTimeout && status != http.StatusPreconditionFailed &&
+		status != http.StatusTooManyRequests && !errors.Is(err, ErrRateLimited)
+}
+
 // ConnectionRefusal names the failure of a connection test that reached for the
 // provider, from a fixed list. A transport failure is one plain answer with no
 // address, DNS, port or certificate detail: the egress policy already blocks
@@ -70,6 +103,9 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the adapter has no stored credential; set one first"
 	case errors.Is(cause, ErrServerIdentityDisabled):
 		reason = "the instance administrator does not allow the server's own identity; use static credentials"
+	// Before the transport cases: a missing answer during the proof is a cause of this.
+	case errors.Is(cause, ErrRecipientProof):
+		reason = "the receiver did not prove that it holds the recipient key: it must answer every test message in time, refuse a wrong binding, and not lock after one"
 	// The encrypted-webhook module names these itself, for its admin's origin.
 	case errors.Is(cause, ErrReceiverUnreachable):
 		return cause
@@ -83,9 +119,6 @@ func ConnectionRefusal(provider Provider, cause error) error {
 	// refused credentials alike, so a 403 names both.
 	case statusOf(cause) == http.StatusForbidden:
 		reason = "the provider refused the credential, or it lacks permission for the destination"
-	// A failing credential source is not a refused credential.
-	case errors.Is(cause, ErrProviderAuth) && statusOf(cause) >= http.StatusInternalServerError:
-		reason = "the provider did not accept the test"
 	case errors.Is(cause, ErrProviderAuth) && provider == EncryptedWebhookProvider:
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):
@@ -124,7 +157,7 @@ func ConnectionDiagnosis(err error) (string, bool) {
 		if reason == "" && errors.As(ReceiverUnreachable(unreachable.cause), &classified) {
 			reason = classified.reason
 		}
-		if errors.Is(unreachable.cause, errRedirectRefused) {
+		if errors.Is(unreachable.cause, ErrRedirectRefused) {
 			reason = "it answered with a redirect, which is refused"
 		}
 		return reason + ": " + unreachable.cause.Error(), true

@@ -344,6 +344,9 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Fatalf("create encrypted-webhook adapter: %v", err)
 	}
 	target := created.Targets[0]
+	if got := recv.requests(); got != 17 {
+		t.Fatalf("%d requests for a new target, want one probe and a proof of 16", got)
+	}
 	if want := endpointA.DestinationID(swNamespace); target.DestinationID != want {
 		t.Fatalf("target destination %d, want the protocol 2 derivation %d", target.DestinationID, want)
 	}

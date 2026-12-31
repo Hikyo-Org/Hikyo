@@ -638,3 +638,11 @@ func TestRetryAtClampsBeforeDurationMultiplication(t *testing.T) {
 		t.Errorf("normal delay=%v", got)
 	}
 }
+
+func TestALoginTimeoutIsNoRefusedCredential(t *testing.T) {
+	for status, refused := range map[int]bool{400: true, 403: true, 408: false, 412: false, 429: false, 503: false} {
+		if err := loginError(&ResponseError{Status: status}); errors.Is(err, adapter.ErrProviderAuth) != refused {
+			t.Errorf("login status %d = %v", status, err)
+		}
+	}
+}

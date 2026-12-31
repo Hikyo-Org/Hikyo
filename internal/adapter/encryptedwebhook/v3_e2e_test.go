@@ -50,6 +50,7 @@ func newHarnessV3(t *testing.T, receiverKeys ...webhookenvelope.PinnedPSK) *harn
 	t.Helper()
 	h := newHarnessV2(t, servesV2)
 	text, psk := newPSK(t)
+	h.k.psk = psk
 	if receiverKeys == nil {
 		receiverKeys = []webhookenvelope.PinnedPSK{{PSK: psk}}
 	}

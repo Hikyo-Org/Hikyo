@@ -1,10 +1,17 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/netpolicy"
 )
 
 func TestRetryCurveIsBoundedAndJittered(t *testing.T) {
@@ -91,11 +98,216 @@ func TestWorkerActivationRequiresAttentionOnlyForCredentialCollisionOrForgedAck(
 	}
 }
 
+func TestAStoppedMoveIsLoggedWithItsCause(t *testing.T) {
+	revoked := errors.Join(errors.New("grant revoked"), ErrUnauthorized)
+	forged := errors.Join(errors.New("answer altered"), ErrAckForged)
+	tests := []struct {
+		name          string
+		kind          JobKind
+		moveID        string
+		gate          error
+		activationErr error
+		loadErr       error
+		moduleErr     error
+		want          string
+	}{
+		{name: "activation lost its authority at the gate", kind: Activate, moveID: "move_1", gate: revoked, want: "grant revoked"},
+		{name: "activation lost what it needs", kind: Activate, moveID: "move_1", activationErr: ErrSuperseded, want: ErrSuperseded.Error()},
+		{name: "activation got a forged answer", kind: Activate, moveID: "move_1", moduleErr: forged, want: "answer altered"},
+		{name: "activation with a refused credential", kind: Activate, moveID: "move_1", moduleErr: ErrProviderAuth, want: ErrProviderAuth.Error()},
+		{name: "scrub cannot load its old route", kind: Scrub, moveID: "move_1", loadErr: InputError("origin is not configured"), want: "origin is not configured"},
+		{name: "scrub got a forged answer", kind: Scrub, moveID: "move_1", moduleErr: forged, want: "answer altered"},
+		// The error of a refused connection hides its reason.
+		{name: "scrub got a redirect", kind: Scrub, moveID: "move_1", moduleErr: SafeTransportError(ErrRedirectRefused), want: "it answered with a redirect, which is refused"},
+		{name: "scrub to a private address", kind: Scrub, moveID: "move_1", moduleErr: SafeTransportError(netpolicy.ErrNonPublic), want: "this server's network policy does not allow its address"},
+		// It releases its names and the move goes on.
+		{name: "scrub with a dead credential", kind: Scrub, moveID: "move_1", moduleErr: ErrProviderAuth},
+		// The move closed before its first push.
+		{name: "converge after a move", kind: Converge, moveID: "move_1", moduleErr: forged},
+		{name: "scrub of a removal", kind: Scrub, moduleErr: forged},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var log bytes.Buffer
+			job := Job{ID: "job_1", TargetID: "target_1", Kind: tt.kind, RouteMoveID: tt.moveID, Generation: 1, Attempt: 1}
+			store := &workerJobStore{job: job, journal: gateJournal{err: tt.gate}, activationErr: tt.activationErr}
+			worker := Worker{Store: store, Loader: workerLoader{loadErr: tt.loadErr, module: workerModule{syncErr: tt.moduleErr}}, ID: "worker_1", Log: slog.New(slog.NewTextHandler(&log, nil))}
+			if tt.kind == Activate {
+				worker.Loader = workerActivationLoader{module: workerModule{connectionErr: tt.moduleErr}}
+			}
+			if worked, err := worker.RunOnce(t.Context()); err != nil || !worked || !store.failed {
+				t.Fatalf("RunOnce() = %v, %v, terminal=%v", worked, err, store.failed)
+			}
+			if tt.want == "" {
+				if strings.Contains(log.String(), "adapter move") {
+					t.Fatalf("the operator reads %q about a move that did not stop", log.String())
+				}
+				return
+			}
+			for _, part := range []string{`msg="adapter move job failed for good" move_id=move_1 target_id=target_1 job_id=job_1 kind=` + string(tt.kind), tt.want} {
+				if !strings.Contains(log.String(), part) {
+					t.Fatalf("the operator reads %q, want %q in it", log.String(), part)
+				}
+			}
+		})
+	}
+}
+
+// The settled move is the store's word. A job that it could not settle stopped nothing.
+func TestAnUnsettledFailureOfAMoveIsNotLogged(t *testing.T) {
+	var log bytes.Buffer
+	store := &workerJobStore{job: Job{ID: "job_1", Kind: Scrub, RouteMoveID: "move_1", Attempt: 1}, failErr: ErrSuperseded}
+	worker := Worker{Store: store, Loader: workerLoader{module: workerModule{syncErr: ErrAckForged}}, ID: "worker_1", Log: slog.New(slog.NewTextHandler(&log, nil))}
+	if _, err := worker.RunOnce(t.Context()); !errors.Is(err, ErrSuperseded) || log.Len() != 0 {
+		t.Fatalf("RunOnce() = %v with the log %q", err, log.String())
+	}
+}
+
+func TestAnActivationWithoutItsPartsStopsTheMove(t *testing.T) {
+	for want, wire := range map[string]func(*Worker){
+		"activation loader is not configured": func(w *Worker) { w.Loader = workerLoader{} },
+		"activation store is not configured":  func(w *Worker) { w.Store = struct{ JobStore }{w.Store} },
+	} {
+		var log bytes.Buffer
+		store := &workerJobStore{job: Job{ID: "job_1", Kind: Activate, RouteMoveID: "move_1", Attempt: 1}}
+		worker := Worker{Store: store, Loader: workerActivationLoader{module: workerModule{}}, ID: "worker_1", Log: slog.New(slog.NewTextHandler(&log, nil))}
+		wire(&worker)
+		if _, err := worker.RunOnce(t.Context()); err != nil || !store.failed || !strings.Contains(log.String(), want) {
+			t.Fatalf("RunOnce() = %v, terminal=%v, the operator reads %q, want %q", err, store.failed, log.String(), want)
+		}
+	}
+}
+
+// A move that retries cannot be canceled. A removal or a push goes on once the cause is gone.
+func TestOnlyAMoveStopsForACauseThatOthersWaitOut(t *testing.T) {
+	jobs := map[string]Job{
+		"activate": {Kind: Activate, RouteMoveID: "move_1"},
+		"scrub":    {Kind: Scrub, RouteMoveID: "move_1"},
+		"removal":  {Kind: Scrub},
+		"converge": {Kind: Converge, RouteMoveID: "move_1"},
+	}
+	for _, tt := range []struct {
+		err   error
+		final []string
+	}{
+		{ErrUnauthorized, []string{"activate", "scrub", "removal", "converge"}},
+		{ErrSuperseded, []string{"activate", "scrub", "removal", "converge"}},
+		{ErrProviderAuth, []string{"activate", "scrub", "removal", "converge"}},
+		{ErrRecipientProof, []string{"activate", "scrub", "removal", "converge"}},
+		{ErrOperatorReview, []string{"activate", "scrub", "removal", "converge"}},
+		{ErrConflict, []string{"activate", "scrub"}},
+		{ErrDestinationID, []string{"activate", "scrub"}},
+		{ErrCredentialUnsuitable, []string{"activate", "scrub"}},
+		{ErrVersionFloor, []string{"activate", "scrub"}},
+		{InputError("never accepted"), []string{"activate", "scrub"}},
+		{ErrRejected, []string{"activate", "scrub"}},
+		{statusError(400), []string{"activate", "scrub"}},
+		{statusError(404), []string{"activate", "scrub"}},
+		{statusError(302), []string{"activate", "scrub"}},
+		{SafeTransportError(ErrRedirectRefused), []string{"activate", "scrub"}},
+		{SafeTransportError(netpolicy.ErrNonPublic), []string{"activate", "scrub"}},
+		// One refused name among others.
+		{errors.Join(ErrIndeterminate, ErrConflict), []string{"activate", "scrub"}},
+		{ErrIndeterminate, nil},
+		{ErrRateLimited, nil},
+		{errors.Join(ErrRateLimited, statusError(403)), nil},
+		{statusError(408), nil},
+		{statusError(412), nil},
+		{statusError(429), nil},
+		{statusError(500), nil},
+		{context.DeadlineExceeded, nil},
+	} {
+		for name, job := range jobs {
+			if got, want := finalFailure(job, fmt.Errorf("attempt: %w", tt.err), false), slices.Contains(tt.final, name); got != want {
+				t.Errorf("%s with %v: final = %v, want %v", name, tt.err, got, want)
+			}
+		}
+	}
+}
+
+// failingStep fails one step of an attempt: the first gate, the load or the request.
+type failingStep struct {
+	workerJournal
+	step string
+	fail func() error
+}
+
+func (f failingStep) at(step string) error {
+	if f.step != step {
+		return nil
+	}
+	return f.fail()
+}
+func (f failingStep) Gate(context.Context, Effect) error { return f.at("gate") }
+func (f failingStep) Load(context.Context, Job, Journal) (LoadedSync, error) {
+	return LoadedSync{Module: failingModule{step: f}}, f.at("load")
+}
+func (f failingStep) LoadActivation(context.Context, Job, Journal) (LoadedActivation, error) {
+	return LoadedActivation{Module: failingModule{step: f}}, f.at("load")
+}
+
+type failingModule struct {
+	workerModule
+	step failingStep
+}
+
+func (m failingModule) TestConnection(context.Context, ConnectionRequest) (Connection, error) {
+	return Connection{}, m.step.at("request")
+}
+func (m failingModule) Sync(context.Context, SyncRequest, Journal) (SyncResult, error) {
+	return SyncResult{}, m.step.at("request")
+}
+
+// Each step of a move stops for a refusal. A clock that jumps past the lease refuses the job
+// too, although nobody replaced it, so the move tries that again.
+func TestEveryStepOfAMoveStopsOrGoesOn(t *testing.T) {
+	outage := errors.New("connection reset by peer")
+	for _, tt := range []struct {
+		err     error
+		jump    bool
+		retried []JobKind
+	}{
+		{ErrDestinationID, false, []JobKind{Converge}},
+		{ErrDestinationID, true, []JobKind{Converge}},
+		{ErrSuperseded, false, nil},
+		{ErrSuperseded, true, []JobKind{Activate, Scrub}},
+		{outage, false, []JobKind{Activate, Scrub, Converge}},
+		{outage, true, []JobKind{Activate, Scrub, Converge}},
+	} {
+		for _, step := range []string{"gate", "load", "request"} {
+			for _, kind := range []JobKind{Activate, Scrub, Converge} {
+				start := time.Date(2026, 8, 17, 0, 0, 0, 0, time.UTC)
+				clock := start
+				failing := failingStep{step: step, fail: func() error {
+					if tt.jump {
+						clock = start.Add(LeaseTime)
+					}
+					return tt.err
+				}}
+				store := &workerJobStore{job: Job{ID: "job_1", Kind: kind, RouteMoveID: "move_1", Attempt: 1}, journal: failing}
+				worker := Worker{Store: store, Loader: failing, ID: "worker_1", Now: func() time.Time { return clock }, Jitter: func(time.Duration) time.Duration { return time.Second }, Log: slog.New(slog.DiscardHandler)}
+				want := slices.Contains(tt.retried, kind)
+				if _, err := worker.RunOnce(t.Context()); err != nil || store.retried != want || store.failed == want {
+					t.Errorf("%s %s: %v with a jump %v: RunOnce() = %v, retried=%v terminal=%v, want retried=%v", kind, step, tt.err, tt.jump, err, store.retried, store.failed, want)
+				}
+			}
+		}
+	}
+}
+
+// gateJournal refuses every write with its error.
+type gateJournal struct {
+	workerJournal
+	err error
+}
+
+func (j gateJournal) Gate(context.Context, Effect) error { return j.err }
+
 type workerJobStore struct {
 	job                        Job
 	journal                    Journal
 	failed, retried, succeeded bool
-	activationErr              error
+	activationErr, failErr     error
 	retryFailures              []Change
 	retryDue                   time.Time
 	warnings                   []string
@@ -281,7 +493,7 @@ func (s *workerJobStore) Succeed(_ context.Context, _ Job, _ int64, warnings []s
 }
 func (s *workerJobStore) Fail(context.Context, Job, int64, time.Time, error) error {
 	s.failed = true
-	return nil
+	return s.failErr
 }
 func (s *workerJobStore) Activate(context.Context, Job, Connection, time.Time) error {
 	return s.activationErr
