@@ -64,7 +64,7 @@ func TestPeerWaitsForTheServiceSaveBeforeItReads(t *testing.T) {
 	if err := os.Chmod(lockPath, 0o400); err != nil {
 		t.Fatal(err)
 	}
-	release, err := (Checker{Directory: peer.Directory}).lock()
+	release, err := (Checker{Directory: peer.Directory}).Lock()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestPeerRefusalsAroundTheLock(t *testing.T) {
 	t.Run("lock held past the wait", func(t *testing.T) {
 		peer := tornPeer(t, files)
 		peer.lockWait = 50 * time.Millisecond
-		release, err := (Checker{Directory: peer.Directory}).lock()
+		release, err := (Checker{Directory: peer.Directory}).Lock()
 		if err != nil {
 			t.Fatal(err)
 		}
