@@ -87,6 +87,10 @@ From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` ar
 exception: they use only the files that you name, and none of this stops them. In 1.2.0
 they refuse in the same cases as the other commands. 1.0.0 and 1.1.0 do not read back the
 release and pin, and have no `hikyo backup rewrap`.
+
+From the same release on, `hikyo restore run` and the new `hikyo restore prove` run while
+the server is stopped, also after an upgrade that failed, and `restore prove` can upgrade an
+older backup. See [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container).
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
 for the exact refusals.
 
@@ -180,6 +184,15 @@ has the way back. Four cases still refuse the previous image:
   revokes it. The same section says how to start it then.
 
 Once an upgrade has finished, the previous image never starts again.
+
+## Restore your own backup
+
+After an upgrade that failed: if you have an archive from `hikyo backup export`, you can
+[restore it into an empty database](/docs/backup-and-restore/#restore-an-unattended-container),
+also without a copy of the database, and also where the next section names such a copy as
+the only tested way back. That guide says with which image, and what to do when it has no
+`hikyo restore prove`. The backup that the upgrade made itself is not accepted. If security maintenance is rolling the upgrade
+back, let it finish first.
 
 ## If recovery is required
 

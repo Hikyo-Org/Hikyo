@@ -237,6 +237,17 @@ values this way instead:
   prepared volume on Docker. `docker cp` can also copy a file out of or into a Docker
   container without a tool inside it.
 
+From the release after 1.2.0, `hikyo restore run` and `hikyo restore prove` are an exception
+to the second point of the list above, and `restore prove` also to the rule that a command never migrates; the
+other points still hold. They run in a one-off container while the server is stopped, and
+take the coordinator lock. `restore run` needs an empty database, `restore prove` a
+restored one. Both accept an unfinished upgrade: the restore ends it. Only a rollback by
+the security coordinator still blocks them. `restore prove` uses the operator key in the
+vault, and migrates a backup of the release before the installed one. It refuses a database that
+does not wait for a proof after a restore, and an installation whose operator key was
+rotated. See
+[Restore an unattended container](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container).
+
 Manual installations (`HIKYO_UPGRADE_UNATTENDED` unset) are unchanged and keep the
 manual inputs. The earlier recipe that set `HIKYO_UPGRADE_BUNDLE` and
 `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` for `admin create` in an unattended container now
@@ -263,8 +274,11 @@ release is already recorded as the newest accepted one, and that record is never
 an older image that needs a download is refused, except the installed one, the target of
 an unfinished upgrade, and the image of a first start that already enrolled the
 installation. An installed image up to and including 1.2.0 is refused too. The database
-decides which image is the installed one. When the database of this installation is
-absent, unreadable or another one, the target stops before it downloads or records
+decides which image is the installed one. While an upgrade or the proof of a restore is
+unfinished, the image that was recorded before it stays the installed one. If an
+interruption left an older record behind, the journal names the installed image instead,
+except while a rollback runs or a restore is not proved yet. When the database of this
+installation is absent, unreadable or another one, the target stops before it downloads or records
 anything, unless the security coordinator is restoring that database. The bundle of the
 source stays until the next bundle is assembled.
 
@@ -330,8 +344,8 @@ This holds for a target from after 1.2.0, with any source. Limits:
 - A source that was revoked in the meantime starts, as at an ordinary restart, unless it
   has to download its release again.
 - After a failure later than that, the source starts only as described next. Once the
-  journal is at `write-intent`, also when nothing was written yet, only a rollback by
-  the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
+  journal is at `write-intent`, also when nothing was written yet, only a restore, or a
+  rollback by the security coordinator, lets it start. Release 1.0.0 cannot lift the freeze of a
   failed preparation.
 
 A target that fails before the database is written leaves the source frozen under
@@ -360,6 +374,13 @@ removed only once a new attempt has written its replacement and journaled it at
 that point the volume briefly holds two encrypted backups; no capacity check runs
 beforehand, and a full volume fails the attempt, which then removes only its own
 copies.
+
+With an archive of your own from `hikyo backup export`, there is one more way after a
+failed upgrade than the next paragraph names: the image from before it can [restore that
+archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
+into an empty database, and starts after that, if it has `hikyo restore prove`. For an
+older image that guide has the manual steps. You need no copy of the database for this,
+also where a section below names such a copy as the only tested way back.
 
 If a schema write fails or its outcome is uncertain, preserve the journal and
 backup. Unless the security coordinator rolls back, as described above, use explicit
