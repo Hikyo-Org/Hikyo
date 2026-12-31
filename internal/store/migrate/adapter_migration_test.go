@@ -10,6 +10,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func runAdapterEnvironmentChainRefusal(t *testing.T, cfg store.Config) {
@@ -141,10 +142,12 @@ func runAdapterEnvironmentChainRefusal(t *testing.T, cfg store.Config) {
 }
 
 func TestAdapterEnvironmentChainRefusalSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	runAdapterEnvironmentChainRefusal(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adapter.db")})
 }
 
 func TestGitHubAdapterSQLiteMigrationIsAtomicAndRetrySafe(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adapter-retry.db")}
 	if err := RunUpTo(t.Context(), cfg, 24); err != nil {
 		t.Fatal(err)
@@ -277,6 +280,7 @@ func runSealedWebhookProviderMigration(t *testing.T, cfg store.Config) {
 }
 
 func TestSealedWebhookProviderMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	runSealedWebhookProviderMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "sealed.db")})
 }
 

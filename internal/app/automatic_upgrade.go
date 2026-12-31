@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
@@ -223,24 +225,37 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if *securityRollback {
 		return runNativeSecurityRollback(ctx, host, c, *configuration, journalPath, previous, expected, *handoff)
 	}
+	prepareSource := func(ctx context.Context, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+		trust, err := hostReleaseTrust(host)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		source, err := newAutomaticReleaseSource()
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		return prepareExactAutomaticRelease(ctx, source, installer, identity)
+	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			trust, err := hostReleaseTrust(host)
-			if err != nil {
-				return err
-			}
-			installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
-			if err != nil {
-				return err
-			}
-			source, err := newAutomaticReleaseSource()
-			if err != nil {
-				return err
-			}
-			_, err = prepareExactAutomaticRelease(ctx, source, installer, identity)
+			_, err := prepareSource(ctx, identity)
 			return err
 		}, out)
 	}
+	defer func() {
+		var next *AutomaticHandoff
+		if err == nil || sourceGuard != nil || errors.As(err, &next) {
+			return
+		}
+		// A configuration that cannot be read is in err already, and could not start the service.
+		if database, configErr := nativeDatabase(c, host.Environment()); configErr == nil {
+			err = offerInstalledRelease(ctx, host, automaticStore{database}, journalPath, prepareSource, confirm, out, err)
+		}
+	}()
 	if previous != nil && previous.Phase == "restore-required" {
 		if err := authorizeMutation(); err != nil {
 			return err
@@ -436,7 +451,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if !resume {
 		// Assigned, not declared: the unstarted-journal defer below reads the named result.
 		var vault *upgradecustody.Vault
-		vault, err = openAutomaticCustody(c, route.Instance, readPassword)
+		vault, err = openPinnedAutomaticCustody(ctx, automaticStore{database}, c, host.RuntimeUID(), func() (*upgradecustody.Vault, error) {
+			return openAutomaticCustody(c, route.Instance, readPassword)
+		})
 		if err != nil {
 			return err
 		}
@@ -675,6 +692,64 @@ func restoreNativeSource(ctx context.Context, host nativeSourceHost, database au
 	return true, errors.Join(cause, recordAbandonedPreparation(stateDirectory, "the source service was restarted after its preparation failed before the live database was written", journal))
 }
 
+type installedReleaseHost interface {
+	nativeSourceHost
+	Maintenance() (bool, error)
+	CheckInstalled(string) error
+}
+
+// offerInstalledRelease asks the person at the terminal whether to start the installed release
+// again after an upgrade that ended before the live database was written (#2247). Running the
+// upgrade again can refuse forever, for example at a revision that only the stopped release can
+// apply. It returns cause in every case: the upgrade did not happen.
+func offerInstalledRelease(ctx context.Context, host installedReleaseHost, database automaticInspection, journalPath string, prepareSource func(context.Context, releaseidentity.Identity) (selfupdate.PreparedNightly, error), confirm func(string) (bool, error), out io.Writer, cause error) error {
+	journal, err := readAutomaticJournal(journalPath)
+	if err != nil || journal == nil || journal.Phase != "preparing" || !journal.Source.Identity.IsRelease() {
+		return cause
+	}
+	if stopped, err := host.Maintenance(); err != nil || !stopped {
+		return errors.Join(cause, err)
+	}
+	// The security coordinator puts its own attempt back, and counts it.
+	stateDirectory := filepath.Dir(journalPath)
+	record, err := readNativeSourceRecord(stateDirectory)
+	if err != nil || record != nil && record.bind(journal) == nil {
+		return errors.Join(cause, err)
+	}
+	source := journal.Source.Identity.Release
+	stays := fmt.Errorf("the service stays stopped. When the upgrade fails in a terminal, it can start Hikyo %s again: run it there and answer y", source.Version)
+	if confirm == nil || ctx.Err() != nil {
+		return errors.Join(cause, stays)
+	}
+	_, _ = fmt.Fprintf(out, "The upgrade did not start its database change: %v\n", cause)
+	yes, err := confirm(fmt.Sprintf("The service is stopped. Start Hikyo %s again now (no keeps it stopped)?", source.Version))
+	if errors.Is(err, disclose.ErrNoDestination) {
+		err = nil // An earlier "no" closed the terminal session, so this is one too.
+	}
+	if err != nil || !yes {
+		return errors.Join(cause, err, stays)
+	}
+	_, _ = fmt.Fprintf(out, "Checking the installed program against the signed release %s.\n", source.Version)
+	signed, err := prepareSource(ctx, source)
+	if err == nil {
+		err = host.CheckInstalled(string(signed.BinarySHA256))
+	}
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("the service stays stopped: the installed program is not proven to be Hikyo %s: %w", source.Version, err))
+	}
+	// The attempt can have been killed between its fence and its stop.
+	if err := host.FenceAndStop(ctx); err != nil {
+		return errors.Join(cause, err)
+	}
+	restored, err := restoreNativeSource(ctx, host, database, journal, stateDirectory, signed.BinarySHA256, cause)
+	if !restored {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "Hikyo %s is running again and nothing was migrated. Remove the cause of the failure, then run sudo hikyo upgrade again.\n", source.Version)
+	// shortcut: the attempt's public bundle and backup stay on disk until an upgrade completes, because runtime.env can name evidence of an earlier one; prune them here if that disk space matters.
+	return errors.Join(err, clearNativeAttempt(journalPath, nil, stateDirectory))
+}
+
 // nativeSourceEvidence is what the source boots from. A host enrolled from nothing
 // has no completed journal, so its bundle exists only as the runtime.env entry.
 func nativeSourceEvidence(host interface{ LocalBundleDirectory() (string, error) }, previous *automaticJournal) (hostupgrade.RuntimeEvidence, error) {
@@ -719,6 +794,54 @@ func automaticRetainedReleases(previous *automaticJournal, sourceGuard *nativeSe
 // errUnlockedByNeitherSecret names both causes of an ErrUnlock: the vault cannot
 // tell a passphrase vault from one wrapped under a retired root key.
 var errUnlockedByNeitherSecret = fmt.Errorf("%w: upgrade custody did not open under the root key in use; either it still uses a passphrase (run sudo hikyo upgrade once from a terminal to migrate it to root-key wrapping) or the root key was rotated after it was sealed (a host vault is root-only and is not re-sealed by rotate-root-key)", upgradecustody.ErrUnlock)
+
+// openPinnedAutomaticCustody refuses, while the service still runs, a key that the
+// export would refuse only after it stopped: an installation accepts recovery
+// proof only from the operator key pinned in its state directory. Only a source
+// without an upgrade ledger can lack that pin; its export records the vault's key.
+func openPinnedAutomaticCustody(ctx context.Context, database automaticInspection, c hostupgrade.Config, owner int, open func() (*upgradecustody.Vault, error)) (*upgradecustody.Vault, error) {
+	state, err := database.Control(ctx)
+	legacy := errors.Is(err, upgrade.ErrAbsent)
+	if err != nil && !legacy {
+		return nil, err
+	}
+	if legacy {
+		if _, err := os.Lstat(filepath.Join(c.InstallationDirectory, "operator-custody.json")); errors.Is(err, os.ErrNotExist) {
+			return open()
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	refusal := errors.New("this installation accepts only an operator key that is not in " + c.CustodyDirectory + ", so this command cannot sign its upgrade; use the manual procedure in docs/operations/manual-upgrades.md")
+	if _, err := os.Lstat(filepath.Join(c.CustodyDirectory, "operator.age")); errors.Is(err, os.ErrNotExist) {
+		// A new vault would hold a new key, which the existing pin can never match.
+		return nil, refusal
+	} else if err != nil {
+		return nil, err
+	}
+	vault, err := open()
+	if err != nil {
+		return nil, err
+	}
+	err = upgradegate.WithInstalledOperatorOwnedBy(ctx, c.InstallationDirectory, owner, vault.PublicKey(), func(custody upgradegate.OperatorCustody) error {
+		if legacy {
+			return nil
+		}
+		return custody.Check(state)
+	})
+	// An export of such a source that was interrupted before it bound the pin binds it on its next run.
+	if err == nil || legacy && errors.Is(err, upgradegate.ErrOperatorUnbound) {
+		return vault, nil
+	}
+	vault.Close()
+	if errors.Is(err, upgradegate.ErrOperatorKeyDiffers) {
+		return nil, refusal
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("check installation_directory in the upgrade configuration: %w", err)
+	}
+	return nil, err
+}
 
 // openAutomaticCustody unlocks the operator vault with a secret derived from
 // the installation's root key, so an upgrade needs no human at a terminal.
@@ -928,8 +1051,18 @@ func applyConfiguration(host revocationHost, sourceGuard *nativeSecuritySourceGu
 func loadAutomaticConfiguration(host revocationHost) (*config.Config, error) {
 	environment := host.Environment()
 	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
-	if err == nil {
-		hostRevocationState(&cfg.Upgrade, host)
+	if err != nil {
+		return nil, err
 	}
-	return cfg, err
+	hostRevocationState(&cfg.Upgrade, host)
+	// What the service will size its sign-in memory from. Its stored budget is
+	// kept under its node name, which only the server subcommand loads. Only a
+	// limit on this whole system, such as an LXC guest's, is visible here; a unit
+	// with its own cgroup namespace can see a lower one. The lowest allowed cost is also the default. An unusable value
+	// is the server's to refuse: stored configuration can have replaced it.
+	cost, _ := strconv.ParseUint(strings.TrimSpace(environment["HIKYO_ARGON2_MEMORY_KIB"]), 10, 32)
+	cfg.Argon2MemoryKiB = max(uint32(cost), crypto.PasswordFloor.MemoryKiB)
+	cfg.NodeID = strings.TrimSpace(environment["HIKYO_NODE_ID"])
+	cfg.ContainerMemoryBytes, _ = cgroupMemoryCeiling()
+	return cfg, nil
 }

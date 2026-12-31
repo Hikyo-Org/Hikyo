@@ -2,12 +2,14 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,18 +108,16 @@ func sshOnePositional(flags commonFlags, verb, what string) (string, error) {
 	return flags.positionals[0], nil
 }
 
-// writeFreshFile creates path exclusively; it never overwrites.
+// writeFreshFile creates path exclusively; it never overwrites. A failed write
+// removes nothing: by then the name may belong to another writer's file.
 func writeFreshFile(path string, content []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return failf(ExitRefused, "writing %s: %v", path, err)
 	}
-	if _, err := f.Write(content); err != nil {
-		f.Close()
-		return failf(ExitRefused, "writing %s: %v", path, err)
-	}
-	if err := f.Close(); err != nil {
-		return failf(ExitRefused, "writing %s: %v", path, err)
+	_, err = f.Write(content)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return failf(ExitRefused, "writing %s: %v; delete the incomplete file before retrying", path, err)
 	}
 	return nil
 }
@@ -514,10 +514,24 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := flags.checkNoPositionals("ssh-cert list"); err != nil {
 			return err
 		}
-		var out apigen.SSHCertificateList
-		if err := target.client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.SSHCertificateList
+			if err := target.client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Items = append(out.Items, page.Items...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Items = latestByID(out.Items, func(c apigen.SSHCertificate) string { return c.Id })
+		slices.SortStableFunc(out.Items, func(a, b apigen.SSHCertificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, sshCertificateTable(out))
 	case "show", "revoke":
 		id, err := sshOnePositional(flags, "ssh-cert "+sub, "certificate id")

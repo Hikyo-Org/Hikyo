@@ -491,3 +491,23 @@ func TestValidateDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A version refusal names only the parsed version, on a connection test and on
+// the hidden-variable floor of a sync.
+func TestVersionRefusalNeverQuotesTheOrigin(t *testing.T) {
+	for _, sent := range []string{"15.0.0+CANARY_TOKEN", "glpat-CANARY_TOKEN", "15.0-" + strings.Repeat("CANARY", 1000), "99999999999.CANARY", "CANARY.CANARY"} {
+		api := newFakeAPI()
+		api.version = sent
+		_, tested := testModule(api).TestConnection(t.Context(), adapter.ConnectionRequest{
+			Destination: adapter.Destination{Kind: adapter.Repository, Owner: "platform", Name: "api", Scope: "*"}, Gate: allow,
+		})
+		target := testTarget()
+		target.Options.Hidden = true
+		_, synced := testModule(api).Sync(t.Context(), adapter.SyncRequest{Target: target}, newFakeJournal())
+		for _, err := range []error{tested, synced} {
+			if !errors.Is(err, adapter.ErrVersionFloor) || strings.Contains(err.Error(), "CANARY") || len(err.Error()) > 300 {
+				t.Errorf("%.40s: error = %.400v", sent, err)
+			}
+		}
+	}
+}

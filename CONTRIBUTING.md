@@ -172,8 +172,8 @@ fork. A maintainer with write access vouches either by merging a change to
 `VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
 label admits that pull request, and the `vouch-sync` workflow then opens a
 pull request that adds you to `VOUCHED.td` so later pull requests need no label.
-The label takes effect at the next ten-minute sync, or at once when a
-maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`
+The label starts that sync; if it does not, a maintainer runs
+`gh workflow run vouch-sync`. A denouncement in `VOUCHED.td`
 overrides it. CI runs fork code without secrets. A fork pull
 request that changes anything under `.github/` cannot pass CI; a maintainer
 lands such changes from a branch in this repository.
@@ -234,6 +234,13 @@ Before you request review, run the checks for what you touched:
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
   runs the Storybook suite for you.
+  For quicker feedback while editing, `node --run typecheck:fast` runs
+  [tsrs](https://github.com/oxc-project/tsrs), a Rust port of the pinned
+  TypeScript compiler. Its `--fast` mode can, rarely, report different
+  diagnostics, so `typecheck` (`tsc`) stays the gate.
+  In VS Code on macOS and Linux, the TypeScript 7 extension can use it as the
+  language server with `"js/ts.experimental.useTsgo": true` and
+  `"js/ts.tsdk.path": "web/node_modules/tsrs/tsdk"` from the repository root.
 - Run the formatter and linters so the `lint` gate does not bounce the pull
   request.
 
@@ -298,6 +305,19 @@ needs the pinned Chromium: run `pnpm --dir web run e2e:install` once. Set
 `HIKYO_PREPUSH_STORYBOOK=skip` to skip only that suite for a WIP push; CI still
 runs it, and signature checks cannot be skipped.
 
+The hook runs `scripts/ci/review-lint.sh` on the lines a push adds. Its rules come
+from findings that kept recurring in review, and each message says what to change.
+When a line is right as it stands, put `review-lint: allow RULE: reason` on it or in a
+comment above it.
+Run it by hand with `scripts/ci/review-lint.sh hikyo-upstream/dev HEAD`.
+
+The hook also asks for a local review score of at least 9/10 for the pushed changes,
+because CodeRabbit is rate limited and requests changes for almost any finding. The
+`coderabbit-preflight` skill (`.agents/skills/coderabbit-preflight/SKILL.md`) tells a
+coding agent how to review the branch and record the score. If you do not use an
+agent, for a WIP push, or for a back-merge once its conflict resolutions are reviewed,
+set `HIKYO_PREPUSH_REVIEW=skip`. CodeRabbit still reviews the pull request.
+
 The hook checks import grouping of the Go files a push changes
 (`scripts/ci/check-go-imports.sh`, pinned goimports, generated files excluded) in
 a temporary worktree at the pushed commit. It has no skip variable.
@@ -343,8 +363,8 @@ set; otherwise the hook says they are skipped.
 Limits, all left to CI:
 
 - `internal/isolation` and `scripts/ci` are never run by the hook, even when
-  selected, and the hook names them. CI shards the first six ways with an 18m
-  timeout, and the second took over 600s locally. A break only those catch, such
+  selected, and the hook names them. CI shards the first, and the second took
+  over 600s locally. A break only those catch, such
   as an isolation invariant like #1515, is found by CI, not by the push.
 - Tests that read repository files at runtime without embedding them are not
   detected, except for the few explicit paths listed in the selector.
@@ -405,8 +425,8 @@ narrowed the fixtures to read fewer files, measured per fixture in
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after
-`ci-dev-required` succeeds. Full dev CI finishes one active run and coalesces
-pending work. Repair red integration before release promotion.
+`ci-dev-required` succeeds. Dev CI finishes one active run and coalesces pending
+work; it runs only the docs checks when nothing but docs changed. Repair red integration before release promotion.
 
 For a frozen release candidate targeting main, a maintainer adds its reviewed
 PR to the mandatory merge queue. The trusted `ci-queue-required` check admits the exact head only

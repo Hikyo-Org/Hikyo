@@ -40,9 +40,15 @@ import (
 
 // corsAllowedHeaders is the closed request-header set a workspace client may
 // send. `Authorization` is the transport; `Content-Type` is needed for JSON
-// bodies. Nothing else — a wildcard here would let script probe for
-// header-triggered behaviour.
-const corsAllowedHeaders = "Authorization, Content-Type"
+// bodies; `If-None-Match` lets the matrix poll skip an unchanged catalogue.
+// Nothing else: a wildcard here would let script probe for header-triggered
+// behaviour.
+const corsAllowedHeaders = "Authorization, Content-Type, If-None-Match"
+
+// corsExposedHeaders is the closed response-header set workspace script may
+// read. A client sends `If-None-Match` only after reading an `ETag` here, so a
+// remote that never allowed that header is not sent one.
+const corsExposedHeaders = RefusalRequestIDHeader + ", ETag"
 
 // corsAllowedMethods is the contract's own verb set.
 const corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
@@ -98,7 +104,7 @@ func workspaceCORS(allowed func(context.Context, string) bool) func(http.Handler
 
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", origin)
-			h.Set("Access-Control-Expose-Headers", RefusalRequestIDHeader)
+			h.Set("Access-Control-Expose-Headers", corsExposedHeaders)
 			// Deliberately absent: Access-Control-Allow-Credentials. See the
 			// package comment — cookies never cross origins in this design.
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {

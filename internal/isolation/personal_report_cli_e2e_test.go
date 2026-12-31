@@ -16,6 +16,7 @@ func TestPersonalOffboardingReportCLISQLite(t *testing.T) {
 }
 
 func TestPersonalOffboardingReportCLIPostgres(t *testing.T) {
+	t.Parallel()
 	runPersonalOffboardingReportCLI(t, store.EnginePostgres)
 }
 

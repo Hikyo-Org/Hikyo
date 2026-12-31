@@ -156,7 +156,7 @@ export function createReadOnlyFixtures(role: DemoRole, sessionTime: string) {
   responses.set('/api/v1/instance/pairing-invites', { ...list([]), origin: 'https://demo.hikyo.example.test' });
   responses.set('/api/v1/instance/remotes', list([{
     id: id('rem', 1), name: 'European production (sample)', url: 'https://eu.hikyo.example.test', spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-    created_at: sessionTime, created_by: principalIds.admin, state: 'ok', last_attempt_at: sessionTime, observed_at: sessionTime,
+    created_at: sessionTime, created_by: principalIds.admin, connection_kind: 'pairing-v2', state: 'ok', last_attempt_at: sessionTime, observed_at: sessionTime,
     stale: false, identity: 'sample-europe-instance', version: 'browser-demo', org_count: 1, project_count: 2,
     orgs: [{ name: 'Acme Europe', projects: ['Payments', 'Subscriptions'] }],
   }]));
@@ -197,13 +197,16 @@ export function createReadOnlyFixtures(role: DemoRole, sessionTime: string) {
             : pattern === value;
           if (!matched) return false;
         }
+        const key = url.searchParams.get('key');
+        if (key !== null && !(event.object_type === 'key' && (event.object_id === key || keys.some((item) => item.id === event.object_id && item.name === key)))) return false;
         const outcomes = url.searchParams.getAll('outcomes');
         if (outcomes.length > 0 && !outcomes.includes(event.outcome)) return false;
         const from = url.searchParams.get('from');
         const to = url.searchParams.get('to');
         return (from === null || event.occurred_at >= from) && (to === null || event.occurred_at <= to);
       });
-      return { ...list(items), next_after_seq: 3, upper_seq: 3, exhausted: true };
+      const ordered = url.searchParams.get('order') === 'newest' ? items.toReversed() : items;
+      return { ...list(ordered), next_after_seq: 3, upper_seq: 3, exhausted: true };
     }
     return responses.get(url.pathname);
   };

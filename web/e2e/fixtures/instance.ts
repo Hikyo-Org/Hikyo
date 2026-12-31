@@ -19,6 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
+import { prepareRotationPostgres } from './rotation-postgres.ts';
 import { captureOutput, serverLogName } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
@@ -429,6 +430,9 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
   adoptCookies(instance, linked);
 }
 
+/** The part of an instance the boot waits read. */
+type BootTarget = Pick<Instance, 'dir' | 'base' | 'operationalBase'> & { proc: Pick<ChildProcess, 'exitCode' | 'signalCode'> };
+
 /**
  * waitForHealthz waits for OUR instance, not for any instance.
  *
@@ -438,9 +442,10 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
  * unreadable root-key file or an authentication failure with no cause in this
  * run's code. The process's own exit is what makes the wait specific; the
  * root-key file written into THIS instance's directory is what makes the
- * answer specific.
+ * answer specific. That file is checked only once /readyz is OK: /healthz
+ * answers before the server creates it, so an earlier check races the boot.
  */
-async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<void> {
+export async function waitForHealthz(instance: BootTarget, deadlineMs = 30_000): Promise<void> {
   const until = Date.now() + deadlineMs;
   let lastFailure = 'the operational listener has not answered';
   for (;;) {
@@ -468,13 +473,13 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
+  await waitForBootComplete(instance, until);
   if (!existsSync(join(instance.dir, 'hikyo-dev.rootkey'))) {
     throw new Error(
       `something else is already serving ${instance.base}: this run's instance wrote no root key. ` +
         'Kill the stale `hikyo server` process and re-run.',
     );
   }
-  await waitForBootComplete(instance, until);
 }
 
 /**
@@ -484,11 +489,11 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
  * attestation, which exists only after boot, so wait on /readyz here, the
  * boot-complete signal, before any admin command runs.
  */
-async function waitForBootComplete(instance: Instance, until: number): Promise<void> {
+async function waitForBootComplete(instance: BootTarget, until: number): Promise<void> {
   let lastFailure = 'readyz has not answered';
   for (;;) {
     if (instance.proc.exitCode !== null || instance.proc.signalCode !== null) {
-      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}`);
+      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}; another server may hold its port`);
     }
     try {
       const resp = await fetch(`${instance.operationalBase}/readyz`, {
@@ -503,7 +508,7 @@ async function waitForBootComplete(instance: Instance, until: number): Promise<v
       lastFailure = error instanceof Error ? error.message : String(error);
     }
     if (Date.now() > until) {
-      throw new Error(`the instance never completed boot at ${instance.operationalBase}: ${lastFailure}`);
+      throw new Error(`the instance never completed boot at ${instance.operationalBase}, or another server holds its port: ${lastFailure}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
@@ -1393,7 +1398,10 @@ export async function startInstance(): Promise<void> {
   // A synchronous sibling build must not consume a running health probe's
   // deadline. Start the first instance, then reuse its exact binary for B.
   mailSink = await startMailSink();
-  const viewing = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'flows', process.env.HIKYO_E2E_BINARY, mailSink.environment);
+  const viewing = await startInstanceAt(HOST, PORT, PORT_OPERATIONAL, BASE_URL, 'flows', process.env.HIKYO_E2E_BINARY, {
+    ...mailSink.environment,
+    ...(await prepareRotationPostgres()),
+  });
   // Model a TLS-terminating reverse proxy with a self-signed certificate. The
   // operator configures its public identity once, before server bootstrap;
   // invitation creation receives no URL or fingerprint from the browser.

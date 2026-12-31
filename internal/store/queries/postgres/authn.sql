@@ -148,6 +148,13 @@ WHERE username = $1 AND principal_id IN (SELECT principals.id FROM principals WH
 SELECT id, principal_id, username, display_name, created_at FROM accounts
 WHERE accounts.id = $1 AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
+-- GetAccountByID for a set of accounts, under the same principal gate.
+-- hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
+-- hikyo:authn-resolution
+-- name: ListAccountPrincipals :many
+SELECT id, principal_id FROM accounts
+WHERE accounts.id = ANY(ARRAY(SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb))) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
+
 -- hikyo:authn-resolution
 -- name: GetAccountByPrincipal :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
@@ -724,11 +731,13 @@ WHERE principal_id = $1;
 
 -- Principal row lock (#54 B14): every grant writer takes it so the credential-
 -- reset org-bounded test serializes against a concurrent grant landing. sqlite's
--- single writer serializes trivially; postgres takes FOR UPDATE. The grant-lock
+-- single writer serializes trivially; postgres takes FOR NO KEY UPDATE, which
+-- excludes other lockers but not the foreign key checks of rows naming the
+-- principal, so a stalled insert cannot hold up a grant. The grant-lock
 -- analyzer pins that this sits inside every grant writer.
 -- hikyo:authn-resolution
 -- name: LockPrincipalRow :one
-SELECT id FROM principals WHERE id = $1 FOR UPDATE;
+SELECT id FROM principals WHERE id = $1 FOR NO KEY UPDATE;
 
 -- Resolve an environment's chain from its id alone, for LowerEffectiveWindow's
 -- stranded-principal query (#54 B6): the denormalized chain columns make the row

@@ -114,6 +114,72 @@ hikyo sa credential list --sa <service-account-id>
 Change policy only after checking existing workloads. Tightening a limit may
 require staged rotation.
 
+## Allowed networks
+
+A service account can carry up to 20 networks in CIDR form, IPv4 or IPv6. Its
+tokens and federation bindings then authenticate only from those networks, on
+the HTTP API and MCP. An empty list, the default, means any network.
+
+```bash
+hikyo sa set-networks --id <service-account-id> --network 192.0.2.0/24 --network 2001:db8:42::/64
+hikyo sa set-networks --id <service-account-id> --any
+```
+
+The command replaces the whole list. The Machine access page in the web app does
+the same, and shows the address Hikyo sees for you.
+
+- An entry with host bits set, or an IPv4 network written as IPv6, is refused.
+  An IPv4 address that arrives written as IPv6 is compared as IPv4.
+- A caller outside the list gets the same `401` as an unknown or revoked
+  credential. The reason is only in Hikyo: the org's audit trail, and the last
+  refused address of the credential on the Machine access page and in
+  `hikyo sa credential list`.
+- Narrowing the list takes `manage-identities`, like revoking. Widening it takes
+  what minting a credential takes: also `reveal` (and `reveal-history`) over
+  everything the account reaches, and reauthentication. Adding the first entry
+  narrows; emptying the list widens. An admin without those rights can narrow a
+  list and then not undo it.
+- A save that would refuse the last working address of a live credential, or
+  that meets a live credential with no known address yet, asks for
+  confirmation (`--confirm`). No address is known for a credential that was
+  never used, was last used before this feature existed, or was last used
+  through a proxy that hid the caller. Hikyo knows one address per credential,
+  so this only partly covers a workload that runs on many hosts. It records a
+  new address at most every five seconds, and the same one at most once a minute.
+- Up to 30 refusals a minute per service account each get an audit event.
+  Above that, one summary event per credential holds the count and up to 32
+  addresses. No email is sent. If the database clock steps back, a summary can
+  appear under a later or earlier minute than its refusals.
+- If the refused address is your own proxy's, the list is not the problem: fix
+  the [trusted proxy setting](/docs/self-hosting/#allowed-networks-behind-a-proxy).
+
+A refused request from a valid token means a theft, or a workload that moved.
+Both need a person.
+
+Before setting a list:
+
+- **CI runners without fixed addresses:** leave the list empty and use
+  federation with pinned claims. GitHub advises against allowlisting its hosted
+  runner ranges.
+- **NAT:** Hikyo sees the outgoing address of the NAT, and everyone behind it
+  passes. On a shared cloud or carrier NAT that includes strangers.
+- **IPv6:** hosts change addresses inside their prefix, so list the prefix,
+  usually a `/64`. A workload with both IPv4 and IPv6 needs both listed.
+- **Reverse proxies:** the check is only as good as
+  [`HIKYO_TRUSTED_PROXY_CIDRS`](/docs/self-hosting/#allowed-networks-behind-a-proxy).
+
+What a list does not stop:
+
+- Theft or misuse by anything inside an allowed network, including a compromised
+  workload using its own token.
+- A thief who can route traffic through an allowed network, or who shares its
+  NAT.
+- A forged address from inside a trusted proxy range.
+- Use of values already delivered, or of a stolen browser, CLI or developer
+  credential. The list covers service account credentials only.
+- Someone with production or database access, who can change the list or the
+  server.
+
 ## OIDC federation
 
 Federation removes stored bearer credentials. Configure a trusted issuer, then
@@ -197,6 +263,66 @@ minute. CI jobs sharing one egress address share that allowance; see
 [Rate limits](/docs/cli-reference/#rate-limits) for how to spread calls and
 reuse one export per job.
 
+## GitHub Actions example
+
+This job signs in by federation, so the repository stores no Hikyo credential.
+First register the GitHub issuer and create the
+[binding](#oidc-federation) for one service account, then grant that account
+read access to the environment. If the environment holds any secret, also grant
+`reveal`, with the
+[machine-reveal opt-in](#secret-delivery-the-machine-reveal-opt-in), or run
+`hikyo run --config-only`: `run` refuses a delivery it cannot complete.
+
+On a machine that already trusts the instance, print its trust bundle with
+`hikyo context export-trust <name> | jq -c .` and save the one line as the
+repository secret `HIKYO_TRUST_BUNDLE`. Set the variables `HIKYO_AUDIENCE` (the binding's
+audience), `HIKYO_INSTANCE_URL` (the bundle's `origin`), `HIKYO_ORG`,
+`HIKYO_PROJECT` and `HIKYO_ENV` (identifiers).
+
+```yaml
+name: deploy
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for its identity token
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<pinned-sha>
+      # Install a released hikyo CLI here; see the installation guide.
+      - name: Run the deployment with its configuration
+        env:
+          BUNDLE: ${{ secrets.HIKYO_TRUST_BUNDLE }}
+          AUDIENCE: ${{ vars.HIKYO_AUDIENCE }}
+          HIKYO_INSTANCE: ${{ vars.HIKYO_INSTANCE_URL }}
+          HIKYO_ORG: ${{ vars.HIKYO_ORG }}
+          HIKYO_PROJECT: ${{ vars.HIKYO_PROJECT }}
+          HIKYO_ENV: ${{ vars.HIKYO_ENV }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$BUNDLE" > "$RUNNER_TEMP/hikyo-trust.json"
+          export HIKYO_TRUST_BUNDLE="$RUNNER_TEMP/hikyo-trust.json"
+          HIKYO_TOKEN="$(curl --fail --silent --show-error --get \
+            --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$AUDIENCE" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)"
+          echo "::add-mask::$HIKYO_TOKEN"
+          export HIKYO_TOKEN
+          # The deployment gets the values, not the job's right to request tokens.
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          hikyo run -- ./deploy.sh
+```
+
+The binding's `job_workflow_ref` must name this workflow file and ref, and its
+`event_name` and `ref_protected` pins must match the trigger. `./deploy.sh`
+receives the values as environment variables; do not print them. For a
+self-hosted runner that keeps its state between jobs, delete the old trust entry
+when the server's identity changes.
+
 ## Keep production secrets out of CI
 
 Federation narrows which runs receive a credential, but a compromised job can
@@ -220,6 +346,11 @@ See [Deployment adapters](/docs/deployment-adapters/).
 hikyo sa credential revoke --sa <service-account-id> --id <credential-id>
 hikyo sa delete --id <service-account-id>
 ```
+
+Both commands confirm on stderr. Revoking the same credential again says
+`already revoked`, with the time, if you can list that account's credentials and
+the list shows it revoked. Every other refusal stays `not found`, and the exit
+code of a repeat is `5` either way.
 
 Deletion is not a substitute for incident rotation. Revoke exposed credentials
 immediately, then investigate their audit history.

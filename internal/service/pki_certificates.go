@@ -760,26 +760,33 @@ func (s *PKI) RevokeCertificate(ctx context.Context, actor Actor, scope domain.S
 	return out, nil
 }
 
-// ListCertificates returns up to 500 certificates in the authorized
-// environment, newest first, with public issuer chains. It requires a complete
+// CertificatePageLimit is the most certificates one listing page holds.
+const CertificatePageLimit = store.CertificatePageLimit
+
+// ListCertificates returns one page of the certificates in the authorized
+// environment, newest first, with public issuer chains: after is a previous
+// page's NextAfter, limit the most valid ones wanted. The most recently
+// ended certificates come after the valid ones. It requires a complete
 // environment scope and propagates authorization and storage errors.
-func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope) ([]CertificateView, error) {
+func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[CertificateView], error) {
 	if err := envScopeRequired(scope, "certificate list"); err != nil {
-		return nil, err
+		return store.CertificatePage[CertificateView]{}, err
 	}
-	var out []CertificateView
+	var out store.CertificatePage[CertificateView]
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
-		out = nil
-		_, proof, err := authorize(ctx, az, actor, authz.OpCertificateInspect, scope, s.now())
+		out = store.CertificatePage[CertificateView]{}
+		now := s.now()
+		_, proof, err := authorize(ctx, az, actor, authz.OpCertificateInspect, scope, now)
 		if err != nil {
 			return err
 		}
-		rows, err := r.PKI().ListCertificates(ctx, proof)
+		rows, err := r.PKI().ListCertificates(ctx, proof, store.CertificatePageRequest{Now: now, After: after, Limit: limit})
 		if err != nil {
 			return err
 		}
+		out.NextAfter, out.HistoryTruncated = rows.NextAfter, rows.HistoryTruncated
 		issuers := map[string]store.PKIIssuer{}
-		for _, row := range rows {
+		for _, row := range rows.Items {
 			issuer, ok := issuers[row.IssuerID]
 			if !ok {
 				if issuer, err = r.PKI().IssuerPublic(ctx, proof, row.IssuerID); err != nil {
@@ -791,7 +798,7 @@ func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Sc
 			if err != nil {
 				return err
 			}
-			out = append(out, view)
+			out.Items = append(out.Items, view)
 		}
 		return nil
 	})

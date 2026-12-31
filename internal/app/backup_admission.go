@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -35,11 +36,7 @@ func backupPublicBundle(ctx context.Context, cfg *config.Config) (upgradebundle.
 	floor := releaseidentity.SnapshotFloor{}
 	state, err := upgrade.InspectControl(ctx, request.Store)
 	if err == nil {
-		expectedDomain := upgrade.Production
-		if cfg.Dev {
-			expectedDomain = upgrade.LocalDevelopment
-		}
-		if state.TrustDomain != expectedDomain || state.ReleaseRootDigest != releaseidentity.Hash(request.Pinned.Root) {
+		if !sameBackupTrust(cfg, request.Pinned, state.TrustDomain, state.ReleaseRootDigest) {
 			return upgradebundle.Bundle{}, upgradecompat.VerifiedNode{}, errors.New("backup release trust differs from installation")
 		}
 		floor = state.Floor
@@ -69,6 +66,66 @@ func backupPublicBundle(ctx context.Context, cfg *config.Config) (upgradebundle.
 		return upgradebundle.Bundle{}, upgradecompat.VerifiedNode{}, err
 	}
 	return bundle, node, nil
+}
+func sameBackupTrust(cfg *config.Config, pinned releasetrust.PinnedTrust, recorded upgrade.TrustDomain, root releaseidentity.Digest) bool {
+	expected := upgrade.Production
+	if cfg.Dev {
+		expected = upgrade.LocalDevelopment
+	}
+	return recorded == expected && root == releaseidentity.Hash(pinned.Root)
+}
+
+// checkArchiveTrust refuses, before any write, an archive whose installation
+// records another release trust than this host's: the restored control row
+// would fail every later backup, restore and recovery command here. That
+// includes a release with a new root (docs/adr/release-root-transition.md):
+// restore with the writing release, then run the transition.
+//
+// custodyFile is a custody bundle for a host without its own state directory, or
+// empty. It is written after that check and before the data. Without it, the
+// host's own custody must be that of the archived installation.
+func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader, custodyFile string, stderr io.Writer) error {
+	if custodyFile != "" && cfg.Dev {
+		return errors.New("--custody is for production: a --dev installation has no operator custody")
+	}
+	archived, found, err := store.ReadArchivedInstallation(ctx, archive, cfg.Store.Path)
+	if err != nil {
+		return err
+	}
+	if !found {
+		if custodyFile != "" {
+			return errors.New("the archive names no installation to compare the custody bundle with; restore it with the release that wrote it")
+		}
+		return nil
+	}
+	public := *cfg
+	public.Upgrade.EvidenceDirectory = ""
+	request, cleanup, err := upgradeRequest(ctx, &public, nil, upgradegate.Migrate)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if !sameBackupTrust(cfg, request.Pinned, archived.TrustDomain, archived.ReleaseRoot) {
+		// A development root belongs to its state directory, not to a release.
+		if cfg.Dev && archived.TrustDomain == upgrade.LocalDevelopment {
+			return errors.New("backup release trust differs from installation: with --dev, set HIKYO_UPGRADE_STATE_DIR to the development state directory that wrote this archive; nothing was restored")
+		}
+		return errors.New("backup release trust differs from installation: restore this archive with the release that wrote it, keeping this installation's current upgrade state directory (never an older copy), then upgrade; nothing was restored")
+	}
+	if custodyFile != "" {
+		if err := installCustody(ctx, cfg, custodyFile, archived, stderr); err != nil {
+			return fmt.Errorf("%w; nothing was restored", err)
+		}
+	}
+	return withBackupOperatorCustody(ctx, cfg, func(custody *upgradegate.OperatorCustody) error {
+		if custody == nil {
+			return nil
+		}
+		if err := custody.CheckInstallation(archived.InstanceID); err != nil {
+			return fmt.Errorf("%w; nothing was restored", err)
+		}
+		return nil
+	})
 }
 func backupGateConfig(sc store.Config) upgrade.Config {
 	return upgrade.Config{Engine: releaseidentity.Engine(sc.Engine), Path: sc.Path, DSN: sc.DSN}

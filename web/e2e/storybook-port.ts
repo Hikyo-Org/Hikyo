@@ -1,5 +1,9 @@
 import { createServer } from 'node:net';
 
+export function shellArgument(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
@@ -28,6 +32,32 @@ export async function suitePort(env: string, exclude: readonly number[] = []): P
   while (exclude.includes(port)) port = await freePort();
   process.env[env] = String(port);
   return port;
+}
+
+const canBind = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const probe = createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
+  });
+
+// `size` consecutive free ports, chosen like suitePort: pinned by `env` as the first port, workers reuse it.
+export async function suitePortBlock(env: string, size: number): Promise<number> {
+  const pinned = process.env[env];
+  if (pinned !== undefined) {
+    const base = Number(pinned);
+    if (!Number.isInteger(base) || base < 1 || base + size - 1 > 65535) throw new Error(`${env} must be the first port of a ${size}-port block, got ${pinned}`);
+    return base;
+  }
+  for (;;) {
+    const base = await freePort();
+    if (base + size > 65535) continue;
+    const free = await Promise.all(Array.from({ length: size }, (_, i) => canBind(base + i)));
+    if (free.every(Boolean)) {
+      process.env[env] = String(base);
+      return base;
+    }
+  }
 }
 
 export const storybookPort = (): Promise<number> => suitePort('HIKYO_STORYBOOK_PORT');

@@ -36,6 +36,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/incidents']['get']['parameters'][0,1,2]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/incidents/{incident}/items']['get']['parameters'][0,1,2]
     update:
       x-omitempty: false
@@ -44,7 +48,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7]
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7,8]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -52,7 +56,15 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals']['get']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}']['delete']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential']['delete']['parameters'][0]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -65,6 +77,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}']['delete']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential']['delete']['parameters'][0]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -84,7 +100,15 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['parameters']['IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates']['get']['parameters'][0,1]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates']['get']['parameters'][0,1]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditKey','AuditOrder','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -105,6 +129,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['DeveloperCredential']['properties']['revoked_at','personal_consent','authority_principal_name']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DeveloperCredentialList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -133,6 +161,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['Certificate']['properties']['common_name','certificate_pem','chain_pem','renewed_from','renewed_by','revoked_at','revocation_reason']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['CertificateList']['properties']['next_after','history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -204,6 +236,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['DynamicLeaseList']['properties']['history_truncated']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['RotationLastRun']['properties']['error_code']
     update:
       x-omitempty: false
@@ -244,7 +280,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['IncidentItem']['properties']['reason','held','object_state','attested_by','attested_at']
+  - target: $['components']['schemas']['IncidentItem']['properties']['object_name','reason','held','object_state','attested_by','attested_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['IncidentList']['properties']['next_after']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -280,6 +320,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['SSHCertificateList']['properties']['next_after','history_truncated']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['IssueSSHCertificateRequest']['properties']['public_key','key_algorithm','principals','source_addresses','extensions','ttl_seconds']
     update:
       x-omitempty: false
@@ -296,7 +340,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['Error']['properties']['error']['properties']['detail','widening','findings']
+  - target: $['components']['schemas']['Error']['properties']['error']['properties']['detail','widening','findings','partial_copy']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -420,7 +464,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['PendingChange']['properties']['findings']
+  - target: $['components']['schemas']['PendingChange']['properties']['advisory','findings']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DraftVerdict']['properties']['validation_deferred','problem']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -464,7 +512,11 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at']
+  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at','self_approval_refused']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['ApprovalRequestList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -484,7 +536,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['AccessQueue']['properties']['offer']
+  - target: $['components']['schemas']['AccessQueue']['properties']['offer','history_truncated','live_total']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -512,7 +564,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ExportedValue']['properties']['value']
+  - target: $['components']['schemas']['ExportedValue']['properties']['deprecated','value']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -528,7 +580,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ValueCell']['properties']['value','updated_at','updated_by','updated_by_name']
+  - target: $['components']['schemas']['ValueCell']['properties']['deprecated','value','can_edit','can_edit_declaration','updated_at','updated_by','updated_by_name']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -624,7 +676,19 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['MachineCredential']['properties']['prefix_hint','issuer','subject','audience','required_claims','reactivated_at','expires_at','revoked_at','last_used_at']
+  - target: $['components']['schemas']['ServiceAccount']['properties']['allowed_networks']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['SetAllowedNetworksRequest']['properties']['confirm']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['ServiceAccountList']['properties']['caller_address']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['MachineCredential']['properties']['prefix_hint','issuer','subject','audience','required_claims','reactivated_at','expires_at','revoked_at','last_used_at','last_used_address','last_refused_at','last_refused_address']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -656,7 +720,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['DeliveredKey']['properties']['snapshot_receipt','value','personal','personal_reason']
+  - target: $['components']['schemas']['DeliveredKey']['properties']['deprecated','snapshot_receipt','value','personal','personal_reason']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -680,7 +744,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only']
+  - target: $['components']['schemas']['InstanceConfigApplyRequest']['properties']['restore_deployment','plan_digest','prepare_only','lookup_only']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -737,6 +801,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['GrantScope']['properties']['org_id','project_id','environment_id']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['GrantList']['properties']['can_reset_credential']
     update:
       x-omitempty: false
       x-omitzero: true

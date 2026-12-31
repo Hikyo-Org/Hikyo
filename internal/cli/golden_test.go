@@ -218,6 +218,28 @@ func TestExitCodeMatrix(t *testing.T) {
 		{"stray positional on project create", []string{"project", "create", "stray", "--name", "p", "--instance", "unknown-ref"}, cli.ExitUsage},
 		{"stray positional on env list", []string{"env", "list", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
 		{"stray positional on org list", []string{"org", "list", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on logout", []string{"logout", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on whoami", []string{"whoami", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account establish-credential", []string{"account", "establish-credential", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account factor enrol-totp", []string{"account", "factor", "enrol-totp", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account factor confirm-totp", []string{"account", "factor", "confirm-totp", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account factor step-up", []string{"account", "factor", "step-up", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account recovery-codes regenerate", []string{"account", "recovery-codes", "regenerate", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on account recovery begin", []string{"account", "recovery", "begin", "stray", "--instance", "unknown-ref", "--as", "u"}, cli.ExitUsage},
+		{"stray positional on context list", []string{"context", "list", "stray"}, cli.ExitUsage},
+		{"stray positional on context show name", []string{"context", "show", "name", "stray"}, cli.ExitUsage},
+		{"stray positional on context delete name", []string{"context", "delete", "name", "stray"}, cli.ExitUsage},
+		{"stray positional on context create name", []string{"context", "create", "name", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on lease list", []string{"lease", "list", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"stray positional on dynamic-provider create", []string{"dynamic-provider", "create", "stray", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on lease show", []string{"lease", "show", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on lease renew", []string{"lease", "renew", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on lease revoke", []string{"lease", "revoke", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on lease settle", []string{"lease", "settle", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on dynamic-provider show", []string{"dynamic-provider", "show", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on dynamic-provider delete", []string{"dynamic-provider", "delete", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"second object on revision show", []string{"revision", "show", "one", "two", "--instance", "unknown-ref"}, cli.ExitUsage},
+		{"context delete with a name and an instance", []string{"context", "delete", "name", "--instance", "unknown-ref"}, cli.ExitUsage},
 		// org gets the same syntax-before-authentication ordering as the rest.
 		{"unknown org subverb", []string{"org", "warp"}, cli.ExitUsage},
 		{"org create without a name", []string{"org", "create", "--instance", "unknown-ref"}, cli.ExitUsage},
@@ -721,7 +743,7 @@ func TestThereIsNoPersistentActiveContext(t *testing.T) {
 	if code := cli.Run(t.Context(), ios, []string{"context", "use", "prod"}); code != cli.ExitUsage {
 		t.Fatalf("`context use` exists (exit %d)", code)
 	}
-	if !strings.Contains(stderr.String(), "create, list, show or delete") {
+	if !strings.Contains(stderr.String(), "create, list, show, delete or export-trust") {
 		t.Errorf("unexpected message:\n%s", stderr.String())
 	}
 	var help bytes.Buffer
@@ -1103,10 +1125,16 @@ func TestPinReleasePrintsServerRetentionConsequence(t *testing.T) {
 
 func definitionsTestIO(t *testing.T, handler http.Handler) (cli.IO, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
+	return testIOAtRevision(t, api.Revision, handler)
+}
+
+// testIOAtRevision targets a server that advertises the given API revision.
+func testIOAtRevision(t *testing.T, revision int, handler http.Handler) (cli.IO, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == api.PathPrefix+"/meta" {
 			w.Header().Set("Content-Type", "application/json")
-			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: revision})
 			return
 		}
 		handler.ServeHTTP(w, r)

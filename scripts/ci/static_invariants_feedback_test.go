@@ -126,6 +126,20 @@ func TestStaticInvariantsNeverSelectDatabaseSuites(t *testing.T) {
 			if !regexp.MustCompile(`(?s)var Contexts = \[\]BuildContext\{\s*\{Name: "default"\}`).Match(raw) {
 				t.Error(`lint.Contexts no longer begins with the "default" context`)
 			}
+			// Other flags than the feedback seed's would compile every dependency of a changed package again.
+			seed, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci-feedback-backend-cache.yml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags := regexp.MustCompile(`GOFLAGS: '([^']+)'`).FindSubmatch(seed)
+			driver, err := os.ReadFile(filepath.Join("..", "..", "internal", "lint", "vetdriver_test.go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if flags == nil || !strings.Contains(string(driver), `const feedbackGcflags = "`+string(flags[1])+`"`) ||
+				!strings.Contains(string(driver), "ctx.BuildFlags = append(slices.Clone(ctx.BuildFlags), feedbackGcflags)") {
+				t.Error("TestVetDriverChangedPackages must compile with the feedback seed's GOFLAGS")
+			}
 		}
 	}
 }

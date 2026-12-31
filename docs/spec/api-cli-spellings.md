@@ -172,7 +172,7 @@ Verb spellings already fixed by that ADR's declared #25 amendment: `remote add|l
 
 Transactions are single-use, atomically consumed, expiring per [ops-catalogue.md](./ops-catalogue.md); every handoff path (start, callback, redemption) is classified pre-authentication under the remote's admission limits.
 
-**CORS** (remote side): allowed origins = exactly its configured requesting origins (no wildcard, no `null`); methods `GET POST PUT DELETE`; headers `Authorization, Content-Type`; `Access-Control-Allow-Credentials: false` — the bearer rides the Authorization header, cookies never cross this channel, CSRF posture untouched.
+**CORS** (remote side): allowed origins = exactly its configured requesting origins (no wildcard, no `null`); methods `GET POST PUT PATCH DELETE OPTIONS`; headers `Authorization, Content-Type, If-None-Match`; exposed response headers `X-Hikyo-Request-ID, ETag` (a workspace sends `If-None-Match` only after it read an `ETag`, so a remote that never allowed the header is not sent one); `Access-Control-Allow-Credentials: false` — the bearer rides the Authorization header, cookies never cross this channel, CSRF posture untouched.
 
 Directory and workspace **UI states** are specified in [ui-spec.md](./ui-spec.md) § Multi-instance.
 
@@ -685,6 +685,10 @@ capability for one person; every verb is human-session only and needs
   2026-11-27) confirms a delete that gives principals access through rules
   that excepted the environment's name. Wire: it is sent as the
   `confirm_widening` query parameter of the DELETE.
+- `env delete <env> --confirm <env-name>` (#1805, owner decision 2026-12-30) is
+  required when the environment holds values or history, or when the caller
+  cannot read enough to tell. It is checked by the CLI and is not sent to the
+  server.
 
 ## Local repository and CI secret scanning ([secret-scanning.md](../adr/secret-scanning.md) and [api-cli-surface.md](../adr/api-cli-surface.md) amendments 2026-09-26, [#153](https://github.com/Hikyo-Org/Hikyo/issues/153))
 

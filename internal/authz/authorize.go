@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -509,31 +510,36 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 				return err
 			}
 			for _, id := range selectorKeyIDs(rules, domain.CapManageMembers, scope, delegatedWhere(*targetRule)) {
-				_, err := a.r.ResolveRuleKey(ctx, "", decoyProject, id, "")
+				_, err := a.r.ResolveRuleKey(ctx, decoyOrg, decoyProject, id, "")
 				if err != nil && !errors.Is(err, domain.ErrNotFound) {
 					return err
 				}
 			}
 		}
 		if key != nil {
-			_, err := a.resolveKeyTarget(ctx, domain.Scope{}, *key, caller.Principal)
+			_, err := a.resolveKeyTarget(ctx, domain.Scope{Org: decoyOrg}, *key, caller.Principal)
 			if err != nil && !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
 		}
 	}
 	if personalOwnerFallback(op, caller) {
-		// The decoy owner read against an empty scope, which holds nothing.
-		if _, err := a.r.PersonalOwnerHolds(ctx, domain.Scope{}, caller.Principal); err != nil {
+		// The decoy owner read in an org that does not exist, which holds nothing.
+		if _, err := a.r.PersonalOwnerHolds(ctx, domain.Scope{Org: decoyOrg}, caller.Principal); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// decoyProject is a project id no org holds, for decoy reads that must run
-// the per-project statement a resolvable refusal runs.
-const decoyProject = "-"
+// decoyOrg and decoyProject are ids that nothing holds, for decoy reads that
+// must run the statement a resolvable refusal runs. An empty org would be
+// refused as forgotten (rowsec), which would tell a missing scope from a
+// foreign one.
+const (
+	decoyOrg     = "-"
+	decoyProject = "-"
+)
 
 // personalOwnerFallback names the two operations an owner may perform on
 // their own personal values without the formula: list masked and delete.
@@ -802,6 +808,63 @@ func (a *TxAuthorizer) CallerHolds(ctx context.Context, caller Identity,
 	// surface that offered `reveal` to a password-only session would be
 	// offering something the chokepoint is about to refuse.
 	return !a.assuranceInadequate(caller, op), nil
+}
+
+// CallerHoldsKeys is CallerHolds for one operation on each of many keys, with
+// the grants and rules read once: a listing that says which of its rows the
+// caller may act on. The same checks as CallerHolds with a key target apply,
+// no operation or denial is recorded, and it answers only about the caller.
+// The keys are ones the caller already listed, so they are not resolved again.
+func (a *TxAuthorizer) CallerHoldsKeys(ctx context.Context, caller Identity,
+	op Operation, scope domain.Scope, keys []domain.RuleKey) ([]bool, error) {
+	if caller.Principal == "" {
+		return nil, errors.New("authz: empty principal")
+	}
+	spec, ok := registry.authorizationSpec(op)
+	if !ok {
+		return nil, fmt.Errorf("authz: operation %q is not in the operation registry", op)
+	}
+	out := make([]bool, len(keys))
+	chain, err := a.r.ResolveChain(ctx, scope)
+	if errors.Is(err, domain.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	grants, err := a.callerGrants(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	protected, permitted, err := a.selfConfigProfile(ctx, caller, op, chain, grants)
+	if err != nil {
+		return nil, err
+	}
+	if !permitted || protected && !selfConfigSessionEligible(caller) || a.assuranceInadequate(caller, op) {
+		return out, nil
+	}
+	held := evaluate(spec.formula, chain, grants)
+	var rules []domain.Rule
+	if !held && rulesApply(caller) && ruleSatisfiable(spec.formula) {
+		if rules, err = a.callerRules(ctx, caller, chain.Org, chain.Project); err != nil {
+			return nil, err
+		}
+	}
+	// Validate each rule once, not once per key: validation is quadratic in a
+	// rule's items and this runs for every listed key.
+	rules = slices.DeleteFunc(slices.Clone(rules), func(r domain.Rule) bool {
+		return !slices.ContainsFunc(spec.formula, func(atom Atom) bool { return atom.Cap == r.Capability }) || r.Validate() != nil
+	})
+	// Which atoms the grants leave open does not depend on the key.
+	open := slices.DeleteFunc(slices.Clone(spec.formula), func(atom Atom) bool {
+		return evaluate(Formula{atom}, chain, grants)
+	})
+	for i := range keys {
+		out[i] = held || !slices.ContainsFunc(open, func(atom Atom) bool {
+			return !slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(atom.Cap, atom.At, chain, &keys[i]) })
+		})
+	}
+	return out, nil
 }
 
 // HoldsInstanceCapability reports whether the caller's own grants satisfy an

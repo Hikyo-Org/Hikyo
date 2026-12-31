@@ -200,8 +200,6 @@ UPDATE rotations SET restore_hold=FALSE,updated_at=sqlc.arg(at) WHERE id=sqlc.ar
 
 -- Incident enumeration (#1471): one org's live rotations whose recorded authority
 -- principal is the contained account, in id order, ids and placement only.
--- hikyo:reason Org-bounded incident enumeration lists the live rotation identifiers of one authority principal across the projects of one org behind the org credential-reset operation; the org_id predicate is the tenant bound and no project chain exists because the page spans the org's projects.
--- hikyo:instance-scoped
 -- name: RotationListByAuthorityInOrg :many
 SELECT id,project_id,environment_id FROM rotations WHERE org_id=sqlc.arg(chain_org) AND authority_principal_id=sqlc.arg(authority_principal_id) AND state<>'disabled' AND id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(row_limit);
 

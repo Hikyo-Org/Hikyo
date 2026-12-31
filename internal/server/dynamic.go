@@ -158,7 +158,7 @@ func (a *API) SetDynamicProviderCredential(ctx context.Context, req apigen.SetDy
 }
 
 func (a *API) RevokeDynamicProviderCredential(ctx context.Context, req apigen.RevokeDynamicProviderCredentialRequestObject) (apigen.RevokeDynamicProviderCredentialResponseObject, error) {
-	if err := a.Dynamic.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Provider)); err != nil {
+	if err := a.Dynamic.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Provider), req.Params.AbandonCleanup != nil && *req.Params.AbandonCleanup); err != nil {
 		return nil, err
 	}
 	return apigen.RevokeDynamicProviderCredential204Response{}, nil
@@ -167,11 +167,11 @@ func (a *API) RevokeDynamicProviderCredential(ctx context.Context, req apigen.Re
 // --- Leases ---------------------------------------------------------------
 
 func (a *API) ListLeases(ctx context.Context, req apigen.ListLeasesRequestObject) (apigen.ListLeasesResponseObject, error) {
-	rows, err := a.Dynamic.ListLeases(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment))
+	rows, truncated, err := a.Dynamic.ListLeases(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment))
 	if err != nil {
 		return nil, err
 	}
-	out := apigen.DynamicLeaseList{Items: []apigen.DynamicLease{}}
+	out := apigen.DynamicLeaseList{Items: []apigen.DynamicLease{}, HistoryTruncated: &truncated}
 	for _, row := range rows {
 		resp, err := dynamicLeaseResponse(row)
 		if err != nil {

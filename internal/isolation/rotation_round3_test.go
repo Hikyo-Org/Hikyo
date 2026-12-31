@@ -317,7 +317,7 @@ func runRotationReleaseHoldUsesTheGate(t *testing.T, db *store.DB) {
 
 	// A paused held rotation whose provider is gone can still be released.
 	execRaw(t, db, `UPDATE rotations SET state='paused', next_run_at=NULL WHERE id='`+rot.ID+`'`)
-	if err := x.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), x.provider); err != nil {
+	if err := x.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), x.provider, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := release(); err != nil {
@@ -339,6 +339,7 @@ func runRotationReleaseHoldUsesTheGate(t *testing.T, db *store.DB) {
 // A publish that rolls back because a restore holds the rotation records
 // rotation_held, never rotation_paused.
 func TestRotationPublishRollbackRecordsHeld(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, set, want string }{
 		{"held by a restore", "restore_hold=TRUE", "rotation_held"},
 		{"paused", "state='paused', next_run_at=NULL", "rotation_paused"},

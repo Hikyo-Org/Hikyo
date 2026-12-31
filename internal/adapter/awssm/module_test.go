@@ -1032,3 +1032,21 @@ func TestPlanDoesNotRenewNonpendingCustody(t *testing.T) {
 		})
 	}
 }
+
+// Nothing the provider sent reaches an error beyond a bounded version id.
+func TestErrorsNeverQuoteTheProviderAccountOrVersion(t *testing.T) {
+	if !versionIDShape.MatchString("console-edit") || versionIDShape.MatchString("CANARY body text") || versionIDShape.MatchString(strings.Repeat("a", 65)) {
+		t.Fatal("version id shape")
+	}
+	if got := foreignVersionConflict("CANARY body text"); strings.Contains(got, "CANARY") || !strings.Contains(got, "list-secret-version-ids") {
+		t.Fatalf("conflict = %q", got)
+	}
+	api := newFakeAPI()
+	api.account = "CANARY body text"
+	_, err := (&Module{API: api}).TestConnection(t.Context(), adapter.ConnectionRequest{
+		Destination: jsonTarget().Destination, Gate: func(context.Context) error { return nil },
+	})
+	if !errors.Is(err, adapter.ErrDestinationID) || strings.Contains(err.Error(), "CANARY") {
+		t.Fatalf("error = %v", err)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,6 +64,37 @@ func pkiProfileTable(list apigen.PkiProfileList) Table {
 		Columns: []string{"NAME", "ISSUERS", "MAX TTL", "MACHINES", "BINDINGS", "ROW VERSION"},
 		Rows:    rows,
 		JSON:    list,
+	}
+}
+
+// latestByID drops the earlier copy of a row two pages both held: one that
+// ended between the reads comes back among the ended rows.
+func latestByID[T any](rows []T, id func(T) string) []T {
+	at := make(map[string]int, len(rows))
+	out := rows[:0]
+	for _, row := range rows {
+		if i, seen := at[id(row)]; seen {
+			out[i] = row
+			continue
+		}
+		at[id(row)] = len(out)
+		out = append(out, row)
+	}
+	return out
+}
+
+// followCertificatePages reads a certificate list to its end: get reads one
+// page and returns its next_after.
+func followCertificatePages(base string, get func(path string) (*string, error)) error {
+	// Small pages: rows carry their chains, ML-DSA ones tens of kilobytes, and
+	// a response is read up to a fixed size.
+	query := url.Values{"limit": {"100"}}
+	for {
+		next, err := get(base + "?" + query.Encode())
+		if err != nil || next == nil {
+			return err
+		}
+		query.Set("after", *next)
 	}
 }
 
@@ -245,7 +277,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		if out.CsrPem != nil && csrOut == "" && f == FormatTable {
-			fmt.Fprintf(ios.Stdout, "\nPending: sign this CSR with the offline root, then run `hikyo pki issuer install %s`.\n%s", out.Name, *out.CsrPem)
+			_, _ = fmt.Fprintf(ios.Stdout, "\nPending: sign this CSR with the offline root, then run `hikyo pki issuer install %s%s`.\n%s", out.Name, flags.Targeting(), *out.CsrPem)
 		}
 		return nil
 	}
@@ -617,9 +649,27 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, Rows: rows, JSON: out})
 	case "list":
 		var out apigen.CertificateList
-		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.CertificateList
+			if err := client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if out.Certificates == nil {
+				out.Certificates = []apigen.Certificate{}
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Certificates = append(out.Certificates, page.Certificates...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Certificates = latestByID(out.Certificates, func(c apigen.Certificate) string { return c.Id })
+		// The last page's ended rows may be newer than earlier pages' valid ones.
+		slices.SortStableFunc(out.Certificates, func(a, b apigen.Certificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, certificateTable(out))
 	case "show":
 		var out apigen.Certificate

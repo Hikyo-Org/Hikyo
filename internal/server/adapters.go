@@ -307,7 +307,7 @@ func (a *API) SetAdapterCredential(ctx context.Context, req apigen.SetAdapterCre
 }
 
 func (a *API) RevokeAdapterCredential(ctx context.Context, req apigen.RevokeAdapterCredentialRequestObject) (apigen.RevokeAdapterCredentialResponseObject, error) {
-	_, err := a.Adapters.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Adapter))
+	_, err := a.Adapters.RevokeCredential(ctx, service.Bearer(bearer(ctx)), adapterScope(req.Org, req.Project), string(req.Adapter), req.Params.AbandonCleanup != nil && *req.Params.AbandonCleanup)
 	if err != nil {
 		return nil, err
 	}

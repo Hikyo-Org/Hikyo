@@ -14,6 +14,8 @@ Later image replacements can then verify the signed release, back up, restore
 to scratch, migrate and resume serving without a terminal or manual approval.
 [Manual upgrades](/docs/upgrades/#manual-upgrade-inputs) remain the default.
 
+For a homelab host with a Caddy sidecar, follow
+[Docker Compose at home](/docs/homelab-compose/).
 For a complete VM example with native HTTPS, persistent storage, and nightly
 image replacement commands, follow [cloud nightlies](/docs/cloud-nightlies/).
 
@@ -29,6 +31,11 @@ Follow the complete
 for the [Compose example](https://github.com/Hikyo-Org/Hikyo/blob/main/install/compose/server-unattended.yaml),
 Helm values, Secret references, storage ownership and probes. Existing manually
 managed databases cannot be enrolled just by adding the flag.
+
+Give the container at least 512 MiB of memory. The first start downloads and
+verifies the signed release of its own image before it serves, which can take a
+few minutes; the log names each step. See
+[container memory](/docs/configuration/#container-memory).
 
 ## What the opt-in means
 
@@ -90,6 +97,59 @@ lifetime rules. Changes are never submitted automatically.
 A generic connection failure is shown as reconnecting. A fresh navigation while
 Kubernetes has no ready backend may show the ingress's unavailable page instead
 of Hikyo's interface.
+
+## A first start that was refused
+
+A wrong input, such as an IP address in `HIKYO_EXTERNAL_ORIGIN` or a certificate
+file that does not exist, is refused on every start with the same reason. Correct
+the input and start again; nothing needs to be deleted.
+
+A message that the unfinished enrollment requires its original exact image
+means that a first start was interrupted and a newer image was pulled since.
+Start the original image again first: an interrupted start resumes.
+
+A release before 1.2.0 could leave such an installation asking for a restore on
+every later start. A newer image then says that the first installation never
+started, or that the unfinished enrollment requires its original exact image.
+There is no backup to restore. You can start over, but only if nothing was ever
+stored:
+
+- `/readyz` never succeeded;
+- no administrator was created (`hikyo admin create` never succeeded);
+- nobody restored or imported data into the database.
+
+If any of these may be false, or you are not sure, stop here and keep everything.
+
+1. Stop the server.
+2. Move the database and the upgrade state directory aside together, and keep
+   them as your copy. For SQLite these are the directories behind
+   `HIKYO_SERVER_DATA_DIR` and `HIKYO_UPGRADE_INSTALLATION_DIR`. For PostgreSQL,
+   keep the old database and point the server at a new empty one, and move the
+   upgrade state aside.
+3. Create the empty directories again with the same owner and mode, keep the root
+   key and the other inputs, and start.
+
+## When a newer image refuses to upgrade
+
+A newer image checks the installation before it changes anything. When it refuses,
+for example because a published configuration revision was not applied yet, its log
+says why and the server does not start. Set the previous image back, remove the
+reason in the running server, and then start the newer image again. The previous
+image starts from the release it already verified; it downloads nothing.
+
+This needs a newer image from after 1.2.0. An image up to and including 1.2.0
+records itself first, and the previous image then stops with `stable rollback or
+equivocation refused` or `nightly rollback or equivocation refused`. The
+[operations guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#interruption-and-browser-behavior)
+has the way back. Three cases still refuse the previous image:
+
+- the newer image already began the migration, or was stopped just before it, see
+  below;
+- the previous image is 1.0.0, and the newer one failed while it made its backup;
+- strict release trust with `HIKYO_PQ_EVIDENCE_DIR` is on, and the newer image
+  recorded a newer trust list.
+
+Once an upgrade has finished, the previous image never starts again.
 
 ## If recovery is required
 

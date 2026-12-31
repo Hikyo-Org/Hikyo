@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence(t *testing.T) {
@@ -30,6 +31,10 @@ func TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence(t *testing.T) {
 			continue
 		}
 		t.Run(string(engine), func(t *testing.T) {
+			// The child builds a SQLite fixture; leave both to the plain pass.
+			if engine == store.EngineSQLite {
+				gatefixture.SkipSQLiteUnderRace(t)
+			}
 			command := exec.CommandContext(t.Context(), executable, "-test.run=^TestLegacyDrillFixtureRefusesPendingAuthenticationEvidence$")
 			command.Env = append(os.Environ(), childVariable+"="+string(engine))
 			output, err := command.CombinedOutput()

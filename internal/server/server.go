@@ -145,16 +145,18 @@ func NewPublic(a *API, ui fs.FS, publicOptions PublicOptions) http.Handler {
 				g.Use(mw)
 			}
 			g.Use(a.SlideSessionClocks)
+			g.Use(compressListed)
 			// The strict server's own error legs go through the SAME uniform
 			// writer as every handler. Left at their defaults they emit
 			// `http.Error` plain text, which is neither the contract's error
 			// shape nor uniform — and it is the leg a handler takes when it
 			// returns a bare domain error rather than building one of twenty
-			// near-identical per-operation refusal objects.
-			apigen.HandlerFromMux(apigen.NewStrictHandlerWithOptions(a, nil, apigen.StrictHTTPServerOptions{
+			// near-identical per-operation refusal objects. The router's own
+			// leg, a parameter that will not bind, does too.
+			apigen.HandlerWithOptions(apigen.NewStrictHandlerWithOptions(a, nil, apigen.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  a.writeRequestError,
 				ResponseErrorHandlerFunc: a.writeHandlerError,
-			}), g)
+			}), apigen.ChiServerOptions{BaseRouter: g, ErrorHandlerFunc: a.writeBindingError})
 		})
 	}
 
@@ -167,8 +169,12 @@ func NewPublic(a *API, ui fs.FS, publicOptions PublicOptions) http.Handler {
 			serveSPA(ui, origins, w, req)
 		})
 	} else {
-		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 			markUnmatched(w)
+			if req.URL.Path == "/" && (req.Method == http.MethodGet || req.Method == http.MethodHead) && wantsHTML(req) {
+				writeNoUI(w)
+				return
+			}
 			writeError(w, wirePolicyForCode(apigen.ErrorCodeNotFound), "")
 		})
 	}

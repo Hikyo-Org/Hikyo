@@ -130,7 +130,7 @@ func TestPublishedStableBundlesSurviveRotation(t *testing.T) {
 // v1.x binaries also authenticate main's metadata and catalog with the stable
 // policy's exact origin. Workflow signatures there must come from that shard;
 // since the 2026-12-11 rotation they cannot, so those documents are
-// recovery-signed and stable releases signed with the primary key.
+// recovery-signed (stable-workflow-signing ADR).
 func TestCommittedTrustSignaturesStayOnTheStablePolicyShard(t *testing.T) {
 	policy := committedStablePolicy(t)
 	var metadata Metadata
@@ -142,7 +142,7 @@ func TestCommittedTrustSignaturesStayOnTheStablePolicyShard(t *testing.T) {
 	}
 	for _, name := range []string{"metadata", "catalog"} {
 		if origin := checkpointOrigin(t, committedTrust(t, name+".sigstore.json")); origin != policy.CheckpointOrigin {
-			t.Errorf("workflow-signed %s.json was logged on %q but v1.x pins %q: recovery-sign it and sign the release with the primary key", name, origin, policy.CheckpointOrigin)
+			t.Errorf("workflow-signed %s.json was logged on %q but v1.x pins %q: recovery-sign it", name, origin, policy.CheckpointOrigin)
 		}
 	}
 }

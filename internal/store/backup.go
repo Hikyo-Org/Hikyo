@@ -41,6 +41,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -234,11 +235,10 @@ func exportSQLite(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, work
 }
 
 // exportPostgres owns admission in the same serializable snapshot as COPY.
-// The shared control lock is acquired before READ ONLY. The snapshot setup
-// (admission guard, schema version, table and sequence listing) writes nothing
-// to the archive, so a serialization failure there is retried on a fresh
-// transaction; once COPY streams into the archive a failure stays loud. No
-// DEFERRABLE safe-snapshot claim is made.
+// The snapshot setup (admission guard, schema version, table and sequence
+// listing) writes nothing to the archive, so a serialization failure there is
+// retried on a fresh transaction; once COPY streams into the archive a failure
+// stays loud. No DEFERRABLE safe-snapshot claim is made.
 func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, workDir string, upgrade *UpgradeExportRequest) error {
 	conn, err := db.pool.Acquire(ctx)
 	if err != nil {
@@ -246,12 +246,27 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	}
 	defer conn.Release()
 
+	bound, err := db.boundByRowSecurity(ctx, conn.Conn())
+	if err != nil {
+		return err
+	}
 	var tx pgx.Tx
 	var tables []string
 	err = retryPostgresSerialization(ctx, func() error {
 		var err error
+		var locked, locks []string
+		if bound {
+			if locked, locks, err = lockForBackup(ctx, conn.Conn()); err != nil {
+				return err
+			}
+		}
 		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
 			var err error
+			for _, statement := range locks {
+				if _, err := tx.Exec(ctx, statement); err != nil {
+					return fmt.Errorf("store: lock the tables for the backup: %w", err)
+				}
+			}
 			if upgrade != nil && upgrade.preparation.Valid() {
 				err = upgrade.preparation.GuardPostgres(ctx, tx)
 			} else {
@@ -260,18 +275,26 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-				return err
-			}
 			var version int64
 			scanErr := tx.QueryRow(ctx, schemaVersionQuery).Scan(&version)
 			m.SchemaVersion, err = schemaVersionResult(version, scanErr)
 			if err != nil {
 				return err
 			}
+			// An archive must never miss a row: COPY omits what a policy hides.
+			restricted, err := showEveryRow(ctx, tx)
+			if err != nil {
+				return err
+			}
 			tables, err = pgTableOrder(ctx, tx)
 			if err != nil {
 				return err
+			}
+			// A table that appeared after the locks, or a login that policies bind only since
+			// this process asked, would be copied unlocked.
+			if restricted && !slices.Equal(locked, slices.Sorted(slices.Values(tables))) {
+				db.rowSecurity.Clear() // The next run asks again.
+				return errors.New("store: the tables changed while the backup started; run it again")
 			}
 			sequences, err := pgSequencePositions(ctx, tx)
 			if err != nil {
@@ -324,7 +347,7 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 func beginPostgresExportSnapshot(ctx context.Context, conn *pgxpool.Conn, setup func(pgx.Tx) error) (pgx.Tx, error) {
 	opened, err := conn.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.Serializable,
-		AccessMode: pgx.ReadWrite,
+		AccessMode: pgx.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: begin export snapshot: %w", err)
@@ -348,7 +371,7 @@ func IsPostgresSerializationFailure(err error) bool {
 var postgresRetryBackoff = [...]time.Duration{10 * time.Millisecond, 50 * time.Millisecond, 250 * time.Millisecond}
 
 // retryPostgresSerialization runs attempt, retrying only transient Postgres
-// serialization failures a bounded number of times with jittered backoff.
+// serialization failures and lock timeouts (55P03) a bounded number of times with jittered backoff.
 // attempt must leave no side effects when it fails.
 func retryPostgresSerialization(ctx context.Context, attempt func() error) error {
 	var err error
@@ -361,11 +384,13 @@ func retryPostgresSerialization(ctx context.Context, attempt func() error) error
 				return errors.Join(ctx.Err(), err)
 			}
 		}
-		if err = attempt(); err == nil || !IsPostgresSerializationFailure(err) {
+		err = attempt()
+		var pgErr *pgconn.PgError
+		if err == nil || !IsPostgresSerializationFailure(err) && (!errors.As(err, &pgErr) || pgErr.Code != "55P03") {
 			return err
 		}
 	}
-	return fmt.Errorf("store: postgres serialization retries exhausted after %d attempts: %w", len(postgresRetryBackoff)+1, err)
+	return fmt.Errorf("store: postgres retries exhausted after %d attempts: %w", len(postgresRetryBackoff)+1, err)
 }
 
 // pgTableOrder returns every table in the current schema, parents before
@@ -593,6 +618,107 @@ func copyFileMember(tw *tar.Writer, name, path string) error {
 func ReadManifest(archive io.Reader) (Manifest, error) {
 	_, m, err := openArchive(archive)
 	return m, err
+}
+
+// ArchivedInstallation is what an archive's upgrade ledger says about the
+// installation that wrote it.
+type ArchivedInstallation struct {
+	ReleaseRoot  releaseidentity.Digest
+	TrustDomain  upgrade.TrustDomain
+	InstanceID   string
+	RestoreEpoch int64
+	Generation   int64
+}
+
+// ReadArchivedInstallation reads the archive's upgrade ledger without touching
+// any datastore, so a restore can be refused before it writes. found is false
+// for an archive that has none (taken before the ledger). The SQLite payload is
+// staged beside target exactly as the restore stages it, and removed again
+// before returning.
+func ReadArchivedInstallation(ctx context.Context, archive io.Reader, target string) (installation ArchivedInstallation, found bool, retErr error) {
+	none := ArchivedInstallation{}
+	tr, m, err := openArchive(archive)
+	if err != nil {
+		return none, false, err
+	}
+	member := sqliteMember
+	if m.Engine == EnginePostgres {
+		if !slices.Contains(m.Tables, "upgrade_control") {
+			return none, false, nil
+		}
+		member = pgMemberPrefix + "upgrade_control"
+	}
+	for {
+		header, err := tr.Next()
+		if err != nil {
+			return none, false, fmt.Errorf("%w: member %q: %w", ErrArchiveFormat, member, err)
+		}
+		if header.Name == member {
+			break
+		}
+	}
+	if m.Engine == EnginePostgres {
+		// One COPY text row. The archive records no column names, so this relies on
+		// upgrade_control's order, unchanged since 1.0.0: singleton, format,
+		// floor_json, release_root_digest [3], instance_id [4], trust_domain [5],
+		// applied_json, migration_digest, schema_digest, restore_epoch [9],
+		// incarnation, generation [11], ... None of the five values needs escaping.
+		raw, err := io.ReadAll(io.LimitReader(tr, (1<<20)+1))
+		if err != nil {
+			return none, false, err
+		}
+		// The restore loads every member of this name, so a second one could carry
+		// a row this check never saw.
+		for {
+			header, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil || header.Name == member {
+				return none, false, fmt.Errorf("%w: repeated or unreadable member %q", ErrArchiveFormat, member)
+			}
+		}
+		if len(raw) == 0 {
+			return none, false, nil
+		}
+		// The ledger is one bounded row, checked before the schema is written: a
+		// second row would fail the load only afterwards. COPY reads backslash
+		// plus tab as part of a value, which would move the columns under a plain
+		// split. A genuine row holds neither.
+		row := strings.TrimSuffix(string(raw), "\n")
+		fields := strings.Split(row, "\t")
+		if len(raw) > 1<<20 || len(fields) < 12 || strings.ContainsAny(row, "\r\n") || strings.Contains(row, "\\\t") {
+			return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		}
+		epoch, epochErr := strconv.ParseInt(fields[9], 10, 64)
+		generation, generationErr := strconv.ParseInt(fields[11], 10, 64)
+		if epochErr != nil || generationErr != nil {
+			return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		}
+		installation = ArchivedInstallation{ReleaseRoot: releaseidentity.Digest(fields[3]), TrustDomain: upgrade.TrustDomain(fields[5]), InstanceID: fields[4], RestoreEpoch: epoch, Generation: generation}
+	} else {
+		staging, err := createSQLiteRestoreStaging(target, defaultSQLiteRestoreOperations())
+		if err != nil {
+			return none, false, err
+		}
+		defer func() { retErr = errors.Join(retErr, staging.cleanup()) }()
+		_, copyErr := io.Copy(staging.file, tr)
+		if err := errors.Join(copyErr, staging.close()); err != nil {
+			return none, false, err
+		}
+		state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.SQLite, Path: staging.database})
+		if errors.Is(err, upgrade.ErrAbsent) {
+			return none, false, nil
+		}
+		if err != nil {
+			return none, false, err
+		}
+		installation = ArchivedInstallation{ReleaseRoot: state.ReleaseRootDigest, TrustDomain: state.TrustDomain, InstanceID: state.InstanceID, RestoreEpoch: state.RestoreEpoch, Generation: state.Generation}
+	}
+	if installation.ReleaseRoot.Validate() != nil || installation.TrustDomain.Validate() != nil || installation.InstanceID == "" {
+		return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+	}
+	return installation, true, nil
 }
 
 // openArchive consumes the manifest member and hands back the live tar
@@ -1156,6 +1282,8 @@ var migrationSeededTables = map[string]bool{
 	// moments ago; its rows are the migration run's own bookkeeping, not
 	// instance state, and the truncate replaces them with the archive's.
 	"goose_db_version": true,
+	// `hikyo migrate` writes the minimum audit ages; every start rewrites them.
+	"audit_prune_floor": true,
 }
 
 // assertOnlyMigrationSeeds re-verifies, under the restore's own table locks,

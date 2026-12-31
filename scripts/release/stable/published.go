@@ -14,7 +14,7 @@ import (
 )
 
 func verifyPublishedOCI(snapshot releasetrust.Snapshot, release releasetrust.VerifiedRelease, trustedRoot []byte) error {
-	if !snapshot.Valid() || !release.Valid() || release.SnapshotDigest() != snapshot.Digest() {
+	if !snapshot.Valid() || !release.Valid() && !release.Draft() || release.SnapshotDigest() != snapshot.Digest() {
 		return errors.New("published verification requires matching authenticated release and snapshot")
 	}
 	key, keyErr := snapshot.StableSigningPublicKey(release)

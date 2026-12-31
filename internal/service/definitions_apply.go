@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -41,6 +42,11 @@ func requireDBManagedDefinitions(ctx context.Context, r store.Repos, p authz.Pro
 
 var bearerShapedRe = regexp.MustCompile(`[A-Za-z0-9_\-]{32,}`)
 
+// gitObjectRe is a full Git commit id (SHA-1 or SHA-256), which the run-length
+// heuristic would otherwise refuse. It applies to the commit label only; an old
+// 40-hex third-party token has the same shape and passes there too.
+var gitObjectRe = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // sanitizeProvenance bounds and screens one provenance label. Provenance is a
 // display-only label, never an input to any decision (#70, ADR § Provenance),
 // but a live token typed into `--actor` would land in the audit trail, so a
@@ -60,7 +66,7 @@ func sanitizeProvenance(field, s string) (string, error) {
 			return "", invalidDetail("%s contains a control character", field)
 		}
 	}
-	if audit.RedactTokens(s) != s || bearerShapedRe.MatchString(s) {
+	if audit.RedactTokens(s) != s || (bearerShapedRe.MatchString(s) && (field != "commit" || !gitObjectRe.MatchString(s))) {
 		return "", invalidDetail("%s looks like a credential; provenance is a label, not a secret", field)
 	}
 	return s, nil
@@ -110,6 +116,9 @@ func (s *Definitions) Plan(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			return err
 		}
+		if err := refuseUnreviewedKeys(res.KeyCreates); err != nil {
+			return err
+		}
 		keyLimit, err := projectKeyLimit(ctx, r.Projects(), p, s.DefaultKeysPerProject, s.MaxKeysPerProject)
 		if err != nil {
 			return err
@@ -141,6 +150,29 @@ func (s *Definitions) Plan(ctx context.Context, actor Actor, scope domain.Scope,
 		return err
 	})
 	return view, err
+}
+
+// refuseUnreviewedKeys refuses new keys that still carry the scaffold's marker,
+// so a classification nobody looked at cannot be applied. Only creations are
+// checked: a project that stored the marker earlier keeps planning.
+func refuseUnreviewedKeys(creates []definitions.Key) error {
+	var names []string
+	for _, key := range creates {
+		if strings.Contains(key.Description, definitions.UnreviewedMarker) {
+			names = append(names, key.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	const listed = 20
+	more := ""
+	if len(names) > listed {
+		more = fmt.Sprintf(" and %d more", len(names)-listed)
+		names = names[:listed]
+	}
+	return definitionInvalid("new keys are not reviewed: %s%s. Set each classification, remove %q from the description, then plan again",
+		strings.Join(names, ", "), more, definitions.UnreviewedMarker)
 }
 
 func validateFinalDefinitions(cur definitions.CurrentState, res definitions.Resolution, keyLimit int) error {
@@ -250,13 +282,17 @@ func (s *Definitions) persistPlan(ctx context.Context, r store.Repos, az *authz.
 		RevealRequired: diff.RevealRequired,
 	}
 	// Concrete key deletions with the environments still holding a live value.
+	deletedKeyIDs := make([]string, 0, len(res.KeyDeletes))
 	for _, del := range res.KeyDeletes {
-		envs, err := r.Values().EnvironmentsWithValue(ctx, p, del.ID)
-		if err != nil {
-			return PlanView{}, err
-		}
-		names := make([]string, 0, len(envs))
-		for _, id := range envs {
+		deletedKeyIDs = append(deletedKeyIDs, del.ID)
+	}
+	liveIn, err := r.Values().EnvironmentsWithValue(ctx, p, deletedKeyIDs)
+	if err != nil {
+		return PlanView{}, err
+	}
+	for _, del := range res.KeyDeletes {
+		names := make([]string, 0, len(liveIn[del.ID]))
+		for _, id := range liveIn[del.ID] {
 			names = append(names, envNameByID[id])
 		}
 		slices.Sort(names)

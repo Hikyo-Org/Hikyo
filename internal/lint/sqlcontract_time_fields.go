@@ -2,6 +2,7 @@ package lint
 
 // Reviewed timestamp representation pairs, scoped by query and semantic field.
 var timestampQueryFields = map[string]map[string]bool{
+	"TouchMachineCredential":                              {"StaleBefore": true},
 	"AdapterWorkerActivateOriginRouteMoveActivateAdapter": {"Expires": true},
 	"AdapterWorkerClaimDueUpdate":                         {"LeaseUntil": true},
 	"AdapterWorkerFinishJobQuery":                         {"Due": true},
@@ -24,6 +25,9 @@ var timestampQueryFields = map[string]map[string]bool{
 	"PKIGetIssuer":                                        {"CrlNextUpdate": true, "CrlThisUpdate": true, "NotAfter": true, "NotBefore": true},
 	"PKIInstallIssuer":                                    {"NotAfter": true, "NotBefore": true},
 	"PKIListCertificates":                                 {"IssuingDeadline": true, "NotAfter": true, "NotBefore": true},
+	"PKIListCertificateTies":                              {"IssuingDeadline": true, "NotAfter": true, "NotBefore": true},
+	"PKIListEndedCertificates":                            {"IssuingDeadline": true, "NotAfter": true, "NotBefore": true},
+	"PKIListLapsedCertificates":                           {"IssuingDeadline": true, "NotAfter": true, "NotBefore": true},
 	"PKIListIssuers":                                      {"CrlNextUpdate": true, "CrlThisUpdate": true, "NotAfter": true, "NotBefore": true},
 	"PKIPublishCRL":                                       {"NextUpdate": true, "ThisUpdate": true},
 	"PKISigningIssuer":                                    {"CrlNextUpdate": true, "CrlThisUpdate": true, "NotAfter": true, "NotBefore": true},
@@ -41,6 +45,9 @@ var timestampQueryFields = map[string]map[string]bool{
 	"SSHGetCertificate":                                   {"CaKeyRetireAfter": true, "ValidAfter": true, "ValidBefore": true},
 	"SSHInsertCertificate":                                {"ValidAfter": true, "ValidBefore": true},
 	"SSHListCertificates":                                 {"CaKeyRetireAfter": true, "ValidAfter": true, "ValidBefore": true},
+	"SSHListCertificateTies":                              {"CaKeyRetireAfter": true, "ValidAfter": true, "ValidBefore": true},
+	"SSHListEndedCertificates":                            {"CaKeyRetireAfter": true, "ValidAfter": true, "ValidBefore": true},
+	"SSHListLapsedCertificates":                           {"CaKeyRetireAfter": true, "ValidAfter": true, "ValidBefore": true},
 	"SSHRetireActiveCAKey":                                {"RetireAfter": true},
 	"TransitChangeState":                                  {"DeletionAfter": true},
 	"TransitGetKey":                                       {"DeletionAfter": true},

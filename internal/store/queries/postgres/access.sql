@@ -30,6 +30,11 @@ FOR UPDATE;
 -- GetAccessPolicyForEnvironment is the coverage lookup: the concrete
 -- environment's policy, else the project-wide '' one (DESC sorts '' last).
 -- Disabled policies are returned too; the service refuses on them by name.
+-- The row lock is shared: it holds off a policy change until the caller commits
+-- without letting one stalled filing hold up another, emergency access included.
+-- A stalled policy update or delete, or a stalled holder of the bypasser's own
+-- principal lock, does still block emergency access, on purpose: it must not
+-- commit past a policy being disabled or a grant being changed.
 -- name: GetAccessPolicyForEnvironment :one
 SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
     min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
@@ -37,7 +42,7 @@ SELECT id, org_id, project_id, environment_id, capabilities, max_duration_second
 FROM access_policies
 WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
 ORDER BY environment_id DESC LIMIT 1
-FOR UPDATE;
+FOR SHARE;
 
 -- name: ListAccessPolicies :many
 SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
@@ -111,15 +116,40 @@ FROM access_requests
 WHERE org_id = $1 AND project_id = $2 AND environment_id = $3 AND id = $4
 FOR UPDATE;
 
--- name: ListAccessRequestsForEnvironment :many
+-- The request queue is read in two halves whose state predicates are exact
+-- complements: every unresolved request, plus the most recently resolved ones.
+-- An unresolved request past its deadline is moved to the finished half by the
+-- store, so it does not wait for the expiry sweep.
+-- name: ListUnresolvedAccessRequestsForEnvironment :many
 SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
     requester_principal_id, capabilities, duration_seconds, reason, bypassed,
     state, invalidated_cause, resolved_by, created_at, review_expires_at,
     granted_at, expires_at, resolved_at
 FROM access_requests
-WHERE org_id = $1 AND project_id = $2 AND environment_id = $3
-ORDER BY created_at DESC, id
-LIMIT 200;
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND state IN ('open', 'granted');
+
+-- shortcut: sorts all of the environment's resolved rows (100k: 140 ms sqlite,
+-- 20 ms postgres); add an index on this order if it grows.
+-- name: ListResolvedAccessRequestsForEnvironment :many
+SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
+    requester_principal_id, capabilities, duration_seconds, reason, bypassed,
+    state, invalidated_cause, resolved_by, created_at, review_expires_at,
+    granted_at, expires_at, resolved_at
+FROM access_requests
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND state NOT IN ('open', 'granted')
+ORDER BY CASE WHEN state = 'expired' THEN COALESCE(expires_at, review_expires_at) ELSE resolved_at END DESC, id DESC
+LIMIT sqlc.arg(page_limit);
+
+-- ListActiveAccessRequestsInOrg finds what one member still has requested or
+-- granted anywhere in the org, for their removal (#1832).
+-- name: ListActiveAccessRequestsInOrg :many
+SELECT id, project_id, environment_id, capabilities, state, expires_at
+FROM access_requests
+WHERE org_id = sqlc.arg(chain_org_id) AND requester_principal_id = sqlc.arg(requester)
+  AND state IN ('open', 'granted')
+ORDER BY id;
 
 -- GrantAccessRequest moves an OPEN request to granted with its absolute
 -- expiry. The state guard (always 'open', bound as a parameter so the
@@ -151,10 +181,34 @@ SELECT id, org_id, project_id, environment_id, request_id, principal_id, decisio
 FROM access_votes
 WHERE org_id = $1 AND project_id = $2 AND environment_id = $3 AND request_id = $4 AND principal_id = $5;
 
+-- ReadAccessPolicy is GetAccessPolicy without the row lock, for read transactions.
+-- name: ReadAccessPolicy :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND id = $3;
+
+-- ReadAccessPolicyForEnvironment is GetAccessPolicyForEnvironment without the row lock, for read transactions.
+-- name: ReadAccessPolicyForEnvironment :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
+ORDER BY environment_id DESC LIMIT 1;
+
 -- name: ListAccessVotes :many
 SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
 FROM access_votes
 WHERE org_id = $1 AND project_id = $2 AND environment_id = $3 AND request_id = $4
+ORDER BY created_at, id;
+
+-- name: ListAccessVotesForRequests :many
+SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
+FROM access_votes
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id) AND environment_id = sqlc.arg(chain_env_id)
+  AND request_id = ANY(sqlc.arg(request_ids)::text[])
 ORDER BY created_at, id;
 
 -- SelectDueAccessRequests is one bounded installation-wide sweep batch: open

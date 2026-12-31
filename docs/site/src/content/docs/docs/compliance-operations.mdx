@@ -56,7 +56,7 @@ Alert on missed collection, failed exports and backup/restore findings.
 
 ## Recovery exercise
 
-Follow the [recurring restore drill](/docs/backup-and-restore/#6-recurring-restore-drill).
+Follow the [recurring restore drill](/docs/backup-and-restore/#7-recurring-restore-drill).
 Record archive identity, recovery result and timing, key-custody verification,
 decisions made, privacy reconciliation and cleanup. Include externally managed
 copies and failed scratch targets in the evidence. A successful technical restore
@@ -124,9 +124,14 @@ They are instance events with the same access requirements as the rest of that
 trail; tenant audit views do not include them.
 
 - A summary covers a 60-second datastore-time window and appears shortly after
-  the window closes, not instantly.
+  the window closes, not instantly. If the database clock steps back behind a
+  pending window, the window keeps its counts and moves to the current minute, so
+  its summary can hold refusals from before the step, under times earlier than
+  the clock showed when they happened.
 - Each window yields at most five summaries, one per stage: `artifact`,
-  `credential-conflict`, `proof`, `csrf` and `admission`. Each carries the
+  `credential-conflict`, `proof`, `csrf` and `admission`. After the database
+  clock steps back, a minute that was already published can be published again,
+  so tell summaries apart by event id. Each carries the
   `count` of updates committed to the window, plus an `unsampled_count` for
   requests beyond the shared limit of 32 samples per window. The first 32
   samples of a window win, so an early flood can crowd out a later source.

@@ -56,6 +56,7 @@ services:
       - --auto-migrate=false
     environment:
       HIKYO_DB: ${HIKYO_DB:?set through the deployment secret store}
+      HIKYO_DB_RUNTIME: ${HIKYO_DB_RUNTIME:-}
       HIKYO_EXTERNAL_ORIGIN: ${HIKYO_EXTERNAL_ORIGIN:?set the canonical HTTPS origin}
       # The proxy leg is TLS too. The certificate must name `hikyo`.
       HIKYO_TLS_CERT_FILE: /run/hikyo-root-key/backend.crt

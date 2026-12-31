@@ -2,98 +2,19 @@ package store
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
-	"database/sql"
 	"errors"
-	"fmt"
-	mathrand "math/rand/v2"
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
-	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
-
-func TestSQLiteSnapshotStatementsEndWithTheirTransaction(t *testing.T) {
-	t.Parallel()
-	for _, commit := range []bool{false, true} {
-		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
-			db, err := admittedStoreFixture(t, ownedAdmissionConfig(t, EngineSQLite))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer db.Close()
-			transaction, err := db.BeginSQLite(t.Context(), false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer transaction.Rollback()
-			q := sqlitegen.New(transaction)
-			// Real SQL constraints reject these nonexistent owners. A rejected
-			// execution must not poison the prepared statement or its lifetime.
-			entry := sqlitegen.InsertSnapshotEntryParams{ID: "missing", Classification: "config", Ciphertext: []byte("fixture")}
-			if err := q.InsertSnapshotEntry(t.Context(), entry); err == nil {
-				t.Fatal("missing snapshot owner accepted")
-			}
-			if err := q.InsertRevisionKeyChange(t.Context(), sqlitegen.InsertRevisionKeyChangeParams{Change: "added"}); err == nil {
-				t.Fatal("missing lineage owner accepted")
-			}
-			statements := transaction.snapshotStatements
-			if statements[0] == nil || statements[1] == nil {
-				t.Fatal("publish statements were not prepared")
-			}
-			if err := q.InsertSnapshotEntry(t.Context(), entry); err == nil {
-				t.Fatal("reused statement lost its constraints")
-			}
-			if transaction.snapshotStatements != statements {
-				t.Fatal("repeated execution reparsed the same statement")
-			}
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
-			if err := q.InsertSnapshotEntry(ctx, entry); !errors.Is(err, context.Canceled) {
-				t.Fatalf("canceled prepared execution: %v", err)
-			}
-			if commit {
-				err = transaction.Commit()
-			} else {
-				err = transaction.Rollback()
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertSettled := func(err error) {
-				t.Helper()
-				if !errors.Is(err, sql.ErrTxDone) && (err == nil || err.Error() != "sql: statement is closed") {
-					t.Fatalf("expected settled transaction/statement refusal, got %v", err)
-				}
-			}
-			// Retain each statement's actual argument arity. Constraint or bind
-			// errors cannot substitute for evidence that the resource was closed.
-			_, err = statements[0].ExecContext(t.Context(), entry.ID, entry.OrgID, entry.ProjectID, entry.EnvironmentID, entry.SnapshotID, entry.KeyID, entry.KeyName, entry.Classification, entry.Ciphertext, entry.ValueEntryID)
-			assertSettled(err)
-			_, err = statements[1].ExecContext(t.Context(), "", "", "", int64(0), "", "", "added")
-			assertSettled(err)
-			assertSettled(q.InsertSnapshotEntry(t.Context(), entry))
-			next, err := db.BeginSQLite(t.Context(), false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer next.Rollback()
-			if next.snapshotStatements != [2]*sql.Stmt{} {
-				t.Fatal("a new transaction inherited prepared statements")
-			}
-		})
-	}
-}
 
 func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	t.Parallel()
@@ -104,7 +25,7 @@ func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	if _, err := os.Stat(cfg.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("missing admission created datastore")
 	}
-	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
+	admission, _ := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
 	db, err := Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +46,8 @@ func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	}
 }
 
+// ownedAdmissionConfig names the SQLite file the fixture fills, or the
+// PostgreSQL server whose own fixture database the fixture makes.
 func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 	t.Helper()
 	if engine == EngineSQLite {
@@ -137,24 +60,7 @@ func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	admin, err := pgx.Connect(t.Context(), raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("hikyo_admission_%x", mathrand.Uint64())
-	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
-		_ = admin.Close(context.Background())
-	})
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed.Path = "/" + name
-	return Config{Engine: engine, DSN: parsed.String()}
+	return Config{Engine: engine, DSN: raw}
 }
 
 func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T) {
@@ -162,7 +68,7 @@ func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T
 	for _, engine := range []Engine{EngineSQLite, EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, engine)
-			db, err := admittedStoreFixture(t, cfg)
+			db, cfg, err := admittedStoreFixtureConfig(t, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

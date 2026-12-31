@@ -8,6 +8,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -261,18 +264,38 @@ func TestAutomaticCustodyPolicySeamOnRealSources(t *testing.T) {
 	})
 }
 
-// RunAutomaticUpgrade needs Linux, root and systemd, so it cannot run in this
-// suite. This keeps its wiring honest: the function must call the policy seam,
-// and must do so before it journals, publishes evidence or stops the service.
-func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "automatic_upgrade.go", nil, 0)
+// A stored policy replaces the one in the environment, so the target does not
+// read that one, and neither does staging.
+func TestSecurityStageLoadsItsSettingsLikeTheTarget(t *testing.T) {
+	t.Setenv("HIKYO_DB", "sqlite:"+filepath.Join(t.TempDir(), "hikyo.db"))
+	t.Setenv("HIKYO_BACKUP_RECIPIENTS", "superseded")
+	manifest := strings.Repeat("a", 64)
+	run := func(action string) string {
+		err := runSecurityImageCommand(t.Context(), []string{action, "--expected-manifest", manifest}, io.Discard)
+		if err == nil {
+			t.Fatalf("%s accepted an installation without enrollment", action)
+		}
+		return err.Error()
+	}
+	if got := run("rollback"); !strings.Contains(got, "HIKYO_BACKUP_RECIPIENTS") {
+		t.Fatalf("the environment policy is not refused by the ordinary loader: %s", got)
+	}
+	if got := run("stage"); !strings.Contains(got, "requires an enrolled signed singleton") {
+		t.Fatalf("staging refused a setting that the target does not read: %s", got)
+	}
+}
+
+// firstCalls returns where a function calls each other function for the first time.
+func firstCalls(t *testing.T, name, caller string) map[string]token.Pos {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var positions = map[string]token.Pos{}
+	positions := map[string]token.Pos{}
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
-		if !ok || function.Name.Name != "RunAutomaticUpgrade" {
+		if !ok || function.Name.Name != caller {
 			continue
 		}
 		ast.Inspect(function.Body, func(node ast.Node) bool {
@@ -287,25 +310,126 @@ func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
 			case *ast.SelectorExpr:
 				name = fun.Sel.Name
 			}
-			// First sighting. The export path stops the service only through
-			// lockRecordAndFence.
 			if _, seen := positions[name]; !seen {
 				positions[name] = call.Pos()
 			}
 			return true
 		})
 	}
+	return positions
+}
+
+// RunAutomaticUpgrade needs Linux, root and systemd, so it cannot run in this
+// suite. This keeps its wiring honest: the function must call the policy seam,
+// and must do so before it journals, publishes evidence or stops the service. The
+// export path stops the service only through lockRecordAndFence.
+func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
+	positions := firstCalls(t, "automatic_upgrade.go", "RunAutomaticUpgrade")
 	seam, ok := positions["requireAutomaticCustodyMatchesPolicy"]
 	if !ok {
 		t.Fatal("RunAutomaticUpgrade no longer checks the custody identity against the effective backup policy")
 	}
-	for _, effect := range []string{"openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "lockRecordAndFence", "prepareAutomaticEvidence"} {
+	for _, effect := range []string{"openPinnedAutomaticCustody", "openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "lockRecordAndFence", "prepareAutomaticEvidence"} {
+		opens := effect == "openPinnedAutomaticCustody" || effect == "openAutomaticCustody"
 		if at, present := positions[effect]; !present {
 			t.Fatalf("expected RunAutomaticUpgrade to call %s", effect)
-		} else if effect == "openAutomaticCustody" && at > seam {
+		} else if opens && at > seam {
 			t.Fatal("the policy seam runs before custody is opened")
-		} else if effect != "openAutomaticCustody" && at < seam {
+		} else if !opens && at < seam {
 			t.Fatalf("%s runs before the policy seam", effect)
 		}
+	}
+}
+
+// The coordinator asks for the policy while the source still serves. The target would
+// ask it only after the source stopped (#2412).
+func TestSecurityStageRefusesAHybridPolicyWhileTheSourceServes(t *testing.T) {
+	for _, engine := range []config.Engine{config.EngineSQLite, config.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) { stageRefusesAHybridPolicy(t, engine) })
+	}
+	// Staging needs a signed release, so its source shows that the answer stops it
+	// and that nothing there logs.
+	raw, err := os.ReadFile("security_image.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(raw)
+	if !strings.Contains(source, "\n\tif err := requireStagedCustodyMatchesPolicy(ctx, cfg, directory, state.InstanceID); err != nil {\n\t\treturn observed, err\n\t}\n") {
+		t.Fatal("staging does not stop at the refusal of the backup policy")
+	}
+	if strings.Count(source, "slog.") != 2*strings.Count(source, "slog.New(slog.DiscardHandler)") {
+		t.Fatal("staging has a logger that writes")
+	}
+	calls := firstCalls(t, "security_image.go", "stageSecurityImage")
+	order := []string{"HardenProcess", "ApplyMemoryLimit", "requireStagedCustodyMatchesPolicy", "writeAutomaticFile"}
+	for i, name := range order {
+		if calls[name] == token.NoPos || i > 0 && calls[name] < calls[order[i-1]] {
+			t.Fatalf("staging does not call %v in this order", order)
+		}
+	}
+}
+
+func stageRefusesAHybridPolicy(t *testing.T, engine config.Engine) {
+	t.Helper()
+	if engine == config.EngineSQLite {
+		gatefixture.SkipSQLiteUnderRace(t)
+	}
+	_, classical, err := backup.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, recipient := range map[string]string{"classical": classical, "hybrid": hybridRecipients(t, 1)[0]} {
+		t.Run(name, func(t *testing.T) {
+			cfg := bootstrapConfig(t, recipient)
+			cfg.Listen = "127.0.0.1:0"
+			if engine == config.EnginePostgres {
+				postgres := nodePostgresConfig(t)
+				cfg.Store, cfg.Upgrade.StateDirectory = postgres.Store, postgres.Upgrade.StateDirectory
+			}
+			server, err := Boot(t.Context(), cfg, testLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			startOwnerServer(t, server)
+			state, err := upgrade.InspectControl(t.Context(), securityDatabase(cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := resolveRootKey(cfg, testLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			directory, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			vault, err := upgradecustody.CreateLocal(filepath.Join(directory, "custody"), root, state.InstanceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			vault.Close()
+			// A driver reads all output of the stage process as one observation.
+			output, err := os.Create(filepath.Join(directory, "output"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = output.Close() }()
+			stdout, stderr, logger := os.Stdout, os.Stderr, slog.Default()
+			os.Stdout, os.Stderr = output, output
+			slog.SetDefault(slog.New(slog.NewTextHandler(output, nil)))
+			err = requireStagedCustodyMatchesPolicy(t.Context(), cfg, directory, state.InstanceID)
+			os.Stdout, os.Stderr = stdout, stderr
+			slog.SetDefault(logger)
+			if (name == "hybrid") != errors.Is(err, ErrHybridPolicyClassicalCustody) || (name == "classical" && err != nil) {
+				t.Fatalf("staging under a %s policy: %v", name, err)
+			}
+			info, err := output.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() != 0 {
+				t.Fatalf("staging logged %d bytes", info.Size())
+			}
+		})
 	}
 }

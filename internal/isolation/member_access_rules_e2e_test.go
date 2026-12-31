@@ -399,6 +399,18 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			return k
 		}(), nil)
 		assertUniformNotFound(t, missingGroup, outside)
+		// At the key limit (#1816) only a caller who reads the whole catalogue
+		// is told the number.
+		full := *f.keys
+		full.DefaultKeysPerProject = int(queryInt(t, db, "SELECT COUNT(*) FROM keys WHERE project_id='"+string(prjA1)+"'"))
+		_, ruledFull := full.Create(t.Context(), service.LocalPrincipal(ivan), project, spec("ONE_MORE"), nil)
+		_, grantedFull := full.Create(t.Context(), service.LocalPrincipal(custodian), project, spec("ONE_MORE"), nil)
+		if !errors.Is(ruledFull, domain.ErrLimitExceeded) || strings.Contains(safeError(ruledFull), "at most") {
+			t.Fatalf("rule-bound key at the limit = %q", safeError(ruledFull))
+		}
+		if !errors.Is(grantedFull, service.ErrKeyCapacity) || !strings.Contains(safeError(grantedFull), "at most") {
+			t.Fatalf("granted key at the limit = %q", safeError(grantedFull))
+		}
 		if _, err := f.keys.Rename(t.Context(), service.LocalPrincipal(custodian), project, f.dbKeyID, "STRIPE_KEY", nil); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("custodian rename clash = %v, want conflict (positive control)", err)
 		}
@@ -597,6 +609,77 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 		}
 		if got, err := countedAuthorizeKey(t, db, mchA1, missing, authz.KeyByName("DB_PASSWORD"), domain.ClassAutomation); !errors.Is(err, domain.ErrNotFound) || !slices.Equal(got, machine) {
 			t.Fatalf("machine key-aware denial, missing project: statements %v, err %v; want %v and not found", got, err, machine)
+		}
+	})
+
+	t.Run("discard_is_authorized_per_draft_key", func(t *testing.T) {
+		dev := scopeEnv(orgA, prjA1, envA1)
+		wide := f.create(t, orgAdmin, service.RuleSpec{Target: hank, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisAll)})
+		var ids []string
+		for _, key := range []string{"DB_PASSWORD", "STRIPE_KEY"} {
+			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(hank), dev, key, "draft", nil)
+			if err != nil {
+				t.Fatalf("stage %s: %v", key, err)
+			}
+			ids = append(ids, staged.VersionID)
+		}
+		// hank keeps edit on the db/ folder only; the stripe/ draft stays his.
+		if err := f.rules.Revoke(t.Context(), service.LocalPrincipal(orgAdmin), orgA, wide); err != nil {
+			t.Fatalf("revoke the wide rule: %v", err)
+		}
+		f.create(t, orgAdmin, service.RuleSpec{Target: hank, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))})
+		for _, batch := range [][]string{{ids[1]}, {ids[0], ids[1]}} {
+			if _, err := f.values.Discard(t.Context(), service.LocalPrincipal(hank), dev, batch); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("discard outside the rule = %v, want not found", err)
+			}
+		}
+		// Another owner's draft, on the key hank's rule covers and on one it does not.
+		for _, key := range []string{"DB_PASSWORD", "STRIPE_KEY"} {
+			theirs, err := f.values.Set(t.Context(), service.LocalPrincipal(custodian), dev, key, "theirs", nil)
+			if err != nil {
+				t.Fatalf("stage %s for another owner: %v", key, err)
+			}
+			assertDiscardUniform(t, f.values, hank, dev, theirs.VersionID)
+		}
+		if _, err := f.values.Discard(t.Context(), service.LocalPrincipal(hank), dev, ids[:1]); err != nil {
+			t.Fatalf("discard inside the rule: %v", err)
+		}
+	})
+
+	// An editor of the db/ folder only may not read the environment, so
+	// the save answer must not move when a parameter appears (#1799).
+	t.Run("stage_verdict_does_not_reveal_environment_parameters", func(t *testing.T) {
+		dev := scopeEnv(orgA, prjA1, envA1)
+		const kim = domain.PrincipalID("usr_kim")
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(kim)+"', 'human', "+ts+")")
+		f.create(t, orgAdmin, service.RuleSpec{Target: kim, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))})
+		if _, err := f.keys.Create(t.Context(), service.LocalPrincipal(custodian), scopeProject(orgA, prjA1), service.KeySpec{
+			Name: "DB_PORT", FolderPath: "db", Classification: string(schema.Config),
+			Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeInteger}},
+			Presence:    schema.DefaultPresenceRules(),
+		}, nil); err != nil {
+			t.Fatalf("create DB_PORT: %v", err)
+		}
+		environments := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		if _, err := environments.Parameters(t.Context(), service.LocalPrincipal(kim), dev); err == nil {
+			t.Fatal("kim can read the environment's parameters, so this test proves nothing")
+		}
+		save := func() service.DraftVerdict {
+			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(kim), dev, "DB_PORT", "${HIDDEN_PORT}", nil)
+			if err != nil || staged.Advisory == nil {
+				t.Fatalf("stage a template: %+v, %v", staged, err)
+			}
+			return *staged.Advisory
+		}
+		without := save()
+		if err := environments.SetParameter(t.Context(), service.LocalPrincipal(custodian), dev, "HIDDEN_PORT", "[0-9]+", false); err != nil {
+			t.Fatalf("declare the parameter: %v", err)
+		}
+		if with := save(); with != without {
+			t.Fatalf("the save answer tells whether the parameter exists: %+v, then %+v", without, with)
 		}
 	})
 }

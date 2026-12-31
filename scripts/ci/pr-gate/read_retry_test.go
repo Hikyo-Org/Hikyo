@@ -95,11 +95,39 @@ func TestGitHubReadGivesUpAfterThreeAttempts(t *testing.T) {
 	}
 }
 
+// GitHub can report its own failure in a GraphQL errors body, with a 5xx or with HTTP 200. The
+// read is retried like a REST 5xx, and one that persists leaves a group able to reread.
+func TestGraphQLServerFailureIsTransient(t *testing.T) {
+	const timeout = `{"data":null,"errors":[{"message":"Something went wrong while executing your query. This may be the result of a timeout, or it could be a GitHub bug."}]}`
+	for name, failure := range map[string]string{
+		"502 with an errors body":      `echo '{"errors":[{"message":"boom"}]}'; echo 'gh: boom (HTTP 502)' >&2; exit 1`,
+		"502 with a cut-off body":      `echo '{"data":null,"errors":[{"message":"x"}]'; echo 'gh: HTTP 502' >&2; exit 1`,
+		"200 with the timeout message": `echo '` + timeout + `'; echo 'gh: Something went wrong while executing your query.' >&2; exit 1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			waits := recordReadWaits(t)
+			attempts := fakeGH(t, `if [ "$n" = 1 ]; then `+failure+`; fi
+echo '{"data":{"ok":true}}'`)
+			var result map[string]any
+			if err := retryingGH.read(t.Context(), "graphql:query{repository{name}}", &result); err != nil || attempts() != 2 || len(*waits) != 1 {
+				t.Fatalf("attempts=%d waits=%v: %v", attempts(), *waits, err)
+			}
+			fakeGH(t, failure)
+			err := retryingGH.read(t.Context(), "graphql:query{repository{name}}", &result)
+			if curable, other, _ := classifyGroupRead(err, false); !curable || other {
+				t.Fatalf("a persistent server failure must stay curable: %v %v %v", curable, other, err)
+			}
+		})
+	}
+}
+
 func TestGitHubReadDoesNotRetryTerminalFailures(t *testing.T) {
 	for _, tc := range []struct{ name, script, path string }{
 		{"404 from stderr", `echo 'gh: Not Found (HTTP 404)' >&2; exit 1`, "repos/Hikyo-Org/Hikyo/git/ref/heads/group"},
 		{"404 from body", `echo '{"status":"404"}'; echo 'gh: HTTP 502' >&2; exit 1`, "repos/Hikyo-Org/Hikyo/git/ref/heads/group"},
 		{"403", `echo 'gh: Forbidden (HTTP 403)' >&2; exit 1`, "repos/Hikyo-Org/Hikyo"},
+		{"GraphQL refusal with a 502", `echo '{"errors":[{"type":"FORBIDDEN","message":"no"}]}'; echo 'gh: no (HTTP 502)' >&2; exit 1`, "graphql:query{repository{name}}"},
+		{"GraphQL refusal beside the timeout message", `echo '{"errors":[{"message":"Something went wrong while executing your query"},{"type":"NOT_FOUND","message":"no"}]}'; exit 1`, "graphql:query{repository{name}}"},
 		{"GraphQL error response", `echo '{"errors":[{"message":"boom"}]}'; exit 1`, "graphql:query{repository{name}}"},
 		{"malformed success", `echo '{"ok":'`, "repos/Hikyo-Org/Hikyo"},
 		{"gh authentication required (exit 4)", `echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4`, "repos/Hikyo-Org/Hikyo"},

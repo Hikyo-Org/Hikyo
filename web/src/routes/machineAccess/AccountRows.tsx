@@ -1,6 +1,5 @@
 import { type DeliveryTargetsView } from '../../api/deliveryTargets.ts';
 import {
-  lastUsedLabel,
   setupJourney,
   type JourneyAction,
   type MachineCredential,
@@ -10,9 +9,10 @@ import {
 import { Badge } from '../../ui/Badge.tsx';
 import { Button } from '../../ui/Button.tsx';
 
-import { BindingCard } from './FederationBindings.tsx';
+import { BindingCard, CredentialUse } from './FederationBindings.tsx';
 import { ExpiryBadge } from './Credentials.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
+import { OriginText, originTitle } from '../../ui/NamedId.tsx';
 /**
  * One service account's summary row. Its name opens the account's detail
  * (AccountDetail) in the side panel.
@@ -23,6 +23,7 @@ export function AccountRow({
   scopeKnown,
   machineReveal,
   lastUsed,
+  granterName,
   onOpen,
 }: {
   account: ServiceAccount;
@@ -32,6 +33,8 @@ export function AccountRow({
   /** The project's machine-reveal opt-in, as the server reports it. */
   machineReveal: boolean;
   lastUsed: string;
+  /** The granter's name when the project grant listing carries one. */
+  granterName: (principal: string) => string | undefined;
   onOpen: () => void;
 }) {
   const reading = scope.filter((s) => s.read);
@@ -80,9 +83,9 @@ export function AccountRow({
                     mono
                     className="machine__origin"
                     key={`${origin.kind}:${origin.subject}`}
-                    title={`${origin.kind}: ${origin.subject}`}
+                    title={originTitle(origin.kind, origin.subject, granterName(origin.subject))}
                   >
-                    {origin.kind}: {origin.subject}
+                    <OriginText kind={origin.kind} subject={origin.subject} name={granterName(origin.subject)} />
                   </Badge>
                 ))}
               </span>
@@ -119,6 +122,7 @@ export function AccountDetail({
   onRevoke,
   onReplaceBinding,
   onDelete,
+  onNetworks,
   onLeave,
 }: {
   account: ServiceAccount;
@@ -147,6 +151,7 @@ export function AccountDetail({
   onRevoke: (credential: MachineCredential) => void;
   onReplaceBinding: (credential: MachineCredential) => void;
   onDelete: () => void;
+  onNetworks: () => void;
   /** Closes the side panel before a journey step points at the page behind it. */
   onLeave: () => void;
 }) {
@@ -172,7 +177,7 @@ export function AccountDetail({
                   <code className="mono">{`${credential.prefix_hint ?? 'unknown'}…`}</code>
                   <Badge icon="passkey">bearer</Badge>
                   <ExpiryBadge credential={credential} now={now} />
-                  <span className="cred__meta">{lastUsedLabel(credential)}</span>
+                  <CredentialUse credential={credential} />
                   <div className="actions">
                     <Button
                       type="button"
@@ -212,6 +217,22 @@ export function AccountDetail({
         </div>
 
         <div>
+          <h3 className="machine__subhead">Allowed networks</h3>
+          {(account.allowed_networks ?? []).length === 0 ? (
+            <p className="machine__none">Any network.</p>
+          ) : (
+            <span className="machine__chips">
+              {(account.allowed_networks ?? []).map((network) => (
+                <Badge mono key={network}>{network}</Badge>
+              ))}
+            </span>
+          )}
+          <div className="actions actions--stack">
+            <Button type="button" disabled={!canDelete} onClick={onNetworks}>
+              {`Edit allowed networks of ${account.name}`}
+            </Button>
+          </div>
+
           <h3 className="machine__subhead">Delivery targets</h3>
           <p role="status" className="machine__none">
             {reportingUnsupported

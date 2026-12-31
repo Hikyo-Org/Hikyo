@@ -36,10 +36,16 @@ spends one recovery code for a new password.
 3. **Environments.** Project settings → *New environment*. Protection, retention
    and the Git-governed definitions mode live on the same page.
 4. **Keys and values.** Environment matrix → *New key* declares a config or
-   secret key with an optional first value per environment. Cells stage drafts;
+   secret key with an optional first value per environment. The form preselects
+   the type from that value until you pick one, and an empty group makes a
+   root-level key. A deprecated key is marked on its row (a glyph on a phone).
+   A cell you may not edit opens read-only, without Save or Clear. Without
+   `definitions-edit` for a key, its declaration opens as *View declaration*,
+   read-only. Cells stage drafts;
    *Publish drafts* publishes the selected environments atomically. A protected
    environment asks for its confirmation and a purpose-bound ceremony.
-5. **Human access.** Members → *Invite* issues a display-once setup authority
+5. **Human access.** Members offers *Reset credential* only where you hold
+   `credential-reset`. Members → *Invite* issues a display-once setup authority
    with a role template; *New grant* adds capability lines to any principal.
 6. **Workload access.** Machine access → *Create service account*, *Mint
    credential* (shown exactly once), *Add environment grant* for `read`.
@@ -63,7 +69,9 @@ spends one recovery code for a new password.
 11. **Recover.** Revoke a leaked machine credential from the account row and
     mint a new one; the old value is refused at the next fetch. Roll a bad
     publish back from the history drawer (*Restore*), which stages ordinary
-    drafts you publish like any other.
+    drafts you publish like any other. Each revision
+    names its publisher and changed keys. The confirmation of a whole-revision
+    restore covers each of its keys that is secret there, or set and secret now, changed or not.
 
 ## Low-frequency administration
 
@@ -87,11 +95,12 @@ rarely:
 
 ## Audit trail in the browser
 
-The Audit pages show events oldest first, a page at a time, with a filter form
+The Audit pages show events oldest first (or newest first, if you tick that
+box), a page at a time, with a filter form
 that maps to the CLI's `audit query` flags: environment (project trail only),
 from and to, principal ID (with a **Self** shortcut), principal name, operation,
 outcome (`intent`, `success`, `denied`, `failure`, `unknown` or `disconnected`;
-check several to match any, none means all), resource type, resource ID and correlation ID. Names, operations and
+check several to match any, none means all), resource type, resource ID, key (ID or name) and correlation ID. Names, operations and
 resource fields take `*` wildcards. When a filter matches nothing in the pages
 scanned so far, keep scanning; the page says when the end is reached. Selecting
 an event shows its sequence, ids, actor class, credential, source address,

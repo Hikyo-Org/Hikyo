@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 )
 
 // This test must run in the disposable PID-1 systemd container created by
@@ -106,6 +108,22 @@ WantedBy=multi-user.target
 		t.Fatalf("operator delegation output: %q", delegated.String())
 	}
 	t.Log("root operator verb ran as the runtime user with merged unit environment, descriptor credentials and terminal passthrough")
+	must(h.FenceAndStop(ctx))
+	// An upgrade that ended here changed nothing: the installed release starts
+	// again, and an ordinary restart no longer needs the temporary permission.
+	must(h.CheckInstalled(digest))
+	if err := h.CheckInstalled(string(releaseidentity.Hash([]byte("another program")))); err == nil {
+		t.Fatal("another installed program was accepted")
+	}
+	must(h.StartCandidate(ctx, digest, true, 5*time.Second))
+	must(h.Complete(ctx))
+	ctl("restart", c.Unit)
+	returned := time.Now().Add(5 * time.Second)
+	for err = h.CheckRunning(ctx, digest); err != nil && time.Now().Before(returned); err = h.CheckRunning(ctx, digest) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	must(err)
+	t.Log("the installed release started again after an upgrade that never changed it")
 	must(h.FenceAndStop(ctx))
 	candidate, err := h.StageCandidate("/host-upgrade-helper", digest)
 	must(err)

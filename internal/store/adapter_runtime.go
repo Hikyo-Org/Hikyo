@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/parameters"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 )
 
 // adapterPushOutcomePayload is the audit payload for adapter.push_outcome events.
@@ -567,7 +568,7 @@ func (j *adapterJournal) Reserve(ctx context.Context, effect adapter.Effect) (ad
 					return err
 				}
 				rows, updateErr := q.adapterWorkerReserveReactivate(ctx, effect.EffectiveName, route.Origin, route.DestinationKind, route.RepositoryID, route.DestinationID, route.DestinationScope, time.Now(), j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.TargetID, string(effect.Surface), normalized)
-				if constraint(updateErr) != nil {
+				if errors.Is(constraint(updateErr), ErrConflict) {
 					return adapter.ErrConflict
 				}
 				if updateErr != nil {
@@ -597,7 +598,7 @@ func (j *adapterJournal) Reserve(ctx context.Context, effect adapter.Effect) (ad
 			return err
 		}
 		_, err = q.adapterWorkerReserveInsert(ctx, newAdapterID("led"), j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.TargetID, route.Origin, route.DestinationKind, route.RepositoryID, route.DestinationID, route.DestinationScope, string(effect.Surface), effect.EffectiveName, normalized, string(adapter.Reserved), time.Now())
-		if constraint(err) != nil {
+		if errors.Is(constraint(err), ErrConflict) {
 			return adapter.ErrConflict
 		}
 		return err
@@ -881,7 +882,7 @@ func (r *AdapterRuntime) Activate(ctx context.Context, job adapter.Job, connecti
 		}
 
 		var collisions int
-		if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerActivateCollisionQuery(ctx, job.RouteMoveID, job.TargetID, pendingOrigin, kind, connection.RepositoryID, connection.DestinationID, adapter.SentinelName); err != nil {
+		if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerActivateCollisionQuery(rowsec.InOrg(ctx, job.OrgID), job.RouteMoveID, job.TargetID, pendingOrigin, kind, connection.RepositoryID, connection.DestinationID, adapter.SentinelName); err != nil {
 			return err
 		} else {
 			collisions = int(queryValue)
@@ -1147,7 +1148,8 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 			payload, _ := json.Marshal(map[string][]string{"orphaned": {}}, jsonwire.Stable)
 			return insertAdapterJobAudit(ctx, tx, job, "adapter.scrub", "success", finished, payload)
 		}
-		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized)) {
+		var input adapter.InputError
+		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized) || errors.As(terminalErr, &input)) {
 
 			rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
 			if err != nil {

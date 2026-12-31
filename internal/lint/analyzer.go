@@ -29,6 +29,9 @@ const (
 	// summaryException records that the package allowed to import
 	// encoding/json does, so its exception is not stale.
 	summaryException = "exception"
+	// summaryHandleFile records a driverFiles entry the handles analyzer needed
+	// to permit a raw handle; an entry no context needs is a finding.
+	summaryHandleFile = "handlefile"
 )
 
 // Summary is one decoded summary diagnostic.
@@ -63,6 +66,11 @@ func (s Summary) validate(analyzer string) error {
 	case summaryGoFile, summaryException:
 		if analyzer != JSONv1.Name {
 			return fmt.Errorf("analyzer %s reported a %s summary; only %s may", analyzer, s.Kind, JSONv1.Name)
+		}
+		return nil
+	case summaryHandleFile:
+		if analyzer != Handles.Name {
+			return fmt.Errorf("analyzer %s reported a %s summary; only %s may", analyzer, s.Kind, Handles.Name)
 		}
 		return nil
 	}
@@ -146,6 +154,7 @@ func Checks() []Check {
 		{Analyzer: RedactSurfaces, Targets: []string{sensitiveOwner}},
 		{Analyzer: RedactFormat},
 		{Analyzer: TxResult},
+		{Analyzer: ParentT},
 		{Analyzer: TestObservers, Targets: []string{Module + "/internal/store/authn", Module + "/internal/service", Module + "/internal/releasetrust"}},
 		{Analyzer: UpgradeBuild},
 		{Analyzer: RecoveryLookup, Targets: ruleTargets(RecoveryLookupRules)},

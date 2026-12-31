@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	mathrand "math/rand/v2"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +41,11 @@ func TestExportSQLiteManifestUsesArchivedSchemaDuringMigration(t *testing.T) {
 	var archive bytes.Buffer
 	result := make(chan error, 1)
 	work := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	// No budget of its own: Export, restore and the checks below each take seconds
+	// under -race on a loaded runner, and a fixed 10 s for all of them expired
+	// after both had succeeded. An early Export return is caught through result,
+	// and a hang by the package timeout.
+	ctx := t.Context()
 	go func() { _, err := Export(ctx, db, &archive, work); result <- err }()
 	// The only writer connection is held. Once VACUUM waits for it, any old
 	// live preflight has completed, but the actual snapshot has not started.
@@ -157,49 +159,23 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
-	admin, err := pgx.Connect(ctx, dsn)
+	// No fixed budget across database creation, admission, export and checks:
+	// together they outlast one under a loaded runner; the package timeout bounds a hang.
+	ctx := t.Context()
+	admitted, fixture, err := admittedStoreFixtureConfig(t, Config{Engine: EnginePostgres, DSN: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(context.Background())
-	name := fmt.Sprintf("hikyo_snapshot_%x", mathrand.Uint64())
-	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		// DROP DATABASE forces an immediate checkpoint; under a loaded CI
-		// runner its fsync alone took about 5 s (#694). Bound the drop far
-		// above that so cleanup fails only when the server is truly stuck.
-		cleanup, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, err := admin.Exec(cleanup, "DROP DATABASE "+ident+" WITH (FORCE)"); err != nil {
-			t.Error(err)
-		}
-	}()
-	cfg, err := pgxpool.ParseConfig(dsn)
+	defer func() { _ = admitted.Close() }()
+	cfg, err := pgxpool.ParseConfig(fixture.DSN)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.ConnConfig.Database = name
 	writer, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer writer.Close(context.Background())
-	targetURL, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	targetURL.Path = "/" + name
-	targetConfig := Config{Engine: EnginePostgres, DSN: targetURL.String()}
-	admitted, err := admittedStoreFixture(t, targetConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admitted.Close()
+	defer func() { _ = writer.Close(context.Background()) }()
 	var originalVersion int64
 	if err := writer.QueryRow(ctx, "SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&originalVersion); err != nil {
 		t.Fatal(err)
@@ -252,6 +228,77 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 	}
 	if live != nextVersion {
 		t.Fatalf("concurrent schema change did not commit: %d", live)
+	}
+}
+
+// beforeSchemaVersion runs strike once, just before an export reads the schema
+// version, and counts those reads: one per setup attempt.
+type beforeSchemaVersion struct {
+	attempts int
+	strike   func()
+}
+
+func (b *beforeSchemaVersion) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == schemaVersionQuery {
+		if b.attempts++; b.attempts == 1 {
+			b.strike()
+		}
+	}
+	return ctx
+}
+func (*beforeSchemaVersion) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// The export's SERIALIZABLE snapshot can lose a real conflict while it is set
+// up: it sees the first commit, but not the pivot, which ran before that commit
+// and writes what the export reads next. The setup must rerun on a fresh
+// transaction and archive one consistent snapshot.
+func TestExportPostgresRetriesSerializationFailureDuringSetup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	open := func() pgx.Tx {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, cfg.DSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	pivot, first := open(), open()
+	var next int64
+	if err := pivot.QueryRow(ctx, "SELECT (SELECT max(version_id)+1 FROM goose_db_version) + 0*(SELECT count(*) FROM singleton_leases)").Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Exec(ctx, "INSERT INTO singleton_leases(name,owner,fence_token,acquired_at,expires_at) VALUES('conflict','first',1,now(),now())"); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tracer := &beforeSchemaVersion{strike: func() {
+		if _, err := pivot.Exec(ctx, "INSERT INTO goose_db_version(version_id,is_applied) VALUES($1,true)", next); err != nil {
+			t.Error(err)
+		}
+		if err := pivot.Commit(ctx); err != nil {
+			t.Error(err)
+		}
+	}}
+	var archive bytes.Buffer
+	manifest, err := Export(ctx, TracePostgres(t, db, tracer), &archive, t.TempDir())
+	if err != nil {
+		t.Fatalf("export after one serialization failure: %v", err)
+	}
+	if tracer.attempts != 2 || manifest.SchemaVersion != next {
+		t.Fatalf("attempts=%d schema=%d, want 2 and the fresh snapshot's %d", tracer.attempts, manifest.SchemaVersion, next)
 	}
 }
 

@@ -7,11 +7,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WhoAmI } from '../api/session.ts';
 import { AccountEntry } from './Shell.tsx';
 
+const logout = vi.hoisted(() => ({ mutate: vi.fn(), isError: false }));
+
 vi.mock('../api/session.ts', async (importOriginal) => {
   const session = await importOriginal<typeof import('../api/session.ts')>();
   return {
     ...session,
-    useLogout: () => ({ isPending: false, mutate: vi.fn() }),
+    useLogout: () => ({ isPending: false, isError: logout.isError, mutate: logout.mutate }),
   };
 });
 
@@ -71,6 +73,7 @@ async function renderAccountEntry(who: WhoAmI = session): Promise<{
 }
 
 afterEach(() => {
+  logout.isError = false;
   document.body.replaceChildren();
 });
 
@@ -92,6 +95,22 @@ describe('account menu', () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(trigger);
 
+    await unmount();
+  });
+
+  it('reopens to show a sign-out that failed after the menu was closed', async () => {
+    const { container, trigger, unmount } = await renderAccountEntry();
+    await act(async () => trigger.click());
+    const signOut = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1);
+    await act(async () => signOut?.click());
+    await act(async () => trigger.click());
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+
+    const [, options] = logout.mutate.mock.lastCall ?? [];
+    logout.isError = true;
+    await act(async () => options.onError());
+
+    expect(container.querySelector('[role="menu"] [role="alert"]')?.textContent).toContain('Sign-out failed');
     await unmount();
   });
 
@@ -125,6 +144,17 @@ describe('account menu', () => {
 
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(container.querySelector('[role="menu"]')).toBeNull();
+
+    await unmount();
+  });
+
+  it('stays open when a focused control blurs to nowhere, as WebKit does on disable', async () => {
+    const { container, trigger, unmount } = await renderAccountEntry();
+    await act(async () => trigger.click());
+
+    await act(async () => firstMenuItem(container).blur());
+
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
 
     await unmount();
   });

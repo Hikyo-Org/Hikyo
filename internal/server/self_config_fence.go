@@ -37,11 +37,13 @@ func (a *API) requireCurrentRuntime(w http.ResponseWriter, r *http.Request) bool
 	if a.SelfConfig == nil {
 		return true
 	}
-	if _, err := a.SelfConfig.Capture(r.Context()); err == nil {
+	op, ok := api.OperationFromContext(r.Context())
+	// Recovery operations run on the last usable graph whatever the generation,
+	// so they do not read it.
+	if ok && (runtimeRecoveryOperation(op.ID) || op.ID == selfFencedOperation) {
 		return true
 	}
-	op, ok := api.OperationFromContext(r.Context())
-	if ok && runtimeRecoveryOperation(op.ID) {
+	if _, err := a.SelfConfig.Capture(r.Context()); err == nil {
 		return true
 	}
 	if ok && runtimeRepairHierarchyOperation(op.ID) {
@@ -60,6 +62,10 @@ func (a *API) requireCurrentRuntime(w http.ResponseWriter, r *http.Request) bool
 	return false
 }
 
+// selfFencedOperation is polled by every workload, so its handler checks the
+// generation through SelfConfig.Fenced, normally without a separate transaction.
+const selfFencedOperation = "fetchDelivery"
+
 func runtimeRecoveryOperation(id string) bool {
 	switch id {
 	case "getMeta", "authMethods", "localLogin", "logout", "whoami", "establishCredential",
@@ -70,7 +76,7 @@ func runtimeRecoveryOperation(id string) bool {
 		"startCLIReauth", "showCLIReauthTransaction", "approveCLIReauth", "redeemCLIReauth",
 		"startCLILogin", "showCLILoginTransaction", "approveCLILogin", "redeemCLILogin", "startCLIDevice", "pollCLIDevice",
 		"beginRecovery", "regenerateRecoveryCodes", "getMyProfile", "listMyOrgs", "listOrgs", "listMySessions", "revokeMySession",
-		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "testInstanceConfigMail",
+		"getInstanceConfig", "previewInstanceConfigAdoption", "adoptInstanceConfig", "applyInstanceConfig", "cancelInstanceConfigApply", "testInstanceConfigMail",
 		"listRemotes", "showRemote", "startWorkspaceHandoff", "approveWorkspaceHandoff", "redeemWorkspaceHandoff", "showWorkspaceHandoff":
 		return true
 	default:
@@ -82,7 +88,7 @@ func runtimeRepairHierarchyOperation(id string) bool {
 	switch id {
 	case "getOrg", "listProjects", "getProject", "listEnvironments", "getEnvironment",
 		"listKeys", "getKey", "listKeyGroups", "getKeyGroup", "listFolders", "getFolder",
-		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "publishPendingChanges",
+		"listValues", "getValue", "setValue", "clearValue", "listPendingDrafts", "discardPendingDrafts", "publishPendingChanges",
 		"listRevisions", "getRevision", "rollbackRevision", "diffRevisions", "revealRevisionDiff",
 		"getEnvironmentSignals", "getRevealWindow", "watchProjectEvents", "revealValue", "revealValues", "listValueOccurrences":
 		return true

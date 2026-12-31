@@ -13,6 +13,7 @@ import (
 )
 
 func TestParameterCopyAndCloneUseLiveSource(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"never-published", "declarations-added", "escaped-template", "live-value-changed", "declarations-removed", "literal-without-declarations", "pending-draft"} {
 		t.Run(state, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

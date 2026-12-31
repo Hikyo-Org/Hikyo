@@ -32,10 +32,7 @@ import (
 
 func deploymentAdapterFixture(t *testing.T, postgres bool) (*bootstrapDeployment, *Server, *fake.Clientset) {
 	t.Helper()
-	cfg := devConfig(t)
-	if postgres {
-		cfg = nodePostgresConfig(t)
-	}
+	cfg := engineDevConfig(t, postgres)
 	srv, err := Boot(t.Context(), cfg, testLogger())
 	if err != nil {
 		t.Fatal(err)

@@ -49,17 +49,17 @@ func validateDestination(d adapter.Destination) error {
 	switch d.Kind {
 	case adapter.Repository:
 		if d.Owner == "" || d.Name == "" {
-			return errors.New("gitlab: project destination requires namespace and project path")
+			return adapter.InputError("gitlab: project destination requires namespace and project path")
 		}
 	case adapter.Organization:
 		if d.Owner == "" || d.Name != "" {
-			return errors.New("gitlab: group destination requires only the group full path")
+			return adapter.InputError("gitlab: group destination requires only the group full path")
 		}
 	default:
-		return errors.New("gitlab: destination must be a project (repository) or group (organization)")
+		return adapter.InputError("gitlab: destination must be a project (repository) or group (organization)")
 	}
 	if d.Environment != "" || d.Visibility != "" || len(d.SelectedRepositoryIDs) != 0 || d.RepositoryID != 0 {
-		return errors.New("gitlab: destination does not take GitHub routing fields")
+		return adapter.InputError("gitlab: destination does not take GitHub routing fields")
 	}
 	return ValidateScope(d.Scope)
 }
@@ -67,7 +67,7 @@ func validateDestination(d adapter.Destination) error {
 // ValidateScope checks a GitLab environment_scope value.
 func ValidateScope(scope string) error {
 	if scope == "" || len(scope) > 255 || strings.ContainsAny(scope, "\r\n\x00") || strings.TrimSpace(scope) != scope {
-		return errors.New("gitlab: environment scope must be 1-255 characters without surrounding whitespace (use * for every environment)")
+		return adapter.InputError("gitlab: environment scope must be 1-255 characters without surrounding whitespace (use * for every environment)")
 	}
 	return nil
 }
@@ -102,11 +102,11 @@ func (m *Module) checkToken(ctx context.Context, cfg adapter.Config) (time.Time,
 	case !info.ExpiresAt.IsZero() && !now.Before(info.ExpiresAt):
 		return time.Time{}, nil, fmt.Errorf("%w: gitlab token expired at %s", adapter.ErrProviderAuth, info.ExpiresAt.Format(time.DateOnly))
 	case !slices.Contains(info.Scopes, "api"):
-		return time.Time{}, nil, errors.New("gitlab: token requires the api scope to write CI/CD variables")
+		return time.Time{}, nil, fmt.Errorf("%w: gitlab: token requires the api scope to write CI/CD variables", adapter.ErrCredentialUnsuitable)
 	case slices.Contains(info.Scopes, "sudo"), slices.Contains(info.Scopes, "admin_mode"):
-		return time.Time{}, nil, errors.New("gitlab: token with sudo or admin_mode scope is refused; mint a project or group access token with only the api scope")
+		return time.Time{}, nil, fmt.Errorf("%w: gitlab: token with sudo or admin_mode scope is refused; mint a project or group access token with only the api scope", adapter.ErrCredentialUnsuitable)
 	case !info.Bot && !cfg.AllowPersonalToken:
-		return time.Time{}, nil, ErrPersonalToken
+		return time.Time{}, nil, fmt.Errorf("%w: %w", adapter.ErrCredentialUnsuitable, ErrPersonalToken)
 	}
 	var warnings []string
 	if !info.ExpiresAt.IsZero() && info.ExpiresAt.Sub(now) <= expiryWarning {
@@ -140,7 +140,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	if !versionAtLeast(version, versionFloor) {
-		return adapter.Connection{}, fmt.Errorf("%w: gitlab requires version >= %s for raw and scoped variable writes (%s)", adapter.ErrVersionFloor, versionFloor, version)
+		return adapter.Connection{}, fmt.Errorf("%w: gitlab requires version >= %s for raw and scoped variable writes (%s)", adapter.ErrVersionFloor, versionFloor, adapter.VersionLabel(version))
 	}
 	if err := req.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
@@ -160,7 +160,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, fmt.Errorf("%w: configured %d, resolved %d", adapter.ErrDestinationID, req.Destination.NumericID, identity.ID)
 	}
 	if !strings.EqualFold(identity.Path, FullPath(req.Destination)) {
-		return adapter.Connection{}, fmt.Errorf("%w: %s now resolves to %s", adapter.ErrDestinationID, FullPath(req.Destination), identity.Path)
+		return adapter.Connection{}, fmt.Errorf("%w: %s now resolves to another path", adapter.ErrDestinationID, FullPath(req.Destination))
 	}
 	return adapter.Connection{Version: version, DestinationID: identity.ID, CredentialExpiresAt: expires}, nil
 }
@@ -190,7 +190,7 @@ func (m *Module) verifyDestination(ctx context.Context, target adapter.Target) e
 		return fmt.Errorf("%w: configured %d, resolved %d", adapter.ErrDestinationID, target.Destination.NumericID, identity.ID)
 	}
 	if !strings.EqualFold(identity.Path, FullPath(target.Destination)) {
-		return fmt.Errorf("%w: gitlab %d moved from %s to %s; re-configure the target", adapter.ErrDestinationID, identity.ID, FullPath(target.Destination), identity.Path)
+		return fmt.Errorf("%w: gitlab %d moved from %s; re-configure the target", adapter.ErrDestinationID, identity.ID, FullPath(target.Destination))
 	}
 	return nil
 }
@@ -277,7 +277,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			return adapter.SyncResult{}, err
 		}
 		if !versionAtLeast(version, hiddenFloor) {
-			return adapter.SyncResult{}, fmt.Errorf("%w: hidden variables require GitLab >= %s (%s); masking is never downgraded silently, so disable hidden on the target explicitly", adapter.ErrVersionFloor, hiddenFloor, version)
+			return adapter.SyncResult{}, fmt.Errorf("%w: hidden variables require GitLab >= %s (%s); masking is never downgraded silently, so disable hidden on the target explicitly", adapter.ErrVersionFloor, hiddenFloor, adapter.VersionLabel(version))
 		}
 	}
 	if err := journal.Gate(ctx, inspect); err != nil {

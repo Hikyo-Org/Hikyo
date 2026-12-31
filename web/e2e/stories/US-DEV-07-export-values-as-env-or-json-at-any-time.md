@@ -21,8 +21,7 @@ criteria:
     mode: todo
   - id: AC5
     text: "Docs describe a full-project migration-out procedure (catalogue plus per-environment values)."
-    mode: known-gap
-    issue: 1807
+    mode: todo
 ---
 As a developer, I want to export an environment as `.env` or JSON so that I can use it with tools that do not know Hikyo and so that I am never locked in.
 
@@ -43,4 +42,4 @@ As a developer, I want to export an environment as `.env` or JSON so that I can 
 - AC2: WORKS: Reauth prompt; audit has `disclosure.value_revealed` events.
 - AC3: WORKS (with grant): `omitted 1 secret(s); re-run with --reveal to include them`. Missing-grant message NOT-TESTED (needs second user). Non-TTY reveal error lists `--dangerously-print` as a fix even when passed.
 - AC4: CONFUSING: Formats stated; YAML not mentioned.
-- AC5: MISSING: Only `definitions export` in cli-reference. (gap: #1807)
+- AC5: was MISSING on 2026-12-12: only `definitions export` in cli-reference. (Since documented under "Move a project out of Hikyo".)

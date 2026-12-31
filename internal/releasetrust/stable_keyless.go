@@ -100,7 +100,7 @@ func VerifyStableArtifactSignature(snapshot Snapshot, release VerifiedRelease, s
 }
 
 func VerifyStableArtifactSignatureReader(snapshot Snapshot, release VerifiedRelease, signature []byte, payload io.Reader) error {
-	if payload == nil || !snapshot.Valid() || !release.Valid() || release.SnapshotDigest() != snapshot.Digest() || release.Identity().Profile != releaseidentity.StableV1 {
+	if payload == nil || !snapshot.Valid() || release.state == nil || release.SnapshotDigest() != snapshot.Digest() || release.Identity().Profile != releaseidentity.StableV1 {
 		return errors.New("stable signature requires verified release and snapshot")
 	}
 	if release.state.signingKeyID != StableWorkflowSigner && release.PolicyDigest() == snapshot.state.legacyStablePolicy {

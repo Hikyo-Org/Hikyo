@@ -101,7 +101,7 @@ export function InstanceAudit() {
 }
 
 /** The text filter fields: every field but the `outcomes` set, which has its own toggle. */
-type AuditTextField = Exclude<keyof AuditFilter, 'outcomes'>;
+type AuditTextField = Exclude<keyof AuditFilter, 'outcomes' | 'newestFirst'>;
 
 function AuditTrail({ org, project, instance = false }: { readonly org: string; readonly project: string; readonly instance?: boolean }) {
   const auth = useAuth();
@@ -191,10 +191,10 @@ function AuditTrail({ org, project, instance = false }: { readonly org: string; 
       <h1>{instance ? 'Instance audit' : project === '' ? 'Audit' : 'Project audit'}</h1>
       <p className="page__lede">
         {instance
-          ? 'Authentication and instance security events, oldest first. Reading the trail is itself audited. An instance audit-read grant and a second factor are required.'
+          ? 'Authentication and instance security events. Reading the trail is itself audited. An instance audit-read grant and a second factor are required.'
           : project === ''
-          ? 'Every recorded event in this organisation, oldest first. Reading the trail is itself audited.'
-          : 'Every recorded event in this project, oldest first, or one environment of it. Reading the trail is itself audited.'}
+          ? 'Every recorded event in this organisation. Reading the trail is itself audited.'
+          : 'Every recorded event in this project, or one environment of it. Reading the trail is itself audited.'}
       </p>
       {instance ? <p>Tenant activity stays in organisation and project trails. Project automation cannot collect this instance trail.</p> : <p>Login failures and other instance security events are available in Instance settings, under Instance audit.</p>}
 
@@ -303,12 +303,25 @@ function AuditTrail({ org, project, instance = false }: { readonly org: string; 
             />
           </label>
           <label className="field">
+            <span className="field__label">Key</span>
+            <input
+              value={draft.key}
+              onChange={(event) => set('key', event.target.value)}
+              placeholder="DB_PASSWORD or key id"
+            />
+          </label>
+          <label className="field">
             <span className="field__label">Correlation id</span>
             <input
               value={draft.correlationId}
               onChange={(event) => set('correlationId', event.target.value)}
             />
           </label>
+          <Checkbox
+            label="Newest first"
+            checked={draft.newestFirst}
+            onChange={(event) => setDraft((current) => ({ ...current, newestFirst: event.target.checked }))}
+          />
         </div>
         <div className="actions">
           <Button type="submit" variant="primary">
@@ -342,7 +355,7 @@ function AuditTrail({ org, project, instance = false }: { readonly org: string; 
             {clearButton}
           </div>
         ) : (
-          <ol className="audit__list" aria-label="Audit events, oldest first">
+          <ol className="audit__list" aria-label={applied.newestFirst ? 'Audit events, newest first' : 'Audit events, oldest first'}>
             {events.map((event) => (
               <li key={String(event.seq)}>
                 <button

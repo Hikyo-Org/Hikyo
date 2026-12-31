@@ -1,6 +1,6 @@
 #!/bin/sh
-# Sourced by report-dev-status.sh and report-dev-race-status.sh, which own the
-# wording and the branches. The caller sets GH_REPO and GH_BIN and runs `set -eu`.
+# Sourced by report-dev-status.sh, report-dev-race-status.sh and
+# report-macos-scan-status.sh, which own the wording and the branches. The caller sets GH_REPO and GH_BIN and runs `set -eu`.
 #
 # Every gh read is captured in a variable before it is processed: without pipefail
 # a failed read piped into head or sed would look like "no issue" and open a duplicate.
@@ -29,9 +29,9 @@ compare_status() {
 }
 
 # failed_job_names RUN_ID RUN_ATTEMPT: "- name" lines. Job names come from the workflow
-# definition, so keep only plain characters.
+# definition, so keep only plain characters. Pages of 50: GitHub can answer 502 for 100 (#2158).
 failed_job_names() {
-	_jobs=$($GH_BIN api --paginate "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" \
+	_jobs=$($GH_BIN api --paginate "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=50" \
 		--jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name') || return 1
 	[ -z "$_jobs" ] || printf '%s\n' "$_jobs" | LC_ALL=C sed 's/[^A-Za-z0-9 ._()\/-]//g; s/^/- /'
 }

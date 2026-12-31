@@ -413,7 +413,8 @@ open_merge_pr() {
 	fi
 	git fetch origin main
 	git merge --no-edit --signoff origin/main
-	git push -u origin HEAD
+	# The merge commit is made here, so nobody can have scored it.
+	HIKYO_PREPUSH_REVIEW=skip git push -u origin HEAD
 	if [ -z "$pr_number" ]; then
 		gh pr create --repo "$repository" --base main --head "$branch" \
 			--title "$title" --body "$body"
@@ -622,7 +623,7 @@ phase_candidate() {
 	open_merge_pr "chore(release): authorize $version candidate" \
 		"Recovery-signed release candidate metadata for $version. Public material only."
 	record_state candidate-merged
-	printf 'Candidate merged. Choose phase 3 after exact-main CI is green.\n'
+	printf 'Candidate merged. Choose phase 3 after exact-main CI and the macOS run of that commit are green.\n'
 }
 
 phase_tag() {
@@ -816,7 +817,7 @@ verify_published_release_and_prepare_tap() {
 desktop_gate() {
 	[ "$("$script_dir/release-channel.sh" "$tag")" = stable ] || return 0
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$version" release/trust ||
-		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs; if their outputs are lost, delete the $tag draft and use Re-run all jobs); then retry"
+		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the $tag draft: its image is already pushed, so it cannot be built again); then retry"
 }
 
 # This legacy path never publishes the desktop-v draft; the maintainer must.

@@ -111,7 +111,7 @@ func TestFetchDecodesAndSendsParams(t *testing.T) {
 	if gotPath != "/api/v1/orgs/o/projects/p/environments/prod/delivery" {
 		t.Errorf("path = %q", gotPath)
 	}
-	for _, want := range []string{"cursor=v1%3Aprev", "projection=config-only", "acknowledged_keys=PATH%2CLD_PRELOAD"} {
+	for _, want := range []string{"cursor=v1%3Aprev", "projection=config-only", "acknowledged_keys=PATH%2CLD_PRELOAD", "omit_snapshot_receipts=true"} {
 		if !strings.Contains(gotQuery, want) {
 			t.Errorf("query %q missing %q", gotQuery, want)
 		}

@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type apiField struct {
@@ -102,7 +104,9 @@ func aliases(pairs ...string) map[string]string {
 
 func compareQueryContracts(name string, sqlite, postgres Query, sqliteAPI, postgresAPI generatedContract) []string {
 	var findings []string
-	if sqlite.Cmd != postgres.Cmd {
+	// A PostgreSQL :batchexec sends its statement once per row, so it pairs with
+	// SQLite's per-row :exec. Parameters and bind sites are still compared.
+	if sqlite.Cmd != postgres.Cmd && (sqlite.Cmd != "exec" || postgres.Cmd != "batchexec") {
 		findings = append(findings, fmt.Sprintf("sqlpredicate: query %q command differs between engines: sqlite :%s, postgres :%s", name, sqlite.Cmd, postgres.Cmd))
 	}
 	if sqlite.Annotation != postgres.Annotation {
@@ -167,6 +171,7 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 		if err != nil {
 			return nil, fmt.Errorf("parse generated API %s: %w", path, err)
 		}
+		spellAnyAsInterface(file)
 		files = append(files, file)
 		for _, decl := range file.Decls {
 			gen, ok := decl.(*ast.GenDecl)
@@ -177,6 +182,10 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 			case token.TYPE:
 				for _, spec := range gen.Specs {
 					typeSpec := spec.(*ast.TypeSpec)
+					// A package type of that name would make the rewrite above wrong.
+					if typeSpec.Name.Name == "any" {
+						return nil, fmt.Errorf("generated API %s redeclares any", dir)
+					}
 					if st, ok := typeSpec.Type.(*ast.StructType); ok {
 						structs[typeSpec.Name.Name] = fieldsFromStruct(st)
 					}
@@ -234,6 +243,23 @@ func readGeneratedContracts(src source, dir, engine string) (map[string]generate
 	return out, nil
 }
 
+// spellAnyAsInterface rewrites the predeclared alias any to interface{} where it
+// is a type, so sqlc's two spellings give one contract. A value named any stays.
+func spellAnyAsInterface(file *ast.File) {
+	astutil.Apply(file, func(cursor *astutil.Cursor) bool {
+		ident, ok := cursor.Node().(*ast.Ident)
+		if !ok || ident.Name != "any" {
+			return true
+		}
+		_, inMap := cursor.Parent().(*ast.MapType)
+		if name := cursor.Name(); name == "Type" || name == "Elt" || inMap {
+			pos := ident.Pos()
+			cursor.Replace(&ast.InterfaceType{Interface: pos, Methods: &ast.FieldList{Opening: pos, Closing: pos}})
+		}
+		return true
+	}, nil)
+}
+
 func fieldsFromStruct(st *ast.StructType) []apiField {
 	var fields []apiField
 	for _, field := range st.Fields.List {
@@ -245,7 +271,12 @@ func fieldsFromStruct(st *ast.StructType) []apiField {
 }
 
 func expandAPIField(field *ast.Field, structs map[string][]apiField) []apiField {
-	if ident, ok := field.Type.(*ast.Ident); ok {
+	// A batch takes a slice of the parameters one row takes.
+	fieldType := field.Type
+	if list, ok := fieldType.(*ast.ArrayType); ok && list.Len == nil {
+		fieldType = list.Elt
+	}
+	if ident, ok := fieldType.(*ast.Ident); ok {
 		if fields, found := structs[ident.Name]; found {
 			return slices.Clone(fields)
 		}
@@ -295,19 +326,33 @@ func expandModelFields(fields []apiField, structs map[string][]apiField, parents
 func generatedBindSites(body *ast.BlockStmt, querySQL map[string]string, engine string) ([]string, bool) {
 	var sql string
 	var bindArgs []string
+	var batchRow []ast.Expr // the fields a :batchexec loop queues as `vals`
 	ast.Inspect(body, func(node ast.Node) bool {
 		if sql != "" {
 			return false
+		}
+		if assignment, ok := node.(*ast.AssignStmt); ok && len(assignment.Lhs) == 1 && len(assignment.Rhs) == 1 {
+			if row, ok := assignment.Rhs[0].(*ast.CompositeLit); ok && expressionString(assignment.Lhs[0]) == "vals" {
+				batchRow = row.Elts
+			}
 		}
 		call, ok := node.(*ast.CallExpr)
 		if !ok || len(call.Args) < 2 {
 			return true
 		}
 		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !generatedDBCalls[selector.Sel.Name] {
+		if !ok {
 			return true
 		}
-		queryIdent, ok := call.Args[1].(*ast.Ident)
+		queryArg, bound := call.Args[1], call.Args[2:]
+		switch {
+		case generatedDBCalls[selector.Sel.Name]:
+		case selector.Sel.Name == "Queue" && call.Ellipsis.IsValid() && expressionString(call.Args[1]) == "vals":
+			queryArg, bound = call.Args[0], batchRow
+		default:
+			return true
+		}
+		queryIdent, ok := queryArg.(*ast.Ident)
 		if !ok {
 			return true
 		}
@@ -316,7 +361,7 @@ func generatedBindSites(body *ast.BlockStmt, querySQL map[string]string, engine 
 			return true
 		}
 		sql = query
-		for _, arg := range call.Args[2:] {
+		for _, arg := range bound {
 			switch expr := arg.(type) {
 			case *ast.SelectorExpr:
 				bindArgs = append(bindArgs, normalizeAPIName(expr.Sel.Name))

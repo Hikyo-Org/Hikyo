@@ -252,7 +252,12 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	defer resp.Body.Close()
 	c.warnClassicalTrust(resp)
 
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	limit := int64(8 << 20)
+	// A certificate page repeats each issuer chain per row (#2179), up to 500 rows.
+	if _, ok := out.(*apigen.CertificateList); ok {
+		limit = 64 << 20
+	}
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return failf(ExitUnavailable, "reading the response: %v", err)
 	}
@@ -323,6 +328,24 @@ func (c *Client) warnClassicalTrust(resp *http.Response) {
 // minimum-revision registry is for, and it lands as ExitInternal rather than
 // being silently reinterpreted.
 func errorFromResponse(status int, header http.Header, payload []byte) error {
+	refusal := refusalFromResponse(status, header, payload)
+	var body apigen.Error
+	if json.Unmarshal(payload, &body) == nil && body.Error.PartialCopy != nil {
+		return &partialCopyError{committed: *body.Error.PartialCopy, error: refusal}
+	}
+	return refusal
+}
+
+// partialCopyError is a copy refusal or fault that names what had already
+// committed. It unwraps to the ordinary error, so the exit code is unchanged.
+type partialCopyError struct {
+	error
+	committed apigen.CopyValuesResult
+}
+
+func (e *partialCopyError) Unwrap() error { return e.error }
+
+func refusalFromResponse(status int, header http.Header, payload []byte) error {
 	var body apigen.Error
 	if err := json.Unmarshal(payload, &body); err != nil {
 		if status == http.StatusTooManyRequests {

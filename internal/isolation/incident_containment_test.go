@@ -163,6 +163,7 @@ func assertIncidentAuthorityAbsent(t *testing.T, db *store.DB, auth *service.Aut
 // TestCredentialResetTerminallyRevokesDeveloperCustody checks both reset tiers
 // for durable revocation and attributed audit evidence after repeated resets.
 func TestCredentialResetTerminallyRevokesDeveloperCustody(t *testing.T) {
+	t.Parallel()
 	for _, network := range []bool{false, true} {
 		name := "host"
 		if network {
@@ -217,7 +218,7 @@ func testIncidentResetCustody(t *testing.T, network bool) {
 		if err := reset(); err != nil {
 			t.Fatalf("resuming reset: %v", err)
 		}
-		rows, err := (&service.DeveloperCredentials{DB: db}).List(t.Context(), service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
+		rows, _, err := (&service.DeveloperCredentials{DB: db}).List(t.Context(), service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
 		if err != nil || len(rows) != 1 || rows[0].RevokedAt.IsZero() {
 			t.Fatalf("reset must durably revoke developer custody, not only mismatch generation: %+v, %v", rows, err)
 		}
@@ -402,7 +403,10 @@ func TestManualIncidentDynamicCleanupResumes(t *testing.T) {
 		if _, err := f.svc.RevokeLease(ctx, operator, f.scope, f.lease.Lease.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID); err != nil {
+		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID, false); !errors.Is(err, service.ErrCleanupPending) {
+			t.Fatalf("clear with a lease still revoking = %v, want ErrCleanupPending", err)
+		}
+		if err := f.svc.RevokeCredential(ctx, operator, project, f.lease.Lease.ProviderID, true); err != nil {
 			t.Fatal(err)
 		}
 		opens := provider.opens

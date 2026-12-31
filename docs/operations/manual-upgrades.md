@@ -4,7 +4,8 @@ For nightly releases on a Linux systemd host with local SQLite, use
 `sudo hikyo upgrade`. It automates the procedure below, including encrypted local
 operator custody, signed legacy bridges, backup restoration to scratch and
 service health checks. See the [one-command upgrade instructions](https://hikyo.app/docs/upgrades/).
-This manual runbook remains available for other deployment types and recovery.
+This manual runbook remains available for other deployment types, for hosts that
+were first started with their own operator key, and for recovery.
 
 Every production boot and `hikyo migrate` authenticates its exact build and
 offline release bundle. Installing an image or binary alone is insufficient.
@@ -146,6 +147,11 @@ read-only alongside the separately pinned `operator.pub` and any required
 backup evidence. The assembler's staging/output directories use mode 0700 and
 files use mode 0600, so assign runtime ownership during provisioning.
 
+No recovery bridge is published yet: it needs a release that pins `recovery-2`. An
+installation recorded under the `recovery-1` root also changes its release root on
+that upgrade, see [Moving to a new release root](#moving-to-a-new-release-root). The
+rest of this section describes the mechanism.
+
 A recovery bridge (v1.0.0 to the `recovery-2` release, see the
 [bridge ceremony](recovery-bridge-ceremony.md)) is time-limited and revocable.
 Its statement carries a signed `not_after` at most 30 days out; after it the
@@ -188,7 +194,9 @@ backup is not plaintext custody.
 Keep a separate persistent installation directory for
 `HIKYO_UPGRADE_STATE_DIR`. It contains the operator pin/rotation journal, not
 tenant data. Never populate it from a database backup or replace it when
-restoring an older database. Provision it mode 0700 for the runtime UID. Every
+restoring an older database. For a host that is lost, `hikyo backup custody-export`
+packs its public part and `hikyo restore run --custody` puts that in a new
+directory. Provision it mode 0700 for the runtime UID. Every
 HA replica and local operator command against the same database must use the
 same installation authority, with working shared locks and file/directory
 durability. An ephemeral volume or unrelated per-pod directory is unsuitable.
@@ -322,7 +330,7 @@ hybrid). With a hybrid `HIKYO_BACKUP_RECIPIENTS`, `sudo hikyo upgrade` and the
 container upgrade refuse before any backup because their custody identity is
 X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
-[Hybrid post-quantum recipients](/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
+[Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
 On the operator custody host, use the reported ciphertext and receipt paths,
 the same public trust and an independently empty scratch target:
@@ -341,7 +349,34 @@ hikyo backup upgrade-drill \
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
 source engine. An offline drill can name the independently recorded instance
-through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Remove that override for live export.
+through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Its `HIKYO_UPGRADE_STATE_DIR` is then a
+private directory (mode 0700) with a current copy of the installation's
+`operator-custody.json` (mode 0600). Set `HIKYO_DB` to a SQLite file that does not
+exist, in a directory that does, for example `sqlite:/scratch/unused.db`, also when the
+installation uses PostgreSQL. When the signing key has a password, set
+`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live
+export.
+
+`RECOVERY_PRINCIPAL` is a person who may manage machine identities in the project
+`RECOVERY_PROJECT`, written as `ORG_ID/PROJECT_ID`. When the server does not run, read both
+from its database. Run this as the user that owns the SQLite file, here `hikyo`: as root it
+can leave files that the server cannot open. For a container, use `sudo -u '#65532'` and the
+file in the data directory.
+
+```sh
+sudo -u hikyo sqlite3 -readonly /var/lib/hikyo/hikyo.db \
+  "SELECT principal_id, username FROM accounts; SELECT org_id || '/' || id, name FROM projects;"
+```
+
+With PostgreSQL:
+
+```sh
+psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
+  -c "SELECT org_id || '/' || id, name FROM projects"
+```
+
+The value for `HIKYO_UPGRADE_OPERATOR_INSTANCE` is `instance_id` in `operator-custody.json`.
+
 Only clean scratch resources owned by this run; retain failures for inspection.
 
 Copy the reported public statement and signature to `evidence/attestation.json`
@@ -365,6 +400,47 @@ nonces are consumed atomically. If the exact intermediate target finishes but
 requests the next binary, retain maintenance and switch to that verified binary;
 do not expose tenant traffic between hops. After the final healthy boot, remove
 the evidence/backup/legacy-stop environment settings for ordinary restarts.
+
+## Moving to a new release root
+
+An installation records which release root (Hikyo's offline signing authority) it
+trusts. A release that pins another root accepts the installation only with a
+recovery-signed root transition for the exact installed release, database engine and
+recorded root ([design](../adr/release-root-transition.md)). It is always a manual
+upgrade: `sudo hikyo upgrade` and other unattended upgrades refuse it.
+
+1. Finish any pending upgrade on the current release and let it start healthy. An
+   installation in maintenance cannot change its root.
+2. Get the new release root's SHA-256 through a channel you trust, separate from the
+   download. Verify the new binary against that root. The transition is checked by the
+   new binary, so it cannot protect you from a false one.
+3. Assemble the bundle with the new root and recovery key, the installed release, the
+   target release and every catalogued bridge (`--bridge`).
+4. Stop all writers and keep them stopped until step 6. Then take an ordinary backup with
+   the **old** binary (`hikyo backup export`) and keep both. This is the backup to go back
+   with: an older release may not read a backup made by a newer one, for example v1.0.0
+   cannot open one for a post-quantum recipient. Going back loses everything written after
+   this backup.
+5. With the **new** binary, run the export and drill from
+   [Populated upgrade](#populated-upgrade). That backup authorizes the upgrade.
+6. Run `hikyo migrate` with the new binary, then start it.
+
+The new root is recorded in one transaction, before the first schema change. Until
+then the old binary still starts. From then on:
+
+- Only the new binary can finish the upgrade. An interrupted run resumes with it, also
+  after the transition expired.
+- The old binary refuses the database. To go back, restore the backup from step 4 into
+  an empty target with the old binary.
+- A backup from before the transition needs the old binary for a restore. The new binary
+  cannot run it, and may only say so after it has written the data: discard that target.
+  Run the transition again after the restore.
+
+`the installation records another release root, and no recovery-signed root transition
+authorizes this exact upgrade` means that the bundle has no usable statement: it is
+missing, expired, revoked, or for another release, engine or root. Each installed
+release needs its own statement; an ordinary upgrade path does not count here. Nothing was changed.
+Get a current bundle and repeat the export and drill.
 
 ## Compose and Kubernetes
 
@@ -424,14 +500,35 @@ rolling replacement but does not prove external writers stopped. Explicitly
 scale to zero and confirm pod/process termination before changing artifacts.
 Run exactly one verified `hikyo migrate` from the operator host against the
 same PostgreSQL datastore and installation state, then install the exact target
-chart/image and start replicas. Do not use Helm `--atomic` or a GitOps rollback
+chart/image and start replicas. On PostgreSQL the command first waits for open
+transactions of servers that still run; `hikyo -v migrate` reports each wait. Do
+not use Helm `--atomic` or a GitOps rollback
 to reinstall an old binary after a failed post-write candidate boot.
 
 ## Operator-key rotation
 
-Prepare the exact `operator-key-rotation/v1` statement for the current instance,
-incarnation, strongest credential epoch and old/new public-key IDs. Sign it with
-the prior operator key using the maintained Cosign profile. Apply it locally:
+Use the `hikyo` binary of the installed release: on PostgreSQL an older one does not
+wait for the open transactions of a newer server, so stop the server first if you
+must use it. Run the first and the last command as the user the server runs as, with
+the server's settings. The first one writes the exact statement for the current
+installation. It takes public keys only and changes nothing:
+
+```sh
+hikyo upgrade operator statement --new-public-key /operator/new-operator.pub \
+  --out /operator/rotation.json
+```
+
+Copy that file to the machine that holds the prior operator key. Check there that
+`new_key_id` is the ID of the key that you want:
+`openssl pkey -pubin -in new-operator.pub -outform DER | sha256sum` prints it. Then sign:
+
+```sh
+cosign sign-blob --yes --new-bundle-format=false --tlog-upload=false \
+  --use-signing-config=false --key operator.key \
+  --bundle rotation.sigstore.json rotation.json
+```
+
+Then stop the server and apply the statement locally:
 
 ```sh
 hikyo upgrade operator rotate --statement /operator/rotation.json \
@@ -439,12 +536,50 @@ hikyo upgrade operator rotate --statement /operator/rotation.json \
   --new-public-key /operator/new-operator.pub
 ```
 
-Break glass additionally requires `--local-break-glass --root-key-file PATH`
-and the new-key-signed break-glass statement. Private custody stays on that
-operator host. The durable journal coordinates the installation pin and database
+When the prior key is lost, use break glass: give `statement` the option
+`--local-break-glass`, sign with the **new** key, and give `rotate` the options
+`--local-break-glass --root-key-file PATH`, with the root key that the installation uses
+now. The statement looks like this:
+
+```json
+{
+  "format": "operator-key-rotation/v1",
+  "mode": "local-break-glass",
+  "instance_id": "ins_0123456789abcdef0123456789abcdef",
+  "recovery_incarnation": "<64 characters>",
+  "restore_epoch": 2,
+  "max_known_credential_epoch": 2,
+  "next_epoch": 3,
+  "current_key_id": "<64 characters>",
+  "new_key_id": "<64 characters>",
+  "issued_at": "2026-12-30T12:00:00Z"
+}
+```
+
+The mode is `prior-key` when the prior key signs. A statement is valid only for the
+state that it names. When `rotate` answers `operator transition does not match current
+authority`, make a new one, with another `--out` file, and sign that one.
+
+Releases up to and including 1.2.0 have `rotate` but not `statement`: write the JSON yourself there.
+`instance_id`, `restore_epoch` and `recovery_incarnation` (the column `incarnation`) are
+in the table `upgrade_control`. The `openssl` command above also prints
+`current_key_id`, for the current `operator.pub`. `max_known_credential_epoch` is the
+highest of `credential_epoch` in `auth_instance_state` and `epoch_floor` in
+`operator-custody.json`, `next_epoch` is one more, and `issued_at` is UTC in whole
+seconds.
+
+If `restore run` ended with `the data is restored, do not restore it again`, or in 1.2.0 and
+older with only `predates the durable operator epoch floor`, the data is there. Make a new
+operator key pair, rotate with break glass and the root key that was in use when the backup
+was made, and go on with that database.
+
+The durable journal coordinates the installation pin and database
 epoch transition across crashes. Rotation retains maintenance and invalidates
 pending proof. After success update the separately mounted `operator.pub` to the
 new public key and prepare fresh export/drill evidence before reactivation.
+Like a restore, the rotation ends every password, session and machine credential and
+blocks every principal: [reconcile them](https://hikyo.app/docs/backup-and-restore/#5-reconcile-identities)
+and give your administrator a new password.
 Never overwrite the installation journal or restore an old copy as a rotation
 shortcut.
 
@@ -457,5 +592,7 @@ an empty target, never reverse SQL or an automatic old-container restart.
 Preserve the external installation state and current operator key. Restore
 advances credential authority and creates a new recovery incarnation; historical
 attestations cannot reactivate it. Export and drill again for that current
-incarnation before boot admission, then reconcile principals individually.
-Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.
+incarnation before boot admission, then reconcile principals individually. The
+restored server refuses tenant data until an administrator confirms the restored
+credentials with an Apply of the managed configuration.
+Use [backup and restore](https://hikyo.app/docs/backup-and-restore/) for the recovery commands.

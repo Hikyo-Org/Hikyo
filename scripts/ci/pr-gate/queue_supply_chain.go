@@ -173,7 +173,8 @@ func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files 
 }
 
 // passReads memoizes file contents for one policy pass, keyed by (path, revision), so devPolicyRefusal and
-// supplyChainRefusal read ci.yml at the head once. A revision names immutable bytes; the memo lives only as
+// supplyChainRefusal read ci.yml at the head once, and the merge-group final proof reuses the workflow
+// contents its initial proof read. A revision names immutable bytes; the memo lives only as
 // long as the pass, so run lists and refs are always read fresh.
 type passReads struct {
 	q    *queueController
@@ -187,6 +188,31 @@ func (q *queueController) newPassReads() *passReads {
 		key = func(path, revision string) [2]string { return [2]string{path, revision} }
 	}
 	return &passReads{q: q, key: key, seen: map[[2]string][]byte{}}
+}
+
+// load reads the uncached pairs in one query. It only saves requests: on any failure it
+// caches nothing, so contents reads each file alone and reports that file's own error in
+// the caller's order, as the serial reads did.
+func (r *passReads) load(ctx context.Context, pairs ...[2]string) {
+	var want [][2]string
+	keys := make(map[[2]string]bool)
+	for _, p := range pairs {
+		key := r.key(p[0], p[1])
+		if _, ok := r.seen[key]; !ok && !keys[key] {
+			keys[key] = true
+			want = append(want, p)
+		}
+	}
+	if len(want) < 2 {
+		return
+	}
+	data, err := r.q.blobs(ctx, want)
+	if err != nil {
+		return
+	}
+	for i, p := range want {
+		r.seen[r.key(p[0], p[1])] = data[i]
+	}
 }
 
 func (r *passReads) contents(ctx context.Context, path, revision string) ([]byte, error) {

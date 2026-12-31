@@ -23,7 +23,7 @@ const lease: DynamicLease = {
   state: 'active', issued_at: '2026-09-22T08:00:00Z', expires_at: '2026-09-23T08:00:00Z',
   max_ttl_seconds: 3600n, last_transition_at: '2026-09-22T08:00:00Z', created_at: '2026-09-22T08:00:00Z',
 };
-const leases = { rows: [{ environmentName: 'production', lease }], isPending: false, isError: false };
+const leases = { rows: [{ environmentName: 'production', lease }], historyTruncated: false, isPending: false, isError: false };
 
 vi.mock('../app/AuthProvider.tsx', () => ({
   useAuth: () => ({ identity: {

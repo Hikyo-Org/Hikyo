@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -252,6 +253,34 @@ func (r *Resolver) AccountByID(ctx context.Context, id string) (Account, error) 
 		return Account{}, notFoundOr(err)
 	}
 	return pgAccount(row.ID, row.PrincipalID, row.Username, row.DisplayName, row.CreatedAt.Time), nil
+}
+
+// PrincipalsForAccounts resolves the principals behind a set of accounts, keyed
+// by account id. An account AccountByID would not find is absent from the map.
+func (r *Resolver) PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]domain.PrincipalID, len(ids))
+	if r.sq != nil {
+		rows, err := r.sq.ListAccountPrincipals(ctx, string(list))
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out[row.ID] = domain.PrincipalID(row.PrincipalID)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListAccountPrincipals(ctx, string(list))
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.ID] = domain.PrincipalID(row.PrincipalID)
+	}
+	return out, nil
 }
 
 // AccountByPrincipal resolves the account a session's principal owns — the
@@ -566,7 +595,7 @@ func (r *Resolver) CreateGrant(ctx context.Context, id string, p domain.Principa
 	// before the insert so the credential-reset org-bounded test — which locks
 	// the same row — serializes against a concurrent grant landing. A future
 	// grant writer (#55) inherits this obligation, pinned by the grant-lock
-	// analyzer. sqlite serializes on its single writer; postgres holds FOR UPDATE.
+	// analyzer. sqlite serializes on its single writer; postgres holds FOR NO KEY UPDATE.
 	if err := r.LockPrincipalRow(ctx, p); err != nil {
 		return err
 	}

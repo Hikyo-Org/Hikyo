@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -19,7 +22,7 @@ func TestCompletePlanMatchesIndividualModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := planAll(packages, 12, 3)
+	plan, err := planAll(packages, packages, 12, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,6 +398,44 @@ func TestRacePlanDoesNotInflateTargetsBesideAbsentOnes(t *testing.T) {
 	}
 }
 
+// Floating-point sums depend on their order, and map order is random: every
+// plan of one tree must still carry the same seconds to the last bit, or two
+// nearly equal shards swap places between runs.
+func TestRacePlanIsTheSameOnEveryRun(t *testing.T) {
+	dir := t.TempDir()
+	const rel = "fixture/ordered"
+	source := "package split\n\nimport \"testing\"\n\n"
+	weights := map[string]float64{}
+	for index := range 20 {
+		name := fmt.Sprintf("Test%02d", index)
+		source += "func " + name + "(t *testing.T) {}\n"
+		weights[name] = 1.1 + float64(index)*0.37
+	}
+	if err := os.WriteFile(filepath.Join(dir, "split_test.go"), []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	racePackageSeconds[rel] = 100
+	raceTargetSeconds[rel] = weights
+	t.Cleanup(func() {
+		delete(racePackageSeconds, rel)
+		delete(raceTargetSeconds, rel)
+	})
+	pkg := packageInfo{ImportPath: "example/" + rel, Dir: dir, TestGoFiles: []string{"split_test.go"}, relativePath: rel}
+	first, err := planRace([]packageInfo{pkg}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 50 {
+		again, err := planRace([]packageInfo{pkg}, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(first, again) {
+			t.Fatalf("two plans of one tree differ:\n%v\n%v", first, again)
+		}
+	}
+}
+
 // A recalibration can drop every target of a split suite (each measured at a
 // second or less) while keeping the suite split. Its discovered targets then
 // keep the one-second fallback instead of dividing the package total by zero.
@@ -470,7 +511,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
-		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\nfunc TestSlashed(t *testing.T) {}\nfunc TestWide(t *testing.T) {}\nfunc TestShared(t *testing.T) {}\n",
 		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
 	}
 	for path, text := range files {
@@ -496,7 +537,11 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	// excludes them, so the longest is added; a sequential one is not. The
 	// same holds one level down: a's 25 s excludes its paused x (5 s), so a
 	// is 30 s and the parent 31 s.
-	// A test no longer discovered (TestGone) is not written.
+	// A test no longer discovered (TestGone) is not written. A slash in a
+	// subtest's own name (TestSlashed/a/b) still belongs to TestSlashed: 7 s.
+	// Five paused 2 s subtests over four slots take two waves, 4 s (TestWide).
+	// A paused top-level test shares the four slots with the shard's others: its
+	// 1 s, a's 4 s and b's 7 s of slot time cost the shard 3 s (TestShared).
 	write("c.log", `=== RUN   TestParallel
 === RUN   TestParallel/a
 === PAUSE TestParallel/a
@@ -514,6 +559,34 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
         --- PASS: TestParallel/a/x (5.00s)
     --- PASS: TestParallel/a (25.00s)
 --- PASS: TestGone (9.00s)
+=== RUN   TestSlashed
+=== RUN   TestSlashed/a/b
+=== PAUSE TestSlashed/a/b
+=== CONT  TestSlashed/a/b
+--- PASS: TestSlashed (1.00s)
+    --- PASS: TestSlashed/a/b (6.00s)
+=== RUN   TestWide
+--- PASS: TestWide (0.00s)
+    --- PASS: TestWide/1 (2.00s)
+    --- PASS: TestWide/2 (2.00s)
+    --- PASS: TestWide/3 (2.00s)
+    --- PASS: TestWide/4 (2.00s)
+    --- PASS: TestWide/5 (2.00s)
+=== PAUSE TestWide/1
+=== PAUSE TestWide/2
+=== PAUSE TestWide/3
+=== PAUSE TestWide/4
+=== PAUSE TestWide/5
+=== RUN   TestShared
+=== PAUSE TestShared
+=== CONT  TestShared
+=== RUN   TestShared/a
+=== PAUSE TestShared/a
+=== RUN   TestShared/b
+=== PAUSE TestShared/b
+--- PASS: TestShared (1.00s)
+    --- PASS: TestShared/a (4.00s)
+    --- PASS: TestShared/b (7.00s)
 `)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -524,7 +597,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	// gofmt aligns the table, so compare with runs of spaces collapsed.
 	flat := strings.Join(strings.Fields(string(got)), " ")
-	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
+	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || !strings.Contains(flat, `"TestSlashed": 7.0,`) || !strings.Contains(flat, `"TestWide": 4.0,`) || !strings.Contains(flat, `"TestShared": 3.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
 		t.Fatalf("unexpected weights:\n%s", got)
 	}
 }
@@ -584,5 +657,164 @@ func TestFuzzShardsKeepTheSixShardHashPlan(t *testing.T) {
 				t.Fatalf("%d shards moved pinned %s to %d, want %d", count, dir, shard, preferred%count)
 			}
 		}
+	}
+}
+
+func TestPlanCoverageRefusesMissingAndDuplicateTargets(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planAll(packages, packages, 19, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fuzz, err := discoverFuzzTargets(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolation, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := func() completePlan {
+		copied := plan
+		for _, family := range []*[][]string{&copied.RacePlan, &copied.FuzzPlan, &copied.IsolationPlan} {
+			shards := make([][]string, len(*family))
+			for index, shard := range *family {
+				shards[index] = slices.Clone(shard)
+			}
+			*family = shards
+		}
+		return copied
+	}
+	for name, mutate := range map[string]func(*completePlan){
+		"isolation test dropped": func(p *completePlan) { p.IsolationPlan[0] = p.IsolationPlan[0][1:] },
+		"isolation test twice":   func(p *completePlan) { p.IsolationPlan[1] = append(p.IsolationPlan[1], p.IsolationPlan[0][0]) },
+		"race line twice":        func(p *completePlan) { p.RacePlan[1] = append(p.RacePlan[1], p.RacePlan[0][0]) },
+		"race line dropped":      func(p *completePlan) { p.RacePlan[0] = p.RacePlan[0][1:] },
+		"fuzz target dropped":    func(p *completePlan) { p.FuzzPlan[0] = p.FuzzPlan[0][1:] },
+		"unknown isolation test": func(p *completePlan) { p.IsolationPlan[0] = append(p.IsolationPlan[0], "TestNoSuchTest") },
+		"malformed split filter": func(p *completePlan) { p.RacePlan[0] = append(p.RacePlan[0], "example.com/x\tTestA") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mutated := clone()
+			mutate(&mutated)
+			if err := checkPlanCoverage(packages, fuzz, isolation, mutated); err == nil {
+				t.Fatal("coverage check accepted the mutated plan")
+			}
+		})
+	}
+	if err := checkPlanCoverage(packages, fuzz, isolation, clone()); err != nil {
+		t.Fatalf("the real plan was refused: %v", err)
+	}
+}
+
+// Cut 8 of docs/adr/ci-coverage-cuts.md: a narrowed merge group races only the
+// named packages, but every one of their targets, in as few shards as the budget
+// allows, and leaves the other families alone.
+func TestRacePackagesPlanEveryTargetOfOnlyThosePackages(t *testing.T) {
+	const module = "github.com/Hikyo-Org/hikyo/"
+	// One real inventory, replayed for every plan below.
+	listing, err := exec.CommandContext(t.Context(), "go", "list", "-json", "../../../...").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(t.TempDir(), "go")
+	if err := os.WriteFile(stub+".json", listing, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\ncat \"$0.json\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GO_BIN", stub)
+	plan := func(args ...string) (completePlan, error) {
+		var output bytes.Buffer
+		var result completePlan
+		if err := run(append([]string{"all", "--root", "../../..", "--race-shards", "19", "--shards", "7"}, args...), &output); err != nil {
+			return result, err
+		}
+		return result, json.Unmarshal(output.Bytes(), &result)
+	}
+	full, err := plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := func(p completePlan, only []string) []string {
+		var all []string
+		for _, shard := range p.RacePlan {
+			for _, line := range shard {
+				pkg, filter, split := strings.Cut(line, "\t")
+				if only != nil && !slices.Contains(only, pkg) {
+					continue
+				}
+				if !split {
+					all = append(all, pkg)
+					continue
+				}
+				for _, name := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(filter, "^("), ")$"), "|") {
+					all = append(all, pkg+" "+name)
+				}
+			}
+		}
+		slices.Sort(all)
+		return all
+	}
+	for name, tt := range map[string]struct {
+		packages []string
+		split    bool
+	}{
+		"small":       {[]string{module + "scripts/ci/pr-gate", module + "scripts/ci/queue-report"}, false},
+		"split suite": {[]string{module + "scripts/ci", module + "scripts/ci/pr-gate"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			narrowed, err := plan("--race-packages", strings.Join(tt.packages, ","))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := targets(narrowed, nil), targets(full, tt.packages); len(want) == 0 || !reflect.DeepEqual(got, want) {
+				t.Fatalf("raced targets differ from the full plan's:\n got %v\nwant %v", got, want)
+			}
+			if len(narrowed.RaceShards) != len(narrowed.RacePlan) || (len(narrowed.RacePlan) > 1) != tt.split || len(narrowed.RacePlan) >= 19 {
+				t.Fatalf("planned %d race shards with indices %v, want more than one: %v", len(narrowed.RacePlan), narrowed.RaceShards, tt.split)
+			}
+			packages, err := listPackages("../../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if packages, err = selectPackages(packages, tt.packages); err != nil {
+				t.Fatal(err)
+			}
+			if tt.split {
+				fewer, err := planRace(packages, len(narrowed.RacePlan)-1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(fewer, func(shard raceShard) bool { return shard.cost() > raceInvocationBudgetSeconds }) {
+					t.Fatalf("planned %d race shards, but one fewer fits the budget", len(narrowed.RacePlan))
+				}
+				if count, err := raceShardsNeeded(packages, len(fewer)); err != nil || count > len(fewer) {
+					t.Fatalf("planned %d race shards over the limit of %d: %v", count, len(fewer), err)
+				}
+			}
+			if !reflect.DeepEqual(narrowed.FuzzPlan, full.FuzzPlan) || !reflect.DeepEqual(narrowed.IsolationPlan, full.IsolationPlan) {
+				t.Fatal("narrowing race changed another family")
+			}
+		})
+	}
+	for name, packages := range map[string]string{
+		"unknown":   module + "scripts/ci,example.com/none",
+		"duplicate": module + "scripts/ci," + module + "scripts/ci",
+		// A package the detector never runs would leave an empty shard.
+		"race excluded": module + "internal/lint",
+	} {
+		if _, err := plan("--race-packages", packages); err == nil {
+			t.Errorf("%s package list was accepted", name)
+		}
+	}
+	racePackageSeconds["over/budget"] = 2 * raceInvocationBudgetSeconds
+	defer delete(racePackageSeconds, "over/budget")
+	if count, err := raceShardsNeeded([]packageInfo{{ImportPath: "x", relativePath: "over/budget"}}, 19); err != nil || count != 1 {
+		t.Fatalf("a package no shard can fit needs one shard, got %d (%v)", count, err)
 	}
 }

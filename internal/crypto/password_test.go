@@ -3,6 +3,7 @@ package crypto
 import (
 	"bytes"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -195,4 +196,28 @@ func flip(s string, i int) string {
 		b[i] = 'a'
 	}
 	return string(b)
+}
+
+// An admission slot bounds memory only if a finished derivation leaves nothing
+// behind: the next holder allocates before a collection would start on its own.
+func TestDerivationLeavesNoWorkingMemory(t *testing.T) {
+	params := PasswordParams{MemoryKiB: 64 * 1024, Time: 1, Parallelism: 1}
+	verifier, err := derive([]byte("password"), make([]byte, SaltSize), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	for name, run := range map[string]func(){
+		"derive": func() { _, _ = derive([]byte("password"), make([]byte, SaltSize), params) },
+		"verify": func() { VerifyPassword([]byte("password"), verifier, params) },
+		"dummy":  func() { BurnDummyVerification([]byte("password"), params) },
+	} {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		run()
+		runtime.ReadMemStats(&after)
+		if held := int64(after.HeapAlloc) - int64(before.HeapAlloc); held > 16<<20 {
+			t.Errorf("%s left %d MiB allocated", name, held>>20)
+		}
+	}
 }

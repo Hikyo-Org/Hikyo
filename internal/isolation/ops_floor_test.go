@@ -184,7 +184,7 @@ func TestOpsFloorDoctor(t *testing.T) {
 		for _, finding := range report.Findings {
 			codes[finding.Code] = finding.Severity
 		}
-		for _, required := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor", "pairing-protocol", "instance-step-up", "admin-channel"} {
+		for _, required := range []string{"retention-prune", "project-storage", "backup-rpo", "restore-drill", "adapter-targets", "data-volume", "root-escrow", "pin-expiry", "root-rotation", "reencrypt", "database-durability", "argon2-floor", "pairing-protocol", "remote-pairing-protocol", "instance-step-up", "admin-channel"} {
 			if codes[required] == "" {
 				t.Fatalf("%s: doctor omitted %s", name, required)
 			}

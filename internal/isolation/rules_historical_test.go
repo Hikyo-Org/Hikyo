@@ -27,7 +27,7 @@ func TestHistoricalRecoveryBeforeAllProjectsSQLite(t *testing.T) {
 }
 
 func TestHistoricalRecoveryBeforeAllProjectsPostgres(t *testing.T) {
-	cfg, conn := scratchPostgres(t, "before_all_projects")
+	cfg, conn := scratchPostgres(t)
 	seedBeforeAllProjects(t, cfg, func(stmt string) error { _, err := conn.Exec(t.Context(), stmt); return err })
 	assertBeforeAllProjectsReads(t, authn.NewHistoricalRecoveryPG(conn, 98))
 	if _, err := authn.NewPG(conn).Rules(t.Context(), "usr_hist"); err == nil {

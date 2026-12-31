@@ -42,6 +42,9 @@ const (
 var (
 	ErrRestoreRequired = errors.New("upgrade requires an explicit verified restore")
 	ErrNextBinary      = errors.New("upgrade route requires its next exact binary; maintenance retained")
+	// ErrNeverStarted is ErrRestoreRequired for a first installation that was
+	// refused before any release served it, so no backup of it exists.
+	ErrNeverStarted = fmt.Errorf("%w: this first installation never started, so there is no backup to restore. Do not delete anything before reading \"A first start that was refused\" in the container upgrades guide", ErrRestoreRequired)
 )
 
 type Request struct {
@@ -149,11 +152,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	rootDigest := releaseidentity.Hash(request.Pinned.Root)
 	floor := releaseidentity.SnapshotFloor{}
 	if !absent {
-		if control.TrustDomain != domain || control.ReleaseRootDigest != rootDigest {
+		if control.TrustDomain != domain || (control.ReleaseRootDigest != rootDigest && !mayCrossRoot(request.Mode, control)) {
 			return Result{}, errors.New("installation trust domain or release root differs")
 		}
 		floor = control.Floor
 	}
+	// crossing: the installation records another release root than this build pins. Only the
+	// fresh-upgrade branch below may go on, and only on a recovery-signed root transition.
+	crossing := !absent && control.ReleaseRootDigest != rootDigest
 	diagnostics.Printf(ctx, 1, "Verifying signed release bundle and embedded migrations")
 	bundle, err := upgradebundle.Load(ctx, request.BundleDirectory, request.Pinned, floor)
 	if err != nil {
@@ -162,6 +168,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	bundle = bundle.WithBridgeRevocations(request.bridgeRevocations(ctx, bundle.Snapshot()))
 	if request.Clock != nil {
 		bundle = bundle.WithClock(request.Clock)
+	}
+	if crossing {
+		bundle = bundle.WithInstalledRoot(control.ReleaseRootDigest)
 	}
 	node, err := bundle.MatchBuild(build)
 	if err != nil {
@@ -231,6 +240,13 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 					return errors.New("source predates or differs from durable operator installation")
 				}
 			}
+			// After the custody comparison: a bound installation whose datastore is
+			// missing must say so, not look like a first start.
+			if source.Identity.Genesis == releaseidentity.FreshGenesisV1 {
+				if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
+					return err
+				}
+			}
 			if custody != nil && observed.InstanceID != "" {
 				request.Operator, err = custody.value.pin(observed.InstanceID)
 				if err != nil {
@@ -278,7 +294,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 				return err
 			}
 		}
-		if current.TrustDomain != domain || current.ReleaseRootDigest != rootDigest || current.Floor != control.Floor {
+		if current.TrustDomain != domain || current.ReleaseRootDigest != control.ReleaseRootDigest || current.Floor != control.Floor || (crossing && !mayCrossRoot(request.Mode, current)) {
 			return upgrade.ErrConflict
 		}
 		if current.Pending == nil {
@@ -334,6 +350,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			return execute(ctx, session, request, node, plan, current, root, &result)
 		}
 		if current.Pending.Phase == upgrade.RestoreRequired {
+			if NeverStarted(current) {
+				return ErrNeverStarted
+			}
 			return ErrRestoreRequired
 		}
 		if current.Pending.Kind == upgrade.RecoveryOperation && current.Pending.Phase != upgrade.Healthy {
@@ -349,7 +368,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			}
 			return executeRecovery(ctx, session, request, node, current, root, &result)
 		}
-		if current.Applied == (releaseidentity.Source{Release: node.Identity()}) && !current.Maintenance {
+		if !crossing && current.Applied == (releaseidentity.Source{Release: node.Identity()}) && !current.Maintenance {
 			if err := verifyCatalog(ctx, session, node, request.Store.Engine); err != nil {
 				return err
 			}
@@ -380,6 +399,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			}
 			if len(plan.Steps()) == 0 || plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
+			}
+			if err := session.CheckConfigurationApplied(ctx, current); err != nil {
+				return err
 			}
 			acceptance, incarnation, backup, err := verifyNewEvidence(ctx, request, observed, plan, bundle.Snapshot().Floor(), rootDigest)
 			if err != nil {
@@ -420,6 +442,13 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 		return Result{}, err
 	}
 	return result, nil
+}
+
+// mayCrossRoot reports whether this run may move the installation to the root this build
+// pins: only a normal start or migration of a completed release. Unattended preparation,
+// maintenance, restore, recovery and resume all keep the recorded root.
+func mayCrossRoot(mode Mode, state upgrade.State) bool {
+	return (mode == Boot || mode == Migrate) && state.RootTransitionSource()
 }
 
 func desiredTarget(request Request, node upgradecompat.VerifiedNode) releaseidentity.Identity {
@@ -491,7 +520,7 @@ func operationFor(plan upgradecompat.Plan, hop, generation int64, incarnation up
 	step := plan.Steps()[hop]
 	sourceDigest, _ := step.SourceMigrations.Digest()
 	targetDigest, _ := step.TargetMigrations.Digest()
-	return upgrade.Operation{Kind: upgrade.UpgradeOperation, Source: step.Source, RouteSource: plan.Source(), Target: step.Target, SourceSchemaDigest: step.SourceSchemaSHA256, TargetSchemaDigest: step.TargetSchemaSHA256, SourceMigrationDigest: sourceDigest, TargetMigrationDigest: targetDigest, RouteDigest: plan.Digest(), Hop: hop, RouteLength: int64(len(plan.Steps())), Generation: generation, RecoveryIncarnation: incarnation, BackupID: backup, Acceptance: acceptance, Phase: upgrade.Prepared}
+	return upgrade.Operation{Kind: upgrade.UpgradeOperation, PreviousRootDigest: step.SourceRootSHA256, Source: step.Source, RouteSource: plan.Source(), Target: step.Target, SourceSchemaDigest: step.SourceSchemaSHA256, TargetSchemaDigest: step.TargetSchemaSHA256, SourceMigrationDigest: sourceDigest, TargetMigrationDigest: targetDigest, RouteDigest: plan.Digest(), Hop: hop, RouteLength: int64(len(plan.Steps())), Generation: generation, RecoveryIncarnation: incarnation, BackupID: backup, Acceptance: acceptance, Phase: upgrade.Prepared}
 }
 
 func execute(ctx context.Context, session *upgrade.Session, request Request, node upgradecompat.VerifiedNode, plan upgradecompat.Plan, state upgrade.State, root []byte, result *Result) error {
@@ -500,12 +529,19 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 		return upgrade.ErrConflict
 	}
 	step := plan.Steps()[pending.Hop]
-	if pending.Source != step.Source || pending.TargetSchemaDigest != step.TargetSchemaSHA256 {
+	if pending.Source != step.Source || pending.TargetSchemaDigest != step.TargetSchemaSHA256 || pending.PreviousRootDigest != step.SourceRootSHA256 {
 		return upgrade.ErrConflict
 	}
 	var err error
 	if (pending.Phase == upgrade.Prepared || pending.Phase == upgrade.SchemaWriteStarted) && request.Mode == Boot && !request.AllowMigrations {
 		return errors.New("migration required; auto-migrate disabled")
+	}
+	// Checked before the next write: the same refusal after it would demand a
+	// restore, and an installation that never started has no backup to restore.
+	if NeverStarted(state) {
+		if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
+			return err
+		}
 	}
 	if pending.Phase == upgrade.Prepared {
 		request.observe(boundaryPrepared)
@@ -528,17 +564,18 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 		applyErr := session.ApplyMigrations(ctx, state, request.Migrations, request.MigrationDirectory)
 		applied()
 		if applyErr != nil {
-			return fmt.Errorf("schema write did not complete; maintenance retained: %w", applyErr)
+			return schemaWriteFailure(state, applyErr)
 		}
 		diagnostics.Printf(ctx, 1, "Verifying migrated schema")
 		request.observe(boundarySQLComplete)
 		if err := verifyCatalog(ctx, session, node, request.Store.Engine); err != nil {
-			return err
+			return schemaWriteFailure(state, err)
 		}
-		state, err = session.Advance(ctx, state, upgrade.SchemaApplied)
+		advanced, err := session.Advance(ctx, state, upgrade.SchemaApplied)
 		if err != nil {
-			return err
+			return schemaWriteFailure(state, err)
 		}
+		state = advanced
 		request.observe(boundarySchemaApplied)
 	}
 	if state.Pending.Phase != upgrade.SchemaApplied {
@@ -574,6 +611,49 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 	*result = Result{State: state}
 	result.Admission, err = session.Admit(ctx, state, node)
 	return err
+}
+
+// NeverStarted reports a first installation that no release has served: the
+// first hop from an empty datastore, untouched by restore or recovery. It is
+// not proof that the datastore holds no rows.
+func NeverStarted(state upgrade.State) bool {
+	pending := state.Pending
+	return pending != nil && !pending.Invalidated && pending.Kind == upgrade.UpgradeOperation && pending.Hop == 0 && state.RestoreEpoch == 0 &&
+		state.Applied.Genesis == releaseidentity.FreshGenesisV1 && pending.Source.Genesis == releaseidentity.FreshGenesisV1
+}
+
+// checkFreshConfiguration judges the inputs of an empty installation, which has
+// no managed configuration yet. A nil check (schema-only runs) judges nothing.
+func checkFreshConfiguration(ctx context.Context, check ConfigurationCheck) error {
+	if check == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := check(ctx, nil, nil); err != nil {
+		return fmt.Errorf("configuration refused; correct it and start again: %w", err)
+	}
+	return ctx.Err()
+}
+
+// schemaWriteFailure names the way on. TestFailedSchemaWriteStepsWork runs the
+// repeat and the way back; a coordinator prints its own text (#1814).
+func schemaWriteFailure(state upgrade.State, cause error) error {
+	if NeverStarted(state) {
+		return fmt.Errorf("schema write did not complete; maintenance retained. This first installation has served nothing yet: remove the cause and repeat the same step with this same binary: %w", cause)
+	}
+	// The copy predates the whole route, so it belongs to the release it began from.
+	previous := "the release you upgraded from"
+	if source := state.Pending.RouteSource; source.IsRelease() {
+		previous = "Hikyo " + source.Release.Version
+	}
+	return fmt.Errorf("schema write did not complete; maintenance retained. Do not start %[1]s on this database, which may be partly upgraded. "+
+		"(1) Remove the cause and repeat the same step with this same binary. "+
+		"(2) If it still fails, stop Hikyo and put back the database copy made before the upgrade, owned by the service user (SQLite: move the upgraded file and its -wal and -shm files away first; PostgreSQL: restore the copy under the old name; under a new name, point HIKYO_DB, and HIKYO_DB_RUNTIME if you use it, at the copy, each with its own login). "+
+		"Keep HIKYO_UPGRADE_STATE_DIR as it is. Put HIKYO_UPGRADE_BUNDLE and HIKYO_UPGRADE_TARGET_MANIFEST back to their values from before the upgrade, remove HIKYO_UPGRADE_EVIDENCE and HIKYO_UPGRADE_BACKUP, undo any change to a database login made for this upgrade (including a HIKYO_DB_RUNTIME added for it), and start %[1]s. "+
+		"Everything written since the copy is lost, and a credential revoked since then works again: revoke it again. "+
+		"If there is no such copy, or %[1]s refuses it, keep everything as it is and open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret. "+
+		"If sudo hikyo upgrade or an unattended container ran this step, follow what it printed instead: %[2]w", previous, cause)
 }
 
 func verifyCatalog(ctx context.Context, session *upgrade.Session, node upgradecompat.VerifiedNode, engine releaseidentity.Engine) error {

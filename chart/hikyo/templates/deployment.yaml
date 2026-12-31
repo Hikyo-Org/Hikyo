@@ -1,3 +1,4 @@
+{{- if include "hikyo.server.enabled" . }}
 {{- include "hikyo.server.validate" . -}}
 {{- include "hikyo.rollout.validate" . -}}
 {{- $trustedProxyCIDRs := join "," .Values.network.trustedProxyCIDRs }}
@@ -210,6 +211,13 @@ spec:
                 secretKeyRef:
                   name: {{ required "database.existingSecret is required" .Values.database.existingSecret | quote }}
                   key: HIKYO_DB
+            {{- if .Values.database.runtimeExistingSecret }}
+            - name: HIKYO_DB_RUNTIME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.runtimeExistingSecret | quote }}
+                  key: HIKYO_DB_RUNTIME
+            {{- end }}
             {{- if .Values.rollout.enabled }}
             - name: HIKYO_NODE_ID
               value: {{ printf "%s-server" (include "hikyo.fullname" .) | quote }}
@@ -534,3 +542,4 @@ spec:
         {{- with include "hikyo.releaseTrust.volumes" . }}
         {{- . | nindent 8 }}
         {{- end }}
+{{- end }}

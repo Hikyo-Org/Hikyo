@@ -149,7 +149,7 @@ func TestRequestRefusalAttributesProxyClientAcrossTransports(t *testing.T) {
 		{"no forwarded header", "10.1.2.3:4000", nil, "10.1.2.3"},
 		{"untrusted peer cannot choose its source", "192.0.2.50:4000", []string{"198.51.100.7"}, "192.0.2.50"},
 	}
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
 		rest := server.New(&server.API{Auth: auth, Refusals: signals, TrustedProxies: proxies}, nil)
@@ -202,7 +202,7 @@ func TestRequestRefusalMCPArtifactStatesAreSignalledUniformly(t *testing.T) {
 			name = "codex"
 		}
 		t.Run(name, func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) {
+			forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 				execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES (`+
 					`'g_cu_mid', 'usr_custodian', 'manage-identities', 'org_a', NULL, NULL, `+ts+`)`)
 				auth := authService(t, db)
@@ -372,7 +372,7 @@ func datastoreText(t *testing.T, db *store.DB, only ...string) string {
 }
 
 func TestRequestRefusalCapturesNoCredentialOrRequestDataAnywhere(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		metrics := server.NewMetrics(nil)
@@ -581,7 +581,7 @@ func TestRequestRefusalCapturesNoCredentialOrRequestDataAnywhere(t *testing.T) {
 }
 
 func TestRequestRefusalConcurrentFloodIsBoundedAndNeverLocksOut(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
@@ -734,7 +734,7 @@ func TestRequestRefusalConcurrentFloodIsBoundedAndNeverLocksOut(t *testing.T) {
 // context. The refusal must still be recorded: the signal belongs to the
 // server's accounting, not to the caller who may already be gone.
 func TestRequestRefusalSurvivesCancelledRequestContext(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		signals := service.NewRefusalSignals(db)
 		cancelled, cancel := context.WithCancel(t.Context())
 		cancel()

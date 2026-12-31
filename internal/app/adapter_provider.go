@@ -71,7 +71,7 @@ func deploymentProviderRegistry(endpoints encryptedWebhookEndpoints, policy adap
 		adapter.EncryptedWebhookProvider: func(config adapter.Config, credential string, allowed, _ []netip.Prefix) (adapter.Module, func(context.Context), error) {
 			endpoint := endpoints[config.Origin]
 			if endpoint == nil {
-				return nil, nil, errors.New("encrypted-webhook: origin is not an instance-admin configured endpoint")
+				return nil, nil, adapter.InputError("encrypted-webhook: origin is not an instance-admin configured endpoint")
 			}
 			if credential == "" {
 				return nil, nil, errors.New("encrypted-webhook: a binding credential is required")
@@ -113,7 +113,7 @@ func awsConstructionError(err error) error {
 		return err
 	}
 	if errors.Is(err, awssm.ErrWorkloadIdentityDisabled) {
-		return errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, err)
+		return errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, adapter.ErrServerIdentityDisabled, err)
 	}
 	return errors.Join(domain.ErrInvalid, err)
 }

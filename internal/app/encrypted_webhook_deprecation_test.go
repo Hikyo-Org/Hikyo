@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
@@ -31,6 +32,13 @@ func TestCheckProtocol1Webhooks(t *testing.T) {
 	log, targets, deadline, err := run(cfg, store.InstallProfile{RecordedAt: recorded.AddDate(1, 0, 0)}, nil)
 	if err != nil || targets != 1 || !deadline.Equal(recorded.AddDate(0, 0, 180)) || !strings.Contains(log, "level=WARN") || !strings.Contains(log, "2027-06-02") {
 		t.Fatalf("existing install = %d %v %v %q", targets, deadline, err, log)
+	}
+	// Protocol 1 keeps its date when the shared compat date moves with a release.
+	shared := domain.PQCompatDegradedFrom
+	defer func() { domain.PQCompatDegradedFrom = shared }()
+	domain.PQCompatDegradedFrom = shared.AddDate(1, 0, 0)
+	if _, _, moved, err := run(cfg, store.InstallProfile{RecordedAt: recorded}, nil); err != nil || !moved.Equal(deadline) {
+		t.Fatalf("moved compat date = %v %v, want protocol 1 to keep %v", moved, err, deadline)
 	}
 	if _, _, _, err := run(cfg, store.InstallProfile{}, errors.New("unreadable")); err == nil {
 		t.Fatal("unreadable install state admitted protocol 1")

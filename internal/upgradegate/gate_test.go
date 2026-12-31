@@ -23,12 +23,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 	"github.com/jackc/pgx/v5"
 )
 
 func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	t.Helper()
 	if engine == releaseidentity.SQLite {
+		// Every SQLite store in this package starts here, on the test's own goroutine.
+		racesqlite.Skip(t)
 		return upgrade.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "gate.db")}
 	}
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -237,6 +240,77 @@ func TestResumeRefusesATamperedRouteLength(t *testing.T) {
 				t.Fatalf("the refused resume changed the state: %+v %v", after.Pending, err)
 			}
 		})
+	}
+}
+
+// CopyStoreForTest is the operator's copy of an idle database, taken before an upgrade.
+func CopyStoreForTest(t *testing.T, cfg upgrade.Config) upgrade.Config {
+	t.Helper()
+	if cfg.Engine == releaseidentity.SQLite {
+		copied := filepath.Join(t.TempDir(), "copy.db")
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			raw, err := os.ReadFile(cfg.Path + suffix)
+			if errors.Is(err, os.ErrNotExist) && suffix != "" {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(copied+suffix, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return upgrade.Config{Engine: cfg.Engine, Path: copied}
+	}
+	source, err := url.Parse(cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := pgx.Connect(t.Context(), os.Getenv("HIKYO_TEST_POSTGRES_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("hikyo_gate_copy_%x", mathrand.Uint64())
+	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()+" TEMPLATE "+pgx.Identifier{strings.TrimPrefix(source.Path, "/")}.Sanitize()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = admin.Exec(ctx, "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
+		_ = admin.Close(ctx)
+	})
+	source.Path = "/" + name
+	return upgrade.Config{Engine: cfg.Engine, DSN: source.String()}
+}
+
+// rawStore opens the fixture's datastore beside the gate.
+func rawStore(t *testing.T, cfg upgrade.Config) *sql.DB {
+	t.Helper()
+	driver, dsn := "pgx", cfg.DSN
+	if cfg.Engine == releaseidentity.SQLite {
+		driver, dsn = "sqlite", store.SQLiteDSN(cfg.Path)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func storeAdministrator(t *testing.T, cfg upgrade.Config) {
+	t.Helper()
+	if _, err := rawStore(t, cfg).ExecContext(t.Context(), "INSERT INTO principals(id,kind,created_at) VALUES('usr_first','human','2026-09-05T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func requireAdministrator(t *testing.T, cfg upgrade.Config) {
+	t.Helper()
+	var count int
+	if err := rawStore(t, cfg).QueryRowContext(t.Context(), "SELECT count(*) FROM principals WHERE id='usr_first'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("administrator lost: %d %v", count, err)
 	}
 }
 

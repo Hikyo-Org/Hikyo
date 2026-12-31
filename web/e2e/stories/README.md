@@ -73,7 +73,7 @@ HIKYO_STORIES_RELEASE_IMAGE=ghcr.io/hikyo-org/hikyo:nightly \
   first boot downloads the image's release bundle from GitHub (about 190 MB).
 - With the lane on, global setup probes Docker once and builds a non-UI binary (`go build ./cmd/hikyo`). PostgreSQL 17
   comes from `postgres:17-alpine`.
-- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE` (default 48971). The servers
+- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE`. `stories.config.ts` picks a free block per run; set the variable to pin one (the fallback without the config is 48971). The servers
   US-OPS-01 and US-OPS-04 start on the host for themselves use the same block, with or without the lane.
 - Every container and network carries `owner=user-stories-lane` and `hikyo-stories-run=<run id>`; each spec removes
   its own, and global teardown removes whatever is left with this run's label. Nothing else is pruned.

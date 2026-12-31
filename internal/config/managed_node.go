@@ -143,7 +143,7 @@ func (c *Config) SeedNodeValues() (map[string]string, error) {
 		if path := sources[source.source]; path != "" {
 			content, err := readManagedSeedFileMode(path, source.source == "HIKYO_TLS_KEY_FILE" || source.source == "HIKYO_TLS_PQ_KEY_FILE")
 			if err != nil {
-				return nil, fmt.Errorf("%s: cannot import a regular file of at most 65536 bytes", source.source)
+				return nil, seedImportError(source.source, err)
 			}
 			values[source.target] = content
 		}

@@ -71,6 +71,7 @@ const meta = {
     accounts: [gateway, builder],
     initial: gateway,
     reachFor: fn(() => []),
+    readableFor: fn(() => []),
     onClose: fn(),
     onCreated: fn(),
   },

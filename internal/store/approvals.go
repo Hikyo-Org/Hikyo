@@ -196,11 +196,20 @@ type ExpiredApprovalRequest struct {
 	ExpiresAt            time.Time
 }
 
-// ApprovalRepo is the proof-bound surface of the change-approval engine. It is
-// on the WRITE bundle only: the coverage lookup that admits a publish runs
-// inside the same publish transaction, and the read surfaces run beside their
-// own lifecycle events, so a read-only twin would have no caller.
+// ApprovalReader is what read transactions may do: the label-free counts.
+type ApprovalReader interface {
+	// OperationalCounts returns the installation-wide count of active requests
+	// (awaiting review) and expired requests, for the label-free /metrics
+	// gauges. Cross-tenant; runs under scheduler authority.
+	OperationalCounts(ctx context.Context, p authz.Proof) (active, expired int64, err error)
+}
+
+// ApprovalRepo is the proof-bound surface of the change-approval engine. Apart
+// from ApprovalReader it is on the WRITE bundle only: the coverage lookup that
+// admits a publish runs inside the same publish transaction, and the read
+// surfaces run beside their own lifecycle events.
 type ApprovalRepo interface {
+	ApprovalReader
 	InsertPolicy(ctx context.Context, p authz.Proof, policy NewApprovalPolicy) error
 	GetPolicy(ctx context.Context, p authz.Proof, id string) (ApprovalPolicy, error)
 	// CoveringPolicy returns the enabled policy governing publishes to envID:
@@ -222,7 +231,10 @@ type ApprovalRepo interface {
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewApprovalRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (ApprovalRequest, error)
-	ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, error)
+	// ListRequests returns, newest first, every open or approved request and the
+	// FinishedHistoryLimit most recently finished ones. The bool reports that
+	// older finished requests were left out.
+	ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, bool, error)
 	// UpdateRequestState transitions one request. resolvedAt is nil for the
 	// approved state and set for every terminal state. It reports whether a row
 	// changed, so a caller can tell a real transition from a race that already
@@ -237,9 +249,4 @@ type ApprovalRepo interface {
 	// scheduler runs commit progress under system authority.
 	SelectExpired(ctx context.Context, p authz.Proof, now time.Time) ([]ExpiredApprovalRequest, error)
 	MarkExpired(ctx context.Context, p authz.Proof, id string, now time.Time) (bool, error)
-
-	// OperationalCounts returns the installation-wide count of active requests
-	// (awaiting review) and expired requests, for the label-free /metrics
-	// gauges. Cross-tenant; runs under scheduler authority.
-	OperationalCounts(ctx context.Context, p authz.Proof) (active, expired int64, err error)
 }

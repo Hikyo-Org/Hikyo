@@ -55,6 +55,11 @@ func (s *Session) ScratchAdmission(ctx context.Context, archive *backupreceipt.A
 		if state == nil || state.Pending == nil || state.Pending.Phase != RestoreRequired || !state.Pending.Invalidated || !state.Maintenance || archived.SourceGeneration == math.MaxInt64 || state.Generation != archived.SourceGeneration+1 {
 			return RecoveryAdmission{}, ErrConflict
 		}
+		// An offline drill plans without the live row, so the archive's own row has to record
+		// the root that the plan's root transition leaves.
+		if root := plan.SourceRoot(); root != "" && state.ReleaseRootDigest != root {
+			return RecoveryAdmission{}, ErrConflict
+		}
 		incarnation, err := state.RecoveryIncarnation.MarshalText()
 		if err != nil || backupreceipt.Nonce(incarnation) == archived.RecoveryIncarnation {
 			return RecoveryAdmission{}, ErrConflict
@@ -119,6 +124,9 @@ func (a RecoveryAdmission) GuardSQLite(ctx context.Context, tx *sql.Tx) error {
 	}
 	return a.checkRows(func(q string) scanner { return tx.QueryRowContext(ctx, q) })
 }
+
+// GuardPostgres checks the source first: its fence lock must precede the
+// snapshot that the operator lock query would otherwise fix.
 func (a RecoveryAdmission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
 	if tx == nil {
 		return ErrConflict
@@ -126,10 +134,10 @@ func (a RecoveryAdmission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
 	if err := a.CheckOwner(); err != nil {
 		return err
 	}
-	if err := a.state.preparation.state.session.guardPostgresOperator(ctx, tx); err != nil {
+	if err := a.state.preparation.GuardPostgres(ctx, tx); err != nil {
 		return err
 	}
-	if err := a.state.preparation.GuardPostgres(ctx, tx); err != nil {
+	if err := a.state.preparation.state.session.guardPostgresOperator(ctx, tx); err != nil {
 		return err
 	}
 	return a.checkRows(func(q string) scanner { return tx.QueryRow(ctx, q) })

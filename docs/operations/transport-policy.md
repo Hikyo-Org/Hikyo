@@ -124,8 +124,8 @@ upgrade maintenance listener uses the same certificate and profile.
 ## Owned-client authentication (#1654)
 
 DEC-23 (owner-confirmed 2026-12-05; the
-[#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-pending-owner-confirmation)
-are pending owner confirmation). Operator guide:
+[#1654 review additions](../adr/post-quantum-migration.md#review-derived-choices-from-1654-confirmed-2026-12-30)
+confirmed by the owner on 2026-12-30). Operator guide:
 [post-quantum server authentication](../site/src/content/docs/docs/configuration.mdx).
 
 | Client trust | Strict | Compat |
@@ -169,6 +169,11 @@ The proxy is a separate hop that Hikyo cannot enforce or observe. The reference
 If you run your own proxy and cannot give the backend TLS, keep the backend on a
 loopback address reachable only from the proxy on the same host. A plaintext
 backend on a shared network is outside the claim.
+
+Do not let the proxy or a CDN compress `/api/v1` responses (`gzip`, `brotli` or
+`zstd`). They can hold secrets beside text another user wrote, and the length of the
+compressed body can then leak the secret even under TLS. Hikyo itself compresses the
+few large responses that hold no secret.
 
 ## Clients that call Hikyo
 

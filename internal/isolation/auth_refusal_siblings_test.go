@@ -19,7 +19,7 @@ import (
 )
 
 func TestFailedLoginWithDeadCookieKeepsDedicatedOwnershipAndNoProse(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		admin := bootstrapFactorAdmin(t, db)
 		signals := service.NewRefusalSignals(db)
 		signals.Deadline = 10 * time.Second // these count every sample exactly; see RefusalSignals.Deadline
@@ -70,7 +70,7 @@ func TestFailedLoginWithDeadCookieKeepsDedicatedOwnershipAndNoProse(t *testing.T
 }
 
 func TestFederationDedicatedRefusalIsNotDuplicated(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		rig := newFedRig(t, db)
 		signals := service.NewRefusalSignals(db)
 		signals.Deadline = 10 * time.Second // these count every sample exactly; see RefusalSignals.Deadline
@@ -92,7 +92,7 @@ func TestFederationDedicatedRefusalIsNotDuplicated(t *testing.T) {
 }
 
 func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth := authService(t, db)
 		svc := &service.SCIM{DB: db}
 		signals := service.NewRefusalSignals(db)
@@ -167,7 +167,7 @@ func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
 }
 
 func TestRequestRefusalConnectionAndWorkspaceWire(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
 		signals.Deadline = 10 * time.Second // these count every sample exactly; see RefusalSignals.Deadline
@@ -210,7 +210,7 @@ func TestRequestRefusalConnectionAndWorkspaceWire(t *testing.T) {
 }
 
 func TestRequestRefusalDeveloperRevokedKeepsDedicatedOwner(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		fixture := ceremonyFixture(t, db, "refusal-developer")
 		minted, owner := mintDeveloperWithPasskey(t, db, &fixture, time.Hour)
 		svc := &service.DeveloperCredentials{DB: db, Auth: fixture.admin.auth}

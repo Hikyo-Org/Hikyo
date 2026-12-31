@@ -35,7 +35,7 @@ const (
 // reusePruneWriters are the workflows whose completion on main triggers a prune: the writers of the
 // listed families that either run PR code (ci-main reuses ci.yml) or are not ours to edit (CodeQL).
 // The race and lint seeds are not here: they call the prune themselves right after their save (workflow_call).
-var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools", "cache-seed-feedback"}
+var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools"}
 
 func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 	if !reflect.DeepEqual(workflow["on"], map[string]any{
@@ -135,7 +135,7 @@ esac
 	// Every run that can still be active or re-run was created in the last 31 days; any other window fails the fake.
 	files["date"] = "#!/bin/sh\n[ \"$*\" = '-u -d 31 days ago +%F' ] || exit 64\necho 2026-11-18\n"
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, "", err
 		}
 	}
@@ -216,6 +216,7 @@ func requireReseedBehavior(script string) error {
 }
 
 func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
@@ -316,6 +317,7 @@ type apiReuseEntry struct {
 	Created  string `json:"created_at"`
 	Accessed string `json:"last_accessed_at"`
 	Size     int64  `json:"size_in_bytes"`
+	Version  string `json:"version"`
 }
 
 var reusePruneNow = time.Date(2026, 11, 25, 19, 10, 0, 0, time.UTC)
@@ -351,7 +353,9 @@ func runReusePruneOut(script string, pages [][]apiReuseEntry, missing, broken st
 shift
 printf '%s\n' "$*" >>"$FAKE_DIR/calls"
 if [ "$1" = --paginate ]; then
-	exec cat "$FAKE_DIR/pages.json"
+	cat "$FAKE_DIR/pages.json"
+	[ -z "$FAKE_LISTING_FAILS" ] || { echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1; }
+	exit 0
 fi
 [ "$1" = -X ] && [ "$2" = DELETE ] || exit 65
 id=${3##*/}
@@ -363,7 +367,7 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 `
 	date := "#!/bin/sh\n[ \"$*\" = '-u +%s' ] || exit 64\necho \"$FAKE_NOW\"\n"
 	for name, body := range map[string]string{"gh": gh, "date": date} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, nil, "", err
 		}
 	}
@@ -456,6 +460,36 @@ func reusePrunePages() [][]apiReuseEntry {
 		e(30, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("a", 64)+"-2026-W47", "2026-11-10T08:00:00Z", live),
 		e(31, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("b", 64)+"-2026-W47", "2026-11-22T08:00:00Z", "2026-11-12T08:00:00Z"),
 	}
+	// CodeQL saves its dependency cache on a pull request that misses. The copy goes once main holds the same key
+	// and cache version (33), not when the version differs (34), main's holder is itself superseded (35, 36), only dev holds it (37, 38), the
+	// version is empty (39, 40), or main's holder is a feedback seed, which a headroom run may delete (41, 42).
+	for _, c := range []struct {
+		id                         int
+		ref, hash, version, create string
+	}{
+		{32, main, "c", "v1", "2026-11-24T08:00:00Z"},
+		{33, "refs/pull/9/head", "c", "v1", "2026-11-23T08:00:00Z"},
+		{34, "refs/pull/9/head", "c", "v2", "2026-11-23T08:00:00Z"},
+		{35, "refs/pull/9/head", "d", "v1", "2026-11-23T08:00:00Z"},
+		{36, main, "d", "v1", "2026-11-20T08:00:00Z"},
+		{37, "refs/heads/dev", "e", "v1", "2026-11-24T08:00:00Z"},
+		{38, "refs/pull/9/head", "e", "v1", "2026-11-23T08:00:00Z"},
+		{39, main, "", "", "2026-11-24T08:00:00Z"},
+		{40, "refs/pull/9/head", "", "", "2026-11-23T08:00:00Z"},
+		{41, main, "feedback", "v1", "2026-11-24T08:00:00Z"},
+		{42, "refs/pull/9/head", "feedback", "v1", "2026-11-23T08:00:00Z"},
+	} {
+		key := "codeql-dependencies-1-Linux-go-" + h(c.hash, 64)
+		switch c.hash {
+		case "":
+			key = "unversioned-v1-a"
+		case "feedback":
+			key = "go-feedback-v2-Linux-X64-ubuntu26-main-tooling-" + h("a", 64) + "-" + h("b", 40) + "-1-1"
+		}
+		entry := e(c.id, c.ref, key, c.create, live)
+		entry.Version = c.version
+		second = append(second, entry)
+	}
 	return [][]apiReuseEntry{first, second}
 }
 
@@ -467,8 +501,8 @@ func requireReusePruneBehavior(script string) error {
 	sort.Ints(deleted)
 	// Superseded: 2 old week, 3 old go-mod, 6 and 24 old overlays (attempts 1 and 2), 17 old tool, 25 old
 	// runner image, 26 old CodeQL CLI, 22 dev's older test entry, 30 the older generation although it was accessed later.
-	// 11: idle pull request.
-	if want := []int{2, 3, 6, 11, 17, 22, 24, 25, 26, 30}; !reflect.DeepEqual(deleted, want) {
+	// 36 main's older CodeQL dependencies. 11: idle pull request. 33: a pull request's copy of main's entry.
+	if want := []int{2, 3, 6, 11, 17, 22, 24, 25, 26, 30, 33, 36}; !reflect.DeepEqual(deleted, want) {
 		return fmt.Errorf("deleted %v, want %v", deleted, want)
 	}
 	if len(calls) != 1+len(deleted) || !strings.Contains(calls[0], "repos/o/r/actions/caches?per_page=100") {
@@ -479,11 +513,23 @@ func requireReusePruneBehavior(script string) error {
 	if err != nil {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %w", err)
 	}
-	if len(got) != 9 {
+	if len(got) != 11 {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %v", got)
 	}
 	if _, _, err := runReusePrune(script, reusePrunePages(), "", "3"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
+	}
+	// A listing that breaks off after pages it already served deletes nothing.
+	got, _, err = runReusePrune(script, reusePrunePages(), "", "", "FAKE_LISTING_FAILS=1")
+	if err == nil || len(got) != 0 {
+		return fmt.Errorf("a failed listing must fail the job and delete nothing: deleted %v, error %w", got, err)
+	}
+	// An entry that moved while the pages were read is listed twice; it does not supersede itself.
+	newest := apiReuseEntry{ID: 50, Ref: "refs/heads/main", Key: "go-mod-v2-Linux-" + strings.Repeat("a", 64),
+		Created: "2026-11-25T08:00:00Z", Accessed: "2026-11-25T18:00:00Z"}
+	got, _, err = runReusePrune(script, [][]apiReuseEntry{{newest}, {newest}}, "", "")
+	if err != nil || len(got) != 0 {
+		return fmt.Errorf("an entry listed on two pages must stay: deleted %v, error %w", got, err)
 	}
 	// One run deletes at most 100 entries, so the API budget per run is bounded.
 	var many []apiReuseEntry
@@ -502,6 +548,7 @@ func requireReusePruneBehavior(script string) error {
 }
 
 func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
@@ -612,8 +659,26 @@ func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
 		"stem keeps the hash": func(s string) string {
 			return strings.Replace(s, "sub(\"-[0-9a-f]{64}(-.*)?$\"; \"\") | ", "", 1)
 		},
-		"fresh pull request entries deleted": func(s string) string { return strings.Replace(s, "($now - 86400)", "($now + 86400)", 1) },
-		"idle test inverted":                 func(s string) string { return strings.Replace(s, "| epoch) < ($now", "| epoch) > ($now", 1) },
+		"fresh pull request entries deleted":      func(s string) string { return strings.Replace(s, "($now - 86400)", "($now + 86400)", 1) },
+		"an entry listed twice supersedes itself": func(s string) string { return strings.Replace(s, " | unique_by(.id)) as $all", ") as $all", 1) },
+		"a failed listing is pruned anyway":       func(s string) string { return strings.Replace(s, "set -euo pipefail", "set -eu", 1) },
+		"pull request copies of main's entries kept": func(s string) string {
+			return strings.Replace(s, " or ([.key, .version] | IN($onMain[]))", "", 1)
+		},
+		"pull request copy matched without its version": func(s string) string {
+			return strings.Replace(strings.Replace(s, "| [.key, .version]] as $onMain", "| .key] as $onMain", 1), "[.key, .version] | IN", ".key | IN", 1)
+		},
+		"pull request copy of an entry main is losing": func(s string) string {
+			return strings.Replace(s, " and (.id | IN($superseded[].id) | not)) | [.key", ") | [.key", 1)
+		},
+		"pull request copy of an unversioned entry": func(s string) string { return strings.Replace(s, ` and (.version // "") != "" and `, " and ", 1) },
+		"pull request copy of an entry only dev holds": func(s string) string {
+			return strings.Replace(s, `select(.ref == "refs/heads/main" and (.version`, `select((.ref == "refs/heads/main" or .ref == "refs/heads/dev") and (.version`, 1)
+		},
+		"pull request copy of a feedback seed": func(s string) string {
+			return strings.Replace(s, " and (.key | feedbackfam | not) and (.id", " and (.id", 1)
+		},
+		"idle test inverted": func(s string) string { return strings.Replace(s, "| epoch) < ($now", "| epoch) > ($now", 1) },
 		"any ref counts as a pull request": func(s string) string {
 			return strings.Replace(s, "^refs/pull/[0-9]+/(merge|head)$", ".*", 1)
 		},
@@ -725,6 +790,8 @@ func requireHeadroomBehavior(script string) error {
 	// the oversized entry itself last.
 	huge := headroomPages()
 	huge[0] = append(huge[0], apiReuseEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
+	// Main's CodeQL dependencies stay as well: without them every CodeQL pull-request run saves a copy of its own.
+	huge[0] = append(huge[0], apiReuseEntry{ID: 15, Ref: "refs/heads/main", Key: "codeql-dependencies-1-Linux-go-" + strings.Repeat("a", 64), Created: "2026-11-18T18:55:00Z", Accessed: "2026-11-18T18:55:00Z", Size: 1})
 	got, _, err = runReusePrune(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
 	if err != nil {
 		return err
@@ -783,6 +850,25 @@ func requireHeadroomBehavior(script string) error {
 		if warned := slices.ContainsFunc(warningLines(out), func(l string) bool { return strings.Contains(l, "oversized-") && strings.Contains(l, "unreserved") }); warned != tc.warn {
 			return fmt.Errorf("absent lane, %s: warning for the lane = %v, want %v (output %q)", tc.name, warned, tc.warn, out)
 		}
+	}
+	// Any pull request can list an entry under the reserve's name; it must not shrink the reserve.
+	squatted := headroomPages()
+	squatted[0] = append(squatted[0], apiReuseEntry{ID: 14, Ref: "refs/pull/9/merge", Key: "unsized-saves-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 1})
+	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=50000000000")
+	if err != nil {
+		return err
+	}
+	if want := []int{1, 3, 7, 14, 8, 9, 10}; !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("a listed key replaced the fixed reserve: deleted %v, want %v", got, want)
+	}
+	// Nor add to it: counted as a lane, this 3 GB entry would make the save delete 8 and 9 too.
+	squatted[0][len(squatted[0])-1].Size = 3_000_000_000
+	got, _, err = runReusePrune(script, squatted, "", "", "HEADROOM_PREFIXES=unsized-saves=1")
+	if err != nil {
+		return err
+	}
+	if want := []int{1, 3, 7, 14}; !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("a listed key added to the fixed reserve: deleted %v, want %v", got, want)
 	}
 	if _, _, err := runReusePrune(script, headroomPages(), "", "", "HEADROOM_PREFIXES=oversized-=0.8GB"); err == nil {
 		return fmt.Errorf("a reserved size that is not a byte count must fail the run, not reserve nothing")
@@ -983,6 +1069,7 @@ func TestReusePruneCombinedHeadroom(t *testing.T) {
 }
 
 func TestReusePruneHeadroom(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
@@ -1016,6 +1103,9 @@ func TestReusePruneHeadroom(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(string) string{
+		"CodeQL's dependencies deletable": func(s string) string {
+			return strings.Replace(s, "|pinned-tool-v1|codeql-dependencies)", "|pinned-tool-v1)", 1)
+		},
 		"headroom dropped": func(s string) string { return strings.Replace(s, "($regular + $headroom.list)[]", "$regular[]", 1) },
 		"dead entry holds the skip key": func(s string) string {
 			return strings.Replace(s, "(.id | IN($gone[]) | not) and .ref == \"refs/heads/main\" and (.key | matches($k))", ".ref == \"refs/heads/main\" and (.key | matches($k))", 1)
@@ -1060,6 +1150,9 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"lane size ignored": func(s string) string {
 			return strings.Replace(s, "| add // 0) as $planned", "| length) as $planned", 1)
+		},
+		"reserve counted as a lane": func(s string) string {
+			return strings.Replace(s, `| select(. != "unsized-saves")]`, "]", 1)
 		},
 		"skip key ignored": func(s string) string {
 			return strings.Replace(s, "(($keys | length) > 0 and all(", "(false and all(", 1)
@@ -1112,6 +1205,13 @@ const headroomSparse = `/go.mod
 
 // triggeringPnpmHash is pnpmLockHash read from the data checkout of ci-main-headroom.yml (path triggering).
 const triggeringPnpmHash = "${{ hashFiles('triggering/.nvmrc', 'triggering/web/package.json', 'triggering/web/pnpm-lock.yaml', 'triggering/web/pnpm-workspace.yaml', 'triggering/clients/ts/package.json', 'triggering/clients/ts/pnpm-lock.yaml', 'triggering/clients/ts/pnpm-workspace.yaml') }}"
+
+// triggeringGoKeys are the keys ci.yml's jobs save on a go.mod or go.sum change, read from the same data checkout.
+const triggeringGoKeys = "go-mod-v2-${{ runner.os }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-lint-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}" +
+	" go-generated-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum') }}" +
+	" go-k8s-e2e-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum') }}-nodwarf"
 
 // headroomPickRun is the step of ci-main-headroom.yml that picks the commit the skip keys read: a workflow_run's
 // head_sha only when the compare API proves it an ancestor of github.sha, github.sha otherwise.
@@ -1244,22 +1344,22 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 			},
 			map[string]any{"name": "Select runner cache ABI", "id": "runner-cache-abi", "run": "./scripts/ci/export-runner-cache-abi.sh"},
 			map[string]any{
-				"name": "Make room in the Actions cache for the weekly writers",
-				"env": map[string]any{
-					"GH_TOKEN":          "${{ github.token }}",
-					"GH_REPO":           "${{ github.repository }}",
-					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-",
-					"HEADROOM_SKIP_KEY": "go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('triggering/go.mod', 'triggering/go.sum', 'triggering/scripts/ci/go-tool-modules.txt') }}",
-				},
-				"run": "./scripts/ci/cache-prune.sh",
-			},
-			map[string]any{
 				"name": "Make room in the Actions cache for the weekly pnpm stores",
 				"env": map[string]any{
 					"GH_TOKEN":          "${{ github.token }}",
 					"GH_REPO":           "${{ github.repository }}",
 					"HEADROOM_PREFIXES": "pnpm-store-v2-",
 					"HEADROOM_SKIP_KEY": "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash + " pnpm-store-v2-playwright-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash,
+				},
+				"run": "./scripts/ci/cache-prune.sh",
+			},
+			map[string]any{
+				"name": "Make room in the Actions cache for the weekly writers",
+				"env": map[string]any{
+					"GH_TOKEN":          "${{ github.token }}",
+					"GH_REPO":           "${{ github.repository }}",
+					"HEADROOM_PREFIXES": "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves,
+					"HEADROOM_SKIP_KEY": triggeringGoKeys,
 				},
 				"run": "./scripts/ci/cache-prune.sh",
 			},
@@ -1272,7 +1372,7 @@ func requireCIMainHeadroom(workflow map[string]any) error {
 	// The pinned checkout action carries its version comment, which yaml drops; compare the rest exactly.
 	steps, ok := got["steps"].([]any)
 	if !ok || len(steps) != 6 {
-		return fmt.Errorf("headroom is the main checkout, the pick, the data checkout, the ABI, the go lanes' script and the pnpm lane's")
+		return fmt.Errorf("headroom is the main checkout, the pick, the data checkout, the ABI, the pnpm lane's script and the go lanes'")
 	}
 	data, _ := steps[2].(map[string]any)["with"].(map[string]any)
 	if data["persist-credentials"] != false || data["sparse-checkout"] != headroomSparse || data["sparse-checkout-cone-mode"] != false || data["path"] != headroomDataPath {
@@ -1309,6 +1409,20 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 	}
 	if !reflect.DeepEqual(ciMain["permissions"], map[string]any{"actions": "read", "contents": "read"}) {
 		t.Fatal("ci-main.yml grants read only")
+	}
+	// The go step's skip keys are the ones ci.yml looks up, with the hashed files read from the data checkout.
+	ciRaw, _ := read("ci.yml")
+	quoted := regexp.MustCompile(`'([^']+)'`)
+	saved := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^ +key: (go-(?:mod|test|lint|generated|k8s-e2e)-v2-.*)$`).FindAllStringSubmatch(string(ciRaw), -1) {
+		saved[quoted.ReplaceAllString(m[1], "'"+headroomDataPath+"/$1'")] = true
+	}
+	skipped := map[string]bool{}
+	for _, key := range strings.Split(triggeringGoKeys, " go-") {
+		skipped["go-"+strings.TrimPrefix(key, "go-")] = true
+	}
+	if !reflect.DeepEqual(saved, skipped) {
+		t.Fatalf("ci.yml saves the go lanes under %v, the headroom skips on %v", saved, skipped)
 	}
 	job := func(w map[string]any) map[string]any { return w["jobs"].(map[string]any)["headroom"].(map[string]any) }
 	step := func(w map[string]any, i int) map[string]any { return job(w)["steps"].([]any)[i].(map[string]any) }
@@ -1373,22 +1487,36 @@ func TestCIMainHeadroomWorkflow(t *testing.T) {
 		"data checkout in cone mode":       func(w map[string]any) { step(w, 2)["with"].(map[string]any)["sparse-checkout-cone-mode"] = true },
 		"data checkout over the workspace": func(w map[string]any) { delete(step(w, 2)["with"].(map[string]any), "path") },
 		"checkout keeps credential":        func(w map[string]any) { step(w, 0)["with"].(map[string]any)["persist-credentials"] = true },
-		"runs every week":                  func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
-		"another lane":                     func(w map[string]any) { step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" },
-		"another script":                   func(w map[string]any) { step(w, 4)["run"] = "./scripts/ci/cache-prune.sh && true" },
+		"runs every week":                  func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"another lane": func(w map[string]any) {
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2-" + unsizedSaves
+		},
+		"another script": func(w map[string]any) { step(w, 5)["run"] = "./scripts/ci/cache-prune.sh && true" },
 		"k8s-e2e lane dropped": func(w map[string]any) {
-			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-"
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-fuzz-v2- pnpm-store-v2-" + unsizedSaves
 		},
 		"go step ignores the pnpm stores": func(w map[string]any) {
-			step(w, 4)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-"
+			step(w, 5)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-" + unsizedSaves
 		},
-		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
-		"pnpm runs every week": func(w map[string]any) { delete(step(w, 5)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
+		"go step reserves nothing for unsized saves": func(w map[string]any) {
+			env := step(w, 5)["env"].(map[string]any)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
+		},
+		"go lanes dropped":     func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:5] },
+		"pnpm lane dropped":    func(w map[string]any) { job(w)["steps"] = slices.Delete(job(w)["steps"].([]any), 4, 5) },
+		"pnpm runs every week": func(w map[string]any) { delete(step(w, 4)["env"].(map[string]any), "HEADROOM_SKIP_KEY") },
 		"pnpm skip ignores the locks": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"]
+			step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"]
 		},
 		"pnpm skip on the host store only": func(w map[string]any) {
-			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash
+			step(w, 4)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "pnpm-store-v2-host-${{ runner.os }}-${{ runner.arch }}-*-" + triggeringPnpmHash
+		},
+		"go skip on the test key only": func(w map[string]any) {
+			step(w, 5)["env"].(map[string]any)["HEADROOM_SKIP_KEY"] = "go-" + strings.Split(triggeringGoKeys, " go-")[1]
+		},
+		"pnpm step after the go step": func(w map[string]any) {
+			steps := job(w)["steps"].([]any)
+			steps[4], steps[5] = steps[5], steps[4]
 		},
 		"repository code": func(w map[string]any) {
 			job(w)["steps"] = append(job(w)["steps"].([]any), map[string]any{"run": "go run ./scripts/ci/prepare-lint-cache"})

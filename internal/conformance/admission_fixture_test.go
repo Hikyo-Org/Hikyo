@@ -13,10 +13,12 @@ import (
 
 // admitConformanceFixture creates actual signed development authority and
 // preserves its initialized hierarchy root for the complete scenario corpus.
+// On PostgreSQL cfg.DSN names only the server; the fixture opens its own database.
 func admitConformanceFixture(t *testing.T, cfg store.Config) (*store.DB, error) {
 	t.Helper()
 	root := newRoot(t)
-	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	admission, gated := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	cfg.DSN = gated.DSN
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		crypto.Zero(root)

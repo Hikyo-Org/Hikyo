@@ -45,7 +45,7 @@ type ProvenanceSubject struct {
 // the complete artifact subject set. This is provenance from the build workflow,
 // not a claim of an independently isolated SLSA builder.
 func VerifyStableProvenance(snapshot Snapshot, release VerifiedRelease, signature, raw []byte) error {
-	if !snapshot.StableKeylessEnabled() || !release.Valid() || release.state.signingKeyID != StableWorkflowSigner {
+	if !snapshot.StableKeylessEnabled() || release.state == nil || release.state.signingKeyID != StableWorkflowSigner {
 		return errors.New("stable provenance requires delegated workflow release")
 	}
 	if len(raw) == 0 || len(raw) > MaxDocumentBytes {

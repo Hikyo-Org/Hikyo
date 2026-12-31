@@ -341,7 +341,7 @@ rotation's error order changes:
 
 - DEK: in the authorizing read transaction `RotateDEK` runs before its
   prepare, because the project prepare may durably create the project's
-  initial key (`internal/crypto/keyring.go`, `projectDEKSet`).
+  initial key (`internal/crypto/keyring.go`, `ForProject`).
 - Root: in the entry authorization (`RotateRootKey`: a read transaction
   without a budget, the budget charge with one), ahead of `stageCustody`,
   which durably re-seals upgrade custody under the new root before

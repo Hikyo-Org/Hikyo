@@ -1,17 +1,21 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
@@ -166,6 +170,23 @@ func (r sqliteAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (
 	return accessPolicyFromSqlite(row)
 }
 
+func (r sqliteAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	row, err := r.q.ReadAccessPolicy(ctx, sqlitegen.ReadAccessPolicyParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), ID: id,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccessPolicy{}, ErrNotFound
+	}
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	return accessPolicyFromSqlite(row)
+}
+
 // CoveringPolicy prefers the exact environment policy, including a disabled
 // one, over the project-wide policy. No match returns false without an error;
 // proof verification, query, and decoding errors propagate.
@@ -175,6 +196,24 @@ func (r sqliteAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID s
 		return AccessPolicy{}, false, err
 	}
 	row, err := r.q.GetAccessPolicyForEnvironment(ctx, sqlitegen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccessPolicy{}, false, nil
+	}
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromSqlite(row)
+	return policy, cErr == nil, cErr
+}
+
+func (r sqliteAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	row, err := r.q.ReadAccessPolicyForEnvironment(ctx, sqlitegen.ReadAccessPolicyForEnvironmentParams{
 		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -430,27 +469,142 @@ func (r sqliteAccess) GetRequest(ctx context.Context, p authz.Proof, id string) 
 	return accessRequestFromSqlite(row)
 }
 
-// ListRequests returns at most 200 requests in the proof's environment,
-// ordered by creation time descending then ID. Proof verification, query,
-// and decoding errors propagate.
-func (r sqliteAccess) ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error) {
+// accessRequestFinishedAt is when a request stopped, or will stop, being live:
+// its resolution, else the deadline of the state it is in. An expired request
+// ended at its deadline; resolved_at only says when the sweep got to it.
+func accessRequestFinishedAt(r AccessRequest) time.Time {
+	switch {
+	case r.ResolvedAt != nil && r.State != AccessStateExpired:
+		return *r.ResolvedAt
+	case r.ExpiresAt != nil:
+		return *r.ExpiresAt
+	default:
+		return r.ReviewExpiresAt
+	}
+}
+
+// accessQueue bounds both halves and returns the rows newest created first.
+func accessQueue(live, finished []AccessRequest, requester string) AccessRequestList {
+	slices.SortFunc(finished, func(a, b AccessRequest) int {
+		return cmp.Or(accessRequestFinishedAt(b).Compare(accessRequestFinishedAt(a)), strings.Compare(b.ID, a.ID))
+	})
+	finished, truncated := TrimFinishedHistory(finished)
+	out := AccessRequestList{HistoryTruncated: truncated}
+	listed, total := trimLive(live, requester)
+	if len(listed) < total {
+		out.LiveTotal = total
+	}
+	out.Requests = append(listed, finished...)
+	slices.SortFunc(out.Requests, func(a, b AccessRequest) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// trimLive keeps the oldest LiveRequestLimit live requests, so newer filings
+// cannot push a waiting one out, and then as many of requester's own again.
+// shortcut: every unresolved row is still read; bound the rows that can exist
+// (#2363) before an environment holds enough for that to matter.
+func trimLive(live []AccessRequest, requester string) ([]AccessRequest, int) {
+	total := len(live)
+	if total <= LiveRequestLimit {
+		return live, total
+	}
+	slices.SortFunc(live, func(a, b AccessRequest) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
+	kept := slices.Clone(live[:LiveRequestLimit])
+	for _, r := range live[LiveRequestLimit:] {
+		if len(kept) == 2*LiveRequestLimit {
+			break
+		}
+		if r.RequesterPrincipalID == requester {
+			kept = append(kept, r)
+		}
+	}
+	return kept, total
+}
+
+// ListRequests returns the environment's live requests, at most
+// LiveRequestLimit of them oldest first plus requester's own, and the
+// FinishedHistoryLimit most recently finished ones, newest created first.
+func (r sqliteAccess) ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error) {
 	chain, err := authz.Verify(p, authz.StoreAccessRequestList, r.tok)
 	if err != nil {
-		return nil, err
+		return AccessRequestList{}, err
 	}
-	rows, err := r.q.ListAccessRequestsForEnvironment(ctx, sqlitegen.ListAccessRequestsForEnvironmentParams{
-		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: string(chain.Env),
+	live, lapsed, err := r.unresolvedRequests(ctx, chain)
+	if err != nil {
+		return AccessRequestList{}, err
+	}
+	rows, err := r.q.ListResolvedAccessRequestsForEnvironment(ctx, sqlitegen.ListResolvedAccessRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env),
+		PageLimit: FinishedHistoryLimit + 1,
 	})
 	if err != nil {
-		return nil, err
+		return AccessRequestList{}, err
 	}
-	out := make([]AccessRequest, 0, len(rows))
+	finished := lapsed
 	for _, row := range rows {
 		req, err := accessRequestFromSqlite(row)
 		if err != nil {
+			return AccessRequestList{}, err
+		}
+		finished = append(finished, req)
+	}
+	return accessQueue(live, finished, requester), nil
+}
+
+// unresolvedRequests reads the open and granted rows and splits them by the
+// database clock into those still live and those past their deadline.
+func (r sqliteAccess) unresolvedRequests(ctx context.Context, chain domain.Scope) (live, lapsed []AccessRequest, err error) {
+	// SQLite's database clock is the process clock.
+	now := time.Now().UTC()
+	rows, err := r.q.ListUnresolvedAccessRequestsForEnvironment(ctx, sqlitegen.ListUnresolvedAccessRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		req, err := accessRequestFromSqlite(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		if accessRequestFinishedAt(req).After(now) {
+			live = append(live, req)
+		} else {
+			lapsed = append(lapsed, req)
+		}
+	}
+	return live, lapsed, nil
+}
+
+// ActiveRequestsInOrg lists requester's open and granted requests in the proof's
+// org.
+func (r sqliteAccess) ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessRequestActiveInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListActiveAccessRequestsInOrg(ctx, sqlitegen.ListActiveAccessRequestsInOrgParams{ChainOrgID: string(chain.Org), Requester: requester})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ActiveAccessRequest, 0, len(rows))
+	for _, row := range rows {
+		caps, err := unmarshalCapabilities("access request", row.ID, row.Capabilities)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, req)
+		expires, err := parseStampPtr("access request", row.ID, "expires_at", row.ExpiresAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ActiveAccessRequest{
+			ID: row.ID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
+			Capabilities: caps, State: AccessRequestState(row.State), ExpiresAt: expires,
+		})
 	}
 	return out, nil
 }
@@ -553,6 +707,28 @@ func (r sqliteAccess) ListVotes(ctx context.Context, p authz.Proof, requestID st
 			return nil, err
 		}
 		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (r sqliteAccess) ListVotesForRequests(ctx context.Context, p authz.Proof, requestIDs []string) (map[string][]AccessVote, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessVoteListBatch, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListAccessVotesForRequests(ctx, sqlitegen.ListAccessVotesForRequestsParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: string(chain.Env), RequestIds: requestIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]AccessVote)
+	for _, row := range rows {
+		v, err := accessVoteFromSqlite(row)
+		if err != nil {
+			return nil, err
+		}
+		out[v.RequestID] = append(out[v.RequestID], v)
 	}
 	return out, nil
 }
@@ -678,6 +854,23 @@ func (r pgAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (Acce
 	return accessPolicyFromPg(row)
 }
 
+func (r pgAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	row, err := r.q.ReadAccessPolicy(ctx, pggen.ReadAccessPolicyParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), ID: id,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccessPolicy{}, ErrNotFound
+	}
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	return accessPolicyFromPg(row)
+}
+
 // CoveringPolicy prefers the exact environment policy, including a disabled
 // one, over the project-wide policy. No match returns false without an error;
 // proof verification, query, and decoding errors propagate.
@@ -687,6 +880,24 @@ func (r pgAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID strin
 		return AccessPolicy{}, false, err
 	}
 	row, err := r.q.GetAccessPolicyForEnvironment(ctx, pggen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccessPolicy{}, false, nil
+	}
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromPg(row)
+	return policy, cErr == nil, cErr
+}
+
+func (r pgAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	row, err := r.q.ReadAccessPolicyForEnvironment(ctx, pggen.ReadAccessPolicyForEnvironmentParams{
 		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -924,27 +1135,85 @@ func (r pgAccess) GetRequest(ctx context.Context, p authz.Proof, id string) (Acc
 	return accessRequestFromPg(row)
 }
 
-// ListRequests returns at most 200 requests in the proof's environment,
-// ordered by creation time descending then ID. Proof verification, query,
-// and decoding errors propagate.
-func (r pgAccess) ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error) {
+// ListRequests returns the environment's live requests, at most
+// LiveRequestLimit of them oldest first plus requester's own, and the
+// FinishedHistoryLimit most recently finished ones, newest created first.
+func (r pgAccess) ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error) {
 	chain, err := authz.Verify(p, authz.StoreAccessRequestList, r.tok)
 	if err != nil {
-		return nil, err
+		return AccessRequestList{}, err
 	}
-	rows, err := r.q.ListAccessRequestsForEnvironment(ctx, pggen.ListAccessRequestsForEnvironmentParams{
-		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: string(chain.Env),
+	live, lapsed, err := r.unresolvedRequests(ctx, chain)
+	if err != nil {
+		return AccessRequestList{}, err
+	}
+	rows, err := r.q.ListResolvedAccessRequestsForEnvironment(ctx, pggen.ListResolvedAccessRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env),
+		PageLimit: FinishedHistoryLimit + 1,
 	})
 	if err != nil {
-		return nil, err
+		return AccessRequestList{}, err
 	}
-	out := make([]AccessRequest, 0, len(rows))
+	finished := lapsed
 	for _, row := range rows {
 		req, err := accessRequestFromPg(row)
 		if err != nil {
+			return AccessRequestList{}, err
+		}
+		finished = append(finished, req)
+	}
+	return accessQueue(live, finished, requester), nil
+}
+
+// unresolvedRequests reads the open and granted rows and splits them by the
+// database clock into those still live and those past their deadline.
+func (r pgAccess) unresolvedRequests(ctx context.Context, chain domain.Scope) (live, lapsed []AccessRequest, err error) {
+	clock, err := r.q.CoordinationNow(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("store: datastore clock: %w", err)
+	}
+	now := clock.Time
+	rows, err := r.q.ListUnresolvedAccessRequestsForEnvironment(ctx, pggen.ListUnresolvedAccessRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		req, err := accessRequestFromPg(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		if accessRequestFinishedAt(req).After(now) {
+			live = append(live, req)
+		} else {
+			lapsed = append(lapsed, req)
+		}
+	}
+	return live, lapsed, nil
+}
+
+// ActiveRequestsInOrg lists requester's open and granted requests in the proof's
+// org.
+func (r pgAccess) ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessRequestActiveInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListActiveAccessRequestsInOrg(ctx, pggen.ListActiveAccessRequestsInOrgParams{ChainOrgID: string(chain.Org), Requester: requester})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ActiveAccessRequest, 0, len(rows))
+	for _, row := range rows {
+		caps, err := unmarshalCapabilities("access request", row.ID, row.Capabilities)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, req)
+		out = append(out, ActiveAccessRequest{
+			ID: row.ID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
+			Capabilities: caps, State: AccessRequestState(row.State), ExpiresAt: nullableTimePg(row.ExpiresAt),
+		})
 	}
 	return out, nil
 }
@@ -1043,6 +1312,28 @@ func (r pgAccess) ListVotes(ctx context.Context, p authz.Proof, requestID string
 			return nil, err
 		}
 		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (r pgAccess) ListVotesForRequests(ctx context.Context, p authz.Proof, requestIDs []string) (map[string][]AccessVote, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessVoteListBatch, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListAccessVotesForRequests(ctx, pggen.ListAccessVotesForRequestsParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env), RequestIds: requestIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]AccessVote)
+	for _, row := range rows {
+		v, err := accessVoteFromPg(row)
+		if err != nil {
+			return nil, err
+		}
+		out[v.RequestID] = append(out[v.RequestID], v)
 	}
 	return out, nil
 }

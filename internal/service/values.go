@@ -94,7 +94,7 @@ type Values struct {
 	// booted server always wires it.
 	Scan *scanning.Ruleset
 	// Budget applies the §179 fail-closed default (60/min·principal, 8/org) to
-	// the two bulk value fan-outs with no named category — Import and Copy. Nil
+	// the bulk value fan-outs with no named category — Import, Copy and Discard. Nil
 	// disables it.
 	Budget *Budget
 	// ProjectStorageHighWater tightens the storage high-water Copy's preflight
@@ -138,6 +138,15 @@ type ValueCell struct {
 	// UpdatedByName is the writer's display name, resolved only for a cell the
 	// caller already reads. Empty when unresolved.
 	UpdatedByName string
+	// CanEdit and CanEditDeclaration say what the caller may do to this key
+	// here: a display affordance, meaningful only when Affordances is set, which
+	// is the human listing. Plain values, so equal listings compare equal.
+	Affordances        bool
+	CanEdit            bool
+	CanEditDeclaration bool
+	folderPath         string
+	// Deprecated is the key's catalogue flag, for a client to warn on.
+	Deprecated bool
 }
 
 // DiffRow is one key's two-sided comparison. Same disclosure rules as
@@ -176,6 +185,18 @@ type CopyResult struct {
 	// keep-as-config lives on the stage path.
 	Findings []Finding
 }
+
+// CopyPartialError is a copy that failed after at least one destination had
+// committed. Result is what is now live, with the findings the writer must hear
+// about (secret-scanning ADR §6.2). It names keys and environments, never values.
+type CopyPartialError struct {
+	Result CopyResult
+	Err    error
+}
+
+func (e *CopyPartialError) Error() string { return e.Err.Error() }
+
+func (e *CopyPartialError) Unwrap() error { return e.Err }
 
 // CopiedValue is one cell that landed.
 type CopiedValue struct {
@@ -243,7 +264,9 @@ func (e *detailErr) SafeDetail() string { return e.detail }
 // invalidDetail is a domain.ErrInvalid whose message is safe to return on the
 // wire verbatim (see detailErr): a refusal naming keys or environments the
 // caller already holds.
-func invalidDetail(format string, args ...any) error {
+func invalidDetail(format string, args ...any) error { return newDetail(format, args...) }
+
+func newDetail(format string, args ...any) *detailErr {
 	msg := fmt.Sprintf(format, args...)
 	return &detailErr{detail: msg, err: fmt.Errorf("%w: %s", domain.ErrInvalid, msg)}
 }
@@ -264,61 +287,6 @@ func firstDuplicate(names []string) (string, bool) {
 	return "", false
 }
 
-// sealerFor resolves the project's DEK sealer, AFTER the caller has been
-// authorized for the operation they are asking for.
-//
-// Two constraints meet here and neither is negotiable.
-//
-// It must run OUTSIDE the transaction: the keyring's store adapter opens
-// transactions of its own, and sqlite serves writes on a single connection, so
-// resolving a sealer inside a write transaction would wait on the connection
-// that transaction holds. Every other sealer user in this package resolves its
-// sealer before opening its transaction, for the same reason.
-//
-// And it must not run before authorization: ForProject MINTS the project data
-// key on first use, so an unauthorized caller naming an arbitrary
-// (org, project) pair would otherwise leave a wrapped-key row behind — an
-// authenticated principal writing rows for tenants that need not exist. The
-// pre-flight is therefore a bare read transaction that evaluates the
-// operation's own formula against the addressed scope and touches no store
-// operation at all: its refusal is the uniform nonexistent, identical to the
-// one the real transaction would produce, and nothing is minted behind it.
-//
-// The window between the two transactions carries no STATE — only a key
-// handle — and the real transaction re-authorizes and re-reads everything, so
-// this is not the cross-transaction composition #49 argued against.
-func sealerFor(ctx context.Context, db *store.DB, kr *crypto.Keyring, actor Actor,
-	op authz.Operation, scope domain.Scope) (*crypto.ProjectSealer, error) {
-	return sealerForKey(ctx, db, kr, actor, op, scope, nil)
-}
-
-// sealerForKey is sealerFor for an operation on exactly one key: the same key
-// the operation's own transaction will authorize, so a key-narrowed rule that
-// admits the operation also admits resolving its sealer.
-func sealerForKey(ctx context.Context, db *store.DB, kr *crypto.Keyring, actor Actor,
-	op authz.Operation, scope domain.Scope, key *authz.KeyTarget) (*crypto.ProjectSealer, error) {
-	if kr == nil {
-		return nil, errors.New("service: value operations require a keyring")
-	}
-	err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		caller, err := actor.resolve(ctx, az, time.Now().UTC())
-		if err != nil {
-			return err
-		}
-		if key != nil {
-			_, err = az.AuthorizeKey(ctx, caller, op, scope, *key)
-			return err
-		}
-		_, err = az.Authorize(ctx, caller, op, scope)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return kr.ForProject(ctx, string(scope.Org), string(scope.Project))
-}
-
-// sealer is sealerFor bound to this service's datastore and keyring.
 // valueAAD binds a ciphertext to exactly one row: org, project, environment,
 // key, THIS row id, and the column. Every component is a column on the row
 // being decrypted, so a ciphertext lifted anywhere else stops opening.
@@ -399,6 +367,13 @@ func validateValueWithParameters(key store.CatalogueKey, value string, declarati
 	return validateLiteralValue(key, resolved)
 }
 
+// schemaRefusal is a failed type or schema rule. It also carries the wording
+// that quotes nothing from the value, for the draft verdict.
+type schemaRefusal struct {
+	*detailErr
+	valueFree string
+}
+
 func validateLiteralValue(key store.CatalogueKey, value string) error {
 	decl, err := schema.ParseDeclaration([]byte(key.Declaration))
 	if err != nil {
@@ -423,10 +398,20 @@ func validateLiteralValue(key store.CatalogueKey, value string) error {
 	// a key the caller already named, so it discloses nothing they could not
 	// read from the catalogue.
 	parts := make([]string, 0, len(verdict.Errors))
+	free := make([]string, 0, len(verdict.Errors))
 	for _, f := range verdict.Errors {
 		parts = append(parts, f.Keyword+": "+f.Message)
+		// A config key's JSON Schema message quotes the value; the keyword
+		// path is schema text. A secret key's message never does.
+		if key.Classification == string(schema.Config) && strings.HasPrefix(f.Keyword, "json_schema") {
+			f.Message = "value failed the declared JSON Schema"
+		}
+		free = append(free, f.Keyword+": "+f.Message)
 	}
-	return invalidDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; "))
+	return &schemaRefusal{
+		detailErr: newDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
+		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(slices.Compact(free), "; ")),
+	}
 }
 
 // checkNotForbidden refuses a write where the schema says the key must never
@@ -443,42 +428,49 @@ func checkNotForbidden(key store.CatalogueKey, rules schema.PresenceRules, envID
 	return nil
 }
 
-// writeCell seals one value under the project DEK and writes it, replacing
-// whatever the cell held. The row id is minted here and bound into the AAD, so
-// every occurrence gets its own id and no id is ever reused. It returns the
-// timestamp it stored, so a caller reports the same instant the row carries
-// rather than a second, slightly-later time.Now().
+// cellWrite is one value to publish into the environment a scope resolved to.
+type cellWrite struct{ keyID, value string }
+
+// putCells seals values under the project DEK and writes them, replacing
+// whatever the cells held. It returns the row ids in write order: each is
+// minted here and bound into the AAD, so every occurrence gets its own id and
+// no id is ever reused.
 //
 // The environment is scope.Env: a value addresses exactly the environment its
 // scope resolved to, and there is no second environment a cell could be written
 // into.
-func writeCell(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer,
-	scope domain.Scope, key store.CatalogueKey, principal domain.PrincipalID, value string) (time.Time, error) {
-	id, err := newID("val")
-	if err != nil {
-		return time.Time{}, err
+func putCells(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer,
+	scope domain.Scope, principal domain.PrincipalID, now time.Time, writes []cellWrite) ([]string, error) {
+	if len(writes) == 0 {
+		return nil, nil // Put verifies its licence even for no entries, and a schema publish has none
 	}
-	entry := store.ValueEntry{
-		ID: id, OrgID: string(scope.Org), ProjectID: string(scope.Project),
-		EnvironmentID: string(scope.Env), KeyID: key.ID,
-	}
-	sealed, err := sealer.SealValue(valueAAD(entry), []byte(schema.Normalize(value)))
-	if err != nil {
-		return time.Time{}, err
+	ids := make([]string, 0, len(writes))
+	entries := make([]store.NewValueEntry, 0, len(writes))
+	for _, write := range writes {
+		id, err := newID("val")
+		if err != nil {
+			return nil, err
+		}
+		sealed, err := sealer.SealValue(valueAAD(store.ValueEntry{
+			ID: id, OrgID: string(scope.Org), ProjectID: string(scope.Project),
+			EnvironmentID: string(scope.Env), KeyID: write.keyID,
+		}), []byte(schema.Normalize(write.value)))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+		entries = append(entries, store.NewValueEntry{
+			ID: id, KeyID: write.keyID, Ciphertext: sealed,
+			UpdatedAt: store.CanonTime(now), UpdatedBy: string(principal),
+		})
 	}
 	// Writer fence (invariant 7): refuse if a rotate-dek retired the sealer's
-	// DEK version since it was built.
+	// DEK version since it was built. The fence's row lock is held to commit, so
+	// one assert covers every cell sealed under that version.
 	if err := fenceProject(ctx, r, p, sealer, scope); err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
-	updatedAt := store.CanonTime(time.Now())
-	if err := r.Values().Put(ctx, p, store.NewValueEntry{
-		ID: id, KeyID: key.ID, Ciphertext: sealed,
-		UpdatedAt: updatedAt, UpdatedBy: string(principal),
-	}); err != nil {
-		return time.Time{}, err
-	}
-	return updatedAt, nil
+	return ids, r.Values().Put(ctx, p, entries...)
 }
 
 // openCell decrypts one stored cell. It is an internal server operation and is
@@ -507,6 +499,9 @@ type StagedChange struct {
 	// key locator and carries a keep-as-config acknowledgement token. Empty on a
 	// clean save, an unscanned (secret) key, or an Unset.
 	Findings []Finding
+	// Advisory is the verdict on the draft just saved (#1799). Nil where a
+	// path stages without judging, such as a restore.
+	Advisory *DraftVerdict
 }
 
 // Set stages one edit into the caller's own working state.
@@ -518,10 +513,11 @@ type StagedChange struct {
 // delivery power, and edit-without-publish IS the propose-and-review flow the
 // permission-model ADR says it is.
 //
-// SAVING IS FREE. The value is not validated here and a `required_in` key may
-// be cleared here: a draft is the user's scratchpad, and blocking a save pushes
-// work in progress into external notepads, which for secrets is exactly where
-// it must not go. Every one of those refusals lives at publish instead.
+// SAVING IS FREE. The value is judged but never refused here, and a
+// `required_in` key may be cleared here: the verdict rides back as Advisory. A
+// draft is the user's scratchpad, and blocking a save pushes work in progress
+// into external notepads, which for secrets is exactly where it must not go.
+// Every one of those refusals lives at publish instead.
 func (s *Values) Set(ctx context.Context, actor Actor, scope domain.Scope, keyName, value string, acks []string) (StagedChange, error) {
 	return s.stage(ctx, actor, scope, keyName, store.PendingSet, value, acks, authz.OpValueStage)
 }
@@ -538,6 +534,115 @@ func (s *Values) Unset(ctx context.Context, actor Actor, scope domain.Scope, key
 	return s.stage(ctx, actor, scope, keyName, store.PendingUnset, "", nil, authz.OpValueStage)
 }
 
+// Discard drops the caller's own pending drafts in one environment, all or
+// none. A version the caller does not own, another environment's, and one that
+// never existed are the same not-found answer. An approval request that pins a
+// discarded draft is invalidated as draft_edited at its next vote or merge.
+func (s *Values) Discard(ctx context.Context, actor Actor, scope domain.Scope, versionIDs []string) ([]string, error) {
+	if scope.Env == "" {
+		return nil, fmt.Errorf("%w: a value addresses an environment", domain.ErrInvalid)
+	}
+	if len(versionIDs) == 0 {
+		return nil, fmt.Errorf("%w: a discard names the pending changes it drops", domain.ErrInvalid)
+	}
+	if dup, ok := firstDuplicate(versionIDs); ok {
+		return nil, invalidDetail("pending change %q is named more than once", dup)
+	}
+	var owner domain.PrincipalID
+	var dropped []store.PendingChange
+	var names map[string]string
+	// §179 default. Taken once, after the first id proved the caller may
+	// discard here (so a stranger cannot hold the org's slots) and before the
+	// per-id work, which resolves scope and grants again for each id.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		dropped, names = nil, map[string]string{}
+		caller, err := actor.resolve(ctx, az, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		owner = caller.Principal
+		// Every draft is authorized on its own key, so a key-narrowed rule
+		// admits exactly the drafts it covers.
+		var p authz.Proof
+		for _, id := range versionIDs {
+			if p, err = az.AuthorizeKey(ctx, caller, authz.OpValueDiscard, scope, authz.KeyPendingVersion(id)); err != nil {
+				return err
+			}
+			if release == nil {
+				if release, err = s.Budget.acquire(budgetDefault, budgetKeys{Principal: caller.Principal, Org: scope.Org}); err != nil {
+					return err
+				}
+			}
+		}
+		if err := r.Projects().Lock(ctx, p); err != nil {
+			return err
+		}
+		mine, err := r.Pending().ListForOwnerInEnvironment(ctx, p, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		keys, err := r.Catalogue().List(ctx, p)
+		if err != nil {
+			return err
+		}
+		keyByID := make(map[string]store.CatalogueKey, len(keys))
+		for _, key := range keys {
+			keyByID[key.ID] = key
+		}
+		byID := make(map[string]store.PendingChange, len(mine))
+		for _, change := range mine {
+			byID[change.ID] = change
+		}
+		events := make([]audit.Event, 0, len(versionIDs))
+		for _, id := range versionIDs {
+			change, ok := byID[id]
+			if !ok {
+				return domain.ErrNotFound
+			}
+			key, ok := keyByID[change.KeyID]
+			if !ok {
+				return fmt.Errorf("service: pending change %s references missing key %s", change.ID, change.KeyID)
+			}
+			ev, err := domainEvent(ctx, audit.EventValueDiscarded, caller.Principal,
+				audit.Object{Type: "key", ID: key.ID}, audit.Payload{
+					"key_id":         key.ID,
+					"name":           audit.SanitizeFreeText(key.Name),
+					"classification": key.Classification,
+					"operation":      string(change.Operation),
+					"version_id":     change.ID,
+				})
+			if err != nil {
+				return err
+			}
+			events = append(events, ev)
+			dropped, names[key.ID] = append(dropped, change), key.Name
+		}
+		discarded, err := r.Pending().Discard(ctx, p, versionIDs...)
+		if err != nil {
+			return err
+		}
+		if discarded != int64(len(versionIDs)) {
+			return fmt.Errorf("%w: a selected draft vanished mid-discard", domain.ErrConflict)
+		}
+		return r.Audit().InsertTenant(ctx, p, events...)
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Post-commit, as for stage: the other editors' "pending change here" marker
+	// is re-read from this cell hint.
+	for _, change := range dropped {
+		s.Advisory.staged(scope, change.KeyID, names[change.KeyID], owner)
+	}
+	return versionIDs, nil
+}
+
 type stageWriteResult struct {
 	change  StagedChange
 	keyID   string
@@ -550,19 +655,12 @@ func (s *Values) stage(ctx context.Context, actor Actor, scope domain.Scope, key
 	if scope.Env == "" {
 		return StagedChange{}, fmt.Errorf("%w: a value addresses an environment", domain.ErrInvalid)
 	}
-	// A draft addresses exactly one key, so a key-narrowed member access rule
-	// may admit it.
-	keyTarget := authz.KeyByName(keyName)
-	sealer, err := sealerForKey(ctx, s.DB, s.Keyring, actor, op, scope, &keyTarget)
-	if err != nil {
-		return StagedChange{}, err
-	}
-	result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (stageWriteResult, error) {
+	result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (stageWriteResult, error) {
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
 		if err != nil {
 			return stageWriteResult{}, err
 		}
-		return s.stageWithin(ctx, r, az, caller, scope, keyName, operation, value, acks, op, sealer)
+		return s.stageWithin(ctx, r, az, caller, scope, keyName, operation, value, acks, op, projectSealer)
 	})
 	if err != nil {
 		return StagedChange{}, err
@@ -580,9 +678,15 @@ func (s *Values) stage(ctx context.Context, actor Actor, scope domain.Scope, key
 // runs it inside a publish transaction, so a candidate credential is staged,
 // published and recorded atomically and is never a durable draft.
 func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, keyName string,
-	operation store.PendingOperation, value string, acks []string, op authz.Operation, sealer *crypto.ProjectSealer) (stageWriteResult, error) {
+	operation store.PendingOperation, value string, acks []string, op authz.Operation, projectSealer sealerFunc) (stageWriteResult, error) {
+	// A draft addresses exactly one key, so a key-narrowed member access rule
+	// may admit it.
 	keyTarget := authz.KeyByName(keyName)
 	p, err := az.AuthorizeKey(ctx, caller, op, scope, keyTarget)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
+	sealer, err := projectSealer(p)
 	if err != nil {
 		return stageWriteResult{}, err
 	}
@@ -593,7 +697,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 		return stageWriteResult{}, err
 	}
 	// Recheck initial-cell metadata after serializing with publishers and
-	// other draft writers. The preflight cannot authorize a later overwrite.
+	// other draft writers. The check above cannot authorize a later overwrite.
 	if op == authz.OpValueInitialize {
 		p, err = az.AuthorizeKey(ctx, caller, op, scope, keyTarget)
 		if err != nil {
@@ -638,6 +742,18 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
+	// Saving never blocks on validity; the verdict only annotates the answer.
+	presence, err := r.Catalogue().ListPresence(ctx, p)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
+	// No parameters here: saving needs edit on one key, and the verdict must not
+	// tell that caller which parameter names the environment declares. The
+	// drafts list, which needs read on the environment, judges templates.
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), string(scope.Env), operation, schema.Normalize(value), nil)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
 	var sealed []byte
 	if operation == store.PendingSet {
 		if sealed, err = sealer.SealField(
@@ -673,9 +789,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
-	if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-		return stageWriteResult{}, err
-	}
+	events := []audit.Event{ev}
 	// Surface-1 warn (#74). Only a Set of a config-classified key scans; the
 	// dismissal store ops this path authorizes make stage the sole dismissal-
 	// capable ingress, so keep-as-config is honoured here. The warn events
@@ -683,12 +797,17 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	var findings []Finding
 	if operation == store.PendingSet {
 		total := 0
-		findings, err = scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
+		var scanned []audit.Event
+		findings, scanned, err = scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
 			key.Classification, []byte(schema.Normalize(value)), surfaceValueWrite,
 			caller.Principal, newAckSet(acks), true, &total)
 		if err != nil {
 			return stageWriteResult{}, err
 		}
+		events = append(events, scanned...)
+	}
+	if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+		return stageWriteResult{}, err
 	}
 	return stageWriteResult{
 		change: StagedChange{
@@ -696,6 +815,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 			Classification: key.Classification, Operation: string(operation),
 			StagedFromRevision: revision, CreatedAt: now,
 			Findings: findings,
+			Advisory: &verdict,
 		},
 		keyID: key.ID, keyName: key.Name, owner: caller.Principal,
 	}, nil
@@ -732,19 +852,12 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 	if dup, ok := firstDuplicate(envIDs); ok {
 		return nil, nil, invalidDetail("environment %q is named more than once", dup)
 	}
-	// Gated on the FIRST destination: a caller who cannot write there cannot
-	// write anywhere in this call, because the whole declare is all-or-nothing.
-	first := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(envIDs[0])}
 	// One key per call: a key-narrowed member access rule may admit the write
 	// itself. The materializing publish below is authorized without naming a
 	// key, so a key-narrowed publish rule never satisfies it: such a rule alone
 	// never completes a declare, though publish itself may be key-narrowed.
 	keyTarget := authz.KeyByName(keyName)
-	sealer, err := sealerForKey(ctx, s.DB, s.Keyring, actor, authz.OpValueSet, first, &keyTarget)
-	if err != nil {
-		return nil, nil, err
-	}
-	result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (declareWriteResult, error) {
+	result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (declareWriteResult, error) {
 		var result declareWriteResult
 		total := 0
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
@@ -770,6 +883,10 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 		for _, envID := range envIDs {
 			envScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(envID)}
 			p, err := az.AuthorizeKey(ctx, caller, authz.OpValueSet, envScope, keyTarget)
+			if err != nil {
+				return declareWriteResult{}, err
+			}
+			sealer, err := projectSealer(p)
 			if err != nil {
 				return declareWriteResult{}, err
 			}
@@ -819,8 +936,10 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 					return declareWriteResult{}, err
 				}
 			}
-			updatedAt, err := writeCell(ctx, r, p, sealer, envScope, key, caller.Principal, value)
-			if err != nil {
+			// The caller reports the same instant the row carries.
+			updatedAt := store.CanonTime(time.Now())
+			if _, err := putCells(ctx, r, p, sealer, envScope, caller.Principal, updatedAt,
+				[]cellWrite{{keyID: key.ID, value: value}}); err != nil {
 				return declareWriteResult{}, err
 			}
 			ev, err := domainEvent(ctx, audit.EventValueSet, caller.Principal,
@@ -832,16 +951,16 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 			if err != nil {
 				return declareWriteResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return declareWriteResult{}, err
-			}
 			// Surface-1 warn (#74), warn-only: declare's operation does not
 			// authorize the dismissal store ops, so a finding rides the response
 			// and emits finding_warned but carries no keep-as-config token.
-			envFindings, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, envScope, key.ID,
+			envFindings, warned, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, envScope, key.ID,
 				key.Classification, []byte(schema.Normalize(value)), surfaceValueWrite,
 				caller.Principal, nil, false, &total)
 			if err != nil {
+				return declareWriteResult{}, err
+			}
+			if err := r.Audit().InsertTenant(ctx, p, append([]audit.Event{ev}, warned...)...); err != nil {
 				return declareWriteResult{}, err
 			}
 			result.findings = append(result.findings, envFindings...)
@@ -858,6 +977,7 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 			result.cells = append(result.cells, ValueCell{
 				KeyID: key.ID, Name: key.Name, Classification: key.Classification,
 				Set: true, UpdatedAt: updatedAt, UpdatedBy: string(caller.Principal),
+				Deprecated: key.Deprecated,
 			})
 		}
 		return result, nil
@@ -912,13 +1032,10 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 		k := authz.KeyByName(keyName)
 		keyTarget = &k
 	}
-	sealer, err := sealerForKey(ctx, s.DB, s.Keyring, actor, op, scope, keyTarget)
-	if err != nil {
-		return nil, err
-	}
 	var out []ValueCell
+	var err error
 	if reveal {
-		out, err = tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) ([]ValueCell, error) {
+		out, err = sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) ([]ValueCell, error) {
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())
 			if err != nil {
 				return nil, err
@@ -929,6 +1046,10 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 			} else {
 				p, err = az.Authorize(ctx, caller, op, scope)
 			}
+			if err != nil {
+				return nil, err
+			}
+			sealer, err := projectSealer(p)
 			if err != nil {
 				return nil, err
 			}
@@ -943,13 +1064,20 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 			return cells, nil
 		})
 	} else {
-		err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
-			_, p, err := authorize(ctx, az, actor, op, scope, time.Now().UTC())
+		err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+			caller, p, err := authorize(ctx, az, actor, op, scope, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			sealer, err := projectSealer(p)
 			if err != nil {
 				return err
 			}
 			out, err = readCells(ctx, r.Catalogue(), r.Values(), az, newPrincipalNames(), p, sealer, keyName, false, nil)
-			return err
+			if err != nil || keyName != "" || caller.Class != domain.ClassHuman && caller.Class != "" {
+				return err
+			}
+			return fillAffordances(ctx, az, caller, scope, out)
 		})
 	}
 	if err != nil {
@@ -971,6 +1099,28 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 // neither the prototype's "one decision over exactly the keys below" nor a
 // trail anyone can read.
 type discloseGate func(keyIDs []string) error
+
+// fillAffordances marks what the caller may do to each listed cell, so a client
+// offers only that. The writes themselves authorize on their own.
+func fillAffordances(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, cells []ValueCell) error {
+	keys := make([]domain.RuleKey, len(cells))
+	for i, cell := range cells {
+		keys[i] = domain.RuleKey{ID: cell.KeyID, Folder: cell.folderPath}
+	}
+	edit, err := az.CallerHoldsKeys(ctx, caller, authz.OpValueStage, scope, keys)
+	if err != nil {
+		return err
+	}
+	declare, err := az.CallerHoldsKeys(ctx, caller, authz.OpKeyUpdateMetadata,
+		domain.Scope{Org: scope.Org, Project: scope.Project}, keys)
+	if err != nil {
+		return err
+	}
+	for i := range cells {
+		cells[i].Affordances, cells[i].CanEdit, cells[i].CanEditDeclaration = true, edit[i], declare[i]
+	}
+	return nil
+}
 
 func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueReader, az *authz.TxAuthorizer, names *principalNames,
 	p authz.Proof, sealer *crypto.ProjectSealer, keyName string, reveal bool, gate discloseGate) ([]ValueCell, error) {
@@ -1037,7 +1187,8 @@ func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueR
 	out := make([]ValueCell, 0, len(keys))
 	for _, key := range keys {
 		cell := ValueCell{
-			KeyID: key.ID, Name: key.Name, Classification: key.Classification,
+			KeyID: key.ID, Name: key.Name, Classification: key.Classification, folderPath: key.FolderPath,
+			Deprecated: key.Deprecated,
 		}
 		entry, ok := entries[key.ID]
 		if ok {
@@ -1071,6 +1222,7 @@ func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueR
 // single row is exactly what the audit-model ADR forbids.
 func auditDisclosures(ctx context.Context, trail store.AuditRepo, p authz.Proof,
 	principal domain.PrincipalID, cells []ValueCell, surface string) error {
+	var events []audit.Event
 	for _, cell := range cells {
 		if cell.Classification != string(schema.Secret) || !cell.Set {
 			continue
@@ -1084,11 +1236,9 @@ func auditDisclosures(ctx context.Context, trail store.AuditRepo, p authz.Proof,
 		if err != nil {
 			return err
 		}
-		if err := trail.InsertTenant(ctx, p, ev); err != nil {
-			return err
-		}
+		events = append(events, ev)
 	}
-	return nil
+	return trail.InsertTenant(ctx, p, events...)
 }
 
 // Diff compares two environments on demand.
@@ -1106,23 +1256,13 @@ func (s *Values) Diff(ctx context.Context, actor Actor, scope domain.Scope, left
 	if leftEnv == rightEnv {
 		return nil, fmt.Errorf("%w: diff names two DIFFERENT environments", domain.ErrInvalid)
 	}
-	// Gated on the LEFT side's read: a caller who cannot read it gets the
-	// uniform nonexistent before any key material is touched.
-	leftScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(leftEnv)}
-	gate := authz.OpValueList
-	if reveal {
-		gate = authz.OpValueReveal
-	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, gate, leftScope)
-	if err != nil {
-		return nil, err
-	}
 	var out []DiffRow
+	var err error
 	// Like a revealing read, a revealing diff writes one disclosure event per
 	// key per side, so it takes a write transaction; the presence-only diff
 	// stays on the read pool.
 	sides := func(ctx context.Context, cat store.CatalogueReader, vals store.ValueReader, trail store.AuditRepo,
-		az *authz.TxAuthorizer, caller authz.Identity) ([]DiffRow, error) {
+		az *authz.TxAuthorizer, projectSealer sealerFunc, caller authz.Identity) ([]DiffRow, error) {
 		names := newPrincipalNames()
 		read := func(envID string) ([]ValueCell, error) {
 			envScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(envID)}
@@ -1134,6 +1274,10 @@ func (s *Values) Diff(ctx context.Context, actor Actor, scope domain.Scope, left
 			// and a diff that showed one side under the other side's grant
 			// would be exactly the oracle the formula table exists to close.
 			p, err := az.Authorize(ctx, caller, op, envScope)
+			if err != nil {
+				return nil, err
+			}
+			sealer, err := projectSealer(p)
 			if err != nil {
 				return nil, err
 			}
@@ -1164,20 +1308,20 @@ func (s *Values) Diff(ctx context.Context, actor Actor, scope domain.Scope, left
 		return diffRows(left, right), nil
 	}
 	if reveal {
-		out, err = tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) ([]DiffRow, error) {
+		out, err = sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) ([]DiffRow, error) {
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())
 			if err != nil {
 				return nil, err
 			}
-			return sides(ctx, r.Catalogue(), r.Values(), r.Audit(), az, caller)
+			return sides(ctx, r.Catalogue(), r.Values(), r.Audit(), az, projectSealer, caller)
 		})
 	} else {
-		err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())
 			if err != nil {
 				return err
 			}
-			out, err = sides(ctx, r.Catalogue(), r.Values(), nil, az, caller)
+			out, err = sides(ctx, r.Catalogue(), r.Values(), nil, az, projectSealer, caller)
 			return err
 		})
 	}
@@ -1261,10 +1405,6 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	}
 	// Gated on the source read, which every copy needs whatever it carries.
 	sourceScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(req.SourceEnvironmentID)}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueList, sourceScope)
-	if err != nil {
-		return CopyResult{}, err
-	}
 	// §179 fail-closed default: a value fan-out across environments/keys with no
 	// named category. Authorized (source read) then acquired at entry (rate +
 	// concurrency), so an unauthorized caller cannot occupy the org's slots. The
@@ -1284,7 +1424,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	if s.CopyProbe != nil {
 		s.CopyProbe(ctx)
 	}
-	prep, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyPrepared, error) {
+	prep, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (copyPrepared, error) {
 		prep := copyPrepared{protectedAtPreflight: map[string]bool{}, protectionGeneration: map[string]int64{}}
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
 		if err != nil {
@@ -1294,6 +1434,10 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// the source read. Destination authorization consumes that metadata
 		// before the same plan is handed to the opener below.
 		plan, err := resolveCopySourcePlan(ctx, r, az, caller, sourceScope, req.KeyNames)
+		if err != nil {
+			return copyPrepared{}, err
+		}
+		sealer, err := projectSealer(plan.readProof)
 		if err != nil {
 			return copyPrepared{}, err
 		}
@@ -1372,7 +1516,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 				return copyPrepared{}, err
 			}
 			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, &projectedStorage); err != nil {
-				return copyPrepared{}, err
+				return copyPrepared{}, nameRefusedEnvironment(ctx, r, az, caller, destScope, err)
 			}
 		}
 		// The per-request findings cap is a request refusal too. Copy findings
@@ -1408,7 +1552,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		if s.CopyProbe != nil {
 			s.CopyProbe(ctx)
 		}
-		result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyDestinationResult, error) {
+		result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (copyDestinationResult, error) {
 			result := copyDestinationResult{findingCount: findingCount}
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())
 			if err != nil {
@@ -1419,6 +1563,10 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			// classification changed since phase 1 would be written through the
 			// wrong leg, so that refuses the rest of the copy.
 			plan, err := resolveCopySourcePlan(ctx, r, az, caller, sourceScope, req.KeyNames)
+			if err != nil {
+				return copyDestinationResult{}, err
+			}
+			sealer, err := projectSealer(plan.readProof)
 			if err != nil {
 				return copyDestinationResult{}, err
 			}
@@ -1480,7 +1628,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			}
 			if _, err := resolvePublish(ctx, r, p, sealer, destScope, copyApplies(material),
 				tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, new(int64)); err != nil {
-				return copyDestinationResult{}, err
+				return copyDestinationResult{}, nameRefusedEnvironment(ctx, r, az, caller, destScope, err)
 			}
 			result.copied, result.findings, err = applyMaterial(ctx, r, az, caller, sealer, s.Keyring, s.Scan, destScope,
 				req.SourceEnvironmentID, material, operation, &result.findingCount)
@@ -1495,6 +1643,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			return result, nil
 		})
 		if err != nil {
+			if len(out.Copied) > 0 {
+				err = &CopyPartialError{Result: out, Err: err}
+			}
 			return CopyResult{}, err
 		}
 		findingCount = result.findingCount
@@ -1668,6 +1819,14 @@ type sourceCell struct {
 	entry store.ValueEntry
 }
 
+func sourceCellKeyIDs(cells []sourceCell) []string {
+	ids := make([]string, 0, len(cells))
+	for _, cell := range cells {
+		ids = append(ids, cell.key.ID)
+	}
+	return ids
+}
+
 // copySourcePlan is the transaction-local representation shared by resolution,
 // destination preflight, source loading, and opening: cells, classification
 // facts and key ids in request order, clone-only skipped names, and required
@@ -1692,10 +1851,14 @@ func copySourceTemplateKey(ctx context.Context, r store.Repos, sealer *crypto.Pr
 	if err != nil || len(declarations) == 0 {
 		return "", err
 	}
+	entries, err := r.Values().ListForKeys(ctx, plan.readProof, sourceCellKeyIDs(plan.config))
+	if err != nil {
+		return "", err
+	}
 	for _, cell := range plan.config {
-		entry, err := r.Values().Get(ctx, plan.readProof, cell.key.ID)
-		if err != nil {
-			return "", err
+		entry, ok := entries[cell.key.ID]
+		if !ok {
+			return "", domain.ErrNotFound
 		}
 		value, err := openCell(sealer, entry)
 		if err != nil {
@@ -1790,18 +1953,19 @@ func resolveCopySourcePlanWithResolver(ctx context.Context, readProof authz.Proo
 // condition as a refusal.
 func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
 	sourceScope domain.Scope, plan copySourcePlan, tolerateGateFailure bool) (copySourcePlan, error) {
+	entries, err := r.Values().ListForKeys(ctx, plan.readProof, sourceCellKeyIDs(plan.config))
+	if err != nil {
+		return plan, err
+	}
 	config := make([]sourceCell, 0, len(plan.config))
 	for _, cell := range plan.config {
-		entry, err := r.Values().Get(ctx, plan.readProof, cell.key.ID)
-		if errors.Is(err, domain.ErrNotFound) {
+		entry, ok := entries[cell.key.ID]
+		if !ok {
 			if tolerateGateFailure {
 				continue
 			}
 			return plan, fmt.Errorf("%w: key %q is absent in the source environment",
 				domain.ErrNotFound, cell.key.Name)
-		}
-		if err != nil {
-			return plan, err
 		}
 		cell.entry = entry
 		config = append(config, cell)
@@ -1826,10 +1990,16 @@ func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 		return plan, nil
 	}
 	plan.revealProof = revealProof
+	// Its own read, never merged with the config one: secret ciphertext is
+	// loaded only under the reveal proof.
+	entries, err = r.Values().ListForKeys(ctx, revealProof, sourceCellKeyIDs(plan.secret))
+	if err != nil {
+		return plan, err
+	}
 	secret := make([]sourceCell, 0, len(plan.secret))
 	for _, cell := range plan.secret {
-		entry, err := r.Values().Get(ctx, revealProof, cell.key.ID)
-		if errors.Is(err, domain.ErrNotFound) {
+		entry, ok := entries[cell.key.ID]
+		if !ok {
 			// A secret named by the clone's key list but absent at source (gate
 			// passed): neither copied nor skipped. It lands nowhere, and the
 			// stranded computation in cloneInto is what decides whether that is
@@ -1839,9 +2009,6 @@ func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 			}
 			return plan, fmt.Errorf("%w: key %q is absent in the source environment",
 				domain.ErrNotFound, cell.key.Name)
-		}
-		if err != nil {
-			return plan, err
 		}
 		cell.entry = entry
 		secret = append(secret, cell)
@@ -2035,10 +2202,10 @@ func writeMaterial(ctx context.Context, r store.Repos, p authz.Proof, sealer *cr
 	}
 	out := make([]CopiedValue, 0, len(material))
 	var findings []Finding
+	writes := make([]cellWrite, 0, len(material))
+	events := make([]audit.Event, 0, len(material))
 	for _, m := range material {
-		if _, err := writeCell(ctx, r, p, sealer, destScope, m.key, caller.Principal, m.plaintext); err != nil {
-			return nil, nil, err
-		}
+		writes = append(writes, cellWrite{keyID: m.key.ID, value: m.plaintext})
 		ev, err := domainEvent(ctx, audit.EventValueCopied, caller.Principal,
 			audit.Object{Type: "key", ID: m.key.ID}, audit.Payload{
 				"key_id":                m.key.ID,
@@ -2050,22 +2217,23 @@ func writeMaterial(ctx context.Context, r store.Repos, p authz.Proof, sealer *cr
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-			return nil, nil, err
-		}
 		// Surface-1 warn (#74), warn-only: a copied/cloned CONFIG value is
 		// scanned (scanConfigValue no-ops on a secret key). The config leg runs
 		// under OpValueCopyDestinationConfig, which licenses finding_warned.
-		f, err := scanConfigValue(ctx, r, p, kr, rs, destScope, m.key.ID,
+		f, warned, err := scanConfigValue(ctx, r, p, kr, rs, destScope, m.key.ID,
 			m.key.Classification, []byte(schema.Normalize(m.plaintext)), surfaceValueWrite,
 			caller.Principal, nil, false, total)
 		if err != nil {
 			return nil, nil, err
 		}
+		events = append(append(events, ev), warned...)
 		findings = append(findings, f...)
 		out = append(out, CopiedValue{KeyName: m.key.Name, DestinationEnvironment: destID})
 	}
-	return out, findings, nil
+	if _, err := putCells(ctx, r, p, sealer, destScope, caller.Principal, time.Now(), writes); err != nil {
+		return nil, nil, err
+	}
+	return out, findings, r.Audit().InsertTenant(ctx, p, events...)
 }
 
 // cloneInto is clone-at-creation's value half, running in the transaction that

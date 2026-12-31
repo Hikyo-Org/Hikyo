@@ -1,8 +1,9 @@
 package selfupdate
 
 import (
-	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -62,39 +63,60 @@ func (i *Installer) prepareSelectedNightly(ctx context.Context, status updateche
 	return prepared, nil
 }
 
+func (i *Installer) cachedExecutable(identity releaseidentity.Identity) string {
+	return filepath.Join(i.config.StateDir, "executable-"+string(identity.ManifestSHA256)+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+}
+
+// extractPreparedBinary writes only when the executable is not cached yet. The
+// caller then holds the trust lock, so cleanup never meets an active extraction.
 func (i *Installer) extractPreparedBinary(ctx context.Context, directory string, release releasetrust.VerifiedRelease) (string, releaseidentity.Digest, error) {
 	name, err := archiveName(release.Identity().Version, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return "", "", err
 	}
-	matched := false
+	var signed releaseidentity.Digest
 	for _, artifact := range release.Artifacts() {
 		if artifact.Name == name && artifact.Kind == "binary" && (artifact.Platform == runtime.GOOS+"/"+runtime.GOARCH || release.Identity().Profile == releaseidentity.StableV1 && artifact.Platform == "") {
-			matched = true
+			signed = releaseidentity.Digest(artifact.SHA256)
 		}
 	}
-	if !matched {
+	if signed == "" {
 		return "", "", errors.New("selfupdate: no authenticated binary for this platform")
 	}
-	archive, err := readNightlyFile(filepath.Join(directory, name), maxArchiveBytes)
+	archive, err := openNightlyFile(filepath.Join(directory, name), maxArchiveBytes)
 	if err != nil {
 		return "", "", err
 	}
-	if err := release.VerifyArtifact(name, bytes.NewReader(archive)); err != nil {
+	defer func() { _ = archive.Close() }()
+	if err := release.VerifyArtifact(name, archive); err != nil {
 		return "", "", err
 	}
-	binary, err := extractNightlyBinary(name, archive)
-	if err != nil {
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return "", "", err
 	}
-	if err := ctx.Err(); err != nil {
-		return "", "", err
+	// The archive is read twice instead of being held in memory. Hash the second
+	// pass too, so the extracted bytes are proven to come from the signed archive.
+	archiveHash, binaryHash := sha256.New(), sha256.New()
+	input := io.TeeReader(io.LimitReader(archive, maxArchiveBytes+1), archiveHash)
+	extract := func(out io.Writer) error {
+		if err := extractNightlyBinary(name, input, io.MultiWriter(out, binaryHash)); err != nil {
+			return err
+		}
+		if _, err := io.Copy(io.Discard, input); err != nil {
+			return err
+		}
+		if releaseidentity.Digest(hex.EncodeToString(archiveHash.Sum(nil))) != signed {
+			return errors.New("selfupdate: archive changed after verification")
+		}
+		return ctx.Err()
 	}
-	digest := releaseidentity.Hash(binary)
-	destination := filepath.Join(i.config.StateDir, "executable-"+string(release.Identity().ManifestSHA256)+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+	destination := i.cachedExecutable(release.Identity())
 	if _, err := os.Lstat(destination); err == nil {
-		raw, err := readNightlyFile(destination, maxBinaryBytes)
-		if err != nil || releaseidentity.Hash(raw) != digest {
+		if err := extract(io.Discard); err != nil {
+			return "", "", err
+		}
+		digest := releaseidentity.Digest(hex.EncodeToString(binaryHash.Sum(nil)))
+		if _, cached, err := hashNightlyFile(destination, maxBinaryBytes); err != nil || cached != digest {
 			return "", "", errors.New("selfupdate: cached executable differs from authenticated archive")
 		}
 		return destination, digest, nil
@@ -106,10 +128,11 @@ func (i *Installer) extractPreparedBinary(ctx context.Context, directory string,
 		return "", "", err
 	}
 	defer os.Remove(file.Name())
-	_, err = file.Write(binary)
+	err = extract(file)
 	if err = errors.Join(err, file.Chmod(0700), file.Sync(), file.Close()); err != nil {
 		return "", "", err
 	}
+	digest := releaseidentity.Digest(hex.EncodeToString(binaryHash.Sum(nil)))
 	if err := os.Link(file.Name(), destination); err != nil {
 		return "", "", err
 	}
@@ -120,6 +143,22 @@ func (i *Installer) extractPreparedBinary(ctx context.Context, directory string,
 }
 
 func readNightlyFile(path string, limit int64) ([]byte, error) {
+	file, err := openNightlyFile(path, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || int64(len(raw)) > limit {
+		return nil, fmt.Errorf("selfupdate: nightly file exceeds %d byte bound", limit)
+	}
+	return raw, nil
+}
+
+func openNightlyFile(path string, limit int64) (*os.File, error) {
 	directory := filepath.Dir(path)
 	info, err := os.Lstat(directory)
 	if err != nil {
@@ -141,22 +180,34 @@ func readNightlyFile(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
 	info, err = file.Stat()
 	if err != nil {
+		_ = file.Close()
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
+		_ = file.Close()
 		return nil, errors.New("selfupdate: expected bounded regular nightly file")
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
+	return file, nil
+}
+
+// hashNightlyFile digests a cached file without holding it in memory.
+func hashNightlyFile(path string, limit int64) (int64, releaseidentity.Digest, error) {
+	file, err := openNightlyFile(path, limit)
 	if err != nil {
-		return nil, err
+		return 0, "", err
 	}
-	if len(raw) == 0 || int64(len(raw)) > limit {
-		return nil, fmt.Errorf("selfupdate: nightly file exceeds %d byte bound", limit)
+	defer func() { _ = file.Close() }()
+	hash := sha256.New()
+	count, err := io.Copy(hash, io.LimitReader(file, limit+1))
+	if err != nil {
+		return 0, "", err
 	}
-	return raw, nil
+	if count > limit {
+		return 0, "", fmt.Errorf("selfupdate: nightly file exceeds %d byte bound", limit)
+	}
+	return count, releaseidentity.Digest(hex.EncodeToString(hash.Sum(nil))), nil
 }
 
 func realNightlyDirectory(path string) error {

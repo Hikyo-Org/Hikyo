@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -56,6 +57,11 @@ type ReadFn func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer)
 
 const serializationLockNamespace int32 = 1212760911
 
+var errRetriesExhausted = errors.New("retries exhausted")
+
+// contendedRounds bounds how many times WriteContended starts its retries again.
+const contendedRounds = 5
+
 // Write runs fn inside a write transaction with bounded retries. Retry
 // exhaustion surfaces as a loud failure wrapping the last error — never an
 // infinite loop or a silent drop.
@@ -83,6 +89,51 @@ func WriteSerialized(ctx context.Context, db *store.DB, name string, fn WriteFn)
 		}
 		return writePostgresSerializedOnce(ctx, db, serializationKey(name), fn)
 	})
+}
+
+// CallDeadline bounds one Write, Read or WriteContended call. A caller making
+// several of them for one request wraps them in it to keep that bound.
+const CallDeadline = deadline
+
+// WriteContended is WriteSerialized for a mutation that must not be held up by
+// the named lock or given up on early. It waits at most lockWait, once, for the
+// lock, so a stuck owner on another node cannot stall it, and then writes
+// without it: the lock only avoids aborts, SERIALIZABLE still decides what may
+// commit. Retry exhaustion, which conflicts with unrelated writers on shared
+// index pages can still cause, starts another round, up to contendedRounds, all
+// within one transaction deadline.
+func WriteContended(ctx context.Context, db *store.DB, name string, lockWait time.Duration, fn WriteFn) error {
+	if db.Engine() != store.EnginePostgres {
+		return Write(ctx, db, fn)
+	}
+	ctx, cancel := context.WithTimeout(ctx, deadline)
+	defer cancel()
+	var err error
+	// One wait budget for the whole call, however many attempts it takes.
+	waitUntil := time.Now().Add(lockWait)
+	stuck := false
+	for range contendedRounds {
+		err = retryLoop(ctx, db.Engine(), func(ctx context.Context) error {
+			if stuck || !time.Now().Before(waitUntil) {
+				return writeOnce(ctx, db, fn)
+			}
+			lockCtx, cancel := context.WithDeadline(ctx, waitUntil)
+			pgtx, err := db.BeginPostgresSerialized(lockCtx, serializationLockNamespace, serializationKey(name))
+			stuck = lockCtx.Err() != nil
+			cancel()
+			if err != nil {
+				if stuck && ctx.Err() == nil {
+					return writeOnce(ctx, db, fn)
+				}
+				return err
+			}
+			return writePostgresHeld(ctx, db, pgtx, fn)
+		})
+		if !errors.Is(err, errRetriesExhausted) {
+			break
+		}
+	}
+	return err
 }
 
 func serializationKey(name string) int32 {
@@ -163,7 +214,7 @@ func retryLoop(ctx context.Context, engine store.Engine, attemptFn func(ctx cont
 		}
 		last = err
 	}
-	return fmt.Errorf("tx: retries exhausted after %d attempts: %w", attempts, last)
+	return fmt.Errorf("tx: %w after %d attempts: %w", errRetriesExhausted, attempts, last)
 }
 
 func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
@@ -184,7 +235,9 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 		_ = sqtx.Rollback()
 		return err
 	}
-	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {
@@ -213,6 +266,9 @@ func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction
 		_ = pgtx.Rollback(ctx)
 		return nil, err
 	}
+	if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
+		return nil, err
+	}
 	az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
 	err := fn(ctx, store.PGTxRepos(pgtx, tok), az)
 	if err != nil {
@@ -228,6 +284,11 @@ func writePostgresSerializedOnce(ctx context.Context, db *store.DB, key int32, f
 	if err != nil {
 		return err
 	}
+	return writePostgresHeld(ctx, db, pgtx, fn)
+}
+
+// writePostgresHeld runs one attempt on a transaction that owns a named lock.
+func writePostgresHeld(ctx context.Context, db *store.DB, pgtx *store.PostgresTransaction, fn WriteFn) error {
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
 	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)
@@ -258,6 +319,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
+		if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
+			return err
+		}
 		az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
 		err = fn(ctx, store.PGTxReadRepos(pgtx, tok), az)
 		if err != nil {
@@ -276,6 +340,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 		return err
 	}
 	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxReadRepos(sqtx, tok), az)
 	if err != nil {
@@ -321,6 +388,11 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 	if len(denials) == 0 {
 		return attemptErr
 	}
+	// A caller that hangs up must not take a network refusal's record with it:
+	// retryLoop's own deadline still bounds the work.
+	if hasNetworkRefusal(denials) {
+		ctx = context.WithoutCancel(ctx)
+	}
 	flushErr := retryLoop(ctx, engine, func(ctx context.Context) error {
 		return flush(ctx, denials)
 	})
@@ -345,18 +417,61 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 // flushOnce writes the captured denials through the resolution surface's
 // pinned write paths (authn.WriteDenial) in one dedicated transaction.
 func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error {
+	captured := make([]authn.CapturedDenial, len(denials))
+	for i, d := range denials {
+		captured[i] = authn.CapturedDenial{Event: d.Event, Trail: d.Trail, Scope: d.Scope, Network: d.Network}
+	}
+	if !hasNetworkRefusal(denials) {
+		return writeDenialsOnce(ctx, db, pgx.Serializable, func(ctx context.Context, w *authn.Resolver) error {
+			for _, d := range captured {
+				if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	// Anyone holding a refused token can produce these at will, so they share
+	// one connection. The batch outlives any one caller, hence its own deadline.
+	return db.NetworkRefusals().Do(ctx, captured, func(items []any) error {
+		var batch []authn.CapturedDenial
+		for _, item := range items {
+			batch = append(batch, item.([]authn.CapturedDenial)...)
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadline)
+		defer cancel()
+		return writeDenialsOnce(ctx, db, pgx.ReadCommitted, func(ctx context.Context, w *authn.Resolver) error {
+			return w.RecordDenials(ctx, batch)
+		})
+	})
+}
+
+func hasNetworkRefusal(denials []authz.Denial) bool {
+	return slices.ContainsFunc(denials, func(d authz.Denial) bool { return d.Network != nil })
+}
+
+// SealNetworkRefusals writes the network-refusal summaries that are due.
+func SealNetworkRefusals(ctx context.Context, db *store.DB) error {
+	return retryLoop(ctx, db.Engine(), func(ctx context.Context) error {
+		return writeDenialsOnce(ctx, db, pgx.ReadCommitted, func(ctx context.Context, w *authn.Resolver) error {
+			return w.SealNetworkRefusals(ctx)
+		})
+	})
+}
+
+// writeDenialsOnce runs one proof-free audit transaction. The network-refusal
+// writers read committed data: they queue on their lock, where serializable
+// would fail all but one of the nodes counting at the same time.
+func writeDenialsOnce(ctx context.Context, db *store.DB, iso pgx.TxIsoLevel, fn func(context.Context, *authn.Resolver) error) error {
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: iso})
 		if err != nil {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
-		w := authn.NewPG(pgtx)
-		for _, d := range denials {
-			if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
-				_ = pgtx.Rollback(ctx)
-				return err
-			}
+		if err := fn(ctx, authn.NewPG(pgtx)); err != nil {
+			_ = pgtx.Rollback(ctx)
+			return err
 		}
 		return pgtx.Commit(ctx)
 	}
@@ -365,12 +480,9 @@ func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error 
 		return err
 	}
 	defer sqtx.Rollback()
-	w := authn.NewSQLite(sqtx)
-	for _, d := range denials {
-		if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
-			_ = sqtx.Rollback()
-			return err
-		}
+	if err := fn(ctx, authn.NewSQLite(sqtx)); err != nil {
+		_ = sqtx.Rollback()
+		return err
 	}
 	return sqtx.Commit()
 }

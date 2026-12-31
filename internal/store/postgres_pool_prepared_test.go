@@ -15,7 +15,7 @@ func poolReplacementFixture(t *testing.T, maximum int32, dsnMaximum string) *DB 
 	t.Helper()
 	cfg := ownedAdmissionConfig(t, EnginePostgres)
 	cfg.PostgresPoolMax = maximum
-	db, err := admittedStoreFixture(t, cfg)
+	db, cfg, err := admittedStoreFixtureConfig(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

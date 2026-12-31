@@ -9,6 +9,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/store/authn"
 )
 
 // An authorization denial from an authenticated principal is an operation
@@ -38,6 +39,10 @@ type Denial struct {
 	Event audit.Event
 	// Recorded runs once the event is durable; nil for most.
 	Recorded func()
+	// Network marks an allowed-networks refusal: the flush counts it against
+	// the account's per-minute limit, so Event may be summarised instead of
+	// written.
+	Network *authn.NetworkRefusal
 }
 
 // AttributeDenials names the OBJECT every denial captured from here on

@@ -25,6 +25,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	if m.API == nil {
 		return adapter.Connection{}, errors.New("forgejo: API is not configured")
 	}
+	if _, err := destinationPath(req.Destination); err != nil {
+		return adapter.Connection{}, err
+	}
 	if req.Gate == nil {
 		return adapter.Connection{}, adapter.ErrUnauthorized
 	}
@@ -36,7 +39,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	if !supportedVersion(version) {
-		return adapter.Connection{}, fmt.Errorf("%w: this Forgejo lacks the variables API (%s)", adapter.ErrVersionFloor, version)
+		return adapter.Connection{}, fmt.Errorf("%w: this Forgejo lacks the variables API (%s)", adapter.ErrVersionFloor, adapter.VersionLabel(version))
 	}
 	if err := req.Gate(ctx); err != nil {
 		return adapter.Connection{}, err

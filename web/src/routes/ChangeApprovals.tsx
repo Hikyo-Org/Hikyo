@@ -14,6 +14,7 @@ import {
   type PolicyDraft,
 } from '../api/approvals.ts';
 import { approversToText, parseApprovers, parseList } from '../api/approverText.ts';
+import { usePrincipalId } from '../app/AuthProvider.tsx';
 import { statusText } from '../api/statusText.ts';
 import { useKeyCatalogue } from '../api/identities.ts';
 import { querySettled } from '../api/scopeNames.ts';
@@ -38,7 +39,7 @@ function refusal(error: unknown): string {
   return statusText(error, {
     400: (e) => e.detail ?? 'The request is not valid.',
     401: auth,
-    403: auth,
+    403: (e) => e.detail ?? auth,
     404: 'Not found, or you may not see it.',
     409: (e) => e.detail ?? 'This request can no longer be acted on (it was resolved, invalidated, or its quorum is not met).',
   }, 'The action could not be completed.');
@@ -73,6 +74,11 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
   // Votes wait for it to settle, because the ceremony copies this list when it opens.
   const keysOf = (ids: readonly string[]) => consentKeys(catalogue.data?.items, ids);
   const policies = useApprovalPolicies(ref);
+  const me = usePrincipalId();
+  // A reader without project settings cannot read policies, so for them the
+  // self-approval rule stays unknown and the server alone decides.
+  const selfApprovalOf = (policyId: string) =>
+    policies.isError ? undefined : policies.data?.items.find((policy) => policy.id === policyId)?.allow_self_approval;
   const [selectedEnv, setSelectedEnv] = useState('');
   const requests = useApprovalRequests(ref, selectedEnv);
 
@@ -397,6 +403,12 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
                 </p>
               ) : null}
 
+              {selectedEnv !== '' && requests.isSuccess && requests.data.history_truncated === true ? (
+                <p role="status" className="field__hint">
+                  Older finished requests are not shown. Every open or approved request is listed.
+                </p>
+              ) : null}
+
               {selectedEnv !== '' && requests.data !== undefined && requests.data.items.length > 0 ? (
                 <ul className="change-approvals__requests">
                   {requests.data.items.map((request) => (
@@ -404,6 +416,8 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
                       key={request.id}
                       request={request}
                       keys={keysOf(request.key_ids)}
+                      own={request.requester === me}
+                      selfApproval={request.self_approval_refused === true ? false : selfApprovalOf(request.policy_id)}
                       bypassReason={bypassReasons[request.id] ?? ''}
                       onBypassReasonChange={(value) =>
                         setBypassReasons((current) => ({ ...current, [request.id]: value }))
@@ -456,6 +470,8 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
 function ApprovalRequestRow({
   request,
   keys,
+  own,
+  selfApproval,
   bypassReason,
   onBypassReasonChange,
   onVote,
@@ -465,6 +481,10 @@ function ApprovalRequestRow({
 }: {
   readonly request: ApprovalRequest;
   readonly keys: readonly ConsentKey[];
+  /** The signed-in principal is the requester. */
+  readonly own: boolean;
+  /** The policy's self-approval setting, undefined when it cannot be read. */
+  readonly selfApproval: boolean | undefined;
   readonly bypassReason: string;
   readonly onBypassReasonChange: (value: string) => void;
   readonly onVote: (decision: 'approve' | 'reject') => void;
@@ -516,11 +536,20 @@ function ApprovalRequestRow({
           <NamedId id={entry.principal_id} name={entry.principal_name} tail />: {entry.decision}
         </li>)}
       </ul> : null}
+      {active && own && selfApproval !== true ? (
+        <p className="field__hint">
+          {selfApproval === false
+            ? 'You cannot approve your own request under this policy.'
+            : 'This is your own request. Unless its policy allows self-approval, your approval is refused.'}
+        </p>
+      ) : null}
       {active ? (
         <div className="actions">
-          <Button type="button" disabled={busy} onClick={() => onVote('approve')}>
-            Approve
-          </Button>
+          {own && selfApproval === false ? null : (
+            <Button type="button" disabled={busy} onClick={() => onVote('approve')}>
+              Approve
+            </Button>
+          )}
           <Button type="button" disabled={busy} onClick={() => onVote('reject')}>
             Reject
           </Button>

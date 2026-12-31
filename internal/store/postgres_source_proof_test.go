@@ -1,9 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
+	"errors"
 	"fmt"
 	mathrand "math/rand/v2"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -95,7 +97,7 @@ func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blocker.Rollback(t.Context())
-	if _, err := blocker.Exec(t.Context(), "SELECT singleton FROM upgrade_control FOR UPDATE"); err != nil {
+	if _, err := blocker.Exec(t.Context(), "LOCK TABLE upgrade_control IN EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -136,8 +138,7 @@ func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
 
 func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 	t.Parallel()
-	cfg := ownedAdmissionConfig(t, EnginePostgres)
-	db, err := admittedStoreFixture(t, cfg)
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,37 +177,40 @@ func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clone.Close(t.Context())
-	// A real byte-equivalent TEMPLATE clone passes owner/schema/incarnation
-	// admission. Demonstrate why those checks alone cannot authorize a rollout.
-	checked, err := db.beginPostgresOn(t.Context(), clone, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err != nil {
-		t.Fatalf("fixture clone did not preserve exact admitted identity: %v", err)
+	// A TEMPLATE clone repeats the owner, schema and incarnation, but it is another
+	// database. Neither an open server nor a new pool accepts it in place of the first.
+	if _, err := db.beginPostgresOn(t.Context(), clone, pgx.TxOptions{AccessMode: pgx.ReadOnly}); !errors.Is(err, upgrade.ErrConflict) || !strings.Contains(err.Error(), "restart Hikyo to admit it") {
+		t.Fatalf("clone admitted: %v", err)
 	}
-	defer checked.Rollback(t.Context())
+	cloneConfig := cfg
+	cloneConfig.DSN = cloneURL.String()
+	if _, err := Open(t.Context(), cloneConfig, admission); !errors.Is(err, upgrade.ErrConflict) {
+		t.Fatalf("clone opened: %v", err)
+	}
+	// The name of the database gives this clone away. A byte copy of the whole server
+	// repeats that too, and then only the locks tell the two apart.
 	source, err := db.BeginPostgres(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Rollback(t.Context())
-	var nonce [16]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
+	defer func() { _ = source.Rollback(context.Background()) }()
+	same, err := db.BeginPostgres(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for index := range 2 {
-		first := int32(binary.BigEndian.Uint32(nonce[index*8 : index*8+4]))
-		second := int32(binary.BigEndian.Uint32(nonce[index*8+4 : index*8+8]))
-		var acquired bool
-		if err := source.QueryRow(t.Context(), "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", first, second).Scan(&acquired); err != nil || !acquired {
-			t.Fatalf("source challenge: %v", err)
-		}
-		if err := checked.QueryRow(t.Context(), "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", first, second).Scan(&acquired); err != nil || !acquired {
-			t.Fatalf("clone should have independent locks: %v", err)
-		}
-	}
-	if err := checked.Rollback(t.Context()); err != nil {
+	defer func() { _ = same.Rollback(context.Background()) }()
+	onClone, err := clone.Begin(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := source.Rollback(t.Context()); err != nil {
+	defer func() { _ = onClone.Rollback(context.Background()) }()
+	if err := proveSharedPostgresLocks(t.Context(), source, same, bytes.Repeat([]byte{1}, 16)); err != nil {
+		t.Fatalf("the same database: %v", err)
+	}
+	if err := proveSharedPostgresLocks(t.Context(), source, &PostgresTransaction{tx: onClone}, bytes.Repeat([]byte{2}, 16)); !errors.Is(err, errPostgresSourceProof) {
+		t.Fatalf("a clone has the locks of its source: %v", err)
+	}
+	if err := errors.Join(onClone.Rollback(t.Context()), same.Rollback(t.Context()), source.Rollback(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	if proof, err := db.VerifyPostgresSource(t.Context(), cloneURL.String()); err == nil || proof != nil {
@@ -286,12 +290,16 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		t.Fatal("node-only writer authorized as runtime source")
 	}
 	// Ordinary CRUD is sufficient. No ownership, DDL, TRUNCATE, or sequence
-	// UPDATE is granted, and bookkeeping stays read-only except admission lock.
+	// UPDATE is granted, and bookkeeping stays read-only except the admission lock and trust refresh.
 	exec("GRANT INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO " + quotedRole)
-	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_pending,public.upgrade_nonces FROM " + quotedRole)
-	exec("REVOKE INSERT,DELETE ON public.upgrade_control FROM " + quotedRole)
+	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_nonces FROM " + quotedRole)
+	exec("REVOKE INSERT,DELETE ON public.upgrade_control,public.upgrade_pending FROM " + quotedRole)
 	exec("GRANT SELECT,USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole)
 	exec("REVOKE USAGE ON SEQUENCE public.goose_db_version_id_seq FROM " + quotedRole)
+	exec("GRANT EXECUTE ON FUNCTION public.prune_tenant_audit, public.prune_instance_audit TO " + quotedRole)
+	// A separate server role takes this from PUBLIC, and that stays when it is no longer used.
+	exec("REVOKE EXECUTE ON FUNCTION public.add_project_storage FROM PUBLIC")
+	exec("GRANT EXECUTE ON FUNCTION public.add_project_storage TO " + quotedRole)
 	var canCreate bool
 	if err := conn.QueryRow(ctx, "SELECT pg_catalog.has_schema_privilege('public','CREATE')").Scan(&canCreate); err != nil || canCreate {
 		t.Fatalf("fixture unexpectedly grants DDL: create=%v err=%v", canCreate, err)
@@ -310,6 +318,10 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		{"SEQUENCE public.audit_tenant_commit_seq", "USAGE"},
 		{"SEQUENCE public.audit_tenant_commit_seq", "SELECT"},
 		{"SCHEMA public", "USAGE"},
+		{"FUNCTION public.prune_instance_audit", "EXECUTE"},
+		{"FUNCTION public.add_project_storage", "EXECUTE"},
+		// Every boot rewrites the trust state, so a role without this cannot start the server.
+		{"TABLE public.upgrade_pending", "UPDATE"},
 	} {
 		t.Run(tc.object+"/"+tc.privilege, func(t *testing.T) {
 			exec("REVOKE " + tc.privilege + " ON " + tc.object + " FROM " + quotedRole)

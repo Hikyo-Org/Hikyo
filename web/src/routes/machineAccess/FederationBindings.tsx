@@ -9,6 +9,8 @@ import {
   identityRefusalText,
   isoDay,
   KUBERNETES_PRESET,
+  lastRefusedLabel,
+  lastUsedLabel,
   presetFieldId,
   pullRequestRefusal,
   useCreateBinding,
@@ -20,6 +22,7 @@ import {
   type ProjectRef,
   type ServiceAccount,
 } from '../../api/identities.ts';
+import { useEnvironmentSettings } from '../../api/settings.ts';
 import { useNavigationGuard } from '../../app/useNavigationGuard.ts';
 import { runPasskeyCeremony } from '../../api/values.ts';
 import { Alert } from '../../ui/Alert.tsx';
@@ -30,6 +33,19 @@ import { Dialog } from '../../ui/Dialog.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
 
 import { ExpiryBadge } from './Credentials.tsx';
+
+/** Where a credential last worked, and where it was last refused: a sign of
+    theft or of a workload that moved. */
+export function CredentialUse({ credential }: { credential: MachineCredential }) {
+  const refused = lastRefusedLabel(credential);
+  return (
+    <>
+      <span className="cred__meta">{lastUsedLabel(credential)}</span>
+      {refused === null ? null : <span className="cred__meta">{refused}</span>}
+    </>
+  );
+}
+
 export function BindingCard({
   account,
   credential,
@@ -60,6 +76,7 @@ export function BindingCard({
         <span className="cred__meta">
           matched byte-for-byte, no wildcards, no case folding; renewal is a mint
         </span>
+        <CredentialUse credential={credential} />
       </p>
       {/* Every pair is wrapped: a `dl` takes either dt/dd children or `div`
           children, never a mixture, and axe checks exactly that. */}
@@ -231,6 +248,8 @@ export function BindingDialog({
   initial,
   replaces,
   reachFor,
+  readableFor,
+  rulesUnread = false,
   onClose,
   onCreated,
 }: {
@@ -255,6 +274,10 @@ export function BindingDialog({
    * consumes one ceremony even when both disclosure classes reach it.
    */
   reachFor: (accountId: string) => readonly MachineDisclosureReach[];
+  /** The environments the selected account can read, to warn about protected ones. */
+  readableFor: (accountId: string) => readonly { id: string; name: string }[];
+  /** Access rules are unread, so `readableFor` covers grants only. */
+  rulesUnread?: boolean;
   onClose: () => void;
   onCreated: (message: string) => void;
 }) {
@@ -282,6 +305,17 @@ export function BindingDialog({
   );
   const [lifetime, setLifetime] = useState('default');
   const [deliberate, setDeliberate] = useState(false);
+  const readable = readableFor(account);
+  const settings = useEnvironmentSettings(project.org, project.project, readable);
+  const protectedNames = readable.flatMap((environment) => {
+    const state = settings.get(environment.id);
+    return state?.status === 'ready' && state.protected ? [environment.name] : [];
+  });
+  // Silence must not read as "not protected".
+  const namesWhere = (matches: (status: string | undefined) => boolean) =>
+    readable.flatMap((environment) => (matches(settings.get(environment.id)?.status) ? [environment.name] : []));
+  const uncheckedNames = namesWhere((status) => status !== 'ready' && status !== 'pending');
+  const pendingNames = namesWhere((status) => status === 'pending');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -529,6 +563,27 @@ export function BindingDialog({
           ))}
         </select>
       </div>
+
+      {protectedNames.length === 0 ? null : (
+        <Alert tone="warn">
+          This binding reaches a protected environment: the account reads
+          {' '}
+          {protectedNames.join(', ')}. Every workflow or workload that matches the binding receives its
+          configuration, and its secret values where the account may decrypt them.
+        </Alert>
+      )}
+
+      {rulesUnread ? (
+        <p className="field__hint">
+          Access rules have not been read, so environments this account reaches through a rule are not checked.
+        </p>
+      ) : null}
+      {pendingNames.length === 0 ? null : (
+        <p className="field__hint">Still checking whether these environments are protected: {pendingNames.join(', ')}.</p>
+      )}
+      {uncheckedNames.length === 0 ? null : (
+        <p className="field__hint">Could not check whether these environments are protected: {uncheckedNames.join(', ')}.</p>
+      )}
 
       <div className="field">
         <label htmlFor="binding-issuer">Issuer</label>

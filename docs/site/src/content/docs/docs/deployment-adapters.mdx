@@ -151,9 +151,65 @@ contention on a ledger name or provider lease is a conflict (HTTP `409`), not a
 server error.
 
 `hikyo adapter show` includes every target's sync status, converged revision,
-failed names, and pending conflict artifacts. Its table view prints the pending
-`surface:name` pairs; JSON retains the full artifact id, generation,
-destination, entries, and creation time required for an exact adoption.
+failed names, and pending conflict artifacts. Its table view prints each pending
+artifact as `id(surface:name ...)`; JSON retains the generation, destination,
+entries and creation time as well. `adapter adopt` takes every name of one
+artifact, and `--artifact <id>` when several match; its refusal lists the
+pending artifacts.
+
+A connection test that fails at the provider or receiver is refused with HTTP
+`409`, both on `adapter test` and on the test that runs before an adapter or
+target is saved. The refusal is one of a fixed list:
+
+- `connection test refused`, with one reason: the provider refused the
+  credential (or it lacks permission for the destination), the destination was
+  not found or the credential lacks permission for it, the credential's type, scope or reach is not accepted, the provider version is
+  below the supported minimum, the destination
+  is not the one this target is bound to, the provider is rate limiting
+  requests, or the provider did not accept the test. After a credential revoke
+  or a restore, it says that the adapter has no stored credential: set one first. An encrypted-webhook
+  receiver can also refuse the binding, reject the probe, or send an
+  acknowledgement that fails verification (check the endpoint's acknowledgement
+  key and pre-shared key).
+- `receiver unreachable or untrusted`, for every network and TLS failure. For
+  providers other than encrypted webhook it gives no further detail. The egress
+  policy already blocks private addresses unless the operator allows that exact
+  origin; the uniform network answer limits what a project user learns about an
+  allowed one. The server log holds the cause.
+- For an encrypted-webhook receiver, whose origin the instance admin sets, the
+  network answer adds one reason: the host name did not resolve, this server's
+  network policy does not allow the address, the certificate is not trusted, the
+  connection was refused, it did not answer in time, or it gave no valid answer.
+
+An encrypted-webhook receiver's certificate must chain to the server's system
+roots.
+
+A credential with the wrong format is refused before any request to the
+provider: a classic GitHub PAT, a Cloudflare Global API Key or malformed Vault
+credential JSON, for example. When you create an adapter, move its origin or
+resume that move, the answer is HTTP `400` with a fixed reason that never quotes
+the credential. A malformed GitLab `spki_pin` or `ca_bundle` gets the same
+answer.
+
+`adapter credential set` without `--move` does not check these formats. A wrong
+credential shows on the next `adapter test` or `adapter plan`, when you add a
+target, or when you change the visibility or repositories of a GitHub
+organization target: HTTP `409`, `connection test refused`, because the
+credential's type, scope or reach is not accepted.
+
+A malformed AWS access descriptor gets the same answers. One that uses the server's
+own AWS identity while the instance administrator does not allow that is refused
+with the same statuses and names that reason.
+The reason of the `400` can quote the region.
+
+A destination or origin that can never work is refused in the same way, before any
+request: `selected` visibility without repository ids on GitHub, an invalid mount or
+path on Vault, an invalid account id on Cloudflare, or an encrypted-webhook origin
+that the instance administrator did not configure, for example. Creating an adapter,
+adding a target, moving a target or replacing its pending route then answers `400`
+with the reason, before anything is scrubbed. Moving a target therefore needs the
+adapter's stored credential. A pending route that an earlier release accepted stops
+at activation in `attention_required`; replace it or cancel the move.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,
@@ -195,6 +251,13 @@ sentinels last. `--keep-remote` releases custody instead and loudly lists the
 orphaned names. Remove targets while the PAT still authenticates. If a dead or
 revoked credential prevents scrub, Hikyo completes local teardown but reports
 the remote names as orphaned.
+
+`hikyo adapter credential revoke` is refused with a conflict while a scrub job or a
+route move of that adapter is still pending, because they need the credential. Let
+them finish, or, while the adapter still has an active target, set the replacement
+over the old one. `--abandon-cleanup` clears it
+anyway, and Hikyo can then not remove that remote material. A script that revoked
+with pending work is now refused until it passes that flag.
 
 Removed targets are tombstoned, not deleted, and their delivery records are
 retained. Deleting an environment that has any adapter target, live or

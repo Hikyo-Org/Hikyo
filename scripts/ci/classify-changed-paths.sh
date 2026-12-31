@@ -82,10 +82,14 @@ else
 		docs/site/scripts/*)
 			all_jobs
 			;;
-		# These documents are executable Go-test inputs owned by
-		# api/acceptance_ledger_test.go and internal/config/variables_test.go,
+		# These documents are executable test inputs owned by
+		# api/acceptance_ledger_test.go, internal/config/variables_test.go,
+		# internal/cli/help_reference_test.go, scripts/ci (the CI guide),
+		# web/src/api/rotations.test.ts and web/e2e/stories/*.test.ts,
 		# not only site content.
 		docs/adr/mvp-boundary.md | docs/adr/saml-sp.md | docs/adr/scim-provisioning.md | docs/adr/secret-scanning.md | docs/release/acceptance-1.0.md | \
+			docs/development/ci.md | docs/site/src/content/docs/docs/cli-reference.mdx | docs/site/src/content/docs/docs/rotation.mdx | \
+			docs/site/src/content/docs/docs/first-project.mdx | docs/site/src/content/docs/docs/installation.mdx | README.md | \
 			docs/reports/self-configuration/variable-inventory.json)
 			all_jobs
 			;;
@@ -113,7 +117,7 @@ else
 		docs/reports/self-configuration/*)
 			select_class self-config-report
 			;;
-		docs/* | README.md | CONTRIBUTING.md | GOVERNANCE.md | SECURITY.md | SUPPORT.md | TRADEMARK.md)
+		docs/* | CONTRIBUTING.md | GOVERNANCE.md | SECURITY.md | SUPPORT.md | TRADEMARK.md)
 			select_class docs
 			;;
 		web/*)

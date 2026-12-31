@@ -236,7 +236,7 @@ func TestDevPublisherContractRunsForStackedPullRequest(t *testing.T) {
 	f.api.responses[headCopy] = map[string]string{"type": "file", "path": devGateWorkflowPath, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("candidate-controlled publisher"))}
 	_ = f.q.admit(context.Background(), f.pr.Number)
 	f.assertNoSuccess(t)
-	if f.api.reads[headCopy] == 0 {
+	if f.api.fileReads[headCopy] == 0 {
 		t.Fatal("the publisher contract never read the stacked head's workflow copy")
 	}
 }

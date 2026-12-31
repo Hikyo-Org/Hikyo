@@ -37,6 +37,8 @@ type LeaseRow = { readonly environmentName: string; readonly lease: DynamicLease
 
 export type LeasesView = {
   readonly rows: readonly LeaseRow[];
+  /** At least one environment left older finished leases out; live ones never are. */
+  readonly historyTruncated: boolean;
   readonly isPending: boolean;
   readonly isError: boolean;
 };
@@ -70,6 +72,7 @@ export function useLeases(
       rows: environments.flatMap((env, index) =>
         (results[index]?.data?.items ?? []).map((lease) => ({ environmentName: env.name, lease })),
       ),
+      historyTruncated: results.some((r) => r.data?.history_truncated === true),
       isPending: results.some((r) => r.isPending),
       isError: results.some((r) => r.isError),
     }),
@@ -362,6 +365,10 @@ export function revokeCredentialRefusalText(error: unknown): string {
     401: commonRefusalText.unauthenticated,
     403: 'Revoking the credential needs manage-identities on this project.',
     404: 'That provider is no longer here: someone may have deleted it.',
+    409: (error) => withDetail(
+      'The credential was not revoked: cleanup still needs it. Set a new credential to replace it. Abandoning the cleanup is a CLI action, --abandon-cleanup.',
+      error,
+    ),
     429: commonRefusalText.requests,
   }, 'The credential could not be revoked.', (error) => `The credential could not be revoked (server error ${String(error.status)}).`);
 }

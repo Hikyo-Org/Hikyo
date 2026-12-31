@@ -14,6 +14,7 @@ import (
 
 // Platform proof gates the final result without serializing Linux validation.
 func TestCoreValidationRunsAlongsideCrossPlatformProof(t *testing.T) {
+	t.Parallel()
 	repoRoot := repositoryRoot(t)
 	ci, _ := decodeWorkflow[workflow](t, "ci.yml")
 	for _, name := range []string{"test_core", "test_core_serial", "scan-xplat"} {

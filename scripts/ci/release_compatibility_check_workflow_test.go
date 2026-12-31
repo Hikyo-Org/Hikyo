@@ -79,6 +79,7 @@ func TestReleaseCompatibilityCheckWorkflowBoundaries(t *testing.T) {
 }
 
 func TestCompatibilityUnchangedFixture(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	command := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts", "release", "check-compatibility-unchanged_test.sh"))
 	if output, err := command.CombinedOutput(); err != nil {

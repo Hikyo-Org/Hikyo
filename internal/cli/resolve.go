@@ -2,7 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
+
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // Context resolution (api-cli-surface ADR § Context model).
@@ -219,14 +222,22 @@ func (f Flags) Targeting() string {
 	return b.String()
 }
 
-// shellWord quotes a value for a pasted command only when it needs it.
-func shellWord(v string) string {
-	// A leading `=` expands to a command path in zsh, so it is quoted too.
-	if strings.HasPrefix(v, "=") || strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
-		return shellQuote(v)
-	}
-	return v
+// printedCommand is a backticked hikyo command inside a message.
+var printedCommand = regexp.MustCompile("`hikyo [^`]*")
+
+// retarget appends the caller's targeting to every command a message prints.
+// `hikyo restore` runs on the server host and takes none of those flags.
+func retarget(message, targeting string) string {
+	return printedCommand.ReplaceAllStringFunc(message, func(command string) string {
+		if strings.HasPrefix(command, "`hikyo restore ") {
+			return command
+		}
+		return command + targeting
+	})
 }
+
+// shellWord quotes a value for a pasted command only when it needs it.
+func shellWord(v string) string { return freetext.ShellWord(v) }
 
 // Resolve runs the per-dimension chain: flags, then environment, then the
 // project-dir pin file, then the named context. First hit wins PER DIMENSION,
