@@ -332,6 +332,24 @@ X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
 [Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
+The custody host needs `cosign`, and these settings for the drill:
+
+```sh
+export HIKYO_DB=sqlite:/scratch/unused.db
+export HIKYO_UPGRADE_BUNDLE=/custody/bundle
+export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
+export HIKYO_UPGRADE_STATE_DIR=/custody/state
+export HIKYO_UPGRADE_OPERATOR_INSTANCE="$(jq -er .snapshot.instance_id "$UPGRADE_RECEIPT")"
+```
+
+`HIKYO_DB` names a SQLite file that does not exist, in a directory that does, also when the
+installation uses PostgreSQL. The bundle is the same as on the server.
+`HIKYO_UPGRADE_STATE_DIR` is a private directory (mode 0700) with a current copy of the
+installation's `operator-custody.json` (mode 0600), and the drill only reads it. The instance
+id must be the one that you recorded for this installation: do not only trust the receipt. When
+the signing key has a password, set `COSIGN_PASSWORD`: the drill does not ask for it. Remove
+the instance override for live export.
+
 On the operator custody host, use the reported ciphertext and receipt paths,
 the same public trust and an independently empty scratch target:
 
@@ -349,25 +367,6 @@ hikyo backup upgrade-drill \
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
 source engine.
-
-The custody host needs `cosign`, and these settings before the drill:
-
-```sh
-export HIKYO_DB=sqlite:/scratch/unused.db
-export HIKYO_UPGRADE_BUNDLE=/custody/bundle
-export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
-export HIKYO_UPGRADE_STATE_DIR=/custody/state
-export HIKYO_UPGRADE_OPERATOR_INSTANCE="$(jq -er .snapshot.instance_id "$UPGRADE_RECEIPT")"
-```
-
-`HIKYO_DB` names a SQLite file that does not exist, in a directory that does, also when the
-installation uses PostgreSQL. The bundle is the same as on the server.
-`HIKYO_UPGRADE_STATE_DIR` is a private directory (mode 0700) with a current copy of the
-installation's `operator-custody.json` (mode 0600), and the drill only reads it. The
-instance id must be the one that you recorded for this installation, so compare it once and
-do not only trust the receipt. When the signing key has a password, set
-`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live
-export.
 
 `RECOVERY_PRINCIPAL` is a person who may manage machine identities in the project
 `RECOVERY_PROJECT`, written as `ORG_ID/PROJECT_ID`. When the server does not run, read both
@@ -387,7 +386,8 @@ psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
   -c "SELECT org_id || '/' || id, name FROM projects"
 ```
 
-The value for `HIKYO_UPGRADE_OPERATOR_INSTANCE` is `instance_id` in `operator-custody.json`.
+Compare `HIKYO_UPGRADE_OPERATOR_INSTANCE` once with `instance_id` in `operator-custody.json`, or
+with the id that you recorded.
 
 Only clean scratch resources owned by this run; retain failures for inspection.
 

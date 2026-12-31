@@ -32,10 +32,11 @@ this mode. Network access to the release and trust endpoints remains necessary.
 
 ## Before you start a newer image
 
-**Make your own copy of the stopped database first.** Nothing undoes a failed database change by
-itself. The container makes an encrypted backup before it changes the database, but it encrypts it
-for a key in its own vault, and no command opens it for you. The
-[way back that was tested](#after-a-failed-database-change) needs your own copy.
+**Make your own copy of the stopped database first.** Unless [security
+maintenance](security-maintenance.md) runs the upgrade and rolls it back, nothing undoes a failed
+database change by itself. The container makes an encrypted backup before it changes the database,
+but it encrypts it for a key in its own vault, and no command opens it for an operator. The [way
+back that was tested](#after-a-failed-database-change) needs your own copy.
 
 1. Stop the container.
 2. Copy the database to a new, private directory outside the data and upgrade directories. With

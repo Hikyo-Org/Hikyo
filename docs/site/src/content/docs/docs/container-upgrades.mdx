@@ -89,9 +89,9 @@ for the exact refusals.
 ## Before a newer image
 
 Stop the container and make your own copy of the database, away from the data
-directory. Do this before every newer image. Nothing undoes a failed database
-change by itself, and no command opens the container's own encrypted backup for
-you. The way back that was tested needs your own copy. An updater such as
+directory. Do this before every newer image. Unless security maintenance runs
+the upgrade and rolls it back, nothing undoes a failed database change by itself,
+and no command opens the container's own encrypted backup for an operator. The way back that was tested needs your own copy. An updater such as
 Watchtower replaces the container without making one. See
 [before you start a newer image](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#before-you-start-a-newer-image).
 
