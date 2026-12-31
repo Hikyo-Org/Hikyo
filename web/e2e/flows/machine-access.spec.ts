@@ -951,8 +951,9 @@ test.describe('machine access', () => {
     await expect(dialog).toContainText('the delta, not the whole post-state');
     await expect(dialog).toContainText('It newly reaches');
 
-    // What a `read` grant actually delivers: the whole key catalogue by name,
-    // classification and presence, config keys included, unset keys included.
+    // The list names every key a `read` grant reaches, with its classification, set
+    // or not. The sentence below says what it delivers: configuration values and
+    // secret presence.
     const keys = dialog.getByRole('list', { name: 'Keys this grant reaches' });
     for (const key of [...seed.secrets, seed.config]) {
       await expect(keys).toContainText(key);
