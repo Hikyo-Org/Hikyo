@@ -155,6 +155,15 @@ func (r *Resolver) DeleteOrgEmailInvitationInOrg(ctx context.Context, id string,
 	return n == 1, err
 }
 
+// UnbindOrgEmailInvitationsForAccount unbinds one account from the addressed
+// organisation's invitations, so none of them can be accepted any more.
+func (r *Resolver) UnbindOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) error {
+	if r.sq != nil {
+		return r.sq.UnbindOrgEmailInvitationsForAccount(ctx, sqlitegen.UnbindOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: sql.NullString{String: account, Valid: true}})
+	}
+	return r.pg.UnbindOrgEmailInvitationsForAccount(ctx, pggen.UnbindOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: pgtype.Text{String: account, Valid: true}})
+}
+
 // ConsumeOrgEmailInvitation deletes the row by id and verifier; false means a
 // concurrent acceptance or revocation already took it.
 func (r *Resolver) ConsumeOrgEmailInvitation(ctx context.Context, id string, verifier []byte) (bool, error) {

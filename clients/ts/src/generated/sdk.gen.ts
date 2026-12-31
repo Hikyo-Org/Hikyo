@@ -4286,10 +4286,11 @@ export const getScimCredential = <ThrowOnError extends boolean = false>(options:
 /**
  * The provisioned user directory, with per-user attention flags.
  *
- * Carries the loud per-user flag a deprovision raises: the identity
- * provider declared this human gone, and grants made by hand in this org
- * remain and are still usable. That flag exists precisely because a human
- * must decide about the manual remainder.
+ * Deactivating a user ends the grants made by hand in this org too, except
+ * the org's last `manage-members` grant, unless another active user in this
+ * binding belongs to the same account. A user
+ * that an earlier version deactivated can still hold grants given by hand, and
+ * carries a flag that says so.
  *
  */
 export const listScimDirectoryUsers = <ThrowOnError extends boolean = false>(options: Options<ListScimDirectoryUsersData, ThrowOnError>): RequestResult<ListScimDirectoryUsersResponses, ListScimDirectoryUsersErrors, ThrowOnError> => (options.client ?? client).get<ListScimDirectoryUsersResponses, ListScimDirectoryUsersErrors, ThrowOnError>({
@@ -4368,7 +4369,9 @@ export const scimListUsers = <ThrowOnError extends boolean = false>(options: Opt
  * account is ATTACHED instead, through the same query path and with a
  * byte-shape-identical response, so a caller cannot tell the two apart.
  * Grants come only from group mappings. The `password` attribute is
- * refused by name: provisioning never establishes credentials.
+ * refused by name: provisioning never establishes credentials. Creating
+ * an inactive user for an existing account deactivates the person, as a
+ * DELETE does.
  *
  */
 export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Options<ScimCreateUserData, ThrowOnError>): RequestResult<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError> => (options.client ?? client).post<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError>({
@@ -4384,13 +4387,15 @@ export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Deprovision and remove a user from this binding's directory.
  *
- * Releases every origin this binding holds for the user, removes every
- * member reference to them from this binding's groups in the same
- * transaction, and advances their session generation UNCONDITIONALLY —
- * even when no grant row changed, because the identity provider has
- * declared this human gone. The account and its identity links survive:
- * other organisations' memberships and other providers are not this
- * provider's to kill.
+ * Ends the person's access in this org, given by hand or by a group
+ * mapping of this binding, and removes every member reference to them
+ * from this binding's groups in the same transaction. Kept are the org's
+ * last `manage-members` grant, grants of another binding, instance-scope
+ * grants, issued dynamic database leases until they expire, and
+ * everything given by hand while another active user in this
+ * binding belongs to the same account. The account, its sessions and its
+ * identity links stay: other organisations' memberships and other
+ * providers are not this provider's to end.
  *
  */
 export const scimDeleteUser = <ThrowOnError extends boolean = false>(options: Options<ScimDeleteUserData, ThrowOnError>): RequestResult<ScimDeleteUserResponses, ScimDeleteUserErrors, ThrowOnError> => (options.client ?? client).delete<ScimDeleteUserResponses, ScimDeleteUserErrors, ThrowOnError>({
@@ -4416,7 +4421,8 @@ export const scimGetUser = <ThrowOnError extends boolean = false>(options: Optio
  * attribute. Everything else is `invalidPath`, `members` on a User
  * included. A PATCH is ATOMIC: one invalid operation fails the whole
  * request with nothing committed. Stringified booleans for `active` are
- * normalized on ingest, a named tolerance.
+ * normalized on ingest, a named tolerance. Setting `active` to false ends
+ * the person's access in this org as a DELETE does.
  *
  */
 export const scimPatchUser = <ThrowOnError extends boolean = false>(options: Options<ScimPatchUserData, ThrowOnError>): RequestResult<ScimPatchUserResponses, ScimPatchUserErrors, ThrowOnError> => (options.client ?? client).patch<ScimPatchUserResponses, ScimPatchUserErrors, ThrowOnError>({
@@ -4439,6 +4445,8 @@ export const scimPatchUser = <ThrowOnError extends boolean = false>(options: Opt
  * an identifier migration at the identity provider is the rebinding
  * hazard the identity model exists to prevent. `groups` is ignored on
  * input; membership is authored exclusively through Group operations.
+ * Setting `active` to false ends the person's access in this org as a
+ * DELETE does.
  *
  */
 export const scimReplaceUser = <ThrowOnError extends boolean = false>(options: Options<ScimReplaceUserData, ThrowOnError>): RequestResult<ScimReplaceUserResponses, ScimReplaceUserErrors, ThrowOnError> => (options.client ?? client).put<ScimReplaceUserResponses, ScimReplaceUserErrors, ThrowOnError>({

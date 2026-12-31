@@ -384,6 +384,7 @@
   "TouchMachineCredential": "func(ctx context.Context, id string, at, staleBefore time.Time, address string) error",
   "TouchSCIMCredential": "func(ctx context.Context, id string, at time.Time) error",
   "TransitionIncidentItem": "func(ctx context.Context, t ItemTransition) (bool, error)",
+  "UnbindOrgEmailInvitationsForAccount": "func(ctx context.Context, org domain.OrgID, account string) error",
   "UnreconciledContainedPrincipals": "func(ctx context.Context) ([]domain.PrincipalID, error)",
   "UnreconciledPrincipals": "func(ctx context.Context) ([]PrincipalRef, error)",
   "UpdateAccountProfile": "func(ctx context.Context, accountID string, profile AccountProfile) error",

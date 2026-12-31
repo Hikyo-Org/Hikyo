@@ -943,7 +943,7 @@
       ]
     },
     "ListActiveAccessRequestsInOrg": {
-      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), which supplies org_id; the caller supplies only the requester. The read spans the org's projects because a removal does, so no project or environment is bound. It returns identifiers, capabilities, state and expiry of that requester's open and granted requests, and each request that is still live is then ended only under its own environment's proof; granted access past its expiry is skipped. The generated-query test pins that the same person's request in a second org is never returned, on both engines.",
+      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), and SCIM deactivation under the verified proof of its SCIM user operation (scim-provision at the org). Either proof supplies org_id; the caller supplies only the requester. The read spans the org's projects because both do, so no project or environment is bound. It returns identifiers, capabilities, state and expiry of that requester's open and granted requests, and each request that is still live is then ended only under its own environment's proof; granted access past its expiry is skipped. The generated-query test pins that the same person's request in a second org is never returned, on both engines.",
       "sql_hash": {
         "postgres": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05",
         "sqlite": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05"

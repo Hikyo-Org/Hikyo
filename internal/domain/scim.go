@@ -38,8 +38,8 @@ const (
 	// AttentionLockoutRetention — a `lockout-retention` origin is holding a
 	// grant the IdP withdrew (§2.4).
 	AttentionLockoutRetention SCIMAttention = "lockout_retention"
-	// AttentionManualGrantsRemain — the IdP deprovisioned a user who still
-	// holds manual grants in this org (§5.3).
+	// AttentionManualGrantsRemain: a version before #1831 deactivated the user
+	// and kept manual grants in this org (§5.3). Nothing raises it any more.
 	AttentionManualGrantsRemain SCIMAttention = "manual_grants_remain"
 	// AttentionInertMapping — a mapping row names a group that no longer
 	// exists (§5.4, Group DELETE).

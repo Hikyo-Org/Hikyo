@@ -747,7 +747,7 @@ func attentionRemediation(state domain.SCIMAttention) string {
 	case domain.AttentionLockoutRetention:
 		return "The identity provider withdrew the org's last manage-members grant. It is retained so the org stays administrable. Grant manage-members to another principal and the retention releases itself."
 	case domain.AttentionManualGrantsRemain:
-		return "The identity provider deprovisioned this user, but grants made by hand in this org remain. They are still usable, including after a fresh login through this or any other linked provider: push-only SCIM cannot prove the provider will refuse SSO, so this claims nothing it cannot observe. A human must decide about the remainder — review and revoke if that is not what you want."
+		return "An earlier version deactivated this user and kept the grants made by hand in this org. Unless someone revoked them since, they are still usable, including after a fresh login through this or any other linked provider. Unless the person should keep this access, remove the member, or delete this user at the identity provider and deactivate or delete any other active user of the account in this binding."
 	case domain.AttentionInertMapping:
 		return "A mapping row names a group that no longer exists at the identity provider. It grants nothing; edit it to point at a live group, or delete it."
 	case domain.AttentionStale:

@@ -1202,15 +1202,21 @@ func storedProjects(s authz.StoredRule) []domain.ProjectID {
 // revokeRule deletes a rule, invalidates its holder's sessions and records
 // rule.revoked under the caller's proof.
 func revokeRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, stored authz.StoredRule, cause string) error {
+	if err := deleteRule(ctx, r, az, p, actor, stored, cause); err != nil {
+		return err
+	}
+	return invalidateGrantChange(ctx, az, stored.Rule.Principal)
+}
+
+// deleteRule is revokeRule without ending the holder's sessions, which reach
+// beyond the rule's org.
+func deleteRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, stored authz.StoredRule, cause string) error {
 	deleted, err := az.DeleteRule(ctx, stored.Rule.ID, stored.Rule.Principal)
 	if err != nil {
 		return err
 	}
 	if !deleted {
 		return ErrNoSuchRule
-	}
-	if err := invalidateGrantChange(ctx, az, stored.Rule.Principal); err != nil {
-		return err
 	}
 	// A rule that no longer validates carries no Where; render what it
 	// covered from its stored items so the trail still says it.

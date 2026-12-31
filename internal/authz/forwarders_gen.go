@@ -1531,6 +1531,10 @@ func (a *TxAuthorizer) TransitionIncidentItem(ctx context.Context, t ItemTransit
 	return a.r.TransitionIncidentItem(ctx, t)
 }
 
+func (a *TxAuthorizer) UnbindOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) error {
+	return a.r.UnbindOrgEmailInvitationsForAccount(ctx, org, account)
+}
+
 // UnreconciledContainedPrincipals names the pending principals that containment holds.
 func (a *TxAuthorizer) UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
 	return a.r.UnreconciledContainedPrincipals(ctx)

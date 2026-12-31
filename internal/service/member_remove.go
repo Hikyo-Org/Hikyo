@@ -297,7 +297,7 @@ func authorizeRequestRemoval(ctx context.Context, r store.Repos, az *authz.TxAut
 	for _, req := range active {
 		op := authz.OpMemberCancelAccessRequest
 		if req.State == store.AccessStateGranted {
-			if req.ExpiresAt != nil && !now.Before(*req.ExpiresAt) {
+			if accessExpired(req, now) {
 				continue // already inert; the expiry sweep records its end
 			}
 			op = authz.OpAccessRevoke
@@ -312,6 +312,11 @@ func authorizeRequestRemoval(ctx context.Context, r store.Repos, az *authz.TxAut
 		out = append(out, removableRequest{req, proof})
 	}
 	return out, nil
+}
+
+// accessExpired reports temporary access that is past its end.
+func accessExpired(req store.ActiveAccessRequest, now time.Time) bool {
+	return req.State == store.AccessStateGranted && req.ExpiresAt != nil && !now.Before(*req.ExpiresAt)
 }
 
 // endAccessRequest revokes granted access or cancels an open request.

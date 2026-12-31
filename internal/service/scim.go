@@ -145,7 +145,10 @@ var (
 // SCIM method takes exactly this after its own authorization, so "the binding
 // in the path is this org's" is decided once.
 type scimContext struct {
-	actor   domain.PrincipalID
+	actor domain.PrincipalID
+	// caller is set on the wire only, where a deactivation also needs proofs
+	// below org scope.
+	caller  authz.Identity
 	proof   authz.Proof
 	binding store.SCIMBinding
 	// allowEmailNameID carries the SAML provider's `emailAddress` carve so the
