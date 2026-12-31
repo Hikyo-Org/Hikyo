@@ -496,6 +496,9 @@ func TestIncidentHoldsEmailInvitations(t *testing.T) {
 		if _, err := rig.svc.Accept(t.Context(), weak, token); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("acceptance by a responder with a password only = %v, want not found", err)
 		}
+		if n := rig.refusals("incident-hold"); n != 2 {
+			t.Fatalf("recorded holds = %d, want 2", n)
+		}
 		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_guest'`)
 		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_guest'`)
 		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_orgadmin'`)
@@ -637,6 +640,18 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 			return queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id = '`+credential+`' AND revoked_at IS NULL`) == 1
 		}
 
+		// One the responder made before the opening is no replacement.
+		execRaw(t, db, `UPDATE incidents SET opened_at = '2098-01-01T00:00:00.000000Z' WHERE id = '`+id+`'`)
+		early := mint(incResponder)
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("a credential from before the opening = %v, want a stop", err)
+		}
+		w.resume(t, incResponder, id)
+		if live(early) {
+			t.Fatal("a credential from before the opening survived")
+		}
+		execRaw(t, db, `UPDATE incidents SET opened_at = `+ts+` WHERE id = '`+id+`'`)
+
 		replacement := mint(incResponder)
 		w.resume(t, incResponder, id) // does not stop
 		if !live(replacement) || state("consumer.adopt", replacement) != "unknown/owner_unconfirmed" || state("machine_credential.revoke", replacement) != "" {
@@ -665,13 +680,36 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 			t.Fatal("the credential of a later responder survived")
 		}
 
-		// The maker turns out to be the attacker.
-		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
-		if _, err := w.svc.Resume(t.Context(), w.as(incLimited), id, "", nil); !errors.Is(err, domain.ErrConflict) {
-			t.Fatalf("resume once the maker is a subject = %v, want a stop for the replacement", err)
+		// One revoked by hand settles by itself.
+		unknown := mint(incResponder)
+		w.resume(t, incResponder, id)
+		if err := identitySvc(db).RevokeCredential(t.Context(), w.as(incResponder), prjScope(), "sa_it", unknown); err != nil {
+			t.Fatal(err)
 		}
-		if got := state("machine_credential.revoke", replacement); got == "" {
-			t.Fatal("the replacement of a suspected maker is not listed to revoke")
+		w.resume(t, incResponder, id)
+		if got := state("consumer.adopt", unknown); got != "done/" {
+			t.Fatalf("the item of a replacement revoked by hand = %q, want done", got)
+		}
+
+		// The maker of the attested one turns out to be the attacker, with no open
+		// account incident left: closing must not leave the credential behind.
+		execRaw(t, db, `UPDATE principals SET containment_state = 'contained' WHERE id = '`+string(incResponder)+`'`)
+		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("closing over the replacement of a contained maker = %v, want a refusal", err)
+		}
+		found := false
+		page, err := w.svc.Items(t.Context(), w.as(incLimited), id, "", 500, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range page {
+			found = found || it.OwnerFunction == domain.OwnerMachineCredential && it.ObjectID == replacement
+		}
+		if !found {
+			t.Fatal("the replacement of a contained maker is not listed to revoke")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE id = '`+id+`' AND status = 'open'`); n != 1 {
+			t.Fatal("the refused close ended the incident")
 		}
 	})
 }

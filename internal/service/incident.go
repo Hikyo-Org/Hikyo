@@ -451,16 +451,17 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		if err != nil {
 			return err
 		}
+		listed := found
 		if !created {
-			if err := setReplacementsApart(ctx, az, inc, found); err != nil {
+			if listed, err = setReplacementsApart(ctx, az, inc, found); err != nil {
 				return err
 			}
 		}
-		added, err := addFound(ctx, az, inc, found, now)
+		added, err := addFound(ctx, az, inc, listed, now)
 		if err != nil {
 			return err
 		}
-		counts, err := recordOpened(ctx, az, access.caller, inc, found, !created, added)
+		counts, err := recordOpened(ctx, az, access.caller, inc, listed, !created, added)
 		if err != nil {
 			return err
 		}
@@ -740,7 +741,8 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 //
 // Before anything runs, the scope is listed again. A new object of a kind the hold
 // covers joins the ledger and the call is a conflict that spends no proof, so the
-// operator sees it before the incident continues. Any other new object joins the
+// operator sees it before the incident continues. Any other new object, a
+// responder's replacement included, joins the
 // ledger too but waits for the next resume: people make those without a responder,
 // so stopping for them would let a suspected account hold off its own containment
 // by signing in again and again.
@@ -788,10 +790,7 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		return res, err
 	}
 	if added > 0 {
-		return res, &detailErr{
-			err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
-			detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing was run. List the open items again and confirm them", added),
-		}
+		return res, newItemsRefusal(added)
 	}
 	if s.AfterSnapshot != nil {
 		s.AfterSnapshot()
@@ -806,7 +805,7 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 
 // relist enumerates an open incident's scope again, as opening it again does. It
 // writes nothing: covered are the objects of the kinds the hold covers, later is the
-// rest. A scope that is gone, an account that is contained and one whose owning org
+// rest and the replacements a responder made. A scope that is gone, an account that is contained and one whose owning org
 // moved have nothing to list here. A source this caller may not read is left as the
 // ledger has it. People given access since the opening are left out, with their
 // linked identities: a responder or the host's recovery command added them, for
@@ -836,7 +835,8 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered
 		if found, err = s.collect(ctx, r, az, access, now); err != nil {
 			return err
 		}
-		return setReplacementsApart(ctx, az, inc, found)
+		found, err = setReplacementsApart(ctx, az, inc, found)
+		return err
 	})
 	if err != nil || found == nil {
 		return covered, later, err
@@ -920,6 +920,13 @@ func accessOfIncident(ctx context.Context, az *authz.TxAuthorizer, caller authz.
 	out.scope = domain.Scope{Org: inc.OrgID, Project: domain.ProjectID(project)}
 	_, err = az.ResolveChain(ctx, out.scope)
 	return out, err
+}
+
+func newItemsRefusal(added int) error {
+	return &detailErr{
+		err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
+		detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing else was done. List the open items again and check them", added),
+	}
 }
 
 // openItemIDs reads the ids of every open item of the incident, page by page.
@@ -1193,7 +1200,15 @@ func (s *Incidents) Attest(ctx context.Context, actor Actor, incidentID, itemID 
 // status, which lists them; a clean close with open items is refused.
 func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResiduals bool) (IncidentView, error) {
 	var out IncidentView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	// The scope is listed again before the incident ends, as before it continues: a
+	// credential nobody has seen must not outlive it, and neither must a replacement
+	// whose maker turned out to be the attacker after somebody attested it.
+	covered, _, err := s.relist(ctx, actor, id)
+	if err != nil {
+		return out, err
+	}
+	added := 0
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		now := s.now()
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil {
@@ -1204,6 +1219,9 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 		}
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is already closed", domain.ErrConflict)
+		}
+		if added, err = addNew(ctx, az, caller, inc, covered, now); err != nil || added > 0 {
+			return err
 		}
 		counts, err := az.IncidentItemCounts(ctx, inc.ID)
 		if err != nil {
@@ -1290,6 +1308,9 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 	})
 	if err != nil {
 		return IncidentView{}, err
+	}
+	if added > 0 {
+		return IncidentView{}, newItemsRefusal(added)
 	}
 	return out, nil
 }

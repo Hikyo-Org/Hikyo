@@ -518,8 +518,10 @@ not exist: run `hikyo account factor step-up` and retry.
   lists the scope again before it runs anything. If a credential, invitation or lease
   appeared since the last listing, it joins the incident and the call stops with the same
   conflict. The next resume revokes it. A replacement machine credential or federation
-  binding made by someone who was a responder before the incident opened is listed as
-  `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. Make
+  binding made by someone who was a responder before the incident opened, and still is, is
+  listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
+  its maker stops being one, the next resume or close lists it to revoke. Close lists the scope
+  again too, and stays open when something new appeared. Make
   replacements of SCIM credentials, developer credentials and leases after the last resume. Other new objects, such as a session, join it without stopping the call and
   wait for the next resume. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot

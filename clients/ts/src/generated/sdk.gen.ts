@@ -3002,7 +3002,8 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * It first lists the incident's scope again. When a credential, invitation
  * or lease appeared since the last listing, that joins the
  * ledger and the call is a `409` that runs nothing and spends no proof. Other
- * new objects join the ledger and wait for the next resume.
+ * new objects join the ledger and wait for the next resume, a replacement
+ * machine credential that a responder made included.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,

@@ -729,14 +729,22 @@ has it, and adds no `blocked` marker. The bounds of the enumeration apply, and c
 enumerated. Grants and rules stay census (O4 A), so a responder's new
 grant does not stop a resume.
 
+**List again before closing.** Close lists the scope in the same way first. A new credential,
+invitation or lease, or a replacement whose maker no longer qualifies, joins the ledger and the
+incident stays open.
+
 **A responder's replacement.** The exception exists because responders need replacements, so a pass
 must not revoke them. A machine credential or federation binding issued after the incident opened
 is listed as `consumer.adopt`, `unknown`, when the server's own record of its maker names someone
 who held `credential-reset` for the incident before it opened, through a grant that still exists,
-who is not contained or restricted, and whose account is not the subject of an open incident. Such
-an item does not stop a pass and no owner runs it: a person attests it, or revokes the credential
-by hand. Someone who became a responder during the incident does not qualify. When the maker stops
-qualifying, the next listing adds the credential as an item to revoke. Other credentials record no
+who is not contained or restricted, and whose account is not the subject of an open incident of
+this org or of the instance. (Another org's incident is not consulted, because its effect would
+show here.) Such an item does not stop a pass, and its owner only reads: it confirms the item once
+the credential is no longer live, and never revokes. Until then a person attests it, or revokes
+the credential by hand. The maker may attest it too, as a responder may already close the incident.
+Someone who became a responder during the incident does not qualify. When the maker stops
+qualifying, the next listing adds the credential as an item to revoke, also after it was attested.
+An item to revoke stays one, even if the maker qualifies again. Other credentials record no
 maker (SCIM) or are the maker's own (developer credentials, leases), and an invitation offers
 access, so those stop a pass and are revoked by the next one, also when a responder made them.
 
