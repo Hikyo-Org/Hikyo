@@ -8402,11 +8402,8 @@ export type LocalLoginErrors = {
      */
     401: Error;
     /**
-     * The caller is authorized, but the current state refuses: a name already
-     * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
-     * nothing a caller could not already read.
+     * The authenticator code in `totp_code` was already used. The password
+     * verified and no session is minted; wait for the next code.
      *
      */
     409: Error;

@@ -42132,7 +42132,7 @@ func (response LocalLogin401JSONResponse) VisitLocalLoginResponse(w http.Respons
 	return err
 }
 
-type LocalLogin409JSONResponse struct{ ConflictJSONResponse }
+type LocalLogin409JSONResponse Error
 
 func (response LocalLogin409JSONResponse) VisitLocalLoginResponse(w http.ResponseWriter) error {
 
