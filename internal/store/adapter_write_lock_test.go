@@ -55,6 +55,14 @@ func TestAdapterWritesPassAHeldLockForOneMinute(t *testing.T) {
 	}
 }
 
+// Both waits together must leave time to record a result after the attempt deadline.
+func TestAdapterWriteWaitsFitTheSettlementWindow(t *testing.T) {
+	t.Parallel()
+	if waits, window := adapterWriteTurnWait+adapterWriteLockWait, adapter.LeaseTime-adapter.AttemptTimeout; waits >= window {
+		t.Fatalf("a write can wait %s for its turn, but a result has only %s to be recorded", waits, window)
+	}
+}
+
 // A write that hangs on this node must not keep another attempt from recording its result.
 func TestAdapterWritePassesAHangingWriteOfItsNode(t *testing.T) {
 	t.Parallel()
