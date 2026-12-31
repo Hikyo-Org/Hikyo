@@ -363,7 +363,18 @@ hikyo adapter target list --adapter ADAPTER
 hikyo adapter target show|remove TARGET
 hikyo adapter plan|sync|test --target TARGET
 hikyo adapter adopt --target TARGET [--artifact ARTIFACT] NAME...
+hikyo adapter webhook keygen --dir DIR
+hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+hikyo adapter webhook psk-keygen --dir DIR
+hikyo adapter webhook pubkey --pem FILE
+hikyo adapter webhook fingerprint --protocol 2|3 --origin URL --recipient KEY --ack-key KEY --ack-key-mldsa65 KEY [--generation N]
 ```
+
+The `adapter webhook` commands make the keys of an
+[encrypted webhook receiver](/docs/deployment-adapters/#encrypted-webhook-receivers)
+and of the instance that sends to it. They run locally, without a server or a
+sign-in. Private keys go to new files with mode `0600`, and only public keys, key
+ids and fingerprints are printed.
 
 AWS static authentication uses the complete one-line JSON access descriptor as
 protected credential input, with no `--aws-*` flags. Set `mode` to `static` and

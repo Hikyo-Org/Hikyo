@@ -434,7 +434,7 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "%s", awsStaticInputHelp)
 		}
 	}
-	sub, rest, err := subverb("adapter", args, "create", "list", "show", "update", "delete", "credential", "target", "adopt", "plan", "sync", "test")
+	sub, rest, err := subverb("adapter", args, "create", "list", "show", "update", "delete", "credential", "target", "adopt", "plan", "sync", "test", "webhook")
 	if err != nil {
 		return err
 	}
@@ -447,6 +447,8 @@ func runAdapter(ctx context.Context, ios IO, args []string) error {
 		return runAdapterAdopt(ctx, ios, rest)
 	case "plan", "sync", "test":
 		return runAdapterAction(ctx, ios, sub, rest)
+	case "webhook":
+		return runAdapterWebhook(ios, rest)
 	}
 	var format, provider, origin, target, moveID, kind, owner, repo, destinationEnvironment, visibility, selectedRepositories, prefix, keys, mount, kvPath string
 	var keepRemote, cancelMove, allowEnvironmentCreate, allowPersonalToken bool

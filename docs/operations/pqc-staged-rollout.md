@@ -38,7 +38,7 @@ Nothing was executed against an instance, a cluster or a provider.
 | `hikyo values set KEY (--stdin \| --value-file PATH)`, `hikyo values publish --versions <id,id> [--env <env>]` | help | That the owner configuration project is reached this way was not run |
 | `hikyo -vv <verb>` | help | Verbosity before other options |
 | `hikyo adapter plan\|sync\|test --target <target>` | help | |
-| `hikyo-receiver-example keygen -protocol 2 -dir DIR`, `sender-keygen -dir DIR [-with-ed25519]`, `pubkey -pem FILE`, `fingerprint -protocol 2 -origin -recipient -ack-key -ack-key-mldsa65 -generation` | help | Per-subcommand `-h`. The tool is not shipped in a release; build it from source |
+| `hikyo-receiver-example keygen -protocol 2 -dir DIR`, `sender-keygen -dir DIR [-with-ed25519]`, `pubkey -pem FILE`, `fingerprint -protocol 2 -origin -recipient -ack-key -ack-key-mldsa65 -generation` | help | Per-subcommand `-h`. The tool is not shipped in a release; build it from source. Later releases of `hikyo` have the same key commands, checked by their tests: `hikyo adapter webhook --help` |
 | `hikyo transit key create --algorithm ...` | help | Lists only `xchacha20-poly1305\|ed25519\|hmac-sha256`: ML-DSA is unreachable |
 | `hikyo pki issuer create-root --key-algorithm ALG` | help | ALG is open text; the server refuses `mldsa65` (isolation test) |
 | TLS profile selection | none | No `--tls-profile` flag exists in any `hikyo` help. Server: `HIKYO_TLS_PROFILE` through managed configuration. CLI: `tls_profile` in a provisioned trust bundle |
@@ -137,10 +137,11 @@ confidentiality only; authentication stays classical (E-20). No external hop
 ### Stage 3: encrypted webhook protocol 2 (#1128), receiver first
 
 Follow [the migration guide](encrypted-webhook-v2-migration.md) steps 1 to 7. Gates:
-receiver keys made with `hikyo-receiver-example keygen -protocol 2 -dir DIR` and
-the ML-DSA sender key with `sender-keygen -dir DIR` (existing Ed25519 key kept);
+receiver keys made with `hikyo adapter webhook keygen --dir DIR` and the ML-DSA
+sender key with `hikyo adapter webhook sender-keygen --dir DIR` (existing Ed25519 key kept;
+the candidate above lacks these commands, use `hikyo-receiver-example` with it);
 the sender pair is pinned and the hybrid members added together; the
-fingerprint is computed with `fingerprint -protocol 2 ...` and read over an
+fingerprint is computed with `hikyo adapter webhook fingerprint --protocol 2 ...` and read over an
 independent channel; the registry entry changes in place with
 `max_response_bytes` at least 5120; `hikyo adapter test --target <target>`
 proves the responder holds both acknowledgement keys, **not** the hybrid
