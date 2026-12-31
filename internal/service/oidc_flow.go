@@ -792,7 +792,8 @@ func (s *Auth) completeLink(ctx context.Context, prov authz.OIDCProvider, txn au
 // single-decision one for the incident whose resume it names. It is at least as
 // strict as completeLogin: it refuses when the pinned provider moved during the
 // exchange (A4 TOCTOU), when the provider has no assurance policy (A5), when
-// auth_time is absent or stale (A7), when the returned identity is not the
+// auth_time is absent or stale (A7) or, for an incident, older than this sign-in
+// or already spent on it, when the returned identity is not the
 // account's (B15), when the identity is epoch-inert (B2) or recorded against a
 // superseded provider (A3), when the policy is unsatisfied or the amr carries no
 // recognized possession factor (A5/B5), when the evidence is weaker than the
@@ -819,8 +820,24 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		if !claims.HasAuthTime {
 			return reject(causeNoAuthTime)
 		}
-		if now.Sub(claims.AuthTime) > oidcAuthTimeBound || claims.AuthTime.After(now.Add(time.Minute)) {
+		if now.Sub(claims.AuthTime) > oidcAuthTimeBound || claims.AuthTime.After(now.Add(oidcAuthTimeSkew)) {
 			return reject(causeNoAuthTime)
+		}
+		// A provider may ignore prompt=login and max_age=0 and report the last real
+		// authentication. For an incident that must not prove a second resume, so
+		// auth_time may not predate this sign-in nor repeat the one already spent.
+		incidentTarget := strings.HasPrefix(txn.EnvironmentID, incidentReauthPrefix)
+		if incidentTarget {
+			if claims.AuthTime.Before(txn.CreatedAt.Add(-oidcAuthTimeSkew)) {
+				return reject(causeNoAuthTime)
+			}
+			prev, e := az.ReauthWindowFor(ctx, txn.InitiatingSessionID, txn.EnvironmentID)
+			if e != nil && !errors.Is(e, domain.ErrNotFound) {
+				return e
+			}
+			if e == nil && prev.Consumed && !claims.AuthTime.After(prev.AuthenticatedAt) {
+				return reject(causeNoAuthTime)
+			}
 		}
 		identity, e := az.ExternalIdentityByKey(ctx, OIDCKind, txn.Issuer, claims.Subject)
 		if errors.Is(e, domain.ErrNotFound) || (e == nil && identity.AccountID != txn.AccountID) {
@@ -880,7 +897,6 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		// is honoured on the OIDC path exactly as on the TOTP path.
 		// An incident-resume target is not an environment: one decision, spent
 		// by that incident's resume (#1590).
-		incidentTarget := strings.HasPrefix(txn.EnvironmentID, incidentReauthPrefix)
 		effWin := oidcAuthTimeBound
 		if !incidentTarget {
 			var e error
@@ -920,8 +936,9 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		windowExpires := now.Add(effWin)
 		// The resume proof is at most five minutes old when spent, not when the
 		// callback ran; the sign-in's events carry the incident as correlation.
-		correlation := ""
+		correlation, authenticatedAt := "", now
 		if incidentTarget {
+			authenticatedAt = claims.AuthTime
 			correlation = strings.TrimPrefix(txn.EnvironmentID, incidentReauthPrefix)
 			if claims.AuthTime.Before(now) {
 				windowExpires = claims.AuthTime.Add(effWin)
@@ -932,7 +949,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		}
 		if e := az.OpenReauthWindow(ctx, authz.NewReauthWindow{
 			ID: windowID, SessionID: id.SessionID, EnvironmentID: txn.EnvironmentID, CeremonyID: txn.ID,
-			FactorClass: "oidc", SingleDecision: incidentTarget, AuthenticatedAt: now, WindowExpiresAt: windowExpires,
+			FactorClass: "oidc", SingleDecision: incidentTarget, AuthenticatedAt: authenticatedAt, WindowExpiresAt: windowExpires,
 			HardExpiresAt: hardExpires, CredentialEpoch: epoch, CreatedAt: now,
 		}); e != nil {
 			return e

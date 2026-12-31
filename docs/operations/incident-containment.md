@@ -503,12 +503,14 @@ not exist: run `hikyo account factor step-up` and retry.
   replaces the list with the current one and asks you to confirm again. An account that has
   no password, authenticator or passkey resumes in the web app after signing in again at
   its OIDC provider, in a browser: neither the CLI nor the desktop app can do it. The
-  provider needs an assurance policy and must report `auth_time`, and `amr` must name a
-  possession factor (`hwk`, `swk` or `otp`; `mfa` alone is refused). Without such a
+  provider needs an assurance policy, which the sign-in must satisfy. It must report an
+  `auth_time` at most five minutes old and not from before this sign-in started (one minute
+  of clock difference is allowed), and `amr` must name a possession factor (`hwk`, `swk`
+  or `otp`; `mfa` alone is refused). Without such a
   sign-in the server answers `400` with the detail `no_proof_credential`. If you get that
   in the CLI, open the incident in the web app first. An account that signs in through SAML
   or plain OAuth 2.0, or whose only local credential is a passkey, cannot resume this way.
-  An account that signs in through a provider can also
+  An account with no password, authenticator or passkey that signs in through a provider can also
   [set a password or enrol an authenticator](https://hikyo.app/docs/account-security/)
   first, after verifying with a linked OIDC or OAuth 2.0 provider; an instance administrator
   cannot while the instance requires the instance-admin step-up. Otherwise hand the incident

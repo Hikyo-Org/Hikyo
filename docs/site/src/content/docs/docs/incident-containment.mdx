@@ -119,14 +119,17 @@ code is spent by the call.
 An account with neither and no passkey, signed in through an OIDC provider,
 resumes in the web app, in a browser: confirming the dialog opens the provider to
 sign in again, and that sign-in is spent by the one resume. The provider needs an
-assurance policy and must report `auth_time`, and its `amr` must name a possession
-factor (`hwk`, `swk` or `otp`; `mfa` alone is refused). The sign-in must be at most
-five minutes old. The CLI and the desktop app cannot do this: the CLI shows that
-your account has no password or authenticator, and you continue in the web app.
+assurance policy, which the sign-in must satisfy, and must report `auth_time`. Its
+`amr` must name a possession factor (`hwk`, `swk` or `otp`; `mfa` alone is refused).
+The `auth_time` must be at most five minutes old and not from before this sign-in
+started, so a provider that returns without asking you to sign in is refused.
+The CLI and the desktop app cannot do this: the CLI shows that your account has no
+password or authenticator, and you continue in the web app.
 
 SAML and plain OAuth 2.0 sign-ins do not count, nor does an account whose only
 local credential is a passkey: the server refuses with `no_proof_credential`. An
-account that signs in through an OIDC or OAuth 2.0 provider can also
+account with no password, authenticator or passkey that signs in through an OIDC or
+OAuth 2.0 provider can also
 [set a password or enrol an authenticator](/docs/account-security/) first. An
 instance administrator cannot while the instance requires the
 [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up).

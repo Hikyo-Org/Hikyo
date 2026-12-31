@@ -3006,17 +3006,19 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * `oidcStart` with purpose `reauth` and `environment_id` `incident:<id>`. The
  * current session must come from that same provider, and the provider must have
  * an assurance policy, or the start is refused. The sign-in
- * must carry an `auth_time` at most five minutes old, satisfy that policy and
- * include a recognized possession factor, or its callback is refused. This call
+ * must carry an `auth_time` at most five minutes old and not from before the start
+ * of that sign-in (one minute of clock difference is allowed), satisfy that policy and
+ * include a recognized possession factor, or its callback is refused. One
+ * `auth_time` proves one resume of the incident. This call
  * spends the sign-in and must arrive within those five minutes of `auth_time`;
  * after that, sign in again. Without a live sign-in the call is a `400` with the
  * detail `no_proof_credential` and spends nothing. SAML and OAuth 2.0 are not
  * accepted. An account whose only local credential is a passkey gets the same
  * `400`, also after a sign-in; so does an account with neither a password nor a
- * confirmed authenticator that sends a non-empty `proof`. Such a caller hands the
- * incident to a responder who has a proof. An account that has a password or a
- * confirmed authenticator must send it: an empty `proof` is then a `400` without
- * that detail.
+ * confirmed authenticator that sends a non-empty `proof`. A caller who cannot make
+ * such a sign-in hands the incident to a responder who has a proof. An account
+ * that has a password or a confirmed authenticator must send it: an empty `proof`
+ * is then a `400` without that detail.
  *
  */
 export const resumeIncident = <ThrowOnError extends boolean = false>(options: Options<ResumeIncidentData, ThrowOnError>): RequestResult<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError> => (options.client ?? client).post<ResumeIncidentResponses, ResumeIncidentErrors, ThrowOnError>({
