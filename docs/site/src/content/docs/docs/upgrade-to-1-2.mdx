@@ -107,6 +107,9 @@ release that the maintainer checked and signed.
   SQLite installations can skip step 1.
 - **Every upgrade command uses the 1.2.0 binary**, also the two backup commands
   in step 5. The old binary is used only for the backup in step 3.
+- **You need an organization with a project,** and a person who may manage machine identities
+  in it. The test restore in step 5 works with these two. If you have none, make them on the
+  running old release before step 3.
 - **1.0.0 and 1.1.0 cannot start from their own backups.** After a restore they stop
   with `managed configuration recovery is unfinished`. The backups are fine:
   restore them with 1.2.0, except the two kinds that

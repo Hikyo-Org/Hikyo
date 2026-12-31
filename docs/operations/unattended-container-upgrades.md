@@ -446,6 +446,11 @@ used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source
 
      If that file does not exist or does not help, go back instead. Then start the same new image.
      It upgrades the copy.
+
+     The proof of the backup from the failed try is valid for 24 hours. After that the new image
+     stops with `upgrade attestation binding or validity refused`. So if more than 24 hours passed,
+     first move `unattended/operation.json` out of the state directory, and keep it. The new image
+     then makes and proves a new backup of the copy.
    - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
      that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
      `stable rollback or equivocation refused`.

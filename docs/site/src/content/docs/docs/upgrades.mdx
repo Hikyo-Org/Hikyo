@@ -621,7 +621,16 @@ secret.
    ```
 
 3. Then choose one:
-   - **Upgrade again:** run `sudo hikyo upgrade`.
+   - **Upgrade again:** run `sudo hikyo upgrade`. The proof of the backup from the failed
+     try is valid for 24 hours. After that the command stops with `upgrade attestation
+     binding or validity refused`. So if more than 24 hours passed, first move the file of
+     that try aside. The command then makes and proves a new backup, and takes the newest
+     nightly:
+
+     ```sh
+     sudo mv /var/lib/hikyo-upgrader/operation.json /root/hikyo-failed/
+     ```
+
    - **Go back to the old version:** move the two files aside that keep the service
      stopped, and start it. A later `sudo hikyo upgrade` then begins from the start.
 
