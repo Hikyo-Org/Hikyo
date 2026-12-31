@@ -356,6 +356,27 @@ exist, in a directory that does, for example `sqlite:/scratch/unused.db`, also w
 installation uses PostgreSQL. When the signing key has a password, set
 `COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live
 export.
+
+`RECOVERY_PRINCIPAL` is a person who may manage machine identities in the project
+`RECOVERY_PROJECT`, written as `ORG_ID/PROJECT_ID`. When the server does not run, read both
+from its database. Run this as the user that owns the SQLite file, here `hikyo`: as root it
+can leave files that the server cannot open. For a container, use `sudo -u '#65532'` and the
+file in the data directory.
+
+```sh
+sudo -u hikyo sqlite3 -readonly /var/lib/hikyo/hikyo.db \
+  "SELECT principal_id, username FROM accounts; SELECT org_id || '/' || id, name FROM projects;"
+```
+
+With PostgreSQL:
+
+```sh
+psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
+  -c "SELECT org_id || '/' || id, name FROM projects"
+```
+
+The value for `HIKYO_UPGRADE_OPERATOR_INSTANCE` is `instance_id` in `operator-custody.json`.
+
 Only clean scratch resources owned by this run; retain failures for inspection.
 
 Copy the reported public statement and signature to `evidence/attestation.json`
@@ -547,8 +568,10 @@ highest of `credential_epoch` in `auth_instance_state` and `epoch_floor` in
 `operator-custody.json`, `next_epoch` is one more, and `issued_at` is UTC in whole
 seconds.
 
-If `restore run` ended with `the data is restored, do not restore it again`, rotate
-with break glass and go on with that database.
+If `restore run` ended with `the data is restored, do not restore it again`, or in 1.2.0 and
+older with only `predates the durable operator epoch floor`, the data is there. Make a new
+operator key pair, rotate with break glass and the root key that was in use when the backup
+was made, and go on with that database.
 
 The durable journal coordinates the installation pin and database
 epoch transition across crashes. Rotation retains maintenance and invalidates
