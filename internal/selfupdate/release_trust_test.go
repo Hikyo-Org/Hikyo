@@ -7,8 +7,107 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 )
+
+// Another image recorded a newer release and trust list in the shared cache, as a
+// container does that starts during an unfinished upgrade (#2412). The bundle kept
+// for the older release holds the older list, and the older list stays refused. Only
+// the exact release may be prepared again, under the newer one.
+func TestStrictTrustRefreshesTheListOfAnExactEarlierRelease(t *testing.T) {
+	installer, status, _, fx, identity, responses := signedStableFixture(t)
+	testfixture.AttachPQ(t, fx)
+	pin, evidence := t.TempDir(), t.TempDir()
+	publish := func() {
+		t.Helper()
+		installer.config.ReleaseTrust = fx.TrustSettings(t, pin, evidence, identity.ManifestSHA256)
+		m := fx.Material
+		for name, raw := range map[string][]byte{"metadata.json": m.Metadata, "metadata.sigstore.json": m.MetadataSignature, "catalog.json": m.Catalog, "catalog.sigstore.json": m.CatalogSignature} {
+			responses[trustURL(name)] = raw
+		}
+	}
+	publish()
+	kept, err := installer.PrepareRelease(t.Context(), status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installer.VerifyCachedRelease(t.Context(), kept, releaseidentity.SnapshotFloor{}); err != nil {
+		t.Fatalf("the kept release under its own list: %v", err)
+	}
+
+	// The other image: its list, and its release as the newest one.
+	fx.SecondRelease(t)
+	publish()
+	installer.trustFetched = nil // every container start fetches the list again
+	snapshot, err := releasetrust.VerifySnapshot(fx.Pinned, fx.Material, releasetrust.SnapshotFloor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := releasetrust.VerifyStable(snapshot, fx.Stable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := releasetrust.NewReleaseAdmission(snapshot, fx.Material, release, fx.Stable.Manifest)
+	admission.Preparation = true
+	if err := installer.admit(admission); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(installer.config.StateDir, "stable-prepared-trust.json")
+	state, err := readPreparedStableState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest := identity
+	newest.Version, newest.Sequence, newest.ManifestSHA256 = "1.0.1", 2, releaseidentity.Hash([]byte("second manifest"))
+	state.Release, state.Floor = newest, snapshot.Floor()
+	if err := saveNightlyState(path, state); err != nil {
+		t.Fatal(err)
+	}
+	floorPath := releasetrust.PQFloorPath(filepath.Join(installer.config.StateDir, "release-trust.json"))
+	raw, err := os.ReadFile(floorPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	floor, err := releasetrust.DecodePQFloor(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	floor.ReleaseSequence = int64(newest.Sequence)
+	if raw, err = releasetrust.EncodePQFloor(floor); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(floorPath, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := installer.VerifyCachedRelease(t.Context(), kept, releaseidentity.SnapshotFloor{}); !errors.Is(err, releasetrust.ErrPQRollback) {
+		t.Fatalf("the older list was accepted: %v", err)
+	}
+	if _, err := installer.PrepareRelease(t.Context(), status); err == nil || !strings.Contains(err.Error(), "stable rollback or equivocation refused") {
+		t.Fatalf("a lower release without an exact identity: %v", err)
+	}
+	refreshed, err := installer.PrepareReleaseSource(t.Context(), status, identity)
+	if err != nil {
+		t.Fatalf("the exact release under the newer list: %v", err)
+	}
+	if _, err := installer.VerifyCachedRelease(t.Context(), refreshed, releaseidentity.SnapshotFloor{}); err != nil || refreshed.BundleDirectory == kept.BundleDirectory {
+		t.Fatalf("the refreshed bundle %s (kept %s): %v", refreshed.BundleDirectory, kept.BundleDirectory, err)
+	}
+	if after, err := readPreparedStableState(path); err != nil || after.Release != newest {
+		t.Fatalf("the newest recorded release was lowered: %+v %v", after.Release, err)
+	}
+	if raw, err = os.ReadFile(floorPath); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := releasetrust.DecodePQFloor(raw); err != nil || after.ReleaseSequence != floor.ReleaseSequence {
+		t.Fatalf("the PQ-verified release was lowered: %+v %v", after, err)
+	}
+	if _, err := installer.VerifyCachedRelease(t.Context(), kept, releaseidentity.SnapshotFloor{}); !errors.Is(err, releasetrust.ErrPQRollback) {
+		t.Fatalf("the older list was accepted after the refresh: %v", err)
+	}
+}
 
 func TestStrictReleaseTrustGatesPreparationAndReplacement(t *testing.T) {
 	installer, status, installed, _, identity, _ := preparedStableFixture(t)

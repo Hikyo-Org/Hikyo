@@ -479,7 +479,7 @@ func wizardClassType(host WizardHost, valuesByKey map[string][]string, declared 
 // wizardClassification is state 5's classification half: secret by default,
 // downgrade to config an explicit per-key act (hints suggest, never apply).
 func wizardClassification(host WizardHost, key string) (string, bool, error) {
-	if hint := classificationHint(key); hint != "" {
+	if hint := ClassificationHint(key); hint != "" {
 		host.Notice(fmt.Sprintf("%s looks like it may be config (%s); it still defaults to secret.",
 			quoteName(key), hint))
 	}
@@ -617,9 +617,9 @@ func wizardTrim(host WizardHost, envs []wizardEnv, tmpl *Template) error {
 	return nil
 }
 
-// classificationHint returns a short reason a key name looks like config, or "".
+// ClassificationHint returns a short reason a key name looks like config, or "".
 // Hints suggest a downgrade; they never apply one (ADR § Classification).
-func classificationHint(key string) string {
+func ClassificationHint(key string) string {
 	for _, suffix := range []string{"_URL", "_HOST", "_PORT", "_PATH", "_DIR", "_ADDR"} {
 		if strings.HasSuffix(key, suffix) {
 			return "name ends " + suffix

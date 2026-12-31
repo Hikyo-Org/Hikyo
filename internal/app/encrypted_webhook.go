@@ -45,6 +45,7 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 			endpointConfig.SignerPQ = signerPQ
 		}
 		endpointConfig.PreSharedKey = target.PreSharedKey
+		endpointConfig.CABundlePEM = target.CABundlePEM
 		endpoint, err := encryptedwebhook.NewEndpoint(endpointConfig)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted webhook: %w", err)

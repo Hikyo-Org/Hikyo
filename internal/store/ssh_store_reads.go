@@ -259,8 +259,8 @@ func (q pgSSHStoreQueries) sshGetCertificate(ctx context.Context, chain domain.S
 	return pgSshCertificate(c)
 }
 
-func (q sqliteSSHStoreQueries) sshListCertificates(ctx context.Context, chain domain.Scope, limit int) ([]SSHCertificate, error) {
-	rows, err := q.queries.SSHListCertificates(ctx, sqlitegen.SSHListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+func (q sqliteSSHStoreQueries) sshListCertificates(ctx context.Context, chain domain.Scope, now, before time.Time, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListCertificates(ctx, sqlitegen.SSHListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), BeforeAt: fixedStamp(before), PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -269,12 +269,72 @@ func (q sqliteSSHStoreQueries) sshListCertificates(ctx context.Context, chain do
 	})
 }
 
-func (q pgSSHStoreQueries) sshListCertificates(ctx context.Context, chain domain.Scope, limit int) ([]SSHCertificate, error) {
-	rows, err := q.queries.SSHListCertificates(ctx, pggen.SSHListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+func (q sqliteSSHStoreQueries) sshListCertificateTies(ctx context.Context, chain domain.Scope, now, at time.Time, beforeID string, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListCertificateTies(ctx, sqlitegen.SSHListCertificateTiesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), At: fixedStamp(at), BeforeID: beforeID, PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.SSHListCertificateTiesRow) (SSHCertificate, error) {
+		return sqliteSshCertificate(sqlitegen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q sqliteSSHStoreQueries) sshListEndedCertificates(ctx context.Context, chain domain.Scope, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListEndedCertificates(ctx, sqlitegen.SSHListEndedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.SSHListEndedCertificatesRow) (SSHCertificate, error) {
+		return sqliteSshCertificate(sqlitegen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q sqliteSSHStoreQueries) sshListLapsedCertificates(ctx context.Context, chain domain.Scope, now time.Time, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListLapsedCertificates(ctx, sqlitegen.SSHListLapsedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.SSHListLapsedCertificatesRow) (SSHCertificate, error) {
+		return sqliteSshCertificate(sqlitegen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q pgSSHStoreQueries) sshListCertificates(ctx context.Context, chain domain.Scope, now, before time.Time, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListCertificates(ctx, pggen.SSHListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), BeforeAt: pgStamp(before), PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
 	return mapRows(rows, func(c pggen.SSHListCertificatesRow) (SSHCertificate, error) {
+		return pgSshCertificate(pggen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q pgSSHStoreQueries) sshListCertificateTies(ctx context.Context, chain domain.Scope, now, at time.Time, beforeID string, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListCertificateTies(ctx, pggen.SSHListCertificateTiesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), At: pgStamp(at), BeforeID: beforeID, PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.SSHListCertificateTiesRow) (SSHCertificate, error) {
+		return pgSshCertificate(pggen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q pgSSHStoreQueries) sshListEndedCertificates(ctx context.Context, chain domain.Scope, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListEndedCertificates(ctx, pggen.SSHListEndedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.SSHListEndedCertificatesRow) (SSHCertificate, error) {
+		return pgSshCertificate(pggen.SSHGetCertificateRow(c))
+	})
+}
+
+func (q pgSSHStoreQueries) sshListLapsedCertificates(ctx context.Context, chain domain.Scope, now time.Time, limit int) ([]SSHCertificate, error) {
+	rows, err := q.queries.SSHListLapsedCertificates(ctx, pggen.SSHListLapsedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.SSHListLapsedCertificatesRow) (SSHCertificate, error) {
 		return pgSshCertificate(pggen.SSHGetCertificateRow(c))
 	})
 }

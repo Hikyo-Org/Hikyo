@@ -2880,12 +2880,14 @@ func (q *Queries) ListUnreconciledPrincipals(ctx context.Context) ([]ListUnrecon
 }
 
 const lockPrincipalRow = `-- name: LockPrincipalRow :one
-SELECT id FROM principals WHERE id = $1 FOR UPDATE
+SELECT id FROM principals WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Principal row lock (#54 B14): every grant writer takes it so the credential-
 // reset org-bounded test serializes against a concurrent grant landing. sqlite's
-// single writer serializes trivially; postgres takes FOR UPDATE. The grant-lock
+// single writer serializes trivially; postgres takes FOR NO KEY UPDATE, which
+// excludes other lockers but not the foreign key checks of rows naming the
+// principal, so a stalled insert cannot hold up a grant. The grant-lock
 // analyzer pins that this sits inside every grant writer.
 // hikyo:authn-resolution
 func (q *Queries) LockPrincipalRow(ctx context.Context, id string) (string, error) {

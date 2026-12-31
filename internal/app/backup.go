@@ -37,6 +37,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -61,12 +62,13 @@ const MinRestoreSchemaVersion = 16
 
 // BackupUsage is the frozen help text for the export verb group.
 func BackupUsage(w io.Writer) {
-	fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only)
+	_, _ = fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only, except keygen and rewrap)
 
   hikyo backup export --out DIR ((--recipient AGE-RECIPIENT)... | --passphrase-file PATH)
   hikyo backup keygen [--hybrid] [--output-file PATH | --dangerously-print]
   hikyo backup rewrap --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
                       (--recipient AGE-HYBRID-RECIPIENT)... --out DIR
+  hikyo backup custody-export --out FILE
   hikyo backup upgrade-export [--bundle DIR] --out DIR (--recipient AGE-RECIPIENT)... [--json]
   hikyo backup upgrade-drill --from ARCHIVE --receipt PATH --identity-file PATH
                       --root-key-file PATH (--target-sqlite PATH | --target-postgres-dsn-file PATH)
@@ -98,6 +100,7 @@ hybrid identity (X25519 + ML-KEM-768) instead: its recipient is about 2000
 characters, an export takes at most 32 of them, and they cannot be mixed with
 X25519 recipients in one export. A hybrid archive needs a reader that knows the
 hybrid stanza; keep an X25519 identity for archives written before you switched.
+keygen and rewrap need no server, datastore or HIKYO_DB: run them on the custody host.
 
 rewrap re-encrypts one retained archive to hybrid recipients and writes it as
 NAME-hybrid.age in --out, leaving the original in place. It decrypts and
@@ -107,10 +110,20 @@ holds stays readable by the old identity, so rotate the secrets inside it. The
 new file has a new digest, carries no upgrade receipt, and is not managed by
 scheduled retention; delete it yourself when the original would have expired.
 
+custody-export packs what else a new host needs when this one is lost: the
+installation's operator pin and what it saw of release trust and revoked
+bridges, from HIKYO_UPGRADE_STATE_DIR. The file holds no secret, but a changed
+one is not detected: keep it where nobody else can write. Make a new one, and
+destroy the old one, after every upgrade, restore and operator key rotation, once
+the server runs again; until then the command refuses. The root key, the backup
+identity and the operator signing key are never in it: keep those yourself.
+
 upgrade-export and upgrade-drill are the pre-upgrade evidence pair that
 sudo hikyo upgrade runs against a verified release bundle: export writes the
 public ciphertext and its receipt, drill restores that archive into an empty
-scratch datastore and signs an attestation that the restore path works.
+scratch datastore and signs an attestation that the restore path works. Name the
+principal and project that prove credentials there. Leave both out only when no
+organization exists besides the instance configuration.
 `)
 }
 
@@ -120,6 +133,7 @@ func RestoreUsage(w io.Writer) {
 
   hikyo restore run --from ARCHIVE
                     (--identity-file PATH | --passphrase-file PATH)
+                    [--custody FILE]
   hikyo restore status
   hikyo restore reconcile --principal ID
   hikyo restore drill --from ARCHIVE
@@ -136,6 +150,13 @@ run refuses anything that is not a complete archive for THIS engine, and it
 refuses it BEFORE touching the target: the container is decrypted in full and
 authenticated through to its final chunk first, so a truncated backup can
 never commit a prefix of itself.
+
+--custody is for a new host that replaces a lost one: a file from
+hikyo backup custody-export. Point HIKYO_UPGRADE_STATE_DIR at a new, empty
+directory with mode 0700. The bundle is refused before anything is written when
+it belongs to another installation, is older than the archive, or pins another
+operator key than HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY. On a host that still has
+its state directory, leave --custody out.
 
 A restore is a fail-closed security event. It advances the instance credential
 epoch in the same act that loads the data, which makes every restored
@@ -168,7 +189,7 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 ) error {
 	if len(args) == 0 {
 		BackupUsage(stderr)
-		return errors.New("usage: hikyo backup export | keygen | rewrap | upgrade-export | upgrade-drill")
+		return errors.New("usage: hikyo backup export | keygen | rewrap | custody-export | upgrade-export | upgrade-drill")
 	}
 	switch args[0] {
 	case "upgrade-export", "upgrade-drill":
@@ -181,6 +202,8 @@ func RunBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, args [
 		return runBackupExport(ctx, cfg, log, args, stderr)
 	case "rewrap":
 		return runBackupRewrap(args, stderr)
+	case "custody-export":
+		return runCustodyExport(ctx, cfg, args, stderr)
 	case "keygen":
 		return runBackupKeygen(args, stderr, terminalSession, terminalError)
 	default:
@@ -461,6 +484,7 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	from := fs.String("from", "", "the age-encrypted archive to restore")
 	identityFile := fs.String("identity-file", "", "file holding the backup age identity")
 	passphraseFile := fs.String("passphrase-file", "", "file holding the container passphrase")
+	custodyFile := fs.String("custody", "", "custody bundle, on a new host that replaces a lost one")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -506,7 +530,7 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		return fmt.Errorf("rewind archive: %w", err)
 	}
 
-	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain); err != nil {
+	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain, *custodyFile, stderr); err != nil {
 		return err
 	}
 	if _, err := plain.Seek(0, io.SeekStart); err != nil {
@@ -534,8 +558,13 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	diagnostics.Printf(ctx, 1, "restore: reading reconciliation status")
 	var status service.Status
 	err = withReconciliation(ctx, cfg, func(s reconciliationService) error { var err error; status, err = s.Status(ctx); return err })
+	// Not refused before the write: the rotation that such a backup needs works on
+	// the restored database.
+	if errors.Is(err, upgradegate.ErrBeforeOperatorRotation) {
+		return fmt.Errorf("the data is restored, do not restore it again, but the server cannot start on it before hikyo upgrade operator rotate --local-break-glass: %w", err)
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("the data is written, but the check after it failed: %w", err)
 	}
 	log.Warn("restore complete: every pre-restore authentication artifact is now inert",
 		"engine", manifest.Engine, "credential_epoch", status.State.CredentialEpoch,
@@ -933,6 +962,12 @@ func runDrillSteps(ctx context.Context, cfg *config.Config, scratch store.Config
 		}
 		return nil
 	})
+	if err != nil && report.FailedStep == "" {
+		report.FailedStep = "admission"
+	}
+	if errors.Is(err, upgradegate.ErrBeforeOperatorRotation) {
+		err = errors.New("the backup is older than the operator key custody of this installation, so a drill cannot prove it; the installation itself is not affected: drill a newer backup")
+	}
 	return manifest, err
 }
 

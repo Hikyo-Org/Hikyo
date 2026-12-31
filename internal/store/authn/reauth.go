@@ -189,7 +189,7 @@ func (r *Resolver) GrantsForResetTarget(ctx context.Context, p domain.PrincipalI
 	return out, nil
 }
 
-// LockPrincipalRow takes the target principal's row lock (postgres FOR UPDATE;
+// LockPrincipalRow takes the target principal's row lock (postgres FOR NO KEY UPDATE;
 // sqlite's single writer serializes) so the credential-reset org-bounded test
 // and every grant mutation serialize on the same row — a concurrent grant
 // landing conflicts with an in-flight reset (B14). ErrNotFound means no such

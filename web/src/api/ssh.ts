@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import type { z } from 'zod';
 
 import { commonRefusalText, statusText, withDetail } from './statusText.ts';
+import { certificatePages } from './certificatePages.ts';
 import { ApiError, ok, parsed, parsedPick } from './client.ts';
 import { useTransport, type TransportOptions } from './transport.tsx';
 
@@ -71,11 +72,19 @@ export function useSSHProfiles(e: EnvironmentRef): UseQueryResult<{ items: reado
 
 export function useSSHCertificates(
   e: EnvironmentRef,
-): UseQueryResult<{ items: readonly SSHCertificate[] }> {
+): UseQueryResult<{ readonly rows: readonly SSHCertificate[]; readonly historyTruncated: boolean }> {
   const transport = useTransport();
   return useQuery({
     queryKey: certificatesKey(e),
-    queryFn: () => parsed(listSshCertificatesOp, { path: e, ...transport }),
+    queryFn: () =>
+      certificatePages<SSHCertificate>(async (after) => {
+        const page = await parsed(listSshCertificatesOp, {
+          path: e,
+          ...(after === undefined ? {} : { query: { after } }),
+          ...transport,
+        });
+        return { ...page, rows: page.items };
+      }),
     enabled: enabled(e),
   });
 }

@@ -49,7 +49,7 @@ func ValidateDestination(d adapter.Destination) error {
 		_, err := projectPath(d)
 		return err
 	default:
-		return fmt.Errorf("cloudflare: destination kind must be %s or %s", adapter.WorkersScript, adapter.PagesProject)
+		return adapter.InputError("cloudflare: destination kind must be " + adapter.WorkersScript + " or " + adapter.PagesProject)
 	}
 }
 
@@ -67,7 +67,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	if req.AllowEnvironmentCreate {
-		return adapter.Connection{}, errors.New("cloudflare: Hikyo never creates Workers scripts or Pages projects; create the destination first")
+		return adapter.Connection{}, adapter.InputError("cloudflare: Hikyo never creates Workers scripts or Pages projects; create the destination first")
 	}
 	if req.Gate == nil {
 		return adapter.Connection{}, adapter.ErrUnauthorized

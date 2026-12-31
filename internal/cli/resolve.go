@@ -3,8 +3,9 @@ package cli
 import (
 	"fmt"
 	"regexp"
-	"runtime"
 	"strings"
+
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // Context resolution (api-cli-surface ADR § Context model).
@@ -236,22 +237,7 @@ func retarget(message, targeting string) string {
 }
 
 // shellWord quotes a value for a pasted command only when it needs it.
-func shellWord(v string) string { return wordFor(runtime.GOOS, v) }
-
-func wordFor(goos, v string) string {
-	plain := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@="
-	// A leading `=` expands to a command path in zsh, so it is quoted too.
-	quote := strings.HasPrefix(v, "=")
-	if goos == "windows" {
-		// A path separator is literal here, and a leading `@` splats in PowerShell.
-		plain += `\`
-		quote = strings.HasPrefix(v, "@")
-	}
-	if quote || strings.Trim(v, plain) != "" {
-		return quoteFor(goos, v)
-	}
-	return v
-}
+func shellWord(v string) string { return freetext.ShellWord(v) }
 
 // Resolve runs the per-dimension chain: flags, then environment, then the
 // project-dir pin file, then the named context. First hit wins PER DIMENSION,

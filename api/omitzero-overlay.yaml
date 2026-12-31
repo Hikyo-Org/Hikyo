@@ -100,6 +100,14 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates']['get']['parameters'][0,1]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates']['get']['parameters'][0,1]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditKey','AuditOrder','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
     update:
       x-omitempty: false
@@ -153,6 +161,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['Certificate']['properties']['common_name','certificate_pem','chain_pem','renewed_from','renewed_by','revoked_at','revocation_reason']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['CertificateList']['properties']['next_after','history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -305,6 +317,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['SSHCertificate']['properties']['requester_principal_name','revoked_at','revocation_reason']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['SSHCertificateList']['properties']['next_after','history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -496,7 +512,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at']
+  - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at','self_approval_refused']
     update:
       x-omitempty: false
       x-omitzero: true

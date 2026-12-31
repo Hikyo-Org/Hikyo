@@ -305,6 +305,19 @@ needs the pinned Chromium: run `pnpm --dir web run e2e:install` once. Set
 `HIKYO_PREPUSH_STORYBOOK=skip` to skip only that suite for a WIP push; CI still
 runs it, and signature checks cannot be skipped.
 
+The hook runs `scripts/ci/review-lint.sh` on the lines a push adds. Its rules come
+from findings that kept recurring in review, and each message says what to change.
+When a line is right as it stands, put `review-lint: allow RULE: reason` on it or in a
+comment above it.
+Run it by hand with `scripts/ci/review-lint.sh hikyo-upstream/dev HEAD`.
+
+The hook also asks for a local review score of at least 9/10 for the pushed changes,
+because CodeRabbit is rate limited and requests changes for almost any finding. The
+`coderabbit-preflight` skill (`.agents/skills/coderabbit-preflight/SKILL.md`) tells a
+coding agent how to review the branch and record the score. If you do not use an
+agent, for a WIP push, or for a back-merge once its conflict resolutions are reviewed,
+set `HIKYO_PREPUSH_REVIEW=skip`. CodeRabbit still reviews the pull request.
+
 The hook checks import grouping of the Go files a push changes
 (`scripts/ci/check-go-imports.sh`, pinned goimports, generated files excluded) in
 a temporary worktree at the pushed commit. It has no skip variable.
