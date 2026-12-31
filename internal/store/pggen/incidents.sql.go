@@ -218,7 +218,7 @@ const insertIncidentItem = `-- name: InsertIncidentItem :execrows
 INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at)
 SELECT $1, incidents.id, $2, $3, $4, $5, $6, $7, 1, $8, $8
 FROM incidents WHERE incidents.id = $9 AND incidents.status = 'open'
-ON CONFLICT DO NOTHING
+ON CONFLICT (incident_id, owner_function, object_kind, object_id) DO NOTHING
 `
 
 type InsertIncidentItemParams struct {

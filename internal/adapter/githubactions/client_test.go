@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -176,6 +177,57 @@ func TestSequentialProductionClientsRetainCredentialPacingWithoutRawTokenKey(t *
 	defer credentialStates.Unlock()
 	if len(credentialStates.entries) != 2 {
 		t.Fatalf("credential state registry entries=%d, want hashed retained states", len(credentialStates.entries))
+	}
+}
+
+// Changes of syncs that share a credential stay a second apart.
+func TestPacerSpacesConcurrentChanges(t *testing.T) {
+	t.Parallel()
+	pacer := &serialPacer{now: time.Now}
+	started := time.Now()
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			if err := pacer.Wait(t.Context()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if took := time.Since(started); took < 2*time.Second {
+		t.Fatalf("three changes went out within %s, want at least 2s", took)
+	}
+}
+
+// A sync that waits behind another one still ends with its own attempt.
+func TestPacerWaiterBehindAnotherEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+	reached := make(chan struct{}, 1)
+	pacer := &serialPacer{next: time.Now().Add(time.Hour), now: func() time.Time {
+		select {
+		case reached <- struct{}{}:
+		default:
+		}
+		return time.Now()
+	}}
+	ahead, stop := context.WithCancel(t.Context())
+	first, second := make(chan error, 1), make(chan error, 1)
+	go func() { first <- pacer.Wait(ahead) }()
+	<-reached // the first one reads the clock under the lock, so it is ahead
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	go func() { second <- pacer.Wait(ctx) }()
+	select {
+	case err := <-second:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("second waiter = %v, want its deadline", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("the second waiter outlived its context behind the first")
+	}
+	stop()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("first waiter = %v, want its cancellation", err)
 	}
 }
 

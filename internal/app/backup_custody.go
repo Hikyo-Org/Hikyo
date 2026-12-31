@@ -87,7 +87,7 @@ func isDirectory(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// writeNewFile never replaces a file: an older bundle stays until its operator
+// writeNewFile never replaces a file: an older one stays until its operator
 // destroys it.
 func writeNewFile(path string, raw []byte) (err error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

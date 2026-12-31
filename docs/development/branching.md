@@ -367,7 +367,9 @@ dev, fix the conflicts, sign the merge commit, and open a reviewed PR into `dev`
 the automatic PR first; the manual PR then takes precedence. Never force-push either
 branch. Back-merge only when main has real commits dev lacks, such as CI definitions or
 a hotfix; a back-merge after a clean promotion adds only a merge commit and cannot pass
-admission.
+admission. The pre-push hook asks for a local review score. The changes from main were
+reviewed there, so review only your conflict resolutions, then push with
+`HIKYO_PREPUSH_REVIEW=skip`.
 
 Known limit: the dev gate lets dev's `.github/workflows/ci-dev-gate.yml` differ from
 main's only when the PR head is main's exact SHA (`devPublisherContract`). A hotfix that

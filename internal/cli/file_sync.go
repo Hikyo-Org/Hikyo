@@ -599,7 +599,7 @@ func fileSyncDoctor(ios IO, f Format, cfg *filesync.Config, policy filesync.Poli
 			report.Status = "warning"
 		}
 	}
-	if err := Render(ios.Stdout, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, Rows: rows, JSON: report}); err != nil {
+	if err := Render(ios.Stdout, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, KeepBackslashes: []string{"MESSAGE"}, Rows: rows, JSON: report}); err != nil {
 		return err
 	}
 	if report.Status == "error" {

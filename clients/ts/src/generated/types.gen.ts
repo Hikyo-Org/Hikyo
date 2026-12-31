@@ -757,6 +757,14 @@ export type AdapterTarget = {
      * The revision the most recent attempt loaded, successful or not.
      */
     last_attempted_revision: number | null;
+    /**
+     * When the most recent attempt for this target started or, for most
+     * outcomes, had its result recorded. A route move that stops for
+     * attention also sets it on each of its targets that is still
+     * moving. Until a result is recorded, `last_attempted_revision` and
+     * `last_error_class` can still be from an earlier attempt.
+     *
+     */
     last_attempted_at: string | null;
     /**
      * Bounded cause of the last failed attempt; empty after a success. Never a provider response body.
@@ -3009,6 +3017,10 @@ export type ApprovalRequest = {
     created_at: Timestamp;
     expires_at: Timestamp;
     resolved_at?: Timestamp;
+    /**
+     * True in the list on the caller's own live request when its policy does not let them approve it.
+     */
+    self_approval_refused?: boolean;
 };
 
 export type ApprovalRequestList = {
