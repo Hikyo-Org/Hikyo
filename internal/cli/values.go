@@ -464,7 +464,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		_, _ = fmt.Fprintf(ios.Stderr, "copied %d values from %s; live now (copy publishes, it does not stage)\n",
 			len(result.Copied), label(source))
 		return Render(ios.Stdout, f, Table{
-			Columns: []string{"KEY", "DESTINATION", "STATE"}, Rows: rows, JSON: result,
+			Columns: []string{"KEY", "DESTINATION", "STATE"}, KeepBackslashes: []string{"DESTINATION"}, Rows: rows, JSON: result,
 		})
 	case "publish":
 		// SELECTIVE by construction: the verb takes version ids, not key
@@ -498,7 +498,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return failf(ExitInternal, "the server's response did not match the contract: %v", err)
 			}
 			return Render(ios.Stdout, f, Table{
-				Columns: []string{"REQUEST", "ENVIRONMENT", "STATE", "EXPIRES"},
+				Columns: []string{"REQUEST", "ENVIRONMENT", "STATE", "EXPIRES"}, KeepBackslashes: []string{"ENVIRONMENT"},
 				Rows: [][]string{{staged.Id, environmentLabeler(ctx, client, project, f)(staged.EnvironmentId), string(staged.State),
 					staged.ExpiresAt.UTC().Format(time.RFC3339)}},
 				JSON: staged,
@@ -690,8 +690,8 @@ func publishTable(r apigen.PublishResult, environmentLabel func(string) string) 
 		})
 	}
 	return Table{
-		Columns: []string{"ENVIRONMENT", "REVISION", "CHANGED", "CHANGE TOKEN"},
-		Rows:    rows, JSON: r,
+		Columns: []string{"ENVIRONMENT", "REVISION", "CHANGED", "CHANGE TOKEN"}, KeepBackslashes: []string{"ENVIRONMENT"},
+		Rows: rows, JSON: r,
 	}
 }
 
@@ -1059,5 +1059,5 @@ func declareTable(list apigen.ValueList, envs []string, label func(string) strin
 		}
 		rows = append(rows, []string{label(envs[i]), c.Name, string(c.Classification), presenceWord(c.Set), shown, "live"})
 	}
-	return Table{Columns: []string{"ENVIRONMENT", "KEY", "CLASS", "PRESENCE", "VALUE", "STATE"}, Rows: rows, JSON: list, Verbatim: []string{"VALUE"}}
+	return Table{Columns: []string{"ENVIRONMENT", "KEY", "CLASS", "PRESENCE", "VALUE", "STATE"}, KeepBackslashes: []string{"ENVIRONMENT"}, Rows: rows, JSON: list, Verbatim: []string{"VALUE"}}
 }

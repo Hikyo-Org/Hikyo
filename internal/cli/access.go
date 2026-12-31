@@ -722,7 +722,7 @@ func grantTable(list apigen.GrantList) Table {
 			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins, names),
 		})
 	}
-	return Table{Columns: grantColumns, Rows: rows, JSON: list}
+	return Table{Columns: grantColumns, KeepBackslashes: []string{"PRINCIPAL", "ORIGINS"}, Rows: rows, JSON: list}
 }
 
 func grantResultRow(r apigen.GrantResult) ([]string, error) {
@@ -760,7 +760,7 @@ func memberTable(list apigen.GrantList) Table {
 		slices.Sort(caps)
 		rows = append(rows, []string{idWithName(p, names[p]), strings.Join(caps, ",")})
 	}
-	return Table{Columns: memberColumns, Rows: rows, JSON: list}
+	return Table{Columns: memberColumns, KeepBackslashes: []string{"PRINCIPAL"}, Rows: rows, JSON: list}
 }
 
 func settingsTable(s apigen.EnvironmentSettings) Table {

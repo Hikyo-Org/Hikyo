@@ -84,7 +84,7 @@ func whoCanTable(answer apigen.AccessResolution) Table {
 			rows = append(rows, []string{group.state, idWithName(p.PrincipalId, p.PrincipalName), string(p.Kind), whoCanVia(p)})
 		}
 	}
-	return Table{Columns: []string{"STATE", "PRINCIPAL", "KIND", "VIA"}, Rows: rows, JSON: answer}
+	return Table{Columns: []string{"STATE", "PRINCIPAL", "KIND", "VIA"}, KeepBackslashes: []string{"PRINCIPAL", "VIA"}, Rows: rows, JSON: answer}
 }
 
 // whoCanVia names what decided a principal's state: the grants and rules that

@@ -577,9 +577,12 @@ characters, invisible formatting characters and line separators as escapes such
 as `\x1b` or `\u200d`; the joiner inside an emoji stays, except in a quoted
 name. A line break in a table
 cell shows as a space, or as `\n` where the name is quoted or shown with its ID.
-In the names on the `target:` line, in `id (name)` labels and in those sign-in
-to import messages, typed backslashes before `x`, `u`, `U` or a shown
-character are doubled.
+In names in tables, on the `target:` line, in `id (name)` labels and in those
+sign-in to import messages, typed backslashes before `x`, `u`, `U` or a shown
+character are doubled, so a typed escape reads differently from a shown one.
+Table columns that hold a value you would copy (claim values, subjects,
+audiences, issuer and endpoint URLs, identity provider entity IDs), a file
+location or a server message keep their backslashes.
 
 Stored values, parameter patterns and import file paths in tables get these
 escapes only on a terminal; tabs and line breaks in them still act as table

@@ -54,9 +54,9 @@ func credentialRotationTable(list apigen.CredentialRotationList) Table {
 	return Table{
 		// No credential column: this record holds configuration only; no password
 		// or role handle is stored or returned.
-		Columns: []string{"ID", "STATE", "HALT REASON", "PROVIDER", "KEY", "USERNAME KEY", "INTERVAL", "REVOCATION DELAY", "NEXT RUN", "CREDENTIAL EXPIRES", "GENERATION", "LAST RUN", "OWED DROPS"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "STATE", "HALT REASON", "PROVIDER", "KEY", "USERNAME KEY", "INTERVAL", "REVOCATION DELAY", "NEXT RUN", "CREDENTIAL EXPIRES", "GENERATION", "LAST RUN", "OWED DROPS"}, KeepBackslashes: []string{"HALT REASON", "LAST RUN"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -81,9 +81,9 @@ func rotationRunsTable(list apigen.RotationRunList) Table {
 	}
 	return Table{
 		// Metadata only: no password, candidate or provider detail is returned.
-		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"}, KeepBackslashes: []string{"ERROR"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 

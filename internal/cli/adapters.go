@@ -1236,7 +1236,7 @@ func targetTable(list apigen.AdapterTargetList, environmentLabel func(string) st
 		}
 		rows = append(rows, []string{string(t.Id), environmentLabel(string(t.EnvironmentId)), destination, t.NamePrefix, string(t.SyncStatus), revision, attempted, string(t.LastErrorClass), retryAt, attention, strings.Join(names, ","), strings.Join(t.FailureNames, ","), strings.Join(t.Warnings, ","), strings.Join(adapterConflictNames(t.Conflicts), ",")})
 	}
-	return Table{Columns: []string{"ID", "ENVIRONMENT", "DESTINATION", "PREFIX", "STATUS", "REVISION", "ATTEMPTED", "ERROR", "RETRY AT", "ATTENTION", "KEYS", "FAILURES", "WARNINGS", "CONFLICTS"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "ENVIRONMENT", "DESTINATION", "PREFIX", "STATUS", "REVISION", "ATTEMPTED", "ERROR", "RETRY AT", "ATTENTION", "KEYS", "FAILURES", "WARNINGS", "CONFLICTS"}, KeepBackslashes: []string{"ENVIRONMENT", "WARNINGS"}, Rows: rows, JSON: list}
 }
 
 // providerLabel is the CLI output spelling of a wire provider id: v1 stores
@@ -1270,7 +1270,7 @@ func adapterDetailTable(in apigen.Adapter) Table {
 	if len(rows) == 0 {
 		rows = append(rows, []string{string(in.Id), in.Origin, "", "", "", "", "", "", "", "", "", "", ""})
 	}
-	return Table{Columns: []string{"ADAPTER", "ORIGIN", "CREDENTIAL EXPIRES", "TARGET", "ENVIRONMENT", "DESTINATION", "STATUS", "REVISION", "ERROR", "ATTENTION", "FAILURES", "WARNINGS", "CONFLICTS"}, Rows: rows, JSON: in}
+	return Table{Columns: []string{"ADAPTER", "ORIGIN", "CREDENTIAL EXPIRES", "TARGET", "ENVIRONMENT", "DESTINATION", "STATUS", "REVISION", "ERROR", "ATTENTION", "FAILURES", "WARNINGS", "CONFLICTS"}, KeepBackslashes: []string{"WARNINGS"}, Rows: rows, JSON: in}
 }
 
 // adapterConflictNames renders each pending artifact as its id and entries,

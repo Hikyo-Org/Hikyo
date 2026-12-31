@@ -51,8 +51,12 @@ type Table struct {
 	JSON any
 	// Verbatim names the columns that hold stored values, which are not cleaned
 	// (tabs and line breaks still act as table layout); a terminal gets them
-	// with visible escapes. Every other cell is cleaned.
+	// with visible escapes. Every other cell is cleaned as a name.
 	Verbatim []string
+	// KeepBackslashes: a column belongs here if its cells already went through
+	// cleanName or idWithName, or a user copies them and a backslash is literal
+	// (values, claims, URIs, file paths, server messages).
+	KeepBackslashes []string
 }
 
 // noteHistoryTruncated says on stderr that a listing left older finished rows out.
@@ -75,14 +79,21 @@ func Render(w io.Writer, format Format, t Table) error {
 	for _, row := range t.Rows {
 		cells := make([]string, len(row))
 		for i, cell := range row {
-			if i < len(t.Columns) && slices.Contains(t.Verbatim, t.Columns[i]) {
+			column := ""
+			if i < len(t.Columns) {
+				column = t.Columns[i]
+			}
+			// A line break would end the row, so a cleaned cell gets a space.
+			switch {
+			case slices.Contains(t.Verbatim, column):
 				cells[i] = cell
 				if terminal {
 					cells[i] = visibleControls(cell)
 				}
-			} else {
-				// A line break would end the row, so it becomes a space.
+			case slices.Contains(t.KeepBackslashes, column):
 				cells[i] = cleanText(lineBreaks.Replace(cell))
+			default:
+				cells[i] = cleanName(lineBreaks.Replace(cell))
 			}
 		}
 		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))

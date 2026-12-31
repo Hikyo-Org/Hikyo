@@ -465,7 +465,7 @@ func ruleTable(list apigen.RuleList) Table {
 			envText, ruleAxisText(w.Keys.Mode, keyItems),
 		})
 	}
-	return Table{Columns: ruleColumns, Rows: rows, JSON: list}
+	return Table{Columns: ruleColumns, KeepBackslashes: []string{"PRINCIPAL", "KEYS"}, Rows: rows, JSON: list}
 }
 
 func ruleAxisText(mode apigen.RuleAxisMode, items []string) string {

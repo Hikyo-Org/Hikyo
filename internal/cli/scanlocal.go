@@ -143,7 +143,7 @@ func scanTable(findings []repscan.Finding) Table {
 		}
 		rows = append(rows, []string{displaySafe(f.Path) + ":" + strconv.Itoa(f.Line), f.RuleID, commit, f.Fingerprint})
 	}
-	return Table{Columns: []string{"LOCATION", "RULE", "COMMIT", "FINGERPRINT"}, Rows: rows}
+	return Table{Columns: []string{"LOCATION", "RULE", "COMMIT", "FINGERPRINT"}, KeepBackslashes: []string{"LOCATION"}, Rows: rows}
 }
 
 // displaySafe quotes a path that carries anything a terminal would not print

@@ -67,7 +67,7 @@ func sshCertificateTable(list apigen.SSHCertificateList) Table {
 	}
 	// No key column: a generated private key is disclosed once at issue and
 	// never stored or read back.
-	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, KeepBackslashes: []string{"REQUESTER"}, Rows: rows, JSON: list}
 }
 
 // readSSHPrivateKey reads a PEM private key from stdin or a file. It never
