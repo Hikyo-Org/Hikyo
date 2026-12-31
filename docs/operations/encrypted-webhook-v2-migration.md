@@ -34,9 +34,10 @@ again (see the limits below).
 ## Read this first: the reference tool is not production software
 
 `hikyo-receiver-example` is a documentation and test harness. It is **not
-shipped** in the Hikyo release and the release has no key generator for the
-instance's signing keys; build it from this repository's source
-(`go build ./cmd/hikyo-receiver-example`) on a host you trust. As a receiver it
+shipped** in the Hikyo release; build it from this repository's source
+(`go build ./cmd/hikyo-receiver-example`) on a host you trust. You do not need it
+for keys: the released `hikyo` binary makes them with `hikyo adapter webhook`,
+without a server or a sign-in. As a receiver the example
 keeps all state in one plaintext JSON file (mode `0600`) that holds every
 delivered value, rewrites it whole on every apply (it syncs the file and then the directory
 before it acknowledges, but there is no journal or backup), and keeps every idempotency
@@ -97,18 +98,19 @@ point production traffic at the example.
 ### 1. Generate the receiver's protocol 2 keys (no configuration change yet)
 
 Receiver first. These commands change nothing on a running receiver, so protocol
-1 senders see no change. With the reference receiver (the directory must exist;
-the tool does not create it):
+1 senders see no change. Run them as the user that runs the receiver. The
+directory must exist, belong to that user and not be writable by others:
 
 ```sh
 umask 077
 mkdir -p ./v2-keys
-hikyo-receiver-example keygen -protocol 2 -dir ./v2-keys
+hikyo adapter webhook keygen --dir ./v2-keys
 ```
 
 This writes `identity-hybrid.age`, `ack.pem` and `ack-mldsa65.pem` with mode
 `0600` and prints only `recipient_key` (`age1pq1...`), `ack_key` and
-`ack_key_mldsa65`. The Ed25519 acknowledgement key (`ack_key_file`) is shared by
+`ack_key_mldsa65`. It never replaces a file: when one of the three exists, it
+writes none. The Ed25519 acknowledgement key (`ack_key_file`) is shared by
 both versions: if you already run a protocol 1 receiver, **keep your existing
 `ack.pem` and its `ack_key`**, delete the new `v2-keys/ack.pem`, and use the
 existing `ack_key` in step 3 and in the registry. Back up the new files in a
@@ -116,18 +118,19 @@ failure domain separate from the receiver host.
 
 ### 2. Generate the instance's ML-DSA signing key
 
-On the Hikyo host, through protected input, with a binary built from source:
+On the Hikyo host, as the user that runs the server (`hikyo` in the shipped unit),
+because the server must be able to enter the directory and read the key:
 
 ```sh
-umask 077
-mkdir -p /etc/hikyo/sealed
-hikyo-receiver-example sender-keygen -dir /etc/hikyo/sealed
+sudo install -d -m 0700 -o hikyo -g hikyo /etc/hikyo/sealed
+sudo -u hikyo hikyo adapter webhook sender-keygen --dir /etc/hikyo/sealed
 ```
 
 It writes `signing-mldsa65.pem` (mode `0600`) and prints its public key and key
-id. It does **not** touch your Ed25519 key (`-with-ed25519` exists only for a
-new installation). Read your existing Ed25519 public key with
-`hikyo-receiver-example pubkey -pem /path/to/signing_key_file`.
+id. The server refuses a key file that others can read. The command does **not**
+touch your Ed25519 key (`--with-ed25519` is only for an instance that has none).
+Read your existing Ed25519 public key with
+`sudo -u hikyo hikyo adapter webhook pubkey --pem /path/to/signing_key_file`.
 
 ### 3. Pin the sender pair, then enable protocol 2 on the receiver
 
@@ -150,9 +153,9 @@ with its generation unchanged. Compute the fingerprint, and read it over an
 independent channel (voice or another channel you control) to the instance admin:
 
 ```sh
-hikyo-receiver-example fingerprint -protocol 2 \
-  -origin https://recv.example -recipient age1pq1... \
-  -ack-key ed25519:<your existing ack_key> -ack-key-mldsa65 mldsa65:<hex> -generation <the current generation>
+hikyo adapter webhook fingerprint --protocol 2 \
+  --origin https://recv.example --recipient age1pq1... \
+  --ack-key ed25519:<your existing ack_key> --ack-key-mldsa65 mldsa65:<hex> --generation <the current generation>
 ```
 
 ### 4. Change the registry entry to protocol 2
@@ -245,7 +248,7 @@ manual resync to re-deliver the same values (new generation, new keys).
 
 | Symptom | Cause |
 |---|---|
-| Hikyo does not start: `endpoint fingerprint was not confirmed` | The fingerprint was computed for other inputs; recompute with `-protocol 2` and the exact origin, keys and generation |
+| Hikyo does not start: `endpoint fingerprint was not confirmed` | The fingerprint was computed for other inputs; recompute with `--protocol 2` and the exact origin, keys and generation |
 | Hikyo does not start: `max response bytes must be at least 5120` | A protocol 2 acknowledgement is about 5 KB; set `max_response_bytes` to 5120 or more (8192 is a good value) |
 | Probes and pushes report `acknowledgement exceeded the configured size bound` | The same bound on a build that predates the check; raise it. The receiver may already have applied the value; the retry is answered `already_applied` |
 | Every push is unknown and retried | The receiver does not serve protocol 2 yet (step 3), or the sender pair is not pinned as a pair |

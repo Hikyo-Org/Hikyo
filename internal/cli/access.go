@@ -689,6 +689,8 @@ func renderGrantScope(s apigen.GrantScope) string {
 	return strings.Join(parts, "/")
 }
 
+var quoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
 // renderOrigins is the origin chip row: the kind, with the subject for a
 // manual grant so "who granted this" is answerable without a second lookup.
 // names holds only principals the same listing already names.
@@ -698,8 +700,8 @@ func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) strin
 		if o.Kind == "manual" {
 			chip := o.Subject
 			// Quoted: a display name may hold ")" and ",", which would read as more origins.
-			if name := names[o.Subject]; name != nil && cleanName(*name) != "" {
-				chip += " " + strconv.Quote(cleanName(*name))
+			if name := names[o.Subject]; name != nil && *name != "" {
+				chip += ` "` + cleanText(shortControls.Replace(quoteEscaper.Replace(*name))) + `"`
 			}
 			chips = append(chips, "manual("+chip+")")
 			continue
@@ -720,7 +722,7 @@ func grantTable(list apigen.GrantList) Table {
 			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins, names),
 		})
 	}
-	return Table{Columns: grantColumns, Rows: rows, JSON: list}
+	return Table{Columns: grantColumns, KeepBackslashes: []string{"PRINCIPAL", "ORIGINS"}, Rows: rows, JSON: list}
 }
 
 func grantResultRow(r apigen.GrantResult) ([]string, error) {
@@ -758,7 +760,7 @@ func memberTable(list apigen.GrantList) Table {
 		slices.Sort(caps)
 		rows = append(rows, []string{idWithName(p, names[p]), strings.Join(caps, ",")})
 	}
-	return Table{Columns: memberColumns, Rows: rows, JSON: list}
+	return Table{Columns: memberColumns, KeepBackslashes: []string{"PRINCIPAL"}, Rows: rows, JSON: list}
 }
 
 func settingsTable(s apigen.EnvironmentSettings) Table {

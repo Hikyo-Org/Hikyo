@@ -14,6 +14,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -26,6 +27,9 @@ type unattendedFixtureImages struct {
 	record string
 	// offline refuses what a container without a network cannot reach.
 	offline bool
+	// staleList refuses every kept bundle, as strict trust with evidence does once
+	// another image recorded a newer trust list.
+	staleList bool
 }
 
 type unattendedFixtureRecord struct {
@@ -80,6 +84,9 @@ func (f unattendedFixtureImages) PrepareRelease(_ context.Context, status update
 }
 
 func (f unattendedFixtureImages) VerifyCachedRelease(_ context.Context, prepared selfupdate.PreparedNightly, _ releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error) {
+	if f.staleList {
+		return selfupdate.PreparedNightly{}, releasetrust.ErrPQRollback
+	}
 	for _, release := range f.releases {
 		if release.Identity == prepared.Identity {
 			// image.json holds the fixture's own directory; a journal leads to the cache.
@@ -110,6 +117,8 @@ func (f unattendedFixtureImages) RetainBundle(directory string) {
 type unattendedPreviousImage struct {
 	directory, record string
 	start             func(index int) error
+	offline           *bool
+	staleList         *bool
 }
 
 func (p unattendedPreviousImage) state(t *testing.T) (selfupdate.PreparedNightly, unattendedFixtureRecord) {
@@ -149,6 +158,11 @@ func (p unattendedPreviousImage) startsAgainAfterARefusal(t *testing.T, identiti
 	if _, record := p.state(t); record.Downloads != 2 {
 		t.Fatalf("the previous image downloaded its release again: %+v", record)
 	}
+	*p.staleList = true
+	if err := p.start(0); err != nil {
+		t.Fatalf("the previous image does not start again under a newer trust list: %v", err)
+	}
+	*p.staleList = false
 	// With the database of another installation, the new image stops before it
 	// records or downloads anything.
 	enrollmentPath := filepath.Join(p.directory, "enrollment.json")
@@ -225,6 +239,8 @@ func TestInstalledUnattendedImageWithoutItsDatabase(t *testing.T) {
 	enrollment := unattendedEnrollment{Format: "hikyo.unattended-enrollment/v1", Target: image, Instance: "instance", Operator: releaseidentity.Hash([]byte("operator"))}
 	unfinished := enrollment
 	unfinished.Instance = ""
+	unfinishedOther := unfinished
+	unfinishedOther.Target = another
 	malformed := enrollment
 	malformed.Format = "another"
 	for name, test := range map[string]struct {
@@ -234,7 +250,8 @@ func TestInstalledUnattendedImageWithoutItsDatabase(t *testing.T) {
 		keep, fail    bool
 	}{
 		"not enrolled":                       {database: broken},
-		"unfinished first enrollment":        {database: broken, enrollment: &unfinished},
+		"unfinished first enrollment":        {database: broken, enrollment: &unfinished, keep: true},
+		"first enrollment of another image":  {database: broken, enrollment: &unfinishedOther},
 		"malformed enrollment":               {database: absent, enrollment: &malformed, fail: true},
 		"no database":                        {database: absent, enrollment: &enrollment, fail: true},
 		"database that cannot be read":       {database: broken, enrollment: &enrollment, fail: true},
@@ -267,5 +284,18 @@ func TestInstalledUnattendedImageWithoutItsDatabase(t *testing.T) {
 				t.Fatalf("keep = %t, error = %v", keep, err)
 			}
 		})
+	}
+}
+
+func TestUnattendedCompleteRecordsTheTargetWithItsRoute(t *testing.T) {
+	target := selfupdate.PreparedNightly{Identity: preparationIdentity("1.1.0", 2), BundleDirectory: "own", BinarySHA256: releaseidentity.Hash([]byte("program"))}
+	host := &unattendedProcessHost{cfg: &config.Config{}, directory: t.TempDir(), target: target}
+	host.cfg.Upgrade.BundleDirectory = "route"
+	if err := host.Complete(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	target.BundleDirectory = "route"
+	if recorded, err := readUnattendedImage(host.directory); err != nil || recorded != target {
+		t.Fatalf("recorded image: %+v %v", recorded, err)
 	}
 }

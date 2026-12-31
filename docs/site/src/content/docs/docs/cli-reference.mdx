@@ -363,7 +363,18 @@ hikyo adapter target list --adapter ADAPTER
 hikyo adapter target show|remove TARGET
 hikyo adapter plan|sync|test --target TARGET
 hikyo adapter adopt --target TARGET [--artifact ARTIFACT] NAME...
+hikyo adapter webhook keygen --dir DIR
+hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+hikyo adapter webhook psk-keygen --dir DIR
+hikyo adapter webhook pubkey --pem FILE
+hikyo adapter webhook fingerprint --protocol 2|3 --origin URL --recipient KEY --ack-key KEY --ack-key-mldsa65 KEY [--generation N]
 ```
+
+The `adapter webhook` commands make the keys of an
+[encrypted webhook receiver](/docs/deployment-adapters/#encrypted-webhook-receivers)
+and of the instance that sends to it. They run locally, without a server or a
+sign-in. Private keys go to new files with mode `0600`, and only public keys, key
+ids and fingerprints are printed.
 
 AWS static authentication uses the complete one-line JSON access descriptor as
 protected credential input, with no `--aws-*` flags. Set `mode` to `static` and
@@ -478,10 +489,22 @@ not spell out.
   part of `HIKYO_UPGRADE_STATE_DIR`, for `hikyo restore run --custody FILE` on a
   host that replaces a lost one. See
   [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
+- **Restore proof.** `hikyo restore prove` lets a container with
+  `HIKYO_UPGRADE_UNATTENDED=true` start on a database that `hikyo restore run` wrote.
+  Stop the server first, and run both commands with the image that was installed.
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See
   [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
+- **Without a server.** `hikyo backup keygen` and `hikyo backup rewrap` use only the files
+  that you name. Run them on the machine that keeps the backup identity: they need no
+  server and no `HIKYO_DB`. A release up to and including 1.2.0 asks for `HIKYO_DB`: set it
+  to `sqlite:unused.db`. Neither command creates that file. On a Linux host that uses
+  `sudo hikyo upgrade`, root runs them as the user of the service, so that user needs
+  access to the files.
+- **Upgrade drill.** `hikyo backup upgrade-drill` needs `--principal` and `--project`,
+  except when no organization exists besides the protected instance configuration. See the
+  [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 - **Scanning.** `--config`, `--suppressions` and `--timeout` apply to every scan
   mode, including `--staged`, `--unstaged`, `--history` and `--range`.
 - **Listing.** `ssh-ca`, `ssh-profile` and `ssh-cert` `list` take no positional
@@ -590,6 +613,35 @@ hikyo file-target list|show|create|update|delete ...
 hikyo file-sync render --config FILE [--token-file PATH]
 hikyo file-sync doctor --config FILE [-o table|json]
 ```
+
+## Control characters in output
+
+Tables, server error messages, the `target:` line and the names in sign-in,
+invitation, project, adapter, rename and import messages show control
+characters, invisible formatting characters and line separators as escapes such
+as `\x1b` or `\u200d`; the joiner inside an emoji stays. A line break in a table
+cell shows as a space, or as `\x0a` in an `id (name)` label, a folder name in a
+rule or a quoted `ORIGINS` name.
+
+In names (in tables, on the `target:` line, in `id (name)` labels and in those
+sign-in to import messages) a tab or line break that shows is written `\x09` or
+`\x0a`, and typed backslashes before `x`, `u`, `U` or a shown character are
+doubled, so a typed escape reads differently from a shown one. A message that
+puts a name in quotes writes tabs and line breaks as `\t` and `\n`, doubles every
+backslash and shows the joiner as an escape; in the `ORIGINS` column the quoted
+name doubles every backslash and keeps the joiner inside an emoji. Table columns
+that hold a value you would copy (claim values, subjects, audiences, principals
+of SSH certificates, certificate names, issuer and endpoint URLs, identity
+provider entity IDs), a file location or a server message keep their
+backslashes. A file location with a character that cannot print is shown quoted
+as a whole.
+
+Stored values, parameter patterns and import file paths in tables get these
+escapes only on a terminal; tabs and line breaks in them still act as table
+layout. Where a command has `-o json`, that gives the exact value. Revealed
+values get none of these escapes, also on a terminal: a secret from
+`values get --reveal`, and the values in `values list`, `diff` or `export` with
+`--reveal` (export formats use their own quoting).
 
 ## Exit codes
 

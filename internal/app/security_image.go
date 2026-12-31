@@ -318,7 +318,7 @@ func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory
 }
 
 type stagedSecurityInstaller struct {
-	installer *selfupdate.Installer
+	installer unattendedImageInstaller
 	stage     securityImageStage
 	floor     releaseidentity.SnapshotFloor
 }
@@ -346,7 +346,7 @@ func (i stagedSecurityInstaller) ReleaseByVersion(_ context.Context, version str
 	return updatecheck.Release{}, errors.New("security route requires an unstaged release")
 }
 
-func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directory string, pinned releasetrust.PinnedTrust, installer *selfupdate.Installer, target selfupdate.PreparedNightly, previous *automaticJournal) (automaticRoute, bool, error) {
+func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directory string, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller, source automaticReleaseSource, target selfupdate.PreparedNightly, previous *automaticJournal) (automaticRoute, bool, error) {
 	stage, err := cachedSecurityStage(directory)
 	if errors.Is(err, os.ErrNotExist) {
 		return automaticRoute{}, false, nil
@@ -365,9 +365,25 @@ func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directo
 		return automaticRoute{}, true, errors.New("security preparation belongs to a different recovery incarnation")
 	}
 	cached := stagedSecurityInstaller{installer: installer, stage: stage, floor: state.Floor}
-	route, err := discoverReleaseRoute(ctx, cfg, cached, cached, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous, true)
+	discover := func(preparer automaticReleasePreparer, releases automaticReleaseSource) (automaticRoute, error) {
+		return discoverReleaseRoute(ctx, cfg, preparer, releases, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous, true)
+	}
+	route, err := discover(cached, cached)
 	if err != nil {
-		return route, true, err
+		// The staged bundle is refused once a newer trust list was recorded. Only the staged
+		// route may take its place, so it is found again under the current list. A target from
+		// that bundle is prepared again too, or the route would keep the older list.
+		staged, current := err, unattendedRouteInstaller{installer}
+		err = nil
+		if target.BundleDirectory == stage.Target.BundleDirectory {
+			target, err = prepareAutomaticRouteExecutable(ctx, current, source, target.Identity, true)
+		}
+		if err == nil {
+			route, err = discover(current, source)
+		}
+		if err != nil {
+			return route, true, errors.Join(staged, err)
+		}
 	}
 	if len(route.Plan.Steps()) != 0 && route.Plan.Digest() != stage.Route {
 		return route, true, errors.New("cached security route differs from staged source")

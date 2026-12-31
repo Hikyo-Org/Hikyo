@@ -18,6 +18,13 @@ import (
 
 func preparedStableFixture(t *testing.T, newerPublished ...bool) (*Installer, updatecheck.Status, string, *testfixture.Fixture, releaseidentity.Identity, map[string][]byte) {
 	t.Helper()
+	installer, status, installed, f, identity, responses := signedStableFixture(t, newerPublished...)
+	return installer, status, installed, f.Fixture, identity, responses
+}
+
+// signedStableFixture also returns what a test needs to publish later trust documents.
+func signedStableFixture(t *testing.T, newerPublished ...bool) (*Installer, updatecheck.Status, string, *testfixture.PQFixture, releaseidentity.Identity, map[string][]byte) {
+	t.Helper()
 	installer, status, installed, responses := installerFixtureForVersion(t, "1.0.0", false, "")
 	status.Channel, status.Immutable = updatecheck.ChannelStable, true
 	_, declaration, err := buildcompat.Development()
@@ -72,7 +79,7 @@ func preparedStableFixture(t *testing.T, newerPublished ...bool) (*Installer, up
 		addAssetResponse(&status, responses, base, asset, raw)
 	}
 	identity := releaseidentity.Identity{Profile: declaration.Profile, Version: declaration.Version, Sequence: declaration.Sequence, Commit: declaration.Commit, CompatibilitySHA256: releaseidentity.Hash(stable.Compatibility), ManifestSHA256: releaseidentity.Hash(stable.Manifest)}
-	return installer, status, installed, f, identity, responses
+	return installer, status, installed, &testfixture.PQFixture{Fixture: f, Material: material, Stable: stable, SignKeyless: sign}, identity, responses
 }
 
 func TestPrepareStableAuthenticatesAndExtractsWithoutInstalling(t *testing.T) {

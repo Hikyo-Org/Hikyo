@@ -6,3 +6,7 @@ graphify-out/.graphify_labels.json linguist-generated=true
 # Preserve the exact upstream bytes checked by the scanner vendoring record.
 internal/scanning/rules/vendor/gitleaks.toml -text
 internal/scanning/rules/vendor/LICENSE -text
+
+# Pinned third-party vectors: the test checks their exact bytes.
+internal/crypto/testdata/wycheproof/*.json -text
+internal/crypto/testdata/wycheproof/LICENSE -text

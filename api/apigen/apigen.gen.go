@@ -5531,8 +5531,14 @@ type AdapterTarget struct {
 	Id ID `json:"id"`
 
 	// Keys The resolved explicit key subset by name. Membership is by immutable id; names are echoed for the operator.
-	Keys            []AdapterTargetKey `json:"keys"`
-	LastAttemptedAt *time.Time         `json:"last_attempted_at"`
+	Keys []AdapterTargetKey `json:"keys"`
+
+	// LastAttemptedAt When the most recent attempt for this target started or, for most
+	// outcomes, had its result recorded. A route move that stops for
+	// attention also sets it on each of its targets that is still
+	// moving. Until a result is recorded, `last_attempted_revision` and
+	// `last_error_class` can still be from an earlier attempt.
+	LastAttemptedAt *time.Time `json:"last_attempted_at"`
 
 	// LastAttemptedRevision The revision the most recent attempt loaded, successful or not.
 	LastAttemptedRevision *int64 `json:"last_attempted_revision"`

@@ -74,7 +74,7 @@ func runDoctor(ctx context.Context, ios IO, args []string) error {
 		row[len(row)-1] = retarget(row[len(row)-1], flags.Targeting())
 	}
 	output := Table{
-		Columns: []string{"STATUS", "PROVIDER", "CHECK", "EFFECTIVE AT", "MESSAGE"}, Rows: rows, JSON: result,
+		Columns: []string{"STATUS", "PROVIDER", "CHECK", "EFFECTIVE AT", "MESSAGE"}, KeepBackslashes: []string{"MESSAGE"}, Rows: rows, JSON: result,
 	}
 	if evidence {
 		meta, err := client.Meta(ctx)
