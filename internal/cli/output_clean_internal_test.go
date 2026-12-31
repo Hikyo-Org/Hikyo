@@ -131,9 +131,9 @@ func TestWizardChoicesAndManifestNamesStayDistinct(t *testing.T) {
 }
 
 func TestOriginChipKeepsANameInsideItsQuotes(t *testing.T) {
-	name := "Dana\\\"), manual(usr_9 \\\"Eve\x1b"
+	name := "Dana\\\"), manual(usr_9 \\\"Eve\x1b\n"
 	got := renderOrigins([]apigen.GrantOrigin{{Kind: "manual", Subject: "usr_1"}}, map[string]*string{"usr_1": &name})
-	if want := `manual(usr_1 "Dana\\\"), manual(usr_9 \\\"Eve\x1b")`; got != want {
+	if want := `manual(usr_1 "Dana\\\"), manual(usr_9 \\\"Eve\x1b\x0a")`; got != want {
 		t.Errorf("chip = %s, want %s", got, want)
 	}
 }
