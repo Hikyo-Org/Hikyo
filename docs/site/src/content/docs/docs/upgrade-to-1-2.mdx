@@ -158,6 +158,7 @@ two logins:
    SELECT pg_describe_object(classid, objid, 0) AS owns
    FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
      AND refobjid = current_user::regrole AND deptype = 'o'
+     AND classid <> 'pg_default_acl'::regclass
      AND dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()));
    ```
 
@@ -191,11 +192,13 @@ Do this while you still run the old release, on another day if you can.
 2. Build the upgrade bundle for 1.2.0. It must contain the release you run now
    **and** 1.2.0. Follow
    [Assemble a public stable bundle offline](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
-   and give `--release` twice. Take every file of its `snapshot/` directory from the
-   1.2.0 release, also `stable-policy.json`. Run the assembler from the source of the tag
-   `v1.2.0`, because the old source cannot check the new signatures. Before you run it,
-   check that this source is the one the release was built from. Run this with the
-   `release-manifest.json` that you checked above. Both lines must be equal:
+   and give `--release` twice. Also give `--bridge` once for each directory in
+   `release/trust/bridges/` of the 1.2.0 source: without them Hikyo refuses the bundle. Take
+   every file of its `snapshot/` directory from the 1.2.0 release, also
+   `stable-policy.json`. Run the assembler from the source of the tag `v1.2.0`, because the
+   old source cannot check the new signatures. Before you run it, check that this source is
+   the one the release was built from. Run this with the `release-manifest.json` that you
+   checked above. Both lines must be equal:
 
    ```bash
    git rev-parse HEAD
@@ -280,10 +283,11 @@ operator key.
 hikyo_run backup upgrade-export --out /var/lib/hikyo/upgrade-export --recipient <age-recipient>
 ```
 
-Run the test restore on the machine that holds your operator key, also with 1.2.0. That
-machine needs `cosign`, the bundle, the files from the export and a current copy of
-`HIKYO_UPGRADE_STATE_DIR`. The settings and the full `backup upgrade-drill` command are in
-the [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+Run the test restore on the machine that holds your operator key, also with 1.2.0. That machine
+needs `cosign`, the bundle, the files from the export, the root key, the private key that
+belongs to `<age-recipient>`, and a current copy of `HIKYO_UPGRADE_STATE_DIR`. The settings and
+the full `backup upgrade-drill` command are in the [manual upgrade
+runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 Then put the results in one directory named `evidence`:
 
 | File | Comes from |
