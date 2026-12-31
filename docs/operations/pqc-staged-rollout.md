@@ -130,7 +130,8 @@ reconciles each principal with `hikyo restore reconcile --principal ID`.
 | 2.5 Observe | `hikyo -vv <verb>` shows the TLS line with `tls1.3` and `x25519mlkem768`; a classical-only client is refused | Observed line; refusal | | NOTRUN |
 
 At this candidate, CLI strict needs a provisioned trust bundle with `tls_profile`;
-later builds write a new `https` entry as strict by default. A CLI older than
+later builds write the first entry for an `https` origin as strict by default, and
+a further entry for that origin keeps the recorded profile. A CLI older than
 the closed-set trust-store decoder silently reads it as `compat`. Since 2026-12-31,
 not at this candidate, the Kubernetes operator has its own setting, which needs an
 upgraded operator and CRD: see the [operator page](../site/src/content/docs/docs/kubernetes-operator.mdx#tls-profile-of-the-connection). Strict gives

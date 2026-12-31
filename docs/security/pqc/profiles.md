@@ -187,9 +187,10 @@ is in [qualification](qualification.md#claim-statement-template).
 
 One table, one starting profile per hop (DEC-06). Strict starts only where both ends
 are Hikyo-controlled and the hop is opt-in; everything else starts at compatibility
-and moves only with peer evidence (exception E-08). The exception is pairing
-v2: its redemption and directory requests are always strict, as DEC-13 (amended)
-requires.
+and moves only with peer evidence (exception E-08). Pairing v2 does not
+follow this rule: its redemption and directory requests are always strict
+([channel requirement](pairing-v2.md#channel-requirement), which implements DEC-13
+(amended)).
 
 | Hop | IDs | Starting profile | Why |
 | --- | --- | --- | --- |
