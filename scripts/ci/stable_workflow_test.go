@@ -251,10 +251,15 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 	if guard < 0 || image <= guard || chart <= image || pushes != 2 {
 		t.Fatalf("guard %d, image %d, chart %d, %d pushes: the guard must come before the only two pushes", guard, image, chart, pushes)
 	}
-	with := steps[image].With
-	if with["tags"] != "" || with["push"] != "" ||
-		with["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
-		t.Fatalf("the build must push the image by digest without a tag, got %v", with)
+	if want := map[string]string{
+		"context": ".", "file": "Dockerfile.release", "platforms": "linux/amd64,linux/arm64", "provenance": "false", "sbom": "false",
+		"outputs": "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true",
+		"labels": `org.opencontainers.image.source=https://github.com/${{ github.repository }}
+org.opencontainers.image.revision=${{ needs.build-artifacts.outputs.commit }}
+org.opencontainers.image.version=${{ needs.build-artifacts.outputs.version }}
+`,
+	}; !maps.Equal(steps[image].With, want) {
+		t.Fatalf("the build must push the image by digest without a tag, got %v, want %v", steps[image].With, want)
 	}
 	if !strings.HasSuffix(steps[chart].Run, `
 helm package "$chart_dir" --version "$version" --app-version "$version" --destination dist
