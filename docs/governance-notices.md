@@ -17,6 +17,7 @@ objection would reveal a vulnerability, report it privately under the
 | [Host command to read and halt one account's scheduled rotations](https://github.com/Hikyo-Org/Hikyo/pull/2395) | [Notice on #23](https://github.com/Hikyo-Org/Hikyo/issues/23#issuecomment-8224676923) | 2026-12-30 14:51 | 2027-01-13 16:00 |
 | [Terminal sign-in (`login --local`) accepts an authenticator code](https://github.com/Hikyo-Org/Hikyo/pull/2405) | [Notice on #760](https://github.com/Hikyo-Org/Hikyo/issues/760#issuecomment-8225345780) | 2026-12-30 15:15, [corrected](https://github.com/Hikyo-Org/Hikyo/issues/760#issuecomment-8239454508) 2026-12-31 00:34 | 2027-01-14 02:00 (before the correction: 2027-01-13 16:00) |
 | [Self-service session routes stay in the unauthenticated probe class](https://github.com/Hikyo-Org/Hikyo/pull/2407) | [Notice on #23](https://github.com/Hikyo-Org/Hikyo/issues/23#issuecomment-8226260524) | 2026-12-30 15:50 | On hold, a corrected notice follows (was: 2027-01-13 17:00) |
+| [An administrator can change the public address of a running instance](https://github.com/Hikyo-Org/Hikyo/pull/2453) | [Notice on #16](https://github.com/Hikyo-Org/Hikyo/issues/16#issuecomment-8264691515) | 2026-12-31 20:28 | 2027-01-14 21:00 |
 
 A listed amendment is a proposal until its pull request merges. Its row stays
 here afterwards as the record. The current rule is the
