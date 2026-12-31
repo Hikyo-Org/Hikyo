@@ -64,7 +64,7 @@ New capabilities are opt-in, but these changes reach every upgraded instance:
   before any journal.
 - #1186: a malformed `trust.json` or a persisted strict floor refuses the controller.
 - #1141: importing, rotating or installing a classical issuer under an ML-DSA root is refused.
-- #1172, merged to `dev` as `4956f5253` on 2026-11-05 (post-merge `ci-dev` passed): migration 00084 moves the rollback floor of every instance that upgrades. **Update 2026-11-05:** #1172 now also carries the public surface (CLI help, WebUI option, API, CLI and generated-client lifecycle tests, a frozen-client skew case) on top of the OpenAPI enum already on `dev` from #1212; the maintainer approved and merged it. Migration 00084 is roll-forward only.
+- #1172, merged to `dev` as `4956f5253` on 2026-11-05 (post-merge `ci-dev` passed): migration 00084, which was 00083 in that merged build and was renumbered later, moves the rollback floor of every instance that upgrades. **Update 2026-11-05:** #1172 now also carries the public surface (CLI help, WebUI option, API, CLI and generated-client lifecycle tests, a frozen-client skew case) on top of the OpenAPI enum already on `dev` from #1212; the maintainer approved and merged it. Migration 00084 is roll-forward only.
 
 ### Merged on 2026-11-04
 
