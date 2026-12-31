@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -117,6 +118,74 @@ func TestAdapterJournalCommitsIntentOutcomeAndLedgerAtomically(t *testing.T) {
 	defer cancel()
 	if _, err := runtime.Enqueue(ctx, adapter.Job{OrgID: job.OrgID, ProjectID: job.ProjectID, EnvironmentID: job.EnvironmentID, TargetID: job.TargetID, Kind: adapter.Converge, AuthorityPrincipal: job.AuthorityPrincipal}, now); err != nil {
 		t.Fatalf("Finish did not release provider fence: %v", err)
+	}
+}
+
+// A floor that stayed without its outcome would close the way back to an older protocol
+// although no delivery is recorded. An outcome without its floor would leave it open.
+func TestAdapterJournalRecordsAProtocolFloorOnlyWithItsOutcome(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			t.Parallel()
+			db := repositoryRecoveryDB(t, engine)
+			seedAdoptionFixture(t, db)
+			runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
+			now := time.Now().UTC()
+			job, ok, err := runtime.ClaimDue(t.Context(), "worker_1", now, now.Add(adapter.LeaseTime))
+			if err != nil || !ok {
+				t.Fatalf("ClaimDue() = %+v, %v, %v", job, ok, err)
+			}
+			effect := adapter.Effect{Surface: adapter.Secret, EffectiveName: "TOKEN", Disposition: adapter.Create}
+			journal := runtime.Journal(job)
+			state, err := journal.Reserve(t.Context(), effect)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.Prepare(t.Context(), effect, state); err != nil {
+				t.Fatal(err)
+			}
+			// Finish releases the lease after it wrote the floor, so a lease that is gone fails it there.
+			var leaseJob string
+			queryAdapterRow(t, db, `SELECT provider_lease_job_id FROM adapter_targets WHERE id='tgt_1'`, &leaseJob)
+			execAdapter(t, db, `UPDATE adapter_targets SET provider_lease_job_id='other' WHERE id='tgt_1'`)
+			floor := adapter.ProtocolFloor{Origin: "https://recv.example", Protocol: 2}
+			finish := func() error {
+				return journal.Finish(t.Context(), effect, adapter.Completion{Outcome: adapter.OutcomeSuccess, State: adapter.Owned, ProviderStatus: 200, ProtocolFloor: floor})
+			}
+			const open = `SELECT COUNT(*) FROM adapter_effects WHERE outcome IS NULL`
+			if err := finish(); !errors.Is(err, adapter.ErrSuperseded) {
+				t.Fatalf("Finish() without the lease = %v", err)
+			}
+			if floors, err := runtime.WebhookProtocolFloors(t.Context()); err != nil || len(floors) != 0 || recoveryCount(t, db, open) != 1 {
+				t.Fatalf("a failed Finish left floors %+v (%v) and %d open effects, want none and 1", floors, err, recoveryCount(t, db, open))
+			}
+			execAdapter(t, db, `UPDATE adapter_targets SET provider_lease_job_id='`+leaseJob+`' WHERE id='tgt_1'`)
+			// The table refuses these protocols, so the outcome may not stay either.
+			for _, floor.Protocol = range []int{1, 4} {
+				if err := finish(); err == nil || recoveryCount(t, db, open) != 1 {
+					t.Fatalf("Finish() with floor %d = %v, with %d open effects, want an error and 1", floor.Protocol, err, recoveryCount(t, db, open))
+				}
+			}
+			floor.Protocol = 2
+			if err := finish(); err != nil {
+				t.Fatal(err)
+			}
+			if floors, err := runtime.WebhookProtocolFloors(t.Context()); err != nil || !slices.Equal(floors, []adapter.ProtocolFloor{floor}) || recoveryCount(t, db, open) != 0 {
+				t.Fatalf("after Finish: floors %+v (%v) and %d open effects", floors, err, recoveryCount(t, db, open))
+			}
+			// A confirmed prune counts too.
+			effect.Disposition, floor.Protocol = adapter.Delete, 3
+			if err := journal.Prepare(t.Context(), effect, adapter.Owned); err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.Finish(t.Context(), effect, adapter.Completion{Outcome: adapter.OutcomeSuccess, State: adapter.Released, ProviderStatus: 200, ProtocolFloor: floor}); err != nil {
+				t.Fatal(err)
+			}
+			if floors, err := runtime.WebhookProtocolFloors(t.Context()); err != nil || !slices.Equal(floors, []adapter.ProtocolFloor{floor}) {
+				t.Fatalf("after a prune: floors %+v, %v, want %+v", floors, err, floor)
+			}
+		})
 	}
 }
 
@@ -860,8 +929,8 @@ func TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans(t *testing.T) 
 	if err != nil || !ok || job.ID != teardown.JobID || job.Kind != adapter.Scrub {
 		t.Fatalf("ClaimDue() = %+v, %v, %v", job, ok, err)
 	}
-	if _, err := runtime.LoadExecution(t.Context(), job); !errors.Is(err, adapter.ErrProviderAuth) {
-		t.Fatalf("LoadExecution() = %v, want terminal provider auth for revoked credential", err)
+	if _, err := runtime.LoadExecution(t.Context(), job); !errors.Is(err, adapter.ErrProviderAuth) || !errors.Is(err, adapter.ErrNoStoredCredential) {
+		t.Fatalf("LoadExecution() = %v, want terminal provider auth that names the revoked credential", err)
 	}
 	if err := runtime.Fail(t.Context(), job, 0, now, adapter.ErrProviderAuth); err != nil {
 		t.Fatal(err)

@@ -1091,13 +1091,8 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		if errors.Is(err, errDestinationShapeAccepted) {
 			return nil
 		}
-		// Before the gate only the shape can be refused. AWS does so with its
-		// own type, which invalidInput does not know.
-		var refused interface{ SafeDetail() string }
-		if errors.As(err, &refused) {
-			return errors.Join(domain.ErrInvalid, err)
-		}
-		return err
+		// Before the gate only the shape can be refused.
+		return invalidInput(err)
 	}
 	destination.NumericID = current.DestinationID
 	destination.RepositoryID = current.RepositoryID
