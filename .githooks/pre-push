@@ -99,6 +99,9 @@ go_state() {
 	settings=$(cd / && go env) || return 1
 	# LC_ALL=C: macOS sed stops at bytes that are not UTF-8.
 	names=$(env | LC_ALL=C sed -nE 's/^(HIKYO_[A-Z0-9_]*|CI)=.*/\1/p') || return 1
+	# The files as they are now, uncommitted and untracked ones included.
+	scripts=$(cd "$repo_root" && git ls-files -co --exclude-standard -- .githooks 'scripts/ci/*.sh' '.golangci*.yml') || return 1
+	scripts=$(cd "$repo_root" && printf '%s\n' "$scripts" | git hash-object --stdin-paths) || return 1
 	{
 		# GOGCCFLAGS holds a new temporary directory on every call.
 		printf '%s\n' "$settings" | LC_ALL=C sed '/^GOGCCFLAGS=/d'
@@ -106,7 +109,7 @@ go_state() {
 			case "$name" in HIKYO_PREPUSH_*) continue ;; esac
 			eval "printf '%s=%s\n' \"\$name\" \"\${$name-}\""
 		done
-		cat "$repo_root/.githooks/pre-push" "$repo_root"/scripts/ci/*.sh "$repo_root"/.golangci*.yml 2>/dev/null || :
+		printf '%s\n' "$scripts"
 	} | git hash-object --stdin
 }
 
@@ -117,7 +120,7 @@ go_state() {
 once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
 	state=$(go_state) || {
 		state=
-		printf 'pre-push: WARNING: go env or the environment could not be read, so earlier passes are not used\n' >&2
+		printf 'pre-push: WARNING: go env, the environment or the check scripts could not be read, so earlier passes are not used\n' >&2
 	}
 	pass_key="$1 $2 $3 $state"
 	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1

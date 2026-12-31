@@ -726,7 +726,7 @@ push_with "PATH=$root/nogo:$PATH"
 grep -F 'could not be recorded' "$out" >/dev/null || fail 'a pass without a readable Go setup gave no warning'
 push_with "PATH=$root/nogo:$PATH"
 expect_runs 8 9
-# Another Go toolchain, FIPS mode, CI and a changed check script count too.
+# Another Go toolchain, FIPS mode and CI count too.
 printf '#!/bin/sh\necho GOVERSION=other\n' >"$root/nogo/go"
 push_with "PATH=$root/nogo:$PATH"
 expect_runs 9 10
@@ -734,26 +734,34 @@ push_with GOFIPS140=latest
 expect_runs 10 11
 push_with CI=fixture
 expect_runs 11 12
-echo '# changed' >scripts/ci/run-go-tool.sh
-expect_ok gt
-expect_runs 12 13
-rm scripts/ci/run-go-tool.sh
-expect_ok gt
-expect_runs 12 13
+# So does an uncommitted change to the hook, a check script (here a new one) or the
+# lint settings of this checkout; undoing it brings the recorded pass back.
+runs=11
+for changed in .githooks/pre-push scripts/ci/golangci-lint-new.sh scripts/ci/run-go-tool.sh .golangci.yml; do
+	rm -f "$root/saved"
+	[ ! -f "$changed" ] || cp -p "$changed" "$root/saved"
+	echo '# changed' >>"$changed"
+	runs=$((runs + 1))
+	expect_ok gt
+	expect_runs "$runs" $((runs + 1))
+	if [ -f "$root/saved" ]; then mv "$root/saved" "$changed"; else rm "$changed"; fi
+	expect_ok gt
+	expect_runs "$runs" $((runs + 1))
+done
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
-expect_runs 13 14
+expect_runs 16 17
 git update-ref refs/remotes/hikyo-upstream/main gt
 expect_ok gt2
-expect_runs 14 15
+expect_runs 17 18
 git update-ref refs/remotes/hikyo-upstream/main "$base"
 # An opt-out records nothing.
 git switch -q -c gt3 gt
 commit_change internal/x.go
 (HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
-expect_runs 14 15
+expect_runs 17 18
 expect_ok gt3
-expect_runs 15 16
+expect_runs 18 19
 # A pass that cannot be recorded does not refuse the push.
 rm -f "$gitdir/hikyo-go-passes"
 mkdir "$gitdir/hikyo-go-passes"
