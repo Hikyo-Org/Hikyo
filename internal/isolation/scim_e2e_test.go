@@ -1156,9 +1156,8 @@ func runSCIMDeactivationInOneOfTwoBindings(t *testing.T, db *store.DB) {
 	if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins WHERE kind = 'manual' AND grant_id IN (SELECT id FROM grants WHERE principal_id = 'usr_dual')`); n != 0 {
 		t.Fatalf("%d manual origins survived beside the second binding's", n)
 	}
-	if n := queryInt(t, db,
-		`SELECT COUNT(*) FROM scim_attention WHERE state = 'manual_grants_remain'`); n != 0 {
-		t.Fatal("another binding's surviving origin is not a manual grant and must not raise the flag")
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'scim.user_deprovisioned' AND payload LIKE '%"manual_grants_remain":false%'`); n != 1 {
+		t.Fatalf("%d deactivations recorded without grants by hand, want 1: another binding's surviving origin is not one", n)
 	}
 
 	if _, err := s.PatchUser(ctx, service.SCIMCredentialActor(secondToken, second),

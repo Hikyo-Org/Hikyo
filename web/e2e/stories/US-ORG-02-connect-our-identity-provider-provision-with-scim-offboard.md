@@ -11,7 +11,7 @@ criteria:
     text: "Each listed IdP has a step-by-step guide that a tester can follow to a working sign-in."
     mode: todo
   - id: AC2
-    text: "SCIM `active:false` ends all of the person's access in the organisation at the next request, given by hand or by a group, and their developer credentials there. The account and its sessions stay."
+    text: "SCIM `active:false` ends all of the person's access in the organisation at the next request, given by hand or by a group, and their developer credentials there. The account, its sessions and the organisation's last `manage-members` grant stay."
     mode: todo
   - id: AC3
     text: "The last org admin cannot be removed by SCIM."

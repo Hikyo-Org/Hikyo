@@ -273,6 +273,9 @@ func TestSCIMDeactivationKeepsAccessOfAnActiveSecondUser(t *testing.T) {
 		if manualRemains(t, db) != 1 {
 			t.Fatal("the warning went away while the grants it names remain")
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'scim.user_deprovisioned' AND payload LIKE '%"manual_grants_remain":true%'`); n != 1 {
+			t.Fatalf("%d deactivations recorded with grants by hand that remain, want 1", n)
+		}
 
 		p.setActive(t, second, false)
 		after = memberState(t, db, leaver)
