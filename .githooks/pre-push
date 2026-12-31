@@ -82,26 +82,25 @@ has_pass() { # FILE KEY
 }
 record_pass() { # FILE KEY
 	[ ! -d "$1" ] || return 1 # mv would move the new file into it
-	{
+	if {
 		grep -Fvx -- "$2" "$1" 2>/dev/null || :
 		printf '%s\n' "$2"
-	} | tail -n 50 >"$1.$$" || return 1
-	mv "$1.$$" "$1" || return 1
+	} | tail -n 50 >"$1.$$" && mv "$1.$$" "$1"; then return 0; fi
+	rm -f "$1.$$"
+	return 1
 }
 
 # One hash of the local state a Go check's result depends on besides the commit:
 # every go setting, CI and the HIKYO_* variables (they enable tests that otherwise
-# skip, or require them), and this checkout's hook and check scripts, which run when
-# the commit has none. A hash, so that no DSN is stored.
+# skip, or require them) except the hook's own HIKYO_PREPUSH_* switches, and the
+# running hook. A hash, so that no DSN is stored.
 # shortcut: other variables a test may read (AWS_*, DOCKER_HOST) are not in it; add
 # them here when a skipped test depends on one.
 go_state() {
 	settings=$(cd / && go env) || return 1
 	# LC_ALL=C: macOS sed stops at bytes that are not UTF-8.
 	names=$(env | LC_ALL=C sed -nE 's/^(HIKYO_[A-Z0-9_]*|CI)=.*/\1/p') || return 1
-	# The files as they are now, uncommitted and untracked ones included.
-	scripts=$(cd "$repo_root" && git ls-files -co --exclude-standard -- .githooks 'scripts/ci/*.sh' '.golangci*.yml') || return 1
-	scripts=$(cd "$repo_root" && printf '%s\n' "$scripts" | git hash-object --stdin-paths) || return 1
+	hook=$(git hash-object --stdin <"$0") || return 1
 	{
 		# GOGCCFLAGS holds a new temporary directory on every call.
 		printf '%s\n' "$settings" | LC_ALL=C sed '/^GOGCCFLAGS=/d'
@@ -109,7 +108,7 @@ go_state() {
 			case "$name" in HIKYO_PREPUSH_*) continue ;; esac
 			eval "printf '%s=%s\n' \"\$name\" \"\${$name-}\""
 		done
-		printf '%s\n' "$scripts"
+		printf '%s\n' "$hook"
 	} | git hash-object --stdin
 }
 
@@ -118,9 +117,16 @@ go_state() {
 # Git opens the connection before this hook, so a remote can drop it during a
 # long run; the next push of the same commit then goes straight through.
 once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
+	# A commit that predates one of the check scripts runs this checkout's copy, with
+	# its pins and configs. The key does not hold those, so such a commit is always checked.
+	if ! { git cat-file -e "$2:scripts/ci/golangci-lint-new.sh" && git cat-file -e "$2:scripts/ci/go-affected-test.sh"; } 2>/dev/null; then
+		shift 3
+		"$@"
+		return
+	fi
 	state=$(go_state) || {
 		state=
-		printf 'pre-push: WARNING: go env, the environment or the check scripts could not be read, so earlier passes are not used\n' >&2
+		printf 'pre-push: WARNING: go env, the environment or the hook could not be read, so earlier passes are not used\n' >&2
 	}
 	pass_key="$1 $2 $3 $state"
 	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1

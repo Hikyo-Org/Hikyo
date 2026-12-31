@@ -385,8 +385,10 @@ clears the lock. golangci-lint runs likewise queue on its own machine-wide lock
 placeholder stands in for `internal/webui/dist`.
 
 Once golangci-lint or the Go tests pass, the hook records it for that commit,
-merge base, Go toolchain and settings, and `HIKYO_*` variables, and another push of
-the same commit skips them. The newest 50 passes are kept in
+merge base, Go toolchain and settings, `CI`, the `HIKYO_*` variables other than
+`HIKYO_PREPUSH_*`, and the hook itself. Another push of the same commit then skips
+them. A commit without its own copy of the check scripts is always checked. The
+newest 50 passes are kept in
 `$(git rev-parse --git-common-dir)/hikyo-go-passes`, which all worktrees share.
 Delete that file to run the checks again.
 

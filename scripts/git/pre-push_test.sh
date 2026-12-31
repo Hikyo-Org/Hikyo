@@ -734,40 +734,74 @@ push_with GOFIPS140=latest
 expect_runs 10 11
 push_with CI=fixture
 expect_runs 11 12
-# So does an uncommitted change to the hook, a check script (here a new one) or the
-# lint settings of this checkout; undoing it brings the recorded pass back.
-runs=11
-for changed in .githooks/pre-push scripts/ci/golangci-lint-new.sh scripts/ci/run-go-tool.sh .golangci.yml; do
-	rm -f "$root/saved"
-	[ ! -f "$changed" ] || cp -p "$changed" "$root/saved"
-	echo '# changed' >>"$changed"
-	runs=$((runs + 1))
-	expect_ok gt
-	expect_runs "$runs" $((runs + 1))
-	if [ -f "$root/saved" ]; then mv "$root/saved" "$changed"; else rm "$changed"; fi
-	expect_ok gt
-	expect_runs "$runs" $((runs + 1))
+# So does a change to the hook. Its pass is recorded like any other, and undoing the
+# change brings the earlier pass back.
+cp -p .githooks/pre-push "$root/saved"
+echo '# changed' >>.githooks/pre-push
+expect_ok gt
+expect_runs 12 13
+expect_ok gt
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a changed hook made the state unreadable'
+expect_runs 12 13
+mv "$root/saved" .githooks/pre-push
+expect_ok gt
+expect_runs 12 13
+# The commit's own scripts run, so edited, new or deleted ones here change nothing.
+echo '# changed' >>scripts/ci/golangci-lint-new.sh
+echo '# new' >scripts/ci/run-go-tool.sh
+rm scripts/ci/go-affected-test.sh
+expect_ok gt
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a changed check script in the checkout made the state unreadable'
+expect_runs 12 13
+rm scripts/ci/run-go-tool.sh
+git checkout -q -- scripts/ci
+# A commit without one of them runs this checkout's copy, so it is checked every time.
+runs=12
+for script in golangci-lint-new.sh go-affected-test.sh; do
+	git switch -q -c "gt-no-$script" gt
+	git rm -q "scripts/ci/$script"
+	git commit -q -m "without $script"
+	git switch -q gt
+	for _ in 1 2; do
+		runs=$((runs + 1))
+		expect_ok "gt-no-$script"
+		expect_runs "$runs" $((runs + 1))
+	done
+	! grep -F "$(git rev-parse "gt-no-$script")" "$gitdir/hikyo-go-passes" >/dev/null || fail "a pass without the commit's own $script was recorded"
 done
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
-expect_runs 16 17
+expect_runs 17 18
 git update-ref refs/remotes/hikyo-upstream/main gt
 expect_ok gt2
-expect_runs 17 18
+expect_runs 18 19
 git update-ref refs/remotes/hikyo-upstream/main "$base"
 # An opt-out records nothing.
 git switch -q -c gt3 gt
 commit_change internal/x.go
 (HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
-expect_runs 17 18
-expect_ok gt3
 expect_runs 18 19
+expect_ok gt3
+expect_runs 19 20
 # A pass that cannot be recorded does not refuse the push.
 rm -f "$gitdir/hikyo-go-passes"
 mkdir "$gitdir/hikyo-go-passes"
 expect_ok gt3
 grep -F 'could not be recorded' "$out" >/dev/null || fail 'an unwritable pass file gave no warning'
 rm -rf "$gitdir/hikyo-go-passes"
+mkdir "$root/nomv"
+# Only for the pass file: the Go test lock needs mv too.
+cat >"$root/nomv/mv" <<STUB
+#!/bin/sh
+case "\$1" in *hikyo-go-passes*) exit 1 ;; esac
+exec "$(command -v mv)" "\$@"
+STUB
+chmod +x "$root/nomv/mv"
+push_with "PATH=$root/nomv:$PATH"
+grep -F 'could not be recorded' "$out" >/dev/null || fail 'a failed rename of the pass file gave no warning'
+for left in "$gitdir"/hikyo-go-passes*; do
+	[ ! -e "$left" ] || fail 'a pass that could not be recorded left its temporary file'
+done
 # A failed lint is not recorded either.
 git switch -q -c gt-bad gt
 echo BAD >>internal/x.go
