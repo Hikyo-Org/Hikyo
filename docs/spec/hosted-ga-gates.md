@@ -14,7 +14,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 | Label | Meaning |
 | --- | --- |
-| Test | An automated test in CI, checked by an independent reviewer (a different model from the author, or a person who is not the author). Any maintainer can do the work |
+| Test | An automated test in CI, checked by an independent reviewer (a person or an AI reviewer that took no part in the work and starts with fresh context, also when it is the same model as the author). Any maintainer can do the work |
 | Drill | A run on hosted infrastructure with a written result. The owner clears it. Where two people are needed, the co-approver takes part |
 | Owner | Only the owner. It needs money, a signature, an account or a decision |
 | Co-approver | The outside person who approves production deploys. Section 14 lists every task |

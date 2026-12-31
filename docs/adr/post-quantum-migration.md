@@ -54,17 +54,20 @@ review for one decision (#807) and says the waiver is task-specific, whereas the
 
 ## Governance route
 
-The [amendment procedure](../../GOVERNANCE.md#amendment-procedure) says a locked
-ADR "may be amended only by reopening its originating ticket, running the same
+Until the owner's amendment of 2026-12-31
+([#2056](https://github.com/Hikyo-Org/Hikyo/issues/2056)), the
+[amendment procedure](../../GOVERNANCE.md#amendment-procedure) said a locked ADR
+"may be amended only by reopening its originating ticket, running the same
 adversarial cross-model review that locked it, and recording the amendment in
 the ADR itself". For each ADR below: (1) owner decision in this register, (2)
 reopen the originating ticket, (3) independent adversarial review, with
 cross-provider review waived as above, (4) banner and body update inside that
 ADR, (5) operative when the implementing PR merges, matching the banner
 convention. Step 2 applies to the existing ADRs below; this proposed ADR itself
-locks under #1124, which is still open. Whether adversarial review by models of one provider satisfies "the
-same cross-model review" after the waiver is not settled by GOVERNANCE; under
-DEC-18 the owner accepts it for this program. Marc Went is owner and sole maintainer, so
+locks under #1124, which is still open. Whether adversarial review by models of one provider satisfied "the
+same cross-model review" after the waiver was not settled by GOVERNANCE; under
+DEC-18 the owner accepted it for this program. Since that amendment the procedure asks for an
+independent adversarial review, which may be by a model of the same provider. Marc Went is owner and sole maintainer, so
 owner approval and maintainer security approval come from one person and are not
 independent human review; adversarial review compensates (see
 [CONTRIBUTING](../../CONTRIBUTING.md#security-sensitive-contributions)).

@@ -57,7 +57,7 @@ From 524 findings. The first class alone is a quarter of them.
     `enum` grow? Is there a `default` on an optional update field, which the generated
     client then sends?
 15. **Locked ADR amended (3; #2402, #2404, #2416).** `GOVERNANCE.md` requires the
-    reopened ticket, the cross-model review and a record in the ADR. A banner that
+    reopened ticket, an independent review and a record in the ADR. A banner that
     says a step did not happen is a finding, not an excuse: the ticket has to be
     reopened, and an owner waiver recorded in the banner, as #2402 did.
 
