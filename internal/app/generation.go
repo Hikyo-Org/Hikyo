@@ -207,6 +207,13 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	if err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
 	}
+	webhookFloors, err := adapterRuntime.WebhookProtocolFloors(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("boot: read encrypted webhook protocol floors: %w", err)
+	}
+	if err := checkWebhookProtocolFloors(sealedEndpoints, webhookFloors); err != nil {
+		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
+	}
 	if diagnostics.Protocol1Webhooks, err = checkProtocol1Webhooks(ctx, cfg.EncryptedWebhook, db.InstallProfile, log); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
 	}

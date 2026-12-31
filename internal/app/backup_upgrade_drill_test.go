@@ -380,13 +380,13 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 112, 114, 115 and 120, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112, 114, 115, 120 and 121, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
 // CA trust, parameter contract, project capacity policy, chrome identity,
-// personal value or manual-pairing consent and authentication state
-// refuses removal. The subsequent pinned catalog inspection proves the exact
+// personal value, webhook protocol floor or manual-pairing consent and
+// authentication state refuses removal. The subsequent pinned catalog inspection proves the exact
 // legacy schema and migration digest; this test-only surgery adds no runtime
 // downgrade capability.
 func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
@@ -421,16 +421,17 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
 	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
 	// rights), 00112 (allowed networks), 00114 (principal delete indexes),
-	// 00115 (remote connection kind) and 00120 (incident item, developer
-	// credential and certificate indexes) are on both engines.
+	// 00115 (remote connection kind), 00120 (incident item, developer
+	// credential and certificate indexes) and 00121 (encrypted webhook protocol
+	// floors) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
 	// 00113 (row-level security policies) is PostgreSQL-only.
 	if engine == releaseidentity.Postgres {
 		versions = append(versions, 113)
 	}
-	versions = append(versions, 114, 115, 120)
+	versions = append(versions, 114, 115, 120, 121)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115 and 120 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (113 on PostgreSQL), 114, 115, 120 and 121 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -566,6 +567,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		"SELECT COUNT(*) FROM service_accounts WHERE allowed_networks <> ''",
 		"SELECT COUNT(*) FROM machine_credentials WHERE last_used_ip <> ''",
 		"SELECT COUNT(*) FROM network_refusals",
+		// 00121: a floor closes the way back to an older protocol.
+		"SELECT COUNT(*) FROM encrypted_webhook_protocol_floors",
 	} {
 		var evidence int
 		if db.Engine() == store.EngineSQLite {
@@ -574,7 +577,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			err = db.PG().QueryRow(t.Context(), query).Scan(&evidence)
 		}
 		if err != nil || evidence != 0 {
-			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
+			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule, webhook protocol floor or manual-pairing evidence", query, err)
 		}
 	}
 	// Reverse 00113: PostgreSQL only.
@@ -596,6 +599,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			drillExec(t, db, "ALTER FUNCTION "+name+"() SECURITY INVOKER RESET search_path")
 		}
 	}
+	// Reverse 00121.
+	drillExec(t, db, "DROP TABLE encrypted_webhook_protocol_floors")
 	// Reverse 00120: indexes only.
 	drillExec(t, db, "DROP INDEX incident_items_prefix")
 	drillExec(t, db, "DROP INDEX developer_credentials_project")
@@ -916,7 +921,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,120)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,120,121)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only

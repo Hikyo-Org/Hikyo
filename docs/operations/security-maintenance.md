@@ -79,7 +79,9 @@ image's. If the coordinator is older, it fetches that exact release through the 
 build-stamped release root and rollback floors as an update, and atomically replaces
 its own file with that release's signed binary for this platform. Nothing restarts;
 the next timer run is the new binary. A coordinator that is equal or newer, including
-across the stable and nightly channels, is left alone, and so is one waiting on an
+across the stable and nightly channels, is left alone, and so is a nightly coordinator
+beside a stable image with the same version number, because the nightly can hold later
+code. So is one waiting on an
 operation or an unhealthy journal. Native hosts update their own binary, and the
 chart's in-cluster coordinator follows through its CronJob image.
 
@@ -556,8 +558,8 @@ the root-owned-file rules relax for this mode only, and only as far as needed:
 After a proven healthy `run`, and only then, the coordinator patches its own CronJob to
 the image the deployment owner observed, once that image is bound to its release's
 signed inventory and the release is not withdrawn (see
-[The coordinator's own binary](#the-coordinators-own-binary)), so the next run is the
-release that was just verified. `check`, `enroll` and `reconcile` never write the
+[The coordinator's own binary](#the-coordinators-own-binary), also for the versions it
+leaves alone), so the next run is the release that was just verified. `check`, `enroll` and `reconcile` never write the
 CronJob. The enrollment hook that runs on every `helm upgrade` succeeds for an enrolled
 installation from its stored status, without the cluster or the coordinator lock, unless
 its pin was removed for a re-pin. It still mounts the state volume, so on a read-write-once

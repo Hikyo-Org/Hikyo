@@ -201,7 +201,7 @@ func vettedHTTPClient(deadline time.Duration, tlsConfig *tls.Config, dialer *net
 		Transport: transport,
 		Timeout:   deadline,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("aws-secrets-manager: redirects are refused")
+			return fmt.Errorf("aws-secrets-manager: %w", adapter.ErrRedirectRefused)
 		},
 	}
 }
@@ -404,7 +404,7 @@ func (e sourceRefusal) HTTPStatus() int {
 }
 
 // credentialError keeps credential-source refusals (an STS or IMDS answer)
-// fatal while leaving transport failures retryable.
+// fatal while leaving transport failures, outages and throttling retryable.
 func credentialError(err error) error {
 	var api smithy.APIError
 	if errors.As(err, &api) {
@@ -412,10 +412,19 @@ func credentialError(err error) error {
 		if throttleCodes[code] {
 			return errors.Join(adapter.ErrRateLimited, errors.New("aws-secrets-manager: credential source throttled"))
 		}
+		if code == "IDPCommunicationError" { // An outage, although STS answers 400.
+			return errors.New("aws-secrets-manager: STS could not reach the identity provider")
+		}
 		refused := sourceRefusal{code: code}
 		var answer interface{ HTTPStatusCode() int }
 		if errors.As(err, &answer) {
 			refused.status = answer.HTTPStatusCode()
+		}
+		switch status := refused.HTTPStatus(); {
+		case status == http.StatusTooManyRequests:
+			return errors.Join(adapter.ErrRateLimited, refused)
+		case status == http.StatusRequestTimeout, status >= http.StatusInternalServerError:
+			return refused
 		}
 		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"), refused)
 	}

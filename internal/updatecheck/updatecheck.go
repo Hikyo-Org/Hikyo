@@ -53,6 +53,15 @@ type Status struct {
 	Assets         []Asset   `json:"-"`
 }
 
+// HeldBack reports that the installed nightly may not move to the latest release, which is
+// a stable one: the nightly can hold migrations that this release lacks.
+func (s Status) HeldBack() bool {
+	latest, latestErr := semver.StrictNewVersion(s.LatestVersion)
+	installed, installedErr := semver.StrictNewVersion(s.CurrentVersion)
+	return latestErr == nil && installedErr == nil && !s.Available &&
+		releaseidentity.IsNightly(installed) && !releaseidentity.IsNightly(latest)
+}
+
 // ParseChannel validates a configured release track.
 func ParseChannel(raw string) (Channel, error) {
 	channel := Channel(strings.ToLower(strings.TrimSpace(raw)))
@@ -64,7 +73,9 @@ func ParseChannel(raw string) (Channel, error) {
 	}
 }
 
-// Select returns the highest published release admitted by channel.
+// Select returns the highest published release admitted by channel that the installed
+// version may move to. Without one it returns the highest release as not available, or
+// no release for channel off, a development build, or a channel without releases.
 func Select(current string, channel Channel, releases []Release) (Status, error) {
 	status := Status{Channel: channel, CurrentVersion: strings.TrimPrefix(current, "v")}
 	if channel == ChannelOff {
@@ -83,14 +94,17 @@ func Select(current string, channel Channel, releases []Release) (Status, error)
 
 	var latest *semver.Version
 	var selected Release
+	available := false
 	for _, release := range releases {
 		candidate, err := semver.StrictNewVersion(strings.TrimPrefix(release.Version, "v"))
 		if err != nil || !admitted(channel, release, candidate) {
 			continue
 		}
-		if latest == nil || releaseidentity.CompareUpdateVersions(candidate, latest) > 0 {
+		update := releaseidentity.IsUpdate(candidate, installed)
+		if latest == nil || update && !available || update == available && candidate.GreaterThan(latest) {
 			latest = candidate
 			selected = release
+			available = update
 		}
 	}
 	if latest == nil {
@@ -103,7 +117,7 @@ func Select(current string, channel Channel, releases []Release) (Status, error)
 	status.Immutable = selected.Immutable
 	status.PublishedAt = selected.PublishedAt
 	status.Assets = selected.Assets
-	status.Available = releaseidentity.CompareUpdateVersions(latest, installed) > 0
+	status.Available = available
 	return status, nil
 }
 
@@ -115,5 +129,5 @@ func admitted(channel Channel, release Release, version *semver.Version) bool {
 	if prerelease == "" {
 		return true
 	}
-	return channel == ChannelNightly && strings.HasPrefix(prerelease, "nightly.")
+	return channel == ChannelNightly && releaseidentity.IsNightly(version)
 }

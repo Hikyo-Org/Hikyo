@@ -110,7 +110,7 @@ END {
 	else if ("fix" in items || "perf" in items || "revert" in items) bump = "patch"
 	else if ("?" in items) bump = "unknown"
 	else bump = "none"
-	printf "\nSuggested SemVer bump from pull request titles: **%s**. The nightly version itself stays on the latest stable base.\n", bump
+	printf "\nSuggested SemVer bump from pull request titles: **%s**. The nightly itself always gets the next patch version.\n", bump
 	for (i = 1; i <= sections; i++) {
 		if (order[i] in items) printf "\n### %s\n\n%s", title[order[i]], items[order[i]]
 	}

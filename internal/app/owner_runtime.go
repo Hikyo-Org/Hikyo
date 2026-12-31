@@ -31,6 +31,7 @@ type ownerRuntime struct {
 	haTick       func(context.Context)
 	haStatus     *haStatus
 
+	floorWarning                        string // the targets that the log names already, guarded by changeMu
 	changeMu                            sync.Mutex
 	mu                                  sync.Mutex
 	current                             *runningGeneration
@@ -216,6 +217,13 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 	}
 	graph, err := o.prepareGeneration(ctx, cfg)
 	if err != nil {
+		if below, ok := errors.AsType[protocolFloorError](err); ok {
+			// The change shows only a code. The worker repeats it, so name each list once.
+			if below.targets != o.floorWarning {
+				o.floorWarning = below.targets
+				o.server.log.Warn("this node cannot apply managed configuration: the database has a newer protocol for encrypted webhook targets than the registry of this node; raise the protocol in the registry, then restart this node", "targets", below.targets)
+			}
+		}
 		return nil, err
 	}
 	endpoints, err := o.prepareEndpoints(cfg, graph.certificate)

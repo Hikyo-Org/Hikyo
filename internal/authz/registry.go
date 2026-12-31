@@ -6242,7 +6242,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	// name, recording each in the tenant trail.
 	SiteMigration:          {audit.EventSelfConfigMigrated, audit.EventRuleSplit, audit.EventRuleDisabled},
 	SiteBoot:               {audit.EventConfigRolloutAuthorityCompat},
-	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
+	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered, audit.EventTransportTLSDowngraded},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},
 	SiteScheduler: {

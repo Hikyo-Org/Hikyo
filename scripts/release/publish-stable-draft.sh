@@ -37,6 +37,10 @@ read_release() (
     .id == $id and .tag_name == $tag
   ' "$release_file" >/dev/null || { printf 'publication: release lookup identity differs\n' >&2; exit 1; }
 )
+# release-oci-tags.yml adds the version tags after publication.
+verify_oci_tags() {
+  go run ./scripts/release/oci verify-tags "$1" || { printf 'publication: %s is public, but its image and chart version tags could not be confirmed. The error above says why. See "Version tags" in the Online stable release guide, then run this publication again\n' "$tag" >&2; exit 1; }
+}
 immutability=$("$GH_BIN" api "repos/$repository/immutable-releases")
 printf '%s\n' "$immutability" | jq -e '.enabled == true' >/dev/null || { printf 'publication: immutable GitHub releases must be enabled\n' >&2; exit 1; }
 read_release "$scratch/release.json"
@@ -55,6 +59,7 @@ go run ./scripts/release/stable verify --trust "$trust" --directory "$scratch/dr
 # A retry after publication performs exactly the same authenticated byte and
 # registry checks, then returns without editing the immutable public release.
 if [ "$already_public" = true ]; then
+  verify_oci_tags "$scratch/draft/release-manifest.json"
   printf 'publication: %s already public and immutable; downloaded bytes verified\n' "$tag"
   exit 0
 fi
@@ -84,4 +89,5 @@ jq -e --slurpfile original "$scratch/release.json" '
 go run ./scripts/release/stable verify --trust "$trust" --directory "$scratch/public" \
   --version "${tag#v}" --commit "$commit" --state "$trust_state" --published --latest
 "$script_dir/verify-stable-oci.sh" "$repository" "$scratch/public/release-manifest.json"
+verify_oci_tags "$scratch/public/release-manifest.json"
 printf 'publication: %s public downloads verified\n' "$tag"
