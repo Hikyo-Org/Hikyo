@@ -700,8 +700,9 @@ func (a *TxAuthorizer) GrantRowsForPrincipalInOrg(ctx context.Context, p domain.
 	return a.r.GrantRowsForPrincipalInOrg(ctx, p, org)
 }
 
-// GrantsForResetTarget reads the credential-reset target's full grant set for
-// the org-bounded test, under the row lock the reset holds.
+// GrantsForResetTarget reads a principal's full stored grant set, without the
+// gates of GrantsOf: for the credential reset's org-bounded test, under the row
+// lock the reset holds, and through StoredMachineAuthority.
 func (a *TxAuthorizer) GrantsForResetTarget(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {
 	return a.r.GrantsForResetTarget(ctx, p)
 }

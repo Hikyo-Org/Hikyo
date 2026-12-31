@@ -89,9 +89,9 @@ func runRestoredMachineMint(t *testing.T, target drillTarget, c custody) {
 	t.Fatal("the reconciled account did not get its secret")
 }
 
-// Every gate that asks what a change lets a machine reach counts its stored grants
-// and rules. An account that is not reconciled after a restore gets the same
-// refusal as any other, and still authorizes nothing itself.
+// A gate that asks what a change lets a machine reach counts its stored grants and
+// rules: an account that is not reconciled after a restore gets the same refusal as
+// any other. Rule replacement and the other environment changes share these gates.
 func TestMachineGatesCountStoredReach(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		rig := newFedRig(t, db)
@@ -121,6 +121,11 @@ func TestMachineGatesCountStoredReach(t *testing.T) {
 			{name: "federation binding", stored: []domain.Capability{domain.CapRead, domain.CapReveal}, attempt: func(sa service.ServiceAccountView) error {
 				_, err := rig.fed.CreateBinding(ctx, admin, prjScope(), sa.ID, service.BindingRequest{Issuer: rig.idp.Issuer(), Subject: shape.Subject, Audience: "hikyo-reach", RequiredClaims: pinsOf(t, shape)})
 				return err
+			}},
+			{name: "allowed networks", stored: []domain.Capability{domain.CapRead, domain.CapReveal}, prepare: func(sa service.ServiceAccountView) error {
+				return setNetworks(t, identitySvc(db), admin, sa.ID, true, "10.0.0.0/8")
+			}, attempt: func(sa service.ServiceAccountView) error {
+				return setNetworks(t, identitySvc(db), admin, sa.ID, true, "0.0.0.0/0")
 			}},
 			{name: "grant", stored: []domain.Capability{domain.CapReveal}, attempt: func(sa service.ServiceAccountView) error {
 				_, err := grantSvcWithAuth(db).Create(ctx, admin, service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envA1)})

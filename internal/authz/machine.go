@@ -176,7 +176,8 @@ func ReachableFrom(scope domain.Scope, envs []domain.EnvID, grants []domain.Gran
 // its rules in project, whether it may use them now or not. A gate that asks what a
 // change lets the machine reach counts these: a restored account that is not
 // reconciled gets them back later, and nothing asks then. Request authorization
-// must not use it.
+// must not use it. Current schemas only: read from an older source schema, the
+// census leaves machine rules out.
 func (a *TxAuthorizer) StoredMachineAuthority(ctx context.Context, p domain.PrincipalID, class domain.PrincipalClass, project domain.Scope) ([]domain.Grant, []domain.Rule, error) {
 	grants, err := a.r.GrantsForResetTarget(ctx, p)
 	if err != nil || !domain.IsServiceAccountKind(class) {
