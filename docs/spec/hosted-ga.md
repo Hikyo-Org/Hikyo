@@ -666,7 +666,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 *SCIM while a binding waits for approval:*
 
 - *What passes.* A request that does nothing except set `active` to `false` for a user the binding already has: a PATCH with only that change, or a PUT that is otherwise equal to what is stored. A request that also changes something else is refused as a whole.
-- *What it does.* The same as in an approved binding. The person's access in the org goes, given by hand or by that binding (owner, 2026-12-31), and the org's last `manage-members` grant is kept. It can only take access away.
+- *What it does.* The same as in an approved binding. The person's access in the org goes, given by hand or by that binding (owner, 2026-12-31), with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3, and the org's last `manage-members` grant is kept. It can only take access away.
 - *What stays refused.* Reading, creating, `active:true`, `DELETE` and every change to a group.
 - **What it does not solve.** A directory that takes someone out of a group, sends `DELETE`, or insists on reading the user first gets a refusal. That person then keeps access until the approval, or until an org admin removes them. Nobody has tried this with a real directory (section 9.5).
 - It holds only while a binding waits for approval. A binding whose provider is disabled or removed still refuses every request, as the SCIM ADR says.

@@ -344,8 +344,9 @@ func TestSCIMDeactivationRecordsBreakGlassAccessThatRemains(t *testing.T) {
 		if _, err := grantSvc(db).BreakGlassGrant(t.Context(), service.GrantSpec{Target: person, Capability: domain.CapEdit, Scope: orgAScope}); err != nil {
 			t.Fatal(err)
 		}
-		// The deactivation reads grants in id order, so this one comes last.
-		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('zz_shared', 'usr_glass', 'read', 'org_a', 'prj_a1', `+ts+`)`)
+		// The deactivation reads grants in id order, so these come last.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('zz_shared', 'usr_glass', 'read', 'org_a', 'prj_a1', `+ts+`), ('zzz_other', 'usr_glass', 'read', 'org_a', 'prj_a2', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_glass_other', 'zzz_other', '`+string(domain.OriginSCIM)+`', '`+domain.SCIMOriginKey{Binding: "scb_other", MappingRow: "map_other", Group: "grp_glass"}.Subject()+`', `+ts+`)`)
 		for i, binding := range []string{p.binding, "scb_other"} {
 			key := domain.SCIMOriginKey{Binding: binding, MappingRow: "map_glass", Group: "grp_glass"}
 			execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_glass_`+strconv.Itoa(i)+`', 'zz_shared', '`+string(domain.OriginSCIM)+`', '`+key.Subject()+`', `+ts+`)`)
