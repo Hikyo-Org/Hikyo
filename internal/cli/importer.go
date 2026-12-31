@@ -530,7 +530,7 @@ func reportImportArtifacts(w io.Writer, outDir string, valuesPaths []string) err
 		rows = append(rows, []string{"values", path, "NEVER commit"})
 	}
 	return Render(w, FormatTable, Table{
-		Columns: []string{"ARTIFACT", "PATH", "HANDLING"}, Rows: rows,
+		Columns: []string{"ARTIFACT", "PATH", "HANDLING"}, Rows: rows, Verbatim: []string{"PATH"},
 	})
 }
 
@@ -737,13 +737,13 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 		if manifest != nil {
 			if !slices.Contains(manifest.Target.CreatedEnvironments, values.EnvironmentName) {
 				return failf(ExitRefused,
-					"the run manifest does not name the created environment %s; it records %v — pair the values "+
+					"the run manifest does not name the created environment %s; it records %s — pair the values "+
 						"file with the manifest from the same run",
-					importer.QuoteName(values.EnvironmentName), manifest.Target.CreatedEnvironments)
+					importer.QuoteName(values.EnvironmentName), quoteImportNames(manifest.Target.CreatedEnvironments))
 			}
-			fmt.Fprintf(ios.Stderr,
+			_, _ = fmt.Fprintf(ios.Stderr,
 				"note: %s is a created environment and is tokenless; the run manifest's precondition does not apply to it\n",
-				envObj.Name)
+				cleanName(envObj.Name))
 		}
 	} else {
 		// The values file binds both target dimensions even without a manifest.
@@ -760,8 +760,8 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 			// never covered.
 			if !slices.Contains(manifest.Target.Environments, env) {
 				return failf(ExitRefused,
-					"the run manifest does not name environment %s; it records %v — pair the values file with the "+
-						"manifest from the same run", env, manifest.Target.Environments)
+					"the run manifest does not name environment %s; it records %s — pair the values file with the "+
+						"manifest from the same run", env, quoteImportNames(manifest.Target.Environments))
 			}
 			// The precondition is sliced to THIS environment. A run manifest spans
 			// every environment a session touched, but `values import` is per
@@ -811,11 +811,11 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 		}
 		if !found {
 			return failf(ExitRefused,
-				"the run manifest records no values digest for %s; pair the values file with the manifest from the same run", ref)
+				"the run manifest records no values digest for %s; pair the values file with the manifest from the same run", importer.QuoteName(ref))
 		}
 		if commitment != recorded {
 			return failf(ExitRefused,
-				"the values file does not match the run manifest's recorded digest for %s; it is not the values file this manifest reviewed", ref)
+				"the values file does not match the run manifest's recorded digest for %s; it is not the values file this manifest reviewed", importer.QuoteName(ref))
 		}
 	}
 

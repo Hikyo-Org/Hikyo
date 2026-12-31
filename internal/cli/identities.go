@@ -504,9 +504,9 @@ func credentialTable(list apigen.MachineCredentialList, now time.Time) Table {
 		// prefix hint, a federated binding by the `(issuer, subject)` it names.
 		// One column, because an operator scanning this list is asking the same
 		// question of both — which of these is which.
-		Columns: []string{"ID", "IDENTITY", "KIND", "EXPIRES", "STATUS", "LAST USED FROM", "LAST REFUSED FROM"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "IDENTITY", "KIND", "EXPIRES", "STATUS", "LAST USED FROM", "LAST REFUSED FROM"}, KeepBackslashes: []string{"IDENTITY"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 

@@ -147,7 +147,7 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	if err := client.Do(ctx, http.MethodGet, path+"?"+query.Encode(), nil, &page); err != nil {
 		return err
 	}
-	table := Table{Columns: []string{"SEQ", "OPERATION", "OUTCOME", "ACTOR", "SOURCE IP"}, JSON: page}
+	table := Table{Columns: []string{"SEQ", "OPERATION", "OUTCOME", "ACTOR", "SOURCE IP"}, KeepBackslashes: []string{"ACTOR"}, JSON: page}
 	for _, event := range page.Items {
 		table.Rows = append(table.Rows, []string{strconv.FormatInt(event.Seq, 10), event.Type, event.Outcome, auditActor(event), derefStr(event.SourceIp)})
 	}

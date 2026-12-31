@@ -104,6 +104,15 @@ func TestValuesGetShowsThePendingDraft(t *testing.T) {
 	}
 }
 
+// A draft is a stored value: Render does not clean it, so its line break stays.
+func TestValuesGetKeepsAMultiLineDraftExact(t *testing.T) {
+	srv := &valuesOutputServer{cellClass: "config", pending: draftBody("set", true, `one\n\ttwo`)}
+	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")
+	if !strings.Contains(out, "set one\n") || !strings.Contains(out, "two [staged "+draftVersion) {
+		t.Fatalf("the draft was altered:\n%q", out)
+	}
+}
+
 func TestValuesGetClearedDraftAndSecretDraftCarryNoValue(t *testing.T) {
 	srv := &valuesOutputServer{cellClass: "secret", pending: draftBody("unset", false, "")}
 	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")

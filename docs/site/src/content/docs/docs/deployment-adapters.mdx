@@ -397,6 +397,16 @@ catch-up converge, and prints the published revision it reaches.
 newest wins, a second request supersedes the first, and neither bypasses
 adoption nor prunes beyond the ledger.
 
+**Several syncs at once.** A server runs up to eight syncs at the same time.
+Across all servers, a target has at most one running sync and an organization at
+most four. The targets of one GitHub adapter sync one after another, because
+they share a credential that allows one change per second. When more are due,
+organizations take turns, so one organization with many targets or a slow
+provider leaves room for the others. If several slow organizations fill every
+place, the next sync starts when one of theirs ends. A sync that a newer publish
+replaces may still finish its current provider call. The new one waits if that
+call writes.
+
 **Removal** keeps the explicit retain-or-prune decision described above. A
 deleted adapter releases its origin: you can create a new adapter at the same
 origin in the same project at once, while an active or moving adapter still

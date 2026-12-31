@@ -196,8 +196,8 @@ func rollbackTable(out apigen.RollbackResult, environmentLabel func(string) stri
 		}
 	}
 	return Table{
-		Columns: []string{"ENVIRONMENT", "PROTECTED", "VERSION", "KEY", "CLASS", "OPERATION", "STATUS", "BEFORE", "AFTER"},
-		Rows:    rows, JSON: out,
+		Columns: []string{"ENVIRONMENT", "PROTECTED", "VERSION", "KEY", "CLASS", "OPERATION", "STATUS", "BEFORE", "AFTER"}, KeepBackslashes: []string{"ENVIRONMENT"},
+		Rows: rows, JSON: out, Verbatim: []string{"BEFORE", "AFTER"},
 	}
 }
 
