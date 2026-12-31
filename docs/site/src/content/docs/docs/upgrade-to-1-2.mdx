@@ -109,8 +109,9 @@ release that the maintainer checked and signed.
   in step 5. The old binary is used only for the backup in step 3.
 - **1.0.0 and 1.1.0 cannot start from their own backups.** After a restore they stop
   with `managed configuration recovery is unfinished`. The backups are fine:
-  restore them with 1.2.0. To go back to the old release you need the copy from
-  step 4, so do not skip it.
+  restore them with 1.2.0, except the two kinds that
+  [Restore a backup of 1.0.0 or 1.1.0](#restore-a-backup-of-100-or-110) names. To go back to
+  the old release you need the copy from step 4, so do not skip it.
 - **From 1.0.0: finish every configuration change first.** Before step 3, apply the
   newest published revision of the instance configuration, and finish every Apply, also one that
   succeeded only in part. A published revision cannot be discarded: if you do not want it, publish
@@ -244,8 +245,8 @@ hikyo_run() {
 In the Compose setup, `/var/lib/hikyo` in these steps is a path inside the container. On the
 host it is `HIKYO_SERVER_DATA_DIR`, and the state directory is `HIKYO_UPGRADE_INSTALLATION_DIR`.
 
-Also set the age recipient of your own backups, for steps 3 and 5. Set both again when you
-open a new shell:
+Also set the age recipient of your own backups, for steps 3 and 5. Set `hikyo_run` and
+`AGE_RECIPIENT` again when you open a new shell:
 
 ```bash
 AGE_RECIPIENT='age1...'

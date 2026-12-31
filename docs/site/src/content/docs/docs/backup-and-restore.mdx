@@ -829,10 +829,10 @@ its drafts together. One of them unsets the setting the release added, because
 the pending revision did not have it. Set that setting again, publish, and apply
 the newest revision.
 
-Releases up to and including 1.2.0 refuse such a backup with `has a published
-revision awaiting Apply` or `Apply is unfinished`. The backup is intact: restore
-it with a later release. While you run one of those releases, apply the newest revision
-before you make a backup you want to rely on.
+1.2.0 refuses such a backup of 1.0.0 with `has a published revision awaiting Apply` or
+`Apply is unfinished`. The backup is intact: restore it with a later release. A backup
+of 1.1.0 restores with 1.2.0. While you run 1.0.0, apply the newest revision before you
+make a backup you want to rely on.
 
 ## 7. Recurring restore drill
 

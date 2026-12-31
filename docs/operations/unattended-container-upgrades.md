@@ -383,7 +383,8 @@ With another setup, use the file in your own state directory. Then:
 - **The file does not exist, or says `"phase":"complete"`:** no upgrade is unfinished. The new
   image refused before it changed anything, or its upgrade finished and it stopped after that.
   Remove the cause that its log names, and start the new image again. When you moved a
-  `preparing` file away earlier, this is also the way on, not the old image.
+  `preparing` file away earlier, the database can still be frozen for the new image: start that
+  one again, not the old one.
 - **Exactly `"phase":"preparing"`:** the database is unchanged. Remove the cause that the log
   names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
   image again: it makes and proves a new backup, then upgrades.
