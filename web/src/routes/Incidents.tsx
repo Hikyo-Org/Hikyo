@@ -207,9 +207,9 @@ function Ledger({ id }: { id: string }) {
   const actions = useIncidentActions(id);
   const [releasing, setReleasing] = useState<IncidentItem | null>(null);
   const [attesting, setAttesting] = useState<IncidentItem | null>(null);
-  // How the operator chose to close. A refused close can add items, and the same dialog
-  // must not turn into one that accepts them.
-  const [closing, setClosing] = useState<'clean' | 'residuals' | null>(null);
+  // The open items when the close dialog opened. A refused close can add items, and the
+  // same dialog must not accept those.
+  const [closing, setClosing] = useState<readonly IncidentItem[] | null>(null);
   const feedback = useFeedback((error) => incidentFailureText(error, closing !== null ? 'close' : releasing === null ? 'resume' : 'release'));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
@@ -242,7 +242,7 @@ function Ledger({ id }: { id: string }) {
           >
             {actions.resume.isPending ? 'Resuming…' : 'Resume open items'}
           </Button>
-          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(open.length === 0 ? 'clean' : 'residuals'); }}>
+          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(open); }}>
             {open.length === 0 ? 'Close incident' : 'Close with residuals'}
           </Button>
         </div>
@@ -374,24 +374,31 @@ function Ledger({ id }: { id: string }) {
       )}
       {closing === null ? null : (
         <ConsequencesDialog
-          title={closing === 'clean' ? 'Close this incident?' : 'Close with residuals?'}
-          confirmLabel={closing === 'clean' ? 'Close incident' : 'Close with residuals'}
+          title={closing.length === 0 ? 'Close this incident?' : 'Close with residuals?'}
+          confirmLabel={closing.length === 0 ? 'Close incident' : 'Close with residuals'}
           busyLabel="Closing…"
           busy={actions.close.isPending}
+          stale={!sameItems(closing, open)}
           failure={feedback.failure}
           onCancel={() => { setClosing(null); feedback.clear(); }}
-          onConfirm={() => actions.close.mutate(closing === 'residuals', {
+          onConfirm={() => actions.close.mutate(closing.length > 0, {
             onSuccess: () => { setClosing(null); feedback.ok('Incident closed.'); },
             onError: feedback.report,
           })}
         >
-          {closing === 'clean'
-            ? <p>{open.length === 0 ? 'Every item is resolved. Closing ends the ledger.' : `The incident has open items now (${open.length}). Cancel and check them first.`}</p>
+          {!sameItems(closing, open)
+            ? <p>The open items changed. Cancel and check them first.</p>
+            : closing.length === 0
+            ? <p>Every item is resolved. Closing ends the ledger.</p>
             : <p>{open.length} items are still open. They stay listed as residuals and the incident is recorded as closed with residuals.</p>}
         </ConsequencesDialog>
       )}
     </Panel>
   );
+}
+
+function sameItems(a: readonly IncidentItem[], b: readonly IncidentItem[]): boolean {
+  return a.length === b.length && a.every((item) => b.some((other) => other.id === item.id));
 }
 
 export function Incidents() {

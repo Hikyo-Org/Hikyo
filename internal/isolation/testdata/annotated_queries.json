@@ -1894,7 +1894,7 @@
     "name": "IncidentItemsForObject",
     "annotation": "authn-resolution",
     "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
-    "reason": "Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned."
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
   },
   {
     "engine": "postgres",
@@ -6233,7 +6233,7 @@
     "name": "IncidentItemsForObject",
     "annotation": "authn-resolution",
     "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
-    "reason": "Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned."
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
   },
   {
     "engine": "sqlite",

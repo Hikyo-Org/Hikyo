@@ -7105,7 +7105,8 @@ paths:
         responder, or a source too long to list that the ledger does not name yet,
         that joins the ledger and the call is a `409` that leaves the incident open,
         also with residuals accepted. Close again after checking it. Other new
-        objects neither join the ledger nor stop the call.
+        objects neither join the ledger nor stop the call, and in an org incident
+        nothing about linked identities does.
       x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22

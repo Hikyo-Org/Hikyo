@@ -679,16 +679,19 @@ incident containment:
   holds it, and every linked identity needs an attested item (an account with
   neither is not released). It restores no session, grant or delegation. close
   first lists the scope again. If it finds a credential, invitation or lease
-  that the incident does not list yet, or a source too long to list, it adds
-  that and the incident stays open: check what was added and close again. close
-  needs --with-residuals while items are open, and is refused (with or without
-  it) while the incident still holds a contained account: release it first, or,
-  when another open incident also recorded that account as contained, close
-  hands it to that incident and succeeds. Requires credential-reset at the
-  incident's organisation, or at the instance for one that spans several
-  organisations or none, and a session that passed multi-factor sign-in: a
-  weaker session sees the same answer as for an incident that does not exist,
-  so step up first (account factor step-up) and retry. Human session only.
+  that the incident does not list yet, a replacement whose maker is no longer a
+  trusted responder, or a source too long to list that the incident does not
+  name yet, it adds that and the incident stays open: check what was added and
+  close again. In an organisation incident it leaves out linked identities.
+  close needs --with-residuals while items are open, and is refused (with or
+  without it) while the incident still holds a contained account: release it
+  first, or, when another open incident also recorded that account as
+  contained, close hands it to that incident and succeeds. Requires
+  credential-reset at the incident's organisation, or at the instance for one
+  that spans several organisations or none, and a session that passed
+  multi-factor sign-in: a weaker session sees the same answer as for an
+  incident that does not exist, so step up first (account factor step-up) and
+  retry. Human session only.
 
 ssh certificates:
   hikyo ssh-ca create <name> --env E [--algorithm ed25519|ecdsa-p256|rsa-3072]

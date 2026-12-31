@@ -114,10 +114,13 @@ it.each([
   } finally { await view.unmount(); }
 });
 
-// The server adds what appeared and refuses the close. The dialog keeps the choice it
-// was opened with, so the same click cannot accept an item as a residual.
-it('does not turn a refused close into one that accepts residuals', async () => {
-  let open: IncidentItem[] = [{ ...item('itm_done'), outcome: 'done' }];
+// The server adds what appeared and refuses the close. The dialog then names something
+// that has changed, so it can only be cancelled: no click accepts the new item unseen.
+it.each([
+  ['Close incident', [{ ...item('itm_done'), outcome: 'done' }], false],
+  ['Close with residuals', [item('itm_old')], true],
+] satisfies [string, IncidentItem[], boolean][])('blocks "%s" after a refused close added an item', async (label, initial, residuals) => {
+  let open: IncidentItem[] = initial;
   const closes: unknown[] = [];
   mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
     if (operation === getIncidentOp) return incident;
@@ -132,22 +135,21 @@ it('does not turn a refused close into one that accepts residuals', async () => 
   const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
   try {
     await settleTask();
-    await act(async () => button(view.container, 'Close incident').click());
+    await act(async () => button(view.container, label).click());
     const dialog = document.querySelector<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]');
     if (dialog === null) throw new Error('close dialog missing');
-    await act(async () => button(dialog, 'Close incident').click());
+    await act(async () => button(dialog, label).click());
     await vi.waitFor(async () => {
       await settleTask();
       expect(document.body.textContent).toContain('obj_itm_new');
     });
-    expect(closes).toEqual([{ with_residuals: false }]);
+    expect(closes).toEqual([{ with_residuals: residuals }]);
     expect(document.body.textContent).toContain('1 new item(s) appeared');
-    expect(document.body.textContent).toContain('The incident has open items now (1). Cancel and check them first.');
-    await act(async () => button(dialog, 'Close incident').click());
-    await settleTask();
-    expect(closes).toEqual([{ with_residuals: false }, { with_residuals: false }]);
+    expect(document.body.textContent).toContain('The open items changed. Cancel and check them first.');
+    expect(button(dialog, label).disabled).toBe(true);
     await act(async () => button(dialog, 'Cancel').click());
     await act(async () => button(view.container, 'Close with residuals').click());
-    expect(document.body.textContent).toContain('2 items are still open');
+    expect(document.body.textContent).toContain('items are still open. They stay listed as residuals');
+    expect(document.body.textContent).not.toContain('The open items changed.');
   } finally { await view.unmount(); }
 });

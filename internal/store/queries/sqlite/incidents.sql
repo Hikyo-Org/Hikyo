@@ -60,7 +60,7 @@ WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= CAST(sqlc.arg(made_
         AND incident_items.object_kind = 'account' AND incident_items.object_id = sqlc.arg(principal_id) AND incident_items.outcome = 'done')
 );
 
--- hikyo:reason Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned.
+-- hikyo:reason Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned.
 -- hikyo:authn-resolution
 -- name: IncidentItemsForObject :one
 SELECT COUNT(*) FROM incident_items

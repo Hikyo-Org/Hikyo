@@ -186,7 +186,7 @@ type IncidentItemsForObjectParams struct {
 	ObjectID      string
 }
 
-// hikyo:reason Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned.
+// hikyo:reason Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned.
 // hikyo:authn-resolution
 func (q *Queries) IncidentItemsForObject(ctx context.Context, arg IncidentItemsForObjectParams) (int64, error) {
 	row := q.db.QueryRow(ctx, incidentItemsForObject,

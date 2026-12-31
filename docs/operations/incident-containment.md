@@ -530,7 +530,8 @@ not exist: run `hikyo account factor step-up` and retry.
   when it finds such a credential, invitation or lease (a responder's replacement included), a
   replacement whose maker no longer
   qualifies, or a source too long to list that the incident does not name yet. Check what it
-  added and close again. A close neither adds other new objects nor stops for them. Make replacements of SCIM credentials, developer credentials,
+  added and close again. A close neither adds other new objects nor stops for them; in an
+  organisation incident that includes everything about linked identities. Make replacements of SCIM credentials, developer credentials,
   invitations and leases after closing the incident. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
@@ -538,9 +539,9 @@ not exist: run `hikyo account factor step-up` and retry.
   step-up is tracked in #1590.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
-  that held more objects than the ledger lists: resume skips it, it cannot be attested unless it is about a person's linked identities,
-  and the objects past it are not in the ledger, so the enumeration is incomplete. List
-  and contain them by hand with sections 3 and 4, then close with `--with-residuals`,
+  that held more objects than the ledger lists: resume skips it, and the objects past it are not in the ledger, so the enumeration
+  is incomplete. If it is about a person's linked identities, attest it, then attest each
+  identity that this adds. No other such item can be attested: list and contain those objects by hand with sections 3 and 4, then close with `--with-residuals`,
   which records the marker as a residual. An open item no owner function acts on is
   skipped the same way. Resume reports both in its `skipped` count.
 - `hikyo incident attest <incident> <item>` records your statement that an open item

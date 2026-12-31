@@ -3066,7 +3066,8 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * responder, or a source too long to list that the ledger does not name yet,
  * that joins the ledger and the call is a `409` that leaves the incident open,
  * also with residuals accepted. Close again after checking it. Other new
- * objects neither join the ledger nor stop the call.
+ * objects neither join the ledger nor stop the call, and in an org incident
+ * nothing about linked identities does.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({
