@@ -27,9 +27,8 @@ authenticity claim. Since #1654 strict CLI entries also refuse a pin on a
 classical key; see [owned-client authentication](#owned-client-authentication-1654).
 
 Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
-database, provider adapters, mail, federation, the update check or v1 pairing.
-Those stay at `compat` (see the matrix in the handoff). Pairing v2 reads no
-profile setting: it always requires the strict key exchange.
+database, provider adapters, mail, federation, the update check or pairing. Those
+stay at `compat` (see the matrix in the handoff).
 
 ## Install default (DEC-05 amended, 2026-12-04)
 
@@ -58,8 +57,8 @@ profile setting: it always requires the strict key exchange.
 - Selecting `compat` below `strict` is audited as
   `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
   principal (judged on effective profiles, so removing the key counts where the
-  install default is `compat`, or where an Apply without the key may remove a
-  node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
+  install default is `compat`, or where `strict` is in effect and an Apply
+  without the key may remove a node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
   unadopted new install whose environment selects it. `cause` says what is
   known: `profile_selected` (the effective profile becomes or is selected
   `compat`), `certificate_removed` (a declared node loses its certificate while

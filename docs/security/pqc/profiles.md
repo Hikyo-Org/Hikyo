@@ -193,7 +193,7 @@ and moves only with peer evidence (exception E-08).
 | --- | --- | --- | --- |
 | Native listener | I09 | strict (opt-in) | Owned server, managed generation |
 | CLI, operator and MCP clients calling Hikyo | I11 | strict (opt-in) | Owned client |
-| Pairing fetch to a remote Hikyo (leaf pin) | I11, I20 | compat (v1); v2 always strict since 2026-12-04 | Pin read over a classical chain; no strict authenticity claim |
+| Pairing fetch to a remote Hikyo (leaf pin) | I11, I20 | compat | Pin read over a classical chain; no strict authenticity claim |
 | Pairing proxy hop (`remotefetch.go:303`) | I11, I20 | compat | TLS to a proxy with system roots; proxy outside the claim |
 | Update check | I11 | compat | External peer |
 | Primary and dynamic PostgreSQL | I12, I13 | compat | Hikyo enforces `verify-full`, not the server's groups |
