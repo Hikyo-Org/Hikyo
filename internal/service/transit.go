@@ -750,9 +750,9 @@ func (s *Transit) ConfigureKey(ctx context.Context, actor Actor, scope domain.Sc
 		if err != nil {
 			return err
 		}
-		was := transitAccess{state: k.State, callers: listed, minDecrypt: k.MinDecryptVersion}
+		was := transitAccess{state: k.State, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion}
 		is := was
-		is.minDecrypt = m.MinDecryptVersion
+		is.minEncrypt, is.minDecrypt = m.MinEncryptVersion, m.MinDecryptVersion
 		if req.Callers != nil {
 			is.callers = callers
 		}
@@ -806,11 +806,11 @@ var transitTransitions = map[string]struct {
 	"cancel-deletion":   {[]string{TransitStatePendingDeletion}, TransitStateDisabled},
 }
 
-// transitAccess is what decides who may use a key, beside their grants.
+// transitAccess is what decides who may do what with a key, beside their grants.
 type transitAccess struct {
-	state      string
-	callers    []store.TransitCaller // empty: every holder of crypto-use
-	minDecrypt uint32
+	state                  string
+	callers                []store.TransitCaller // empty: every holder of crypto-use
+	minEncrypt, minDecrypt uint32
 }
 
 // transitUseRank orders what a state permits: nothing, reading only, everything.
@@ -825,27 +825,23 @@ func transitUseRank(state string) int {
 }
 
 // refuseTransitGains asks the incident hold for everybody who may do more with the key
-// after the change than before it.
+// after the change than before it. Emptying the list of callers counts as more.
 func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, was, is transitAccess) error {
 	if transitUseRank(is.state) == 0 {
 		return nil
 	}
-	forAll := transitUseRank(is.state) > transitUseRank(was.state) || is.minDecrypt < was.minDecrypt
-	var gained []domain.PrincipalID
+	mayUse := func(p domain.PrincipalID) (bool, error) {
+		grants, err := az.GrantsOf(ctx, p)
+		return slices.ContainsFunc(grants, func(g domain.Grant) bool {
+			return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope)
+		}), err
+	}
+	forAll := transitUseRank(is.state) > transitUseRank(was.state) || is.minEncrypt < was.minEncrypt || is.minDecrypt < was.minDecrypt
 	if len(is.callers) == 0 {
 		if !forAll && len(was.callers) == 0 {
 			return nil
 		}
-		lines, err := az.GrantLinesInOrg(ctx, string(scope.Org))
-		if err != nil {
-			return err
-		}
-		gained = append(gained, "") // whoever holds the capability on the instance
-		for _, line := range lines {
-			if line.Grant.Capability == domain.CapCryptoUse && scopeCovers(line.Grant.Scope, scope) && !slices.Contains(gained, line.Principal) {
-				gained = append(gained, line.Principal)
-			}
-		}
+		return refuseForAllUnderIncident(ctx, az, caller, scope, mayUse)
 	}
 	for _, c := range is.callers {
 		if !forAll {
@@ -854,17 +850,14 @@ func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller auth
 				continue
 			}
 		}
-		grants, err := az.GrantsOf(ctx, domain.PrincipalID(c.PrincipalID))
+		ok, err := mayUse(domain.PrincipalID(c.PrincipalID))
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(grants, func(g domain.Grant) bool { return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope) }) {
-			gained = append(gained, domain.PrincipalID(c.PrincipalID))
-		}
-	}
-	for _, holder := range gained {
-		if err := refuseUnderIncident(ctx, az, caller, holder, scope); err != nil {
-			return err
+		if ok {
+			if err := refuseUnderIncident(ctx, az, caller, domain.PrincipalID(c.PrincipalID), scope); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -919,7 +912,7 @@ func (s *Transit) ChangeKeyState(ctx context.Context, actor Actor, scope domain.
 			if err != nil {
 				return err
 			}
-			was := transitAccess{state: k.State, callers: listed, minDecrypt: k.MinDecryptVersion}
+			was := transitAccess{state: k.State, callers: listed}
 			is := was
 			is.state = transition.to
 			if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {

@@ -180,7 +180,7 @@ because the open incident holds the grant for everyone else), and have another o
 contain your own account.
 
 ```sh
-hikyo incident open --scope account --account PRINCIPAL          # lists; holds new access
+hikyo incident open --scope account --account PRINCIPAL          # lists; holds new grants, rules, credentials
 hikyo incident resume INCIDENT                                   # lists what it would run
 hikyo incident resume INCIDENT --yes                             # contains; asks for your code
 hikyo incident items INCIDENT                                    # account.contain and session.revoke read done
@@ -474,8 +474,8 @@ session that did not pass multi-factor sign-in reads every incident as one that 
 not exist: run `hikyo account factor step-up` and retry.
 
 - `hikyo incident open --scope account|org|project|adapter ...` enumerates what
-  the scope leaves behind, as items, and ends nothing. It also holds new access
-  there, except for `adapter` (see below). Opening a scope that
+  the scope leaves behind, as items, and ends nothing. It also holds new
+  grants, access rules, credentials and some settings there, except for `adapter` (see below). Opening a scope that
   already has an open incident adds only the missing objects.
 - `hikyo incident list --org <org>` lists that organisation's open incidents, and
   `hikyo incident list --instance-wide` those no organisation owns. Each needs the

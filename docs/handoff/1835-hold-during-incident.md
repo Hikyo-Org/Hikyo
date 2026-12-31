@@ -14,10 +14,15 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   error, not an exemption. First-boot setup and instance connections write their
   grants elsewhere and are not held.
 - `refuseGainsUnderIncident` asks it once for each person or machine that gains access when an
-  environment changes or is cloned, or a key moves: in `envChange.confirm`, `Keys.UpdateMetadata`,
-  `confirmWidenings` and the clone in `Environments.create`, before the machine widening gate.
-- `refuseTransitGains`, `FileTargets.UpdateKeys` and `Pins.Set` ask it only when somebody can do or
-  read more than before.
+  environment changes or is cloned, or a key moves: in `envChange.confirm` and `confirmWidenings`
+  before the machine widening gate, in `Keys.UpdateMetadata`, and for a clone in
+  `Environments.create`.
+- `refuseTransitGains` and `Pins.Set` ask it when somebody can do or read more than before.
+  `FileTargets.UpdateKeys` asks it for each added key, and an emptied list of transit callers counts
+  as more.
+- `refuseForAllUnderIncident` is for a change that opens something to everybody who holds a
+  capability, such as `Keys.Reclassify` to config. It asks only for the subjects of open account
+  incidents whether they gain.
 - A SCIM mapping passes the person who makes it (`scimContext.maker`), so the hold judges their session.
 - A sign-up is refused before the budget, next to the policy check.
 - The restore drill sets `Identities.drill`, because the scratch copy of an old

@@ -1345,6 +1345,25 @@ func presenceRowsFor(keyID string, p schema.PresenceRules) []store.KeyPresence {
 	return rows
 }
 
+// refuseDeclassifying asks the incident hold before a secret becomes readable for
+// everybody with read in the project.
+func refuseDeclassifying(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) error {
+	project := domain.Scope{Org: scope.Org, Project: scope.Project}
+	return refuseForAllUnderIncident(ctx, az, caller, project, func(p domain.PrincipalID) (bool, error) {
+		grants, err := az.GrantsOf(ctx, p)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(grants, func(g domain.Grant) bool {
+			return g.Capability == domain.CapRead && (scopeCovers(g.Scope, project) || scopeCovers(project, g.Scope))
+		}) {
+			return true, nil
+		}
+		rules, err := az.RulesForProject(ctx, scope.Org, scope.Project)
+		return slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Principal == p }), err
+	})
+}
+
 // Reclassify is the reclassification CEREMONY (mvp-boundary C1). It is a
 // distinct operation and the only path that writes the classification column:
 // an ordinary update carries no classification field, so there is no way to
@@ -1396,6 +1415,9 @@ func (s *Keys) Reclassify(ctx context.Context, actor Actor, scope domain.Scope, 
 			// ahead of the classification write.
 			if err := revealGate(ctx, az, caller, scope,
 				authz.OpKeyDeclassify, before, "declassification"); err != nil {
+				return err
+			}
+			if err := refuseDeclassifying(ctx, az, caller, scope); err != nil {
 				return err
 			}
 		}

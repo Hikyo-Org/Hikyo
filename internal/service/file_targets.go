@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -158,7 +158,8 @@ func (s *FileTargets) UpdateKeys(ctx context.Context, actor Actor, scope domain.
 		if slices.ContainsFunc(resolved, func(key string) bool {
 			return !slices.ContainsFunc(selected, func(k store.FileTargetKey) bool { return k.KeyID == key })
 		}) {
-			// The bound machine reads the added key with the credential it already has.
+			// The bound machine reads the added key with the credential it already has. An
+			// added key is held whatever that machine may read today.
 			if err := refuseUnderIncident(ctx, az, caller, "", scope); err != nil {
 				return err
 			}

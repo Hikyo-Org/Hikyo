@@ -412,7 +412,7 @@ export function Incidents() {
       <h1>Incident containment</h1>
       <p className="page__lede">
         Contain an affected scope and follow what remains. Opening lists what the scope leaves behind. Until you
-        close an account, organisation or project incident, new grants, access rules and credentials there need a responder. Resuming does the work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
+        close an account, organisation or project incident, new grants, access rules, credentials and some settings there need a responder. Resuming does the work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
         organisation, or at the instance for an incident that spans several organisations or none, and a session that passed
         multi-factor sign-in: a weaker session sees the same answer as for an incident that does not exist. Session reset and
         local secret removal are not full containment: unresolved items stay listed until an owner confirms them or you

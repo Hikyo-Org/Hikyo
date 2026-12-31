@@ -417,6 +417,15 @@ func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
 		if err := move("planmoved", []domain.PrincipalID{folder}); err != nil {
 			t.Errorf("a move that gives only somebody else access: %v", err)
 		}
+		// The same person gains by an environment and by an apply.
+		subject := openIncidentRow(t, db, domain.IncidentScopeAccount, string(only), "org_a")
+		if _, err := envs.CreateConfirming(ctx, actor, project, "born", nil, []domain.PrincipalID{only}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("an environment that gives the subject access = %v, want ErrIncidentHold", err)
+		}
+		if err := apply(renameEnv("plain", "planned"))([]domain.PrincipalID{only}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("an apply that gives the subject access = %v, want ErrIncidentHold", err)
+		}
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+subject+`'`)
 		if err := move("start", nil); err != nil {
 			t.Fatal(err)
 		}

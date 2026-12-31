@@ -7,7 +7,7 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 When an account, an organisation, a project or a deployment adapter may be
 compromised, an **incident** records what that scope leaves behind and tracks
 each piece until it is dealt with. Opening an incident lists the work, as items,
-and, except for an adapter, [holds new grants, access rules and credentials](#what-is-held-while-an-incident-is-open)
+and, except for an adapter, [holds new grants, access rules, credentials and some settings](#what-is-held-while-an-incident-is-open)
 in that scope. It ends nothing that exists. Resuming it does the work, after you confirm the
 listed items and prove your account again. The full procedure, including the
 manual steps the incident does not cover, is the
@@ -99,16 +99,16 @@ Held are:
 
 - grants, role templates, access rules, approved or emergency temporary access,
   and access that a SCIM push, a sign-up or an accepted invitation would give;
-- creating, renaming, deleting or cloning an environment and moving a key, by hand or
-  with a definitions apply, when that gives a person or a machine access through an
-  access rule that selects by environment name or folder;
+- creating, renaming or deleting an environment and moving a key, by hand or with a
+  definitions apply, and cloning an environment, when that gives a person or a machine
+  access through an access rule that selects by environment name or folder;
 - new email invitations;
 - new machine credentials and federation bindings, developer credentials, SCIM
   credentials, database leases, SSH certificates and PKI certificates;
 - turning on machine reveal for a project, and widening the networks a service
   account may use;
-- adding a key to a file target, and pinning a workload that may reveal history to an
-  earlier revision with secrets;
+- adding a key to a file target, pinning a workload that may reveal history to an
+  earlier revision, and making a secret readable as config;
 - letting somebody do more with a transit key: a wider or empty list of callers,
   enabling the key, or accepting an older version.
 
@@ -121,8 +121,11 @@ Not held are:
 - signing in, setting up an account, linking a sign-in, and changing a password
   or a factor. Resuming contains the account, which blocks its sign-in and ends
   its sessions. Factors and linked sign-ins stay until they are removed by hand;
-- the same changes when they give nobody access, such as a rename that no rule selects
-  or a shorter list of callers;
+- a change to an environment, a key or a list of callers that gives nobody access, such
+  as a rename that no rule selects or a shorter list that is not empty;
+- copying, restoring, editing and publishing values: whoever does that can already read
+  them. Renewing a pin that still delivers, and returning a workload to the current
+  revision;
 - a new and still empty project, environment or key that existing access already
   covers, and policies for access and sign-up, which give nothing by themselves;
 - an invitation of a new account without a role, and a new service account, until
@@ -130,8 +133,9 @@ Not held are:
 - adapter and dynamic provider credentials, which Hikyo holds for another system,
   and scheduled rotations, which replace such a credential;
 - connections between Hikyo instances;
-- `hikyo admin grant` on the server host, the recovery path for an organisation
-  without a member manager.
+- commands on the server host: `hikyo admin grant`, the recovery path for an
+  organisation without a member manager, the reconciliation after a restore, and
+  lifting a privacy restriction.
 
 A workload that asks for a **new** database lease or certificate while an
 incident covers its project is refused until the incident closes.

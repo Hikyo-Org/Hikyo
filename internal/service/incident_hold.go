@@ -71,9 +71,65 @@ func refuseRuleUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker 
 // refuseGainsUnderIncident asks the hold for everybody who gains access through a rule
 // or a grant that is already there, when what it reaches changes.
 func refuseGainsUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, gained []domain.PrincipalID, scope domain.Scope) error {
+	if len(gained) == 0 {
+		return nil
+	}
+	if open, err := incidentOpenFor(ctx, az, scope.Org); err != nil || !open {
+		return err
+	}
 	for _, holder := range gained {
 		if err := refuseUnderIncident(ctx, az, maker, holder, domain.Scope{Org: scope.Org, Project: scope.Project}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// incidentOpenFor reports whether any open incident could hold a change in org: one
+// the org owns, or one the instance does.
+func incidentOpenFor(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID) (bool, error) {
+	for _, owner := range []domain.OrgID{org, ""} {
+		incidents, err := az.ListOpenIncidentsOfOrg(ctx, owner, "", 1)
+		if err != nil || len(incidents) > 0 {
+			return len(incidents) > 0, err
+		}
+	}
+	return false, nil
+}
+
+// refuseForAllUnderIncident asks the hold for a change that gives something to
+// everybody who already holds a capability. gains tells whether one person does, and is
+// asked only for the subjects of open account incidents.
+func refuseForAllUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, scope domain.Scope, gains func(domain.PrincipalID) (bool, error)) error {
+	if err := refuseUnderIncident(ctx, az, maker, "", scope); err != nil {
+		return err
+	}
+	for _, owner := range []domain.OrgID{scope.Org, ""} {
+		after := ""
+		for {
+			page, err := az.ListOpenIncidentsOfOrg(ctx, owner, after, authz.MaxIncidentPage)
+			if err != nil {
+				return err
+			}
+			for _, inc := range page {
+				after = inc.ID
+				if inc.ScopeKind != domain.IncidentScopeAccount {
+					continue
+				}
+				subject := domain.PrincipalID(inc.ScopeID)
+				ok, err := gains(subject)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if err := refuseUnderIncident(ctx, az, maker, subject, scope); err != nil {
+						return err
+					}
+				}
+			}
+			if len(page) < authz.MaxIncidentPage {
+				break
+			}
 		}
 	}
 	return nil
