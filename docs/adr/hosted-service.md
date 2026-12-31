@@ -257,6 +257,7 @@ Hikyo's documentation and hosted marketing MUST state this, and may not imply mo
 - **An environment with unattended access**, and any adapter credential, against a stolen datastore or backup together with the root key, and against a production operator reading data at rest. Instance and support grants do not open it through the application. Anyone able to obtain a token for a bound identity, including the issuer or the customer's CI, can fetch it.
 - Change tokens seen by a removed member or hostile release can still be used to test guesses, until that environment's digest keys are replaced.
 - A customer who loses every key holder, whose data is gone, apart from what workloads can still fetch through unattended access. Support cannot recover it either way.
+- A password and authenticator code typed into a terminal with `hikyo login --local`, against whoever controls that machine.
 
 **Never claimed:** zero knowledge. The server sees plaintext during requests. The approved wording is "sealed at rest; we store no key that opens your secret values, except for environments you enable or have enabled for unattended sync or workload identity, and the destination credentials you give us for them". The exception may not be dropped where a customer can have such an environment. "We cannot access your data" is not approved. Keys must not be presented as a tenant access control. Isolation is authorization first, and for Sealed orgs keys add a second, independent requirement on values.
 

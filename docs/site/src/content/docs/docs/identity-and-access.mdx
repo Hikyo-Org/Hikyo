@@ -492,8 +492,14 @@ server refuses every account with a factor, and an older CLI shows the refusal
 instead of asking for the code: update it, or use `--device`. The CLI first sends
 the password alone, so in the audit log each sign-in with a code also has one
 failed `auth.login` with cause `second-factor-required` just before the successful
-one. That is normal. Without a successful sign-in after it, somebody may know the
-password but not have the code.
+one. That is normal. Without a successful sign-in after it, the prompt for the code may
+have been cancelled, the account may have only passkeys, or the CLI may be too old to
+ask. Otherwise somebody may know the password but not have the code.
+
+With `--local` you type the password and the code on the machine that runs the CLI, so
+use it only on a machine you trust. Where the instance requires a step-up for
+instance-wide permissions, the code is also that step-up: the session has them for two
+hours from the start. On another machine, use `--device` and approve on your own device.
 `--local` cannot be combined with `--device` or `--provider`.
 
 ```bash
