@@ -1,10 +1,15 @@
 package lint
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/analysis"
 )
 
 func TestDecodeVetOutput(t *testing.T) {
@@ -175,33 +180,74 @@ func normalizeRules(rules []RecoveryRule) []RecoveryRule {
 }
 
 // A result vet replays from another checkout names that checkout's files; the
-// finding must name this one's, or it sends the reader to the wrong tree.
+// finding must name this one's, or it sends the reader to the wrong tree. Each
+// package can come from a different checkout, and no other analyzer need have run.
 func TestDecodeVetOutputRebasesAReplayedFinding(t *testing.T) {
-	raw := `{"` + Module + `/internal/x": {
-		"jsonv1": [{"category":"summary","posn":"/other/internal/x/a.go:1:1","end":"","message":"gofile internal/x/b.go"},
-			{"category":"summary","posn":"/other/internal/x/a.go:1:1","end":"","message":"gofile internal/x/a.go"}],
-		"handles": [{"category":"","posn":"/other/internal/x/b.go:7:2","end":"","message":"/other/internal/x/b.go:7:2: m"}]}}`
+	finding := func(pkg, posn, message string) string {
+		return fmt.Sprintf(`{%q: {"handles": [{"category":"","posn":%q,"end":"","message":%q}]}}`, Module+pkg, posn, message)
+	}
+	raw := finding("/internal/x", "/other/internal/x/b.go:7:2", "see /other/internal/y/c.go:1:1 and /other-x/internal/x/b.go") +
+		finding("/internal/y [y.test]", "/second/internal/y/c.go:1:1", "m") +
+		finding("/internal/y_test [y.test]", "/second/internal/y/c_test.go:1:1", "m") +
+		finding("/internal/z", "/this/internal/z/d.go:1:1", "m") +
+		finding("", "/other/root.go:1:1", "m") +
+		finding("/internal/w", "/other/elsewhere/e.go:1:1", "m")
 	out, err := decodeVetOutput([]byte(raw), "/this")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "/this/internal/x/b.go:7:2: handles: /this/internal/x/b.go:7:2: m"; len(out.Findings) != 1 || out.Findings[0] != want {
-		t.Fatalf("findings = %v, want %q", out.Findings, want)
+	want := []string{
+		"/other/elsewhere/e.go:1:1: handles: m", // not in its package's directory
+		"/this/internal/x/b.go:7:2: handles: see /this/internal/y/c.go:1:1 and /other-x/internal/x/b.go",
+		"/this/internal/y/c.go:1:1: handles: m",
+		"/this/internal/y/c_test.go:1:1: handles: m",
+		"/this/internal/z/d.go:1:1: handles: m",
+		"/this/root.go:1:1: handles: m",
+	}
+	if !slices.Equal(out.Findings, want) {
+		t.Fatalf("findings = %q\nwant %q", out.Findings, want)
+	}
+}
+
+// Only the repository's own root is shared, and never in GitHub Actions.
+func TestSharedRootFlags(t *testing.T) {
+	fixture := "-b.root=" + filepath.Join(moduleRoot(), "testdata")
+	flags := []string{"-a.root=" + moduleRoot(), fixture, "-a.inputs=1"}
+	t.Setenv("GITHUB_ACTIONS", "")
+	if got, want := sharedRootFlags(flags), []string{"-a.root=env", fixture, "-a.inputs=1"}; !slices.Equal(got, want) {
+		t.Errorf("local flags = %q, want %q", got, want)
+	}
+	t.Setenv("GITHUB_ACTIONS", "true")
+	if got := sharedRootFlags(flags); !slices.Equal(got, flags) {
+		t.Errorf("GitHub Actions flags = %q, want them unchanged", got)
 	}
 }
 
 // The environment names the root only when the flag asks for it, and an unset
 // variable is a missing root, which every analyzer refuses.
 func TestResolveRoot(t *testing.T) {
-	t.Setenv(rootEnv, "")
-	if got := resolveRoot(rootFromEnv); got != "" {
-		t.Fatalf("unset environment root = %q", got)
-	}
-	t.Setenv(rootEnv, "/repo")
-	if got := resolveRoot(rootFromEnv); got != "/repo" {
-		t.Fatalf("environment root = %q", got)
-	}
-	if got := resolveRoot("/flag"); got != "/flag" {
-		t.Fatalf("flag root = %q", got)
+	a := &analysis.Analyzer{Name: "a"}
+	provider := flagInputs(a)
+	for _, tc := range []struct{ flag, env, want string }{
+		{rootFromEnv, "/repo", "/repo"},
+		{"/flag", "/repo", "/flag"},
+		{"", "/repo", ""},
+		{rootFromEnv, "", ""},
+	} {
+		t.Setenv(rootEnv, tc.env)
+		if tc.env == "" {
+			if err := os.Unsetenv(rootEnv); err != nil { // t.Setenv restores it
+				t.Fatal(err)
+			}
+		}
+		if err := a.Flags.Set("root", tc.flag); err != nil {
+			t.Fatal(err)
+		}
+		if got := provider.root(); got != tc.want {
+			t.Errorf("-root=%q with %s=%q: root %q, want %q", tc.flag, rootEnv, tc.env, got, tc.want)
+		}
+		if _, _, err := provider.open(); tc.want == "" && (err == nil || !strings.Contains(err.Error(), rootEnv)) {
+			t.Errorf("-root=%q with %s=%q: open error = %v, want a refusal that names the variable", tc.flag, rootEnv, tc.env, err)
+		}
 	}
 }

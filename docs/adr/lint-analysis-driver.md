@@ -424,7 +424,8 @@ changes.
 ### Results shared between checkouts (owner-accepted, 2026-12-31)
 
 Checkouts on one developer machine share their vet results. This weakens no
-required check; the local run carries the accepted limit below.
+required check; the local run carries the accepted limit below. Reviewers of the
+author's own provider read it; no cross-model review ran.
 
 - **Problem.** The vet cache key held the checkout's directory: in the compile
   action of every package, in the vet tool's own build and in the literal
@@ -432,12 +433,13 @@ required check; the local run carries the accepted limit below.
 - **Decision.** Outside GitHub Actions the contexts build with `-trimpath`, and
   the driver passes the repository's own root as `-<analyzer>.root=env` with the
   path in `LINTVET_ROOT`, which vet does not key on. GitHub Actions checks out at
-  one path and shares its seeds with plain builds, so it keeps its flags.
+  one path and shares its seeds with plain builds, so it keeps its build flags
+  and its literal roots.
 - **Why a shared result is still valid.** What the analyzers read under the root
   stays in the key: Go files through the package, declared inputs through the
-  `-inputs` digest. An unset `LINTVET_ROOT` is a missing root, which every
-  analyzer refuses. Fixture runs keep literal roots, so the foreign-root refusal
-  is tested as before.
+  `-inputs` digest. The driver always sets `LINTVET_ROOT`; an analyzer that reads
+  the root refuses without it. A root inside `testdata` stays literal, so the
+  foreign-root refusal is tested as before.
 - **Accepted limit.** Go hashes a source file before the vet tool reads it, so
   a file edited during a run can store its result under the earlier content's
   key. That was already so within one checkout; now other local checkouts with
@@ -445,10 +447,10 @@ required check; the local run carries the accepted limit below.
   with a developer machine, so the required checks are not affected.
 - **Reported paths.** `gofile` summaries are relative to the root. A finding
   replayed from another checkout is reported at this checkout's path, in its
-  position and in its message.
-- **Same findings.** The previous driver and this one reported the same 15,385
-  findings and summaries over the four contexts, byte for byte, and so did a
-  second worktree that replayed the first one's results. A planted `encoding/json`
+  position and in its message: the package path tells where that checkout is.
+- **Same findings (local, #2430, 2026-12-30).** The previous driver and this one
+  reported the same 15,385 findings and summaries over the four contexts, byte
+  for byte, and so did a second worktree that replayed the first one's results. A planted `encoding/json`
   import was reported in both, each at its own path.
 - **Measured time.** On a loaded 12-core laptop, the four contexts took 1,596 s
   (1,736 s of CPU) in the first worktree and 64 s (35 s of CPU) in the second.

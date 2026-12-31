@@ -465,6 +465,8 @@ const (
 	rootEnv     = "LINTVET_ROOT"
 )
 
+var errNoRoot = errors.New("the driver did not pass -root, or passed -root=" + rootFromEnv + " without " + rootEnv)
+
 // resolveRoot is the root a -root value names; an unset rootEnv is no root.
 func resolveRoot(value string) string {
 	if value == rootFromEnv {
@@ -483,7 +485,7 @@ func flagInputs(a *analysis.Analyzer) inputProvider {
 	return inputProvider{root: func() string { return resolveRoot(root) }, open: func() (source, string, error) {
 		root := resolveRoot(root)
 		if root == "" || digest == "" {
-			return nil, "", errors.New("the driver did not pass -root and -inputs")
+			return nil, "", errors.New("the driver did not pass -root and -inputs, or passed -root=" + rootFromEnv + " without " + rootEnv)
 		}
 		specs, ok := inputDeclarations[a.Name]
 		if !ok {
@@ -537,7 +539,7 @@ func (c fileCheck) analyzer() *analysis.Analyzer {
 			if root := in.root(); root != "" {
 				c.pkg(pass, root)
 			} else {
-				reportRefusal(pass, errors.New("the driver did not pass -root"))
+				reportRefusal(pass, errNoRoot)
 			}
 		}
 		if path != anchor {

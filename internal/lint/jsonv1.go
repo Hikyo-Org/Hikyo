@@ -85,7 +85,7 @@ func newJSONv1() *analysis.Analyzer {
 	a.Run = func(pass *analysis.Pass) (any, error) {
 		root := resolveRoot(root)
 		if root == "" {
-			pass.Report(analysis.Diagnostic{Pos: packagePos(pass), Message: "inputs refused: the driver did not pass -root"})
+			pass.Report(analysis.Diagnostic{Pos: packagePos(pass), Message: "inputs refused: " + errNoRoot.Error()})
 			return nil, nil
 		}
 		// The exception is decided by each file's directory, so a sibling
