@@ -1,0 +1,56 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
+)
+
+// A node that hangs with the adapter write lock costs every other node one wait. They
+// write without the lock for a minute, and then wait for it again.
+func TestAdapterWritesPassAHeldLockForOneMinute(t *testing.T) {
+	t.Parallel()
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	stuck, err := pgx.Connect(t.Context(), cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stuck.Close(context.Background()) })
+	if _, err := stuck.Exec(t.Context(), `SELECT pg_advisory_lock($1::int, 0)`, adapterWriteLock); err != nil {
+		t.Fatal(err)
+	}
+	runtime := NewAdapterRuntime(db, nil)
+	// claim reports whether the write waited: only a vain wait moves skipLockUntil.
+	claim := func() bool {
+		t.Helper()
+		before, began := runtime.skipLockUntil, time.Now()
+		if _, ok, err := runtime.ClaimDue(t.Context(), "node", began, began.Add(adapter.LeaseTime)); ok || err != nil {
+			t.Fatalf("claim beside a held lock: ok=%v err=%v", ok, err)
+		}
+		if runtime.skipLockUntil.Equal(before) {
+			return false
+		}
+		if earliest := began.Add(2*time.Second + time.Minute); runtime.skipLockUntil.Before(earliest) || runtime.skipLockUntil.After(time.Now().Add(time.Minute)) {
+			t.Fatalf("the node passes the lock until %s, want a minute after a wait of 2s from %s", runtime.skipLockUntil, began)
+		}
+		return true
+	}
+	if !claim() {
+		t.Fatal("the first write did not wait for the lock")
+	}
+	if claim() {
+		t.Fatal("a write waited again within the minute")
+	}
+	runtime.skipLockUntil = time.Now()
+	if !claim() {
+		t.Fatal("a write after the minute did not wait for the lock")
+	}
+}
