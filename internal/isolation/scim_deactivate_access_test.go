@@ -3,6 +3,7 @@ package isolation
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,15 @@ func manualRemains(t *testing.T, db *store.DB) int64 {
 	return queryInt(t, db, `SELECT COUNT(*) FROM scim_attention WHERE state = 'manual_grants_remain'`)
 }
 
+// wantManualRecorded checks that exactly one deactivation is recorded with this answer
+// to whether grants given by hand remain.
+func wantManualRecorded(t *testing.T, db *store.DB, remain bool) {
+	t.Helper()
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'scim.user_deprovisioned' AND payload LIKE '%"manual_grants_remain":`+strconv.FormatBool(remain)+`%'`); n != 1 {
+		t.Fatalf("%d deactivations recorded with manual_grants_remain %v, want 1", n, remain)
+	}
+}
+
 func TestSCIMDeactivationEndsAccessGivenByHand(t *testing.T) {
 	forEngines(t, runSCIMDeactivationEndsAccessGivenByHand)
 }
@@ -149,6 +159,8 @@ func runSCIMDeactivationEndsAccessGivenByHand(t *testing.T, db *store.DB) {
 	if after["grants"]+after["rules"]+after["credentials"] != 0 {
 		t.Fatalf("access left in the org: %v", after)
 	}
+	// The access in org B is not this org's to report.
+	wantManualRecorded(t, db, false)
 	if n := queryInt(t, db, `SELECT COUNT(*) FROM access_requests WHERE id = 'ar_leaver_a' AND state = 'cancelled'`); n != 1 {
 		t.Fatal("an open request survived: approving it would give access back")
 	}
@@ -273,9 +285,7 @@ func TestSCIMDeactivationKeepsAccessOfAnActiveSecondUser(t *testing.T) {
 		if manualRemains(t, db) != 1 {
 			t.Fatal("the warning went away while the grants it names remain")
 		}
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'scim.user_deprovisioned' AND payload LIKE '%"manual_grants_remain":true%'`); n != 1 {
-			t.Fatalf("%d deactivations recorded with grants by hand that remain, want 1", n)
-		}
+		wantManualRecorded(t, db, true)
 
 		p.setActive(t, second, false)
 		after = memberState(t, db, leaver)
@@ -284,6 +294,39 @@ func TestSCIMDeactivationKeepsAccessOfAnActiveSecondUser(t *testing.T) {
 		}
 		if manualRemains(t, db) != 0 {
 			t.Fatal("the warning on the person's first user outlived the access it warned about")
+		}
+	})
+}
+
+// While the person's other user is active, the event says whether a grant given by
+// hand remains: one that a group gave too counts, one that only a group gives does not.
+func TestSCIMDeactivationRecordsWhetherAGrantByHandRemains(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		for _, byHand := range []bool{true, false} {
+			slug, person := "groupandhand", domain.PrincipalID("usr_groupandhand")
+			if !byHand {
+				slug, person = "grouponly", "usr_grouponly"
+			}
+			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+string(person)+`', 'human', `+ts+`)`)
+			p := attachSCIMPerson(t, db, slug, person)
+			execRaw(t, db, `INSERT INTO external_identities (id, account_id, kind, issuer, subject, provider_id, credential_epoch, created_at) `+
+				`SELECT 'eid_`+slug+`_2', id, 'oidc', 'https://`+slug+`.example.test', '`+slug+`-2', '`+slug+`', 0, `+ts+` FROM accounts WHERE principal_id = '`+string(person)+`'`)
+			p.create(t, slug+"-2")
+			group, err := p.s.CreateGroup(t.Context(), p.wire, orgA, p.binding, service.DesiredGroup{DisplayName: "Readers", Members: []string{p.user}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.s.CreateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, p.binding,
+				service.SCIMMappingSpec{GroupID: group.ID, Template: domain.TemplateViewer, ProjectID: string(prjA1)}); err != nil {
+				t.Fatal(err)
+			}
+			if byHand {
+				if _, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: person, Capability: domain.CapRead, Scope: prjScope()}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.setActive(t, p.user, false)
+			wantManualRecorded(t, db, byHand)
 		}
 	})
 }

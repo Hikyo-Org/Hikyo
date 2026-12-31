@@ -1128,6 +1128,13 @@ func runSCIMDeactivationInOneOfTwoBindings(t *testing.T, db *store.DB) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		if b.id == second { // and a grant that only this one gives
+			if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, b.id, service.SCIMMappingSpec{
+				GroupID: g.ID, Template: domain.TemplateViewer, ProjectID: string(prjA2),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 
 	// Given by hand: one grant of its own, and one on the row both bindings hold.
@@ -1156,9 +1163,8 @@ func runSCIMDeactivationInOneOfTwoBindings(t *testing.T, db *store.DB) {
 	if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins WHERE kind = 'manual' AND grant_id IN (SELECT id FROM grants WHERE principal_id = 'usr_dual')`); n != 0 {
 		t.Fatalf("%d manual origins survived beside the second binding's", n)
 	}
-	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'scim.user_deprovisioned' AND payload LIKE '%"manual_grants_remain":false%'`); n != 1 {
-		t.Fatalf("%d deactivations recorded without grants by hand, want 1: another binding's surviving origin is not one", n)
-	}
+	// Another binding's surviving origin is not a grant given by hand.
+	wantManualRecorded(t, db, false)
 
 	if _, err := s.PatchUser(ctx, service.SCIMCredentialActor(secondToken, second),
 		orgA, second, users[second], []service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
