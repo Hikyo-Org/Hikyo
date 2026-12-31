@@ -351,8 +351,9 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 	return result, nil
 }
 
-// finish records the outcome of a POST. A confirmed delivery also raises the protocol
-// floor of the origin (docs/spec/encrypted-webhook.md, R-1128-B). A probe never gets here.
+// finish records the outcome of a POST. A confirmed delivery with protocol 2 or 3 also
+// raises the protocol floor of the origin (docs/spec/encrypted-webhook.md, R-1128-B).
+// A probe never gets here.
 func (m *Module) finish(ctx context.Context, journal adapter.Journal, effect adapter.Effect, completion adapter.Completion) error {
 	if completion.Outcome == adapter.OutcomeSuccess && m.Endpoint.protocol > 1 {
 		completion.ProtocolFloor = adapter.ProtocolFloor{Origin: m.Endpoint.origin, Protocol: m.Endpoint.protocol}

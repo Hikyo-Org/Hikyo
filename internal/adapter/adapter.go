@@ -279,7 +279,8 @@ type Completion struct {
 	Missing        bool
 	ProviderStatus int
 	Finding        string
-	// ProtocolFloor is what a confirmed encrypted webhook delivery proved. Zero for every other completion.
+	// ProtocolFloor is what a confirmed encrypted webhook delivery with protocol 2 or 3 proved.
+	// Zero for every other completion.
 	ProtocolFloor ProtocolFloor
 }
 

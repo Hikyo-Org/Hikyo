@@ -421,11 +421,12 @@ ML-DSA-65 key with an optional `not_after`), never from the presented message.
 - **Protocol floor (R-1128-B).** The first confirmed delivery to an origin with
   protocol 2 or 3 records that protocol as the floor of the origin, in the same
   transaction as the OUTCOME. A confirmed delivery is a verified `applied` or
-  `already_applied` acknowledgement for an upsert or a prune. A probe does not
-  count, and neither does a refused, forged or unknown result. Boot refuses a
-  registry whose entry for that origin has an older protocol, and names the
-  target. A floor only rises. Removing the entry and adding it again does not
-  remove the floor.
+  `already_applied` acknowledgement for the upsert or prune of one name. The
+  namespace marker counts, and so does a name in a push that fails afterwards. A
+  probe does not count, and neither does a refused, forged or unknown result.
+  Boot refuses a registry whose entry for that origin has an older protocol, and
+  names the target. A floor only rises. Removing the entry and adding it again
+  does not remove the floor.
 - A private key never appears in an argument vector, log, audit payload, error
   or response. Signing keys are `0600` PKCS#8 PEM files; the ML-DSA key is
   seed-only PKCS#8 (the only form Go accepts).
@@ -459,11 +460,11 @@ Receiver first, as in the [migration policy](../security/pqc/migration.md):
 5. **Sender rollback** is possible only until the first confirmed protocol 2
    delivery to the origin, for any target or namespace. After that, Hikyo refuses
    the protocol 1 entry (11.10, R-1128-B). Until then, rollback is the protocol
-   1 registry entry (its fingerprint and generation, which did not change) and
-   removal of `signing_key_file_mldsa65`. Targets still bound under protocol 1
-   and not pruned resume, unless their names were released and a protocol 2
-   route took the namespace (then they conflict, as below). A protocol 2 route
-   fails closed. A route that was pruned does not come back: a re-bound
+   1 registry entry (its fingerprint and generation, which did not change), and
+   removal of `signing_key_file_mldsa65` when no other target uses protocol 2 or 3.
+   Targets still bound under protocol 1 and not pruned resume, unless their names
+   were released and a protocol 2 route took the namespace (then they conflict, as
+   below). A protocol 2 route fails closed. A route that was pruned does not come back: a re-bound
    protocol 1 route is a different route and conflicts with names the protocol
    2 route now owns until the receiver operator releases them, and a conflict
    is recorded per revision, so publish a new revision afterwards.
@@ -520,20 +521,31 @@ already recorded are exposed to a recording adversary.
   record).
 - **R-1128-B, the rollback floor starts with the first confirmed delivery.**
   DEC-11 requires a floor that a binary or operator cannot lower by stripping PQ
-  verification. The owner decided on 2026-12-31 that this floor is one-way and
-  starts with the first success, so that a failed change can still go back
-  (11.7). What it does not cover:
+  verification, and the [migration policy](../security/pqc/migration.md#rollback-floor-and-historical-verification)
+  requires that a floor survives a restore. The owner decided on 2026-12-31 that
+  this floor is one-way and starts with the first confirmed delivery, so that a
+  change that never delivered anything can still go back (11.7). What the floor does
+  not cover, and so where this surface departs from DEC-11:
   (a) before the first confirmed delivery, an administrator can still restore the
   protocol 1 entry, also after a successful probe;
   (b) the floor belongs to the origin. The same receiver under another origin is
   another target, with its own confirmed fingerprint and without a floor;
-  (c) the floor is a row in the instance's database and is part of its backups.
-  Restoring a backup from before the first confirmed delivery, or writing to the
-  database directly, removes it;
+  (c) the floor is stored in the instance's database and is part of its backups.
+  Restoring a backup from before the first confirmed delivery removes it, and so
+  can anyone who writes to the database as its owner. A server with its own
+  database login (`HIKYO_DB_RUNTIME`) can add a floor, but not change or delete
+  one. Whoever has that login can therefore add a floor that no delivery earned,
+  and only the owner can delete it;
   (d) the registry file is read at start. A replica that already runs with an
-  older registry keeps it until its next start. Until then it cannot prepare a
-  change of the managed configuration, so such a change fails with
-  `preparation_failed`: restart that replica with the new registry first;
+  older registry, or that starts with one while another replica confirms the first
+  delivery, keeps it until its next start. Until then it delivers to targets bound
+  under the older protocol with that protocol, and it cannot apply a change of the
+  managed owner settings or of its own node settings. Such a change fails with
+  `preparation_failed`. If the replica was away when the change started, the others
+  apply it. The replica then reports `activation_failed`, is not ready, delivers
+  nothing, and answers only sign-in and configuration repair. A restart with the new
+  registry ends this, and so does applying the previous settings again. A change of
+  only the mail settings, the update channel or another node's settings still works;
   (e) a target that used protocol 2 or 3 before the release that added the floor
   gets one with its first confirmed delivery after the upgrade.
   Owning tickets: #1128, #1135.

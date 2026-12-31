@@ -385,8 +385,8 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
 // CA trust, parameter contract, project capacity policy, chrome identity,
-// personal value or manual-pairing consent and authentication state
-// refuses removal. The subsequent pinned catalog inspection proves the exact
+// personal value, webhook protocol floor or manual-pairing consent and
+// authentication state refuses removal. The subsequent pinned catalog inspection proves the exact
 // legacy schema and migration digest; this test-only surgery adds no runtime
 // downgrade capability.
 func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
@@ -421,7 +421,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
 	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
 	// rights), 00112 (allowed networks), 00114 (principal delete indexes),
-	// 00115 (remote connection kind) and 00120 (incident item, developer
+	// 00115 (remote connection kind), 00120 (incident item, developer
 	// credential and certificate indexes) and 00121 (encrypted webhook protocol
 	// floors) are on both engines.
 	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
@@ -577,7 +577,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			err = db.PG().QueryRow(t.Context(), query).Scan(&evidence)
 		}
 		if err != nil || evidence != 0 {
-			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
+			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule, webhook protocol floor or manual-pairing evidence", query, err)
 		}
 	}
 	// Reverse 00113: PostgreSQL only.

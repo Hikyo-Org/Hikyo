@@ -56,18 +56,26 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 	return out, nil
 }
 
+// protocolFloorError lists the targets whose origin has a newer floor.
+type protocolFloorError struct{ targets string }
+
+func (e protocolFloorError) Error() string {
+	return "encrypted webhook: an origin that confirmed a delivery with a newer protocol cannot go back to an older one: raise the protocol of targets " + e.targets
+}
+
 // checkWebhookProtocolFloors refuses a registry that goes back to an older protocol than
 // the one an origin has already confirmed a delivery with (R-1128-B). The registry is read
-// at start, so after boot this can only refuse a replica that missed a change of it.
+// at start, so after boot this refuses a node when something else raised the floor: another
+// replica, or a row that was added by hand.
 func checkWebhookProtocolFloors(endpoints encryptedWebhookEndpoints, floors []adapter.ProtocolFloor) error {
 	var refused []string
 	for _, floor := range floors {
 		if endpoint := endpoints[floor.Origin]; endpoint != nil && endpoint.Protocol() < floor.Protocol {
-			refused = append(refused, fmt.Sprintf("%s (protocol %d, needs at least %d)", endpoint.ID(), endpoint.Protocol(), floor.Protocol))
+			refused = append(refused, fmt.Sprintf("%s (%s, protocol %d, needs at least %d)", endpoint.ID(), floor.Origin, endpoint.Protocol(), floor.Protocol))
 		}
 	}
 	if len(refused) > 0 {
-		return fmt.Errorf("encrypted webhook: a target that has delivered with a newer protocol cannot go back to an older one: raise the protocol of targets %s", strings.Join(refused, ", "))
+		return protocolFloorError{targets: strings.Join(refused, ", ")}
 	}
 	return nil
 }

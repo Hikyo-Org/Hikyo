@@ -31,6 +31,8 @@ var runtimeTableGrants = map[string]string{
 	// lock than ROW EXCLUSIVE, and the primary key and check refuse a second row.
 	// UPDATE (singleton) is for the previous release, whose FOR SHARE needs it.
 	"upgrade_control": "SELECT, INSERT, UPDATE (singleton)",
+	// Whoever holds the server's login must not lower or delete a protocol floor.
+	"encrypted_webhook_protocol_floors": "SELECT, INSERT",
 }
 
 // GrantRuntimeRole gives the login in role.DSN exactly the rights a running server

@@ -152,11 +152,12 @@ independent channel; the registry entry changes in place with
 proves the responder holds both acknowledgement keys, **not** the hybrid
 identity. Observable success: only `/hikyo/v2/sync` for the new target in the
 receiver log, a stripped message refused with no acknowledgement, a replay
-answered `already_applied`. Abort and rollback: restore the v1 registry entry
-and remove `signing_key_file_mldsa65`, only until the first confirmed protocol 2
-delivery to that origin, for any namespace. After it, Hikyo refuses the v1 entry
-(R-1128-B). The classical write path stays open until v1 is
-retired on the receiver, a separate recorded decision (R-1128-A). The reference
+answered `already_applied`. Abort and rollback: restore the v1 registry entry, and
+remove `signing_key_file_mldsa65` only when no other target uses protocol 2 or 3.
+The candidate above allows this at any time (a downgrade, R-1128-B). A build with the
+change of 2026-12-31 refuses the v1 entry after the first confirmed protocol 2
+delivery to that origin, for any namespace. The classical write path stays open
+until v1 is retired on the receiver, a separate recorded decision (R-1128-A). The reference
 receiver is not production software. **NOTRUN against any real receiver.**
 
 ### Stage 4: rollout authority (#1131), disposable cluster only

@@ -229,7 +229,8 @@ func (r *swReceiver) requests() int {
 	return len(r.log)
 }
 
-// swRegistry mimics the operator registry: the endpoint a restart would build.
+// swRegistry mimics the operator registry: the endpoint that boot builds from it. It skips
+// the protocol floor check, with which boot refuses a protocol 1 entry after a floor of 2.
 type swRegistry struct {
 	t        *testing.T
 	recv     *swReceiver
@@ -353,6 +354,10 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Helper()
 		if got := queryInt(t, db, fmt.Sprintf(`SELECT COALESCE(MAX(protocol),0) FROM encrypted_webhook_protocol_floors WHERE origin='%s'`, recv.origin)); got != want {
 			t.Fatalf("protocol floor = %d, want %d", got, want)
+		}
+		// One row for the one origin and protocol, however many names and pushes confirm it.
+		if got := queryInt(t, db, `SELECT COUNT(*) FROM encrypted_webhook_protocol_floors`); got != min(want, 1) {
+			t.Fatalf("protocol floor rows = %d, want %d", got, min(want, 1))
 		}
 	}
 	if recv.requests() == 0 {
@@ -766,6 +771,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	drain(worker)
 	converged(6, "restored current authority")
 	appliedOnce("whole run")
+	floor(2)
 
 	// No audit payload carries a value, the binding or ciphertext.
 	for _, secret := range []string{swPlain1, swPlain2, swPlain3, swPlain4, swBinding, "AGE-SECRET-KEY"} {

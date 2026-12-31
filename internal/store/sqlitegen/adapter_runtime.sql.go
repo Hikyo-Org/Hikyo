@@ -2583,7 +2583,7 @@ func (q *Queries) AdapterWorkerRaiseDriftAttentionQuery(ctx context.Context, arg
 }
 
 const adapterWorkerRaiseWebhookProtocolFloor = `-- name: AdapterWorkerRaiseWebhookProtocolFloor :exec
-INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) SELECT ?1,?2 WHERE NOT EXISTS (SELECT 1 FROM encrypted_webhook_protocol_floors f WHERE f.origin=?1 AND f.protocol>=?2) ON CONFLICT (origin) DO UPDATE SET protocol=excluded.protocol WHERE encrypted_webhook_protocol_floors.protocol<excluded.protocol
+INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) VALUES (?1,?2) ON CONFLICT DO NOTHING
 `
 
 type AdapterWorkerRaiseWebhookProtocolFloorParams struct {
@@ -3185,20 +3185,25 @@ func (q *Queries) AdapterWorkerTryEnqueueUpdate(ctx context.Context, arg Adapter
 }
 
 const webhookProtocolFloors = `-- name: WebhookProtocolFloors :many
-SELECT origin,protocol FROM encrypted_webhook_protocol_floors ORDER BY origin
+SELECT origin,CAST(MAX(protocol) AS INTEGER) AS protocol FROM encrypted_webhook_protocol_floors GROUP BY origin ORDER BY origin
 `
 
-// hikyo:reason Boot reads every floor to check the operator registry before any request exists; it addresses no tenant.
+type WebhookProtocolFloorsRow struct {
+	Origin   string
+	Protocol int64
+}
+
+// hikyo:reason Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant.
 // hikyo:instance-scoped
-func (q *Queries) WebhookProtocolFloors(ctx context.Context) ([]EncryptedWebhookProtocolFloor, error) {
+func (q *Queries) WebhookProtocolFloors(ctx context.Context) ([]WebhookProtocolFloorsRow, error) {
 	rows, err := q.db.QueryContext(ctx, webhookProtocolFloors)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []EncryptedWebhookProtocolFloor
+	var items []WebhookProtocolFloorsRow
 	for rows.Next() {
-		var i EncryptedWebhookProtocolFloor
+		var i WebhookProtocolFloorsRow
 		if err := rows.Scan(&i.Origin, &i.Protocol); err != nil {
 			return nil, err
 		}

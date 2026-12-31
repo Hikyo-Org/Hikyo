@@ -98,9 +98,16 @@ point production traffic at the example.
   conflict.
 
 - **Give every replica the new registry.** With more than one Hikyo node, update
-  the registry and restart all of them. After the first confirmed protocol 2
-  delivery, a node that still runs with the old registry cannot prepare a change
-  of the managed configuration, so such a change fails with `preparation_failed`.
+  the registry and restart all of them. Until its restart, a node with the old
+  registry keeps delivering to targets still bound under protocol 1, with protocol
+  1. Its pushes to the new targets fail with a destination mismatch and are retried.
+  After the first confirmed protocol 2 delivery it also cannot apply a change of the
+  managed owner settings or of its own node settings, and its log names the webhook
+  target. The change fails with `preparation_failed`. If that node was away when the
+  change started, the other nodes apply it. That node then reports `activation_failed`
+  and is not ready: until its restart, or until you apply the previous settings again,
+  it delivers nothing, and it answers only sign-in and configuration repair. A change of
+  only the mail settings, the update channel or another node's settings still works.
 
 ## Steps
 
@@ -193,7 +200,8 @@ move together; `generation` and `signing_key_file` stay as they are.
 acknowledgement is about 4,961 bytes); activation refuses less. The server also
 refuses to start on a mismatched fingerprint, a protocol 2 target without the
 ML-DSA material, ML-DSA material on a protocol 1 target, an unused
-`signing_key_file_mldsa65`, or a key file readable by group or other.
+`signing_key_file_mldsa65`, or a key file readable by group or other. Restart Hikyo:
+it reads the registry only at start.
 
 The fingerprint changes, so Hikyo targets bound under the protocol 1 entry fail
 closed with a destination mismatch before any request. Re-bind them: prune
@@ -204,11 +212,22 @@ responder holds **both acknowledgement keys** (a verified acknowledgement signed
 by both) and that the receiver processed a probe. It does not prove the
 responder holds the hybrid identity; confirm that with the receiver operator.
 
+**Pause each new target directly after you add it**
+(`hikyo adapter target pause <target>`). Every publish to its environment queues a
+push to each active target that is not paused, and one such push can close the way
+back (step 5). You can still test a paused target. Resume it when you accept that.
+Pausing does not stop a removal: see step 5.
+
 ### 5. Verify with a real push to a non-production namespace
 
-**This step closes the way back.** The first confirmed push to this origin, also
-to a test namespace, blocks the protocol 1 entry for the whole origin. If you want
-to keep the way back while you test, use a test receiver with its own origin.
+**This step closes the way back.** The first name that the receiver confirms, also
+in a test namespace, blocks the protocol 1 entry for the whole origin. One name is
+enough: the `MANAGED_BY_HIKYO` marker of the namespace counts, and so does a name in
+a push that fails afterwards. A confirmed deletion counts too. Removing a target or
+its adapter deletes every name it sent, except a name that the receiver refused on its
+first push. A name that the receiver never confirmed is deleted too, and pausing the
+target does not stop this. With `--keep-remote` Hikyo sends nothing. If you want to
+keep the way back while you test, use a test receiver with its own origin.
 
 Use a test namespace you own. Confirm the receiver log shows only
 `/hikyo/v2/sync` for the new target, a stripped or altered message is refused
@@ -218,18 +237,31 @@ manual resync to re-deliver the same values (new generation, new keys).
 ### 6. Rollback
 
 - **Sender, before the first confirmed protocol 2 delivery to the origin:**
-  restore the protocol 1 entry (its fingerprint and unchanged generation) and
-  remove `signing_key_file_mldsa65`. A successful `hikyo adapter test` does not
-  close this way back. Targets still bound under
+  restore the protocol 1 entry (its fingerprint and unchanged generation). Remove
+  `signing_key_file_mldsa65` only when no other target uses protocol 2 or 3: Hikyo
+  refuses to start when that line is missing but needed, and when it is there but
+  unused. A successful `hikyo adapter test` does not close this way back. A push that
+  failed can have closed it (step 5). You do not have to look that up: if the way back
+  is closed, Hikyo refuses to start with the protocol 1 entry and names the target. It
+  delivers nothing then, so put the protocol 2 entry back and start it again. With more
+  than one node, stop all of them before you change the entry: a node that still runs can
+  confirm a protocol 2 delivery in the meantime. If one node refuses to start, put the
+  protocol 2 entry back on every node and restart them all. To remove
+  a protocol 2 target before you go back, use `--keep-remote`: without it, one confirmed
+  deletion closes the way back. Targets still bound under
   protocol 1 and not pruned resume, unless their names were released and a
   protocol 2 route took the namespace (then they conflict, as below). Protocol 2
   routes fail closed. A route you
   pruned does not come back: a re-bound protocol 1 route conflicts with names
   the protocol 2 route now owns until the receiver operator releases them, and
   you then publish a new revision.
+- **Sender, origin already on protocol 2 before the upgrade to a release with this
+  rule:** Hikyo records nothing for earlier deliveries. The way back closes with the
+  first delivery that is confirmed after the upgrade.
 - **Sender, after it:** there is no way back. Hikyo refuses to start and names the
-  target: `a target that has delivered with a newer protocol cannot go back to an
-  older one`. Put the protocol 2 entry back. If delivery fails, repair the receiver or
+  target and its origin: `an origin that confirmed a delivery with a newer protocol
+  cannot go back to an older one`. Put the protocol 2 entry back, together with
+  `signing_key_file_mldsa65` if you removed it. If delivery fails, repair the receiver or
   the keys; a receiver key rotation is a new generation of protocol 2 (step 7).
   Removing the entry and adding it again does not reopen the way back.
 - **Receiver:** only to a build that still reads protocol 2. Rolling it back to
@@ -269,6 +301,7 @@ manual resync to re-deliver the same values (new generation, new keys).
 | Symptom | Cause |
 |---|---|
 | Hikyo does not start: `endpoint fingerprint was not confirmed` | The fingerprint was computed for other inputs; recompute with `--protocol 2` and the exact origin, keys and generation |
+| Hikyo does not start: `cannot go back to an older one` | The registry has an older protocol for an origin that already confirmed a newer one. Put the newer entry and `signing_key_file_mldsa65` back ([Rollback](#6-rollback)) |
 | Hikyo does not start: `max response bytes must be at least 5120` | A protocol 2 acknowledgement is about 5 KB; set `max_response_bytes` to 5120 or more (8192 is a good value) |
 | Probes and pushes report `acknowledgement exceeded the configured size bound` | The same bound on a build that predates the check; raise it. The receiver may already have applied the value; the retry is answered `already_applied` |
 | Every push is unknown and retried | The receiver does not serve protocol 2 yet (step 3), or the sender pair is not pinned as a pair |
@@ -276,4 +309,4 @@ manual resync to re-deliver the same values (new generation, new keys).
 | Every protocol 1 target stopped signing correctly | `signing_key_file` was replaced; restore the Ed25519 key the receivers pin and use `signing_key_file_mldsa65` for the new key |
 | `conflict: exists_unowned` on `MANAGED_BY_HIKYO` | Another route holds the namespace sentinel; use a new namespace or prune the old route, then publish a new revision |
 | `provider rejected: unauthorized` | The tenant binding does not authorize the namespace on the receiver |
-| Targets fail with a destination mismatch | The fingerprint or generation changed; re-bind (step 4) |
+| Targets fail with a destination mismatch | The fingerprint or generation changed; re-bind (step 4). With several nodes, first restart the ones that still run with the old registry |

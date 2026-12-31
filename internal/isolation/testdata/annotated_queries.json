@@ -73,7 +73,7 @@
     "engine": "postgres",
     "name": "AdapterWorkerRaiseWebhookProtocolFloor",
     "annotation": "instance-scoped",
-    "hash": "7c220d841540892f1c4cf36cd80180d29e58233e1183ee4b047983ba61ad0515",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
     "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
   },
   {
@@ -4360,8 +4360,8 @@
     "engine": "postgres",
     "name": "WebhookProtocolFloors",
     "annotation": "instance-scoped",
-    "hash": "6cf468fc74e34ade0746aea105f2ac9bb56671947cf9e7ba8bd7198e7b82d114",
-    "reason": "Boot reads every floor to check the operator registry before any request exists; it addresses no tenant."
+    "hash": "1615108edff8ec1c54115f9696e4d22a5169a5198595709fdf8019995d925e6e",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
   },
   {
     "engine": "postgres",
@@ -4461,7 +4461,7 @@
     "engine": "sqlite",
     "name": "AdapterWorkerRaiseWebhookProtocolFloor",
     "annotation": "instance-scoped",
-    "hash": "d065d059dccca96423af994f13f9b682bc53d7b38af6bca40f8382f95007f981",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
     "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
   },
   {
@@ -8664,8 +8664,8 @@
     "engine": "sqlite",
     "name": "WebhookProtocolFloors",
     "annotation": "instance-scoped",
-    "hash": "6cf468fc74e34ade0746aea105f2ac9bb56671947cf9e7ba8bd7198e7b82d114",
-    "reason": "Boot reads every floor to check the operator registry before any request exists; it addresses no tenant."
+    "hash": "9397ee65dc44e97d753fbd6beed119967a3fd8a2872a3658212a6536a7358fde",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
   },
   {
     "engine": "sqlite",
