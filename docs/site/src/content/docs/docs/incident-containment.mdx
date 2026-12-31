@@ -194,14 +194,16 @@ federation binding is the exception, if its maker was a responder before the
 incident opened and still is. It is listed with the owner `consumer.adopt`
 (**Made by a responder, to be confirmed** in the web app), stops nothing and is
 never revoked by a resume. [Attest](#attest) it if you know it. If you do not,
-revoke it by hand; the next resume then marks the item done.
+revoke it by hand; the next resume by someone who may revoke credentials there
+then marks the item done.
 
-When its maker is contained, loses `credential-reset` or becomes the subject of an
-incident, the next resume or close lists the credential as an item to revoke, also
-if somebody attested it before. A credential that is listed to revoke stays so.
+When its maker loses `credential-reset`, is contained or becomes the subject of an
+account incident, the next resume or close lists the credential as an item to
+revoke. That also holds if somebody attested it before, and if the maker was
+released since. A credential that is listed to revoke stays so.
 
 SCIM credentials, developer credentials, database leases and invitations have no
-such exception. Make replacements of those after your last resume.
+such exception. Make replacements of those after you close the incident.
 
 Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
@@ -271,7 +273,9 @@ hikyo incident close INCIDENT [--with-residuals]
 ```
 
 Closing first lists the scope again, like resuming. If a new credential,
-invitation or lease appeared, it is added and the incident stays open.
+invitation or lease appeared, a responder's replacement included, it is added and
+the incident stays open, also with `--with-residuals`. Check the new items and
+close again.
 
 An incident with open items closes only with `--with-residuals`, which records
 the items still open as residuals. Closing is refused while the incident still

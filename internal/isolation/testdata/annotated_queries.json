@@ -4224,6 +4224,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "90973db4edac94b02e73d0fa5d2f229c56a706ddb814520a44cbd558b2be2f94",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
+  },
+  {
+    "engine": "postgres",
     "name": "TouchInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "3085ba4d0d99821110d446340b88eb828a2b265d0ae3e1c69c14b6d43e404232"
@@ -8525,6 +8532,13 @@
     "name": "SumValuePayloadByProject",
     "annotation": "instance-scoped",
     "hash": "50670362ba70257c11181a81475773b5199ed67b2e53aeaef5032d363694b93d"
+  },
+  {
+    "engine": "sqlite",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "90973db4edac94b02e73d0fa5d2f229c56a706ddb814520a44cbd558b2be2f94",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
   },
   {
     "engine": "sqlite",

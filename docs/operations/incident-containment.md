@@ -520,9 +520,10 @@ not exist: run `hikyo account factor step-up` and retry.
   conflict. The next resume revokes it. A replacement machine credential or federation
   binding made by someone who was a responder before the incident opened, and still is, is
   listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
-  its maker stops being one, the next resume or close lists it to revoke. Close lists the scope
-  again too, and stays open when something new appeared. Make
-  replacements of SCIM credentials, developer credentials and leases after the last resume. Other new objects, such as a session, join it without stopping the call and
+  its maker stops being one, or came under suspicion since, the next resume or close lists it to
+  revoke, also after a release. Close lists the scope again too, and the incident stays open when
+  a new credential, invitation or lease appeared. Make
+  replacements of SCIM credentials, developer credentials and leases after closing the incident. Other new objects, such as a session, join it without stopping the call and
   wait for the next resume. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand

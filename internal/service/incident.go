@@ -741,8 +741,8 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 //
 // Before anything runs, the scope is listed again. A new object of a kind the hold
 // covers joins the ledger and the call is a conflict that spends no proof, so the
-// operator sees it before the incident continues. Any other new object, a
-// responder's replacement included, joins the
+// operator sees it before the incident continues. Any other new object, a trusted
+// responder's replacement (setReplacementsApart) included, joins the
 // ledger too but waits for the next resume: people make those without a responder,
 // so stopping for them would let a suspected account hold off its own containment
 // by signing in again and again.
@@ -1200,12 +1200,19 @@ func (s *Incidents) Attest(ctx context.Context, actor Actor, incidentID, itemID 
 // status, which lists them; a clean close with open items is refused.
 func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResiduals bool) (IncidentView, error) {
 	var out IncidentView
-	// The scope is listed again before the incident ends, as before it continues: a
-	// credential nobody has seen must not outlive it, and neither must a replacement
-	// whose maker turned out to be the attacker after somebody attested it.
-	covered, _, err := s.relist(ctx, actor, id)
+	// The scope is listed again before the incident ends, as before it continues: no
+	// listed kind of credential may outlive it unseen, and neither may a replacement
+	// whose maker came under suspicion after somebody attested it. Nobody confirms a
+	// replacement after the close, so one that is new stops it too, as does a source
+	// that has grown past what the ledger lists.
+	covered, later, err := s.relist(ctx, actor, id)
 	if err != nil {
 		return out, err
+	}
+	for _, c := range later.cands {
+		if c.owner == domain.OwnerConsumerAdoption || c.kind == domain.ObjectKindEnumeration {
+			covered.cands = append(covered.cands, c)
+		}
 	}
 	added := 0
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {

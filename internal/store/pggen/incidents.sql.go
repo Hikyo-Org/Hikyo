@@ -597,6 +597,29 @@ func (q *Queries) ResponderGrantsAt(ctx context.Context, arg ResponderGrantsAtPa
 	return count, err
 }
 
+const suspicionsSince = `-- name: SuspicionsSince :one
+SELECT COUNT(*) FROM incidents
+WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= $1) AND (
+    (incidents.scope_kind = 'account' AND incidents.scope_id = $2)
+    OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
+        AND incident_items.object_id = $2 AND incident_items.outcome = 'done')
+)
+`
+
+type SuspicionsSinceParams struct {
+	Since       pgtype.Timestamptz
+	PrincipalID string
+}
+
+// hikyo:reason Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count.
+// hikyo:authn-resolution
+func (q *Queries) SuspicionsSince(ctx context.Context, arg SuspicionsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, suspicionsSince, arg.Since, arg.PrincipalID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const transitionIncidentItem = `-- name: TransitionIncidentItem :execrows
 UPDATE incident_items
 SET outcome = $1, reason = $2,

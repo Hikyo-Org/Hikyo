@@ -691,11 +691,26 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 			t.Fatalf("the item of a replacement revoked by hand = %q, want done", got)
 		}
 
-		// The maker of the attested one turns out to be the attacker, with no open
-		// account incident left: closing must not leave the credential behind.
-		execRaw(t, db, `UPDATE principals SET containment_state = 'contained' WHERE id = '`+string(incResponder)+`'`)
+		// A responder who may not revoke there does not leave the item blocked, which
+		// nobody could attest.
+		last := mint(incResponder)
+		w.resume(t, incLimited, id)
+		if got := state("consumer.adopt", last); got != "unknown/owner_unconfirmed" {
+			t.Fatalf("a replacement after a resume by a limited responder = %q", got)
+		}
+		// One made after the last listing is seen before the incident ends.
+		unseen := mint(incResponder)
+		if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); !errors.Is(err, domain.ErrConflict) || state("consumer.adopt", unseen) == "" {
+			t.Fatalf("closing over an unseen replacement = %v, item %q; want a refusal that lists it", err, state("consumer.adopt", unseen))
+		}
+
+		// The maker of the attested one was the attacker. Their account has been
+		// contained, reset and released since, and that incident is closed: closing
+		// this one must still not leave the credential behind.
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = '2098-06-01T00:00:00.000000Z' WHERE scope_kind = 'account'`)
 		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); !errors.Is(err, domain.ErrConflict) {
-			t.Fatalf("closing over the replacement of a contained maker = %v, want a refusal", err)
+			t.Fatalf("closing over the replacement of a suspected maker = %v, want a refusal", err)
 		}
 		found := false
 		page, err := w.svc.Items(t.Context(), w.as(incLimited), id, "", 500, true)
@@ -706,7 +721,7 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 			found = found || it.OwnerFunction == domain.OwnerMachineCredential && it.ObjectID == replacement
 		}
 		if !found {
-			t.Fatal("the replacement of a contained maker is not listed to revoke")
+			t.Fatal("the replacement of a suspected maker is not listed to revoke")
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE id = '`+id+`' AND status = 'open'`); n != 1 {
 			t.Fatal("the refused close ended the incident")

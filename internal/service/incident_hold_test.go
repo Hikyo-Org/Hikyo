@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
@@ -68,5 +69,24 @@ func TestNarrows(t *testing.T) {
 		if got := narrows(c.old, c.next); got != c.want {
 			t.Errorf("%s: narrows = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// A retried transaction asks again, so one attempt must not write its verdict into
+// the listing the next one starts from; the lookups of the listing stay usable.
+func TestSetReplacementsApartReturnsACopy(t *testing.T) {
+	listed := newCollector(0)
+	listed.add(domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "cred", domain.Scope{Org: "org_a", Project: "p1"}, true)
+	apart, err := setReplacementsApart(t.Context(), nil, authz.Incident{}, listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apart.cands[0].owner = domain.OwnerConsumerAdoption
+	if listed.cands[0].owner != domain.OwnerMachineCredential {
+		t.Fatal("the copy shares its candidates with the listing")
+	}
+	apart.add(domain.OwnerAdapterTargetPause, domain.ObjectKindAdapterTarget, "target", domain.Scope{Org: "org_a", Project: "p1"}, true)
+	if len(apart.cands) != 2 {
+		t.Fatalf("candidates after another source = %d, want 2", len(apart.cands))
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -84,25 +85,20 @@ func signupHeld(ctx context.Context, az *authz.TxAuthorizer, policy authz.Regist
 // incident they were made for. A machine credential issued after the incident
 // opened, by someone who was a responder before that and still is, becomes an
 // adoption item: listed, confirmed by a person and never revoked. Everything else
-// stays an item to revoke, and so does a replacement once its maker is contained,
-// loses the authority or becomes the subject of an incident that shows here: it may
-// be the attacker's. It returns a copy, because a retried transaction asks again.
+// stays an item to revoke, and so does a replacement whose maker lost the authority
+// or came under suspicion since: it may be the attacker's. It returns a copy,
+// because a retried transaction asks again.
 func setReplacementsApart(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, listed *collector) (*collector, error) {
 	copied := *listed
 	found := &copied
 	found.cands = slices.Clone(listed.cands)
-	trusted := map[domain.PrincipalID]bool{}
 	for i, c := range found.cands {
 		if c.owner != domain.OwnerMachineCredential || c.maker == "" || !c.made.After(inc.OpenedAt) {
 			continue
 		}
-		ok, asked := trusted[c.maker]
-		if !asked {
-			var err error
-			if ok, err = stillTrusted(ctx, az, inc, c.maker); err != nil {
-				return nil, err
-			}
-			trusted[c.maker] = ok
+		ok, err := madeByTrusted(ctx, az, inc, c.maker, c.made)
+		if err != nil {
+			return nil, err
 		}
 		if ok {
 			found.cands[i].owner, found.cands[i].outcome, found.cands[i].reason = domain.OwnerConsumerAdoption, domain.ItemUnknown, domain.ReasonOwnerUnconfirmed
@@ -111,28 +107,18 @@ func setReplacementsApart(ctx context.Context, az *authz.TxAuthorizer, inc authz
 	return found, nil
 }
 
-func stillTrusted(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, p domain.PrincipalID) (bool, error) {
-	before, err := az.WasResponderAt(ctx, p, inc.OrgID, inc.OpenedAt)
+func madeByTrusted(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, maker domain.PrincipalID, made time.Time) (bool, error) {
+	before, err := az.WasResponderAt(ctx, maker, inc.OrgID, inc.OpenedAt)
 	if err != nil || !before {
 		return false, err
 	}
-	// Only a project incident lists machine credentials, so an org owns inc. A
-	// contained or restricted principal holds nothing here.
-	scope := domain.Scope{Org: inc.OrgID}
-	holds, err := az.RegistrationAuthorityHolds(ctx, p, authz.OpIncidentOrg, scope)
+	// Only a project incident lists machine credentials, so an org owns inc.
+	holds, err := az.RegistrationAuthorityHolds(ctx, maker, authz.OpIncidentOrg, domain.Scope{Org: inc.OrgID})
 	if err != nil || !holds {
 		return false, err
 	}
-	open, err := az.OpenIncidentsCovering(ctx, scope, p, "")
-	if err != nil {
-		return false, err
-	}
-	for _, other := range open {
-		if other.ScopeKind == domain.IncidentScopeAccount && other.ScopeID == string(p) {
-			return false, nil
-		}
-	}
-	return true, nil
+	suspected, err := az.SuspectedSince(ctx, maker, made)
+	return !suspected, err
 }
 
 // narrows reports whether putting next in the place of old only takes access away,

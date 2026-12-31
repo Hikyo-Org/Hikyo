@@ -1476,6 +1476,10 @@ func (a *TxAuthorizer) StrandedRevealPrincipals(ctx context.Context, org, projec
 	return a.r.StrandedRevealPrincipals(ctx, org, project, env)
 }
 
+func (a *TxAuthorizer) SuspectedSince(ctx context.Context, p domain.PrincipalID, since time.Time) (bool, error) {
+	return a.r.SuspectedSince(ctx, p, since)
+}
+
 func (a *TxAuthorizer) SweepExpiredWorkspaceHandoffs(ctx context.Context, before time.Time) (int64, error) {
 	return a.r.SweepExpiredWorkspaceHandoffs(ctx, before)
 }

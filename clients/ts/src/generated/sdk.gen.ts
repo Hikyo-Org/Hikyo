@@ -3002,8 +3002,9 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * It first lists the incident's scope again. When a credential, invitation
  * or lease appeared since the last listing, that joins the
  * ledger and the call is a `409` that runs nothing and spends no proof. Other
- * new objects join the ledger and wait for the next resume, a replacement
- * machine credential that a responder made included.
+ * new objects join the ledger and wait for the next resume. So does a
+ * replacement machine credential, if its maker was a responder before the
+ * incident opened and still is.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
@@ -3055,6 +3056,11 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * contained: release it first (`releaseIncidentPrincipal`), because a closed
  * incident can no longer release it. A principal another open incident also
  * recorded as contained is handed to that incident, still contained.
+ *
+ * It first lists the incident's scope again. When a credential, invitation or
+ * lease appeared, or a replacement's maker came under suspicion, that joins
+ * the ledger and the call is a `409` that leaves the incident open, also with
+ * residuals accepted.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({

@@ -729,17 +729,19 @@ has it, and adds no `blocked` marker. The bounds of the enumeration apply, and c
 enumerated. Grants and rules stay census (O4 A), so a responder's new
 grant does not stop a resume.
 
-**List again before closing.** Close lists the scope in the same way first. A new credential,
-invitation or lease, or a replacement whose maker no longer qualifies, joins the ledger and the
-incident stays open.
+**List again before closing.** Close lists the scope in the same way first. A new credential of a
+listed kind, invitation or lease, a new replacement, a replacement whose maker no longer qualifies,
+and the marker of a source that grew past its bound join the ledger, and the incident stays open,
+also when residuals were accepted. Other new objects do not stop a close.
 
 **A responder's replacement.** The exception exists because responders need replacements, so a pass
 must not revoke them. A machine credential or federation binding issued after the incident opened
 is listed as `consumer.adopt`, `unknown`, when the server's own record of its maker names someone
 who held `credential-reset` for the incident before it opened, through a grant that still exists,
-who is not contained or restricted, and whose account is not the subject of an open incident of
-this org or of the instance. (Another org's incident is not consulted, because its effect would
-show here.) Such an item does not stop a pass, and its owner only reads: it confirms the item once
+who is not contained or restricted, and who has not been the subject of an account incident or
+contained by any incident that is open or closed after the credential was made. A release does not
+clear that: what the account made before may be the attacker's. The check spans orgs, as
+containment does, and shows only as an item to revoke. Such an item does not stop a pass, and its owner only reads: it confirms the item once
 the credential is no longer live, and never revokes. Until then a person attests it, or revokes
 the credential by hand. The maker may attest it too, as a responder may already close the incident.
 Someone who became a responder during the incident does not qualify. When the maker stops

@@ -20,8 +20,9 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   false when it cannot tell.
 - `setReplacementsApart` lists a responder's machine credential as
   `consumer.adopt`, so that no resume revokes it. It trusts only what the server
-  recorded: maker, time, and a `credential-reset` grant from before the opening.
-- `Incidents.relist` runs before a resume spends its proof. It reuses the
+  recorded: maker, time, a `credential-reset` grant from before the opening, and no
+  incident against the maker that was open when the credential was made or later.
+- `Incidents.relist` runs before a resume spends its proof and before a close. It reuses the
   enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
   make without a responder must not be added there, or a suspected account could
   hold off its own containment.

@@ -258,7 +258,7 @@ function Ledger({ id }: { id: string }) {
                   <td>{item.object_kind}{item.object_name === undefined ? null : <p>{item.object_name}</p>}<p className="field__hint mono" title={item.id}>{item.object_id}</p></td>
                   <td><Badge tone={itemTone(item)}>{itemStateLabel(item)}</Badge></td>
                   <td>{item.object_state === undefined ? '' : <Badge tone={item.object_state === 'active' ? 'ok' : item.object_state === 'gone' ? 'neutral' : 'danger'} mono>{item.object_state}</Badge>}</td>
-                  <td>{isReplacement(item) ? 'Attest it if you know it, or revoke it by hand.' : item.reason === undefined ? '' : (REASON_TEXT[item.reason] ?? item.reason)}</td>
+                  <td>{live && isReplacement(item) ? 'Attest it if you know it, or revoke it by hand.' : item.reason === undefined ? '' : (REASON_TEXT[item.reason] ?? item.reason)}</td>
                   <td>
                     {live && isHeldContainment(item) ? (
                       <Button type="button" disabled={actions.release.isPending} onClick={() => { feedback.clear(); setProof(''); setReleasing(item); }}>

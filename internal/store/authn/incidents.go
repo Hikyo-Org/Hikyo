@@ -261,6 +261,20 @@ func (r *Resolver) WasResponderAt(ctx context.Context, p domain.PrincipalID, org
 	return n > 0, err
 }
 
+// SuspectedSince reports whether p was the subject of an account incident, or was
+// contained by any incident, that is still open or closed at or after since. A
+// release does not clear it: what p made before may be the attacker's.
+func (r *Resolver) SuspectedSince(ctx context.Context, p domain.PrincipalID, since time.Time) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.SuspicionsSince(ctx, sqlitegen.SuspicionsSinceParams{Since: sql.NullString{String: encodeTime(since), Valid: true}, PrincipalID: string(p)})
+	} else {
+		n, err = r.pg.SuspicionsSince(ctx, pggen.SuspicionsSinceParams{Since: pgTimestamp(since), PrincipalID: string(p)})
+	}
+	return n > 0, err
+}
+
 // CloseIncident compare-and-sets an open incident to a closed status. It reports
 // false when the version moved or the incident is no longer open.
 func (r *Resolver) CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error) {
