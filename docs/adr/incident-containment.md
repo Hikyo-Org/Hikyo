@@ -1,6 +1,6 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
-> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8224800108), [corrected on 2026-12-31](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8240855183), closes (not before 2027-01-14 04:00 UTC), every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
+> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8224800108), corrected on 2026-12-31 ([first](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8240855183), [second](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8264946934)), closes (not before 2027-01-14 23:30 UTC), every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
@@ -580,7 +580,8 @@ proof credential cannot resume and must hand the incident over.
   org incident.
 - **Proof.** A new sign-in at that provider, started for the one incident
   (`prompt=login`, `max_age=0`). The callback refuses it unless `auth_time` is
-  present and at most five minutes old, the identity is the account's own and the
+  present, at most five minutes old and not from before this sign-in started (one minute
+  of clock difference is allowed), the identity is the account's own and the
   assurance policy and a possession factor are satisfied, as for any
   reauthentication window.
 - **Use.** It opens a single-decision window bound to the session and the
@@ -592,7 +593,7 @@ proof credential cannot resume and must hand the incident over.
   ID, not a checked link. A refused sign-in is recorded without it.
 - **Not accepted.** SAML, plain OAuth 2.0, a sign-in made for an environment or
   for another incident. Release keeps its password or authenticator proof. The
-  CLI cannot run the sign-in; such a responder resumes in the web app.
+  CLI and the desktop app cannot run the sign-in; such a responder resumes in the web app.
 - **Why.** A federated-only responder could open an incident but not contain. They had
   to find another responder, or first set a password or enrol an authenticator after
   verifying at the provider, which an instance administrator under the instance-admin
@@ -603,8 +604,10 @@ proof credential cannot resume and must hand the incident over.
   responder's session comes from that same provider, and opening an incident needs no
   proof, so the same person can open an incident on whatever their grants reach and
   then resume it, with the provider as the only proof. For an org that contains the
-  members the responder may contain; for a project it ends its service-account
-  credentials, developer delegations and leases and pauses its delivery targets, where
+  members the responder may contain and ends its open email invitations and SCIM
+  credentials; for a project it ends its service-account
+  credentials, developer delegations and leases and pauses its delivery targets, and for an
+  adapter it pauses that adapter's targets, where
   the responder holds those capabilities. The responder's own account and an org's last
   manager are never contained, but their delegations and rotations, and in an account
   incident their sessions, can still be ended. Release still needs a password or an
@@ -617,7 +620,7 @@ proof credential cannot resume and must hand the incident over.
   repository on 2026-10-29. An independent adversarial review stays required, and it
   ran, with the same provider. No review by another provider ran. The
   [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
-  says nothing about incident resume and does not change.
+  gains one sentence about it.
 
 ### Slice 5: release and restore (O4 A)
 
