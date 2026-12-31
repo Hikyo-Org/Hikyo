@@ -323,6 +323,72 @@ func TestAdapterClaimPassesByATargetThatAnotherWriteHolds(t *testing.T) {
 	}
 }
 
+// A write that hangs on a row somebody else holds must not keep a finished provider write
+// from being recorded, neither on its own node nor on another.
+func TestAdapterOutcomeIsRecordedBesideAHangingWrite(t *testing.T) {
+	t.Parallel()
+	db := seededDB(t, openPostgres)
+	now := time.Now()
+	node := fairRuntime(db)
+	runtimes := map[string]*store.AdapterRuntime{"stuck": node, "same": node, "other": fairRuntime(db)}
+	for org := range runtimes {
+		seedSyncOrg(t, db, org, 1, now.Add(-time.Minute))
+	}
+	effect := adapter.Effect{Surface: adapter.Secret, EffectiveName: "NAME", Disposition: adapter.Create}
+	journals, states := map[string]adapter.Journal{}, map[string]adapter.LedgerState{}
+	for range runtimes {
+		job, ok, err := node.ClaimDue(t.Context(), "node", now, now.Add(adapter.LeaseTime))
+		if err != nil || !ok {
+			t.Fatalf("claim: ok=%v err=%v", ok, err)
+		}
+		journal := runtimes[job.OrgID].Journal(job)
+		state, err := journal.Reserve(t.Context(), effect)
+		if err == nil && job.OrgID != "stuck" {
+			err = journal.Prepare(t.Context(), effect, state)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		journals[job.OrgID], states[job.OrgID] = journal, state
+	}
+	holder, err := db.PG().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.Background()) }()
+	if _, err := holder.Exec(t.Context(), `SELECT id FROM adapter_targets WHERE id='tgt_stuck_0' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	hanging := make(chan error, 1)
+	go func() { hanging <- journals["stuck"].Prepare(t.Context(), effect, states["stuck"]) }()
+	for deadline := time.Now().Add(30 * time.Second); queryInt(t, db, `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the write does not wait for the held row")
+		}
+	}
+	for _, org := range []string{"same", "other"} {
+		// The write hangs until the end of the test, so this limit only ends a failure.
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		err := journals[org].Finish(ctx, effect, adapter.Completion{Outcome: adapter.OutcomeSuccess, State: adapter.Owned})
+		cancel()
+		if err != nil {
+			t.Fatalf("outcome of %s beside a hanging write: %v", org, err)
+		}
+		if got := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='adapter.push_outcome' AND org_id='`+org+`'`); got != 1 {
+			t.Fatalf("recorded outcomes of %s = %d, want 1", org, got)
+		}
+	}
+	if len(hanging) != 0 {
+		t.Fatal("the hanging write ended before the outcomes were recorded")
+	}
+	if err := holder.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-hanging; err != nil {
+		t.Fatalf("the write after the row was free: %v", err)
+	}
+}
+
 // Claims that race on several nodes never exceed one sync per target and four per org,
 // also when a node hangs with the write lock and the others go on without it.
 func TestAdapterClaimLimitsHoldWhenNodesRace(t *testing.T) {
