@@ -4,8 +4,9 @@ description: Create encrypted exports, prove they can restore, and reconcile acc
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/backup-and-restore.mdx
 ---
 
-Hikyo backup and restore are host-only commands. They operate on the configured
-datastore and have no network API.
+Hikyo backup and restore are host-only commands and have no network API. They operate on
+the configured datastore, except `hikyo backup keygen` and `hikyo backup rewrap`, which
+need no server.
 
 Add global `-v`, `-vv` or `-vvv` before the command to see phases, operational
 details or timings, for example `hikyo -vvv backup export --out DIR --recipient R`. Archive contents,
@@ -94,9 +95,10 @@ hikyo backup keygen --output-file /secure-custody/hikyo-backup-identity
 The private identity is delivered once. The command prints its public recipient,
 which is safe to place in server configuration.
 
-The command refuses to run without a datastore setting. On a machine without a
-Hikyo server, put `HIKYO_DB=sqlite:/tmp/unused.db` in front of it. The command does
-not create that file.
+It needs no server, so run it on the machine that keeps the identity. A release up to and
+including 1.2.0 asks for `HIKYO_DB` there, also for `hikyo backup rewrap`: put
+`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. Neither command creates
+that file.
 
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.
@@ -491,7 +493,10 @@ state directory. Use the same list, with these differences:
   [those two cannot start a restored server](#backups-from-100-and-110). Its upgrade
   bundle must then hold both releases:
   [assemble it](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline),
-  also where a step says to use your copy of the bundle.
+  also where a step says to use your copy of the bundle. When you never made an
+  organization, 1.2.0 cannot do the drill of the first start. Install a later release
+  then, if its release notes list your release as a supported source, with a bundle that
+  holds both.
 - **State directory.** Do not leave it empty: put the content of your latest copy in it.
   The service user must own everything. The directory needs mode 0700, and the files
   directly in it need mode 0600.
@@ -742,6 +747,12 @@ sudo install -d -m 0700 -o hikyo -g hikyo /srv/restore-export /srv/restore-evide
 2. Run `hikyo backup upgrade-drill` on that export, against an empty scratch
    target. Use the exact command from the
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+   Leave out `--principal` and `--project` when you never made an organization. A release
+   up to and including 1.2.0 refuses that: do steps 1 to 3 with a later release then, also
+   the start of the server. Its release notes must list your release as a supported
+   source, and its upgrade bundle must hold both releases. With an organization but no
+   project, this drill cannot pass: make a project while your server still runs, and then
+   a new backup.
 3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and
    signature to `attestation.json` and `attestation.sigstore.json`, in one
    directory. The commands write these files with mode 0600, so give them to the service

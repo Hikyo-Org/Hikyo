@@ -247,8 +247,10 @@ authenticate them (E-11).
 
 The persisted PQ floor and the installed-release mark sit beside
 `release-trust.json` in the installation state directory. Do not delete or lower
-them. There is no supported way to move to a lower sequence under strict trust;
-database restore keeps following [failure and restore](#failure-and-restore).
+them. There is no supported way to move to a lower sequence under strict trust, except
+to start the release that is still installed, see
+[below](#recover-from-a-refused-release); database restore keeps following
+[failure and restore](#failure-and-restore).
 
 ### Recover from a refused release
 
@@ -277,6 +279,32 @@ installed or PQ-verified release is a rollback. Approving a digest does not clea
 it. If it refuses a digest at the PQ-verified sequence for the release you
 verified before, restore that release's PQ signature set in the evidence
 directory.
+
+The release that is still installed can get this refusal too, after an upgrade to a
+target with a PQ signature set that did not finish or was rolled back. The sequence of
+that target is remembered once its startup check accepted it:
+
+- in an unattended container, when it begins to prepare;
+- with `sudo hikyo upgrade`, only when it begins to migrate;
+- in a manual upgrade, as soon as you run its `hikyo migrate` or start its server, also
+  when that then refuses, for example without backup evidence.
+
+If the target can still finish, start it again and change nothing. A container image up
+to and including 1.2.0 instead stops with `stable rollback or equivocation refused`,
+when another image recorded a newer release and trust list. In a container, the steps
+below do not help when a target up to and including 1.2.0 recorded itself in
+`unattended/image.json`: follow the
+[limits for containers](unattended-container-upgrades.md#interruption-and-browser-behavior)
+instead.
+
+To start the installed release after one of these refusals, remove `HIKYO_PQ_ROOT_FILE`,
+`HIKYO_PQ_ROOT_SHA256` and `HIKYO_PQ_EVIDENCE_DIR`, set `HIKYO_RELEASE_TRUST=strict` and
+approve the digest of that release as in step 1. If the security coordinator rolled the
+upgrade back, a restart alone is not enough: see
+[automatic rollback](security-maintenance.md#automatic-rollback-to-the-fenced-snapshot).
+Put the three settings back in the step that starts the next target, not earlier: with
+them the installed release is refused again at its next start. With the security
+coordinator, do that only when the next update is installed.
 
 ## Fresh native installation
 
@@ -386,6 +414,18 @@ hikyo backup upgrade-drill \
   --principal "$RECOVERY_PRINCIPAL" --project "$RECOVERY_PROJECT" \
   --out /srv/upgrade-attestations
 ```
+
+Leave out both `--principal` and `--project` when no organization exists besides the
+protected instance configuration. Nobody can hold a machine credential then, and the
+drill reports `credential: authoritatively-no-credential-scope`, or
+`authoritatively-no-unreconciled-principal` when no user exists either. With any other
+organization it refuses without them. If that organization has no project, make one on
+the running server before you export. A backup that you already restored on a new host
+without one cannot pass this drill. A release up to and including 1.2.0 needs both as
+soon as a user exists. Without an organization, make one with a project on the running
+server before you export, or make a later release the target: then export, drill,
+migrate and start with that release, because the evidence counts only for the release
+it was made for. Its release notes must list your release as a supported source.
 
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
