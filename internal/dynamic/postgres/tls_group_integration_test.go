@@ -41,15 +41,22 @@ func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if admin.IsClosed() { // a statement that timed out closes its session
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			fresh, err := provider.connect(ctx)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			admin = fresh
+		if setGroups("ALTER SYSTEM RESET ssl_groups") == nil {
+			return
+		}
+		// The session is lost, and its lock with it: try once with a new one.
+		_ = admin.Close(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		fresh, err := provider.connect(ctx)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		admin = fresh
+		if _, err := admin.Exec(ctx, "SELECT pg_advisory_lock(1181)"); err != nil {
+			t.Error(err)
+			return
 		}
 		if err := setGroups("ALTER SYSTEM RESET ssl_groups"); err != nil {
 			t.Error(err)
