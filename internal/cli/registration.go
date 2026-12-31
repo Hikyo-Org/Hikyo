@@ -185,5 +185,5 @@ func registrationTable(p apigen.RegistrationPolicy) Table {
 		}
 		rows = append(rows, []string{"local", domains})
 	}
-	return Table{Columns: []string{"FIELD", "VALUE"}, Rows: rows, JSON: p}
+	return Table{Columns: []string{"FIELD", "VALUE"}, KeepBackslashes: []string{"VALUE"}, Rows: rows, JSON: p}
 }

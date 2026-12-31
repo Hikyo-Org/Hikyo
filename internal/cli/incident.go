@@ -454,7 +454,7 @@ func incidentItemTable(list apigen.IncidentItemList) Table {
 		}
 		name := "-"
 		if it.ObjectName != nil {
-			name = cleanName(*it.ObjectName)
+			name = *it.ObjectName
 		}
 		rows = append(rows, []string{it.Id, it.ObjectKind + ":" + it.ObjectId, name, incidentItemState(it), reason, rotation, it.OwnerFunction, attestable})
 	}

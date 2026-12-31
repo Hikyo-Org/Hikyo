@@ -207,8 +207,8 @@ func runProviderReadOrRemove(ctx context.Context, ios IO, sub string, args []str
 			rows = append(rows, []string{provider.Kind, provider.Slug, provider.DisplayName, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")})
 		}
 		return Render(ios.Stdout, f, Table{
-			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"},
-			Rows:    rows, JSON: providerSummaryList{Providers: providers},
+			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"WARNINGS"},
+			Rows: rows, JSON: providerSummaryList{Providers: providers},
 		})
 	}
 	provider, err := selectProvider(providers, flags.positional(), kind)
@@ -418,7 +418,7 @@ func runProviderRefresh(ctx context.Context, ios IO, args []string) error {
 func finishSAMLMutation(ios IO, format Format, result apigen.SamlProviderMutationResult) error {
 	if !result.Applied {
 		if err := Render(ios.Stdout, format, Table{
-			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"},
+			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"}, KeepBackslashes: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED"},
 			Rows: [][]string{{
 				strings.Join(result.Diff.EndpointsAdded, ","), strings.Join(result.Diff.EndpointsRemoved, ","),
 				strings.Join(result.Diff.CertsAddedFps, ","), strings.Join(result.Diff.CertsRemovedFps, ","),
@@ -494,9 +494,9 @@ func validateProviderKind(kind string) error {
 
 func renderSAMLProvider(ios IO, format Format, provider apigen.SamlProvider) error {
 	return Render(ios.Stdout, format, Table{
-		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"},
-		Rows:    [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
-		JSON:    provider,
+		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"ENTITY ID", "WARNINGS"},
+		Rows: [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
+		JSON: provider,
 	})
 }
 
