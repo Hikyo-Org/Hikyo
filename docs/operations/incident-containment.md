@@ -233,9 +233,10 @@ Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) test
 a session created by a still-valid old password or factor cannot read or regrant.
 
 For an account no incident can open, first run `hikyo admin machine-access --principal
-PRINCIPAL` on the server host. It lists the service accounts, developer delegations and
-scheduled rotations to handle in 4.2 to 4.4, and can halt the rotations
-([the incident ledger commands](#the-incident-ledger-commands)).
+PRINCIPAL` on the server host. It lists the developer delegations to handle in 4.2, the
+service accounts to handle in 4.3, and the scheduled rotations, which it can halt. How to
+replace the credentials those rotations delivered, and what the listing leaves out, is
+in [the incident ledger commands](#the-incident-ledger-commands).
 
 1. Remove every effective grant and rule of the principal, one exact row at a time,
    re-listing after each. Include instance scope, every org, project and environment
@@ -473,21 +474,56 @@ not exist: run `hikyo account factor step-up` and retry.
 - From the server host, `hikyo admin machine-access --principal <id>` lists what an
   account left behind that acts without it: the service accounts it created with
   their live credentials, its live developer delegations and the scheduled rotations
-  under its authority. It does not list deployment adapters that run under the
-  account; list those with `hikyo adapter list`. The listing goes to standard error:
-  add `2> machine-access.txt` to keep it for the journal.
-  `--halt-rotations --confirm` also halts those rotations. **A halted rotation no
-  longer extends the credential it delivered**, and the listing shows when that
-  credential expires. Before then, have a trusted person replace it, by hand or by
-  deleting the rotation and creating a new one, or the services that use it lose
-  access. Resuming keeps the rotation under the same account. The command changes nothing else: it
-  does not contain the account, and revokes no credential or session. If it fails
-  halfway, the message says how many rotations it halted; run it again. The listing
-  runs in one transaction of at most 15 seconds, so an account with thousands of
-  objects may fail to list. Its rotations are halted all the same. Use it for the
-  accounts no incident can open (section 4.1): an account with an instance-scope
-  grant, and one whose only organisation is the instance's own. Run it with the
-  server's own configuration and root key.
+  under its authority. It is not everything. It leaves out:
+  - deployment adapters that run under the account: run `hikyo adapter list -o json` in
+    every project and compare `authority_principal_id`, which the table does not show;
+  - dynamic providers and issued leases, credentials the account minted on service
+    accounts others created, and remote-instance connections and pairing invites: use
+    the commands of [section 3](#3-enumerate-affected-authority).
+
+  It shows at most 1,000 of each kind. When there are more, that kind's count reads
+  `more than 1000` and a `PARTIAL` line follows: the file is then not the complete
+  record, and no option shows the rest. Find it with `hikyo sa list` and the developer
+  delegations of each project, and `hikyo rotation list --env ENV` of each environment.
+  The listing goes to standard error: add `2> machine-access.txt` to keep it for the
+  journal. Run it with the server's own configuration and root key.
+
+  `--halt-rotations --confirm` also halts those rotations, listed or not, except those a
+  restore holds. The command changes nothing else: it does not contain the account, and
+  revokes no credential or session. If it fails halfway, the message says how many
+  rotations it halted at least; run it again. The listing runs in one transaction of at
+  most 15 seconds, so an account with thousands of objects may fail to list. With
+  `--halt-rotations --confirm` the rotations are already halted by then.
+
+  **A halted rotation no longer extends the credential it delivered**, and the listing
+  shows when that credential expires. The services that use it lose access then, so have
+  a trusted person replace it in time. Resuming is no replacement: it keeps the rotation
+  under the same account. Set a new value by hand, or replace the rotation:
+
+  ```sh
+  hikyo rotation delete ROTATION --env ENV
+  hikyo rotation create --provider PROVIDER --key PASSWORD_KEY --username-key USERNAME_KEY \
+    --interval INTERVAL --revocation-delay DELAY --env ENV
+  hikyo rotation run-now NEW_ROTATION --env ENV --confirm-destructive
+  hikyo rotation runs NEW_ROTATION --env ENV
+  ```
+
+  **Do not leave out `run-now`.** A new rotation first runs one full interval after its
+  creation, which can be later than the old credential's expiry. Then check with `runs`
+  that the run published, and that the services took the new value before the old
+  credential expires. An environment that is protected or under an approval policy
+  refuses the new rotation: set the value by hand there. A delete is refused:
+  - while a run is in flight: let it finish, or add `--abandon`, which closes the run and
+    can leave a role behind at the provider, so read `hikyo rotation runs` first;
+  - while a restore holds the rotation: run `hikyo rotation release-hold ROTATION --env
+    ENV` first, and delete it right after, because an active rotation can run again once
+    the hold is gone.
+
+  Use the command for the accounts no incident can open (section 4.1): an account with an
+  instance-scope grant, one whose only organisation is the instance's own, one that is
+  already contained, and one whose data is privacy-restricted or erased. The last two
+  have no live delegation, and the rest is listed as usual. It refuses the id of a
+  machine identity, which no incident opens either: handle that one in 4.3.
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.
