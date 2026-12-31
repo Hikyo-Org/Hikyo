@@ -51,10 +51,19 @@ func (i *Installer) assembleReleaseEvidence(ctx context.Context, evidence []Prep
 		}
 		var verified releasetrust.VerifiedRelease
 		var err error
+		material, snapshot := material, snapshot
 		switch item.Identity.Profile {
 		case releaseidentity.NightlyV1:
 			verified, err = upgradebundle.VerifyNightlyPlatformDirectory(ctx, item.Directory, snapshot, nightlyPlatform())
 		case releaseidentity.StableV1:
+			if material.NightlyPolicy != nil {
+				// Beside a nightly, a stable release needs no PQ evidence for the nightly
+				// policy either: its own preparation and the startup gate ask for none.
+				material.NightlyPolicy = nil
+				if snapshot, err = releasetrust.VerifySnapshot(pinned, material, snapshot.Floor()); err != nil {
+					return "", err
+				}
+			}
 			verified, err = verifyPreparedStableDirectory(item.Directory, snapshot)
 		default:
 			return "", errors.New("selfupdate: unsupported route profile")
@@ -64,6 +73,10 @@ func (i *Installer) assembleReleaseEvidence(ctx context.Context, evidence []Prep
 		}
 		if verified.Identity() != item.Identity {
 			return "", errors.New("selfupdate: route directory differs from requested identity")
+		}
+		// The callers advance the classical floor to this snapshot afterwards.
+		if err := i.admitStaged(item.Directory, snapshot, material, verified); err != nil {
+			return "", err
 		}
 		identities = append(identities, string(item.Identity.ManifestSHA256))
 	}

@@ -70,8 +70,8 @@ func walkJSONv1(repoRoot string, skip func(path string) bool) (findings []string
 
 // JSONv1 is the per-package jsonv1 analyzer: every file of an
 // analyzed package, test variants included, is judged by its imports, and each
-// file is reported as a gofile summary so the driver can tell which files of
-// the repository the vet run did not see. The package that is the exception
+// file is reported as a gofile summary, relative to the root, so the driver can
+// tell which files of the repository the vet run did not see. The package that is the exception
 // reports an exception summary when it imports encoding/json, so the driver
 // can find the exception stale.
 var JSONv1 = newJSONv1()
@@ -83,8 +83,9 @@ func newJSONv1() *analysis.Analyzer {
 	a.Flags.StringVar(&root, "root", "", "repository root the reported paths are relative to (set by the driver)")
 	a.Flags.StringVar(&exception, "exception", exception, "the one package allowed to import encoding/json")
 	a.Run = func(pass *analysis.Pass) (any, error) {
+		root := resolveRoot(root)
 		if root == "" {
-			pass.Report(analysis.Diagnostic{Pos: packagePos(pass), Message: "inputs refused: the driver did not pass -root"})
+			pass.Report(analysis.Diagnostic{Pos: packagePos(pass), Message: "inputs refused: " + errNoRoot.Error()})
 			return nil, nil
 		}
 		// The exception is decided by each file's directory, so a sibling
@@ -92,11 +93,11 @@ func newJSONv1() *analysis.Analyzer {
 		exceptionDir := strings.TrimPrefix(exception, Module+"/")
 		for _, file := range pass.Files {
 			name := fileName(pass, file.Package)
-			reportSummary(pass, summaryGoFile, name)
 			rel, err := filepath.Rel(root, name)
 			if err != nil {
 				rel = name
 			}
+			reportSummary(pass, summaryGoFile, filepath.ToSlash(rel))
 			for _, imp := range file.Imports {
 				if p, _ := strconv.Unquote(imp.Path.Value); p != "encoding/json" {
 					continue

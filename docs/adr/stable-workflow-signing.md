@@ -338,10 +338,13 @@ apply-time revocation list (options (a) and (c) on
   is local and unsigned; the list endpoint is a GitHub release asset that only the
   owner publishes; revocation does not recall bundles already distributed, but a
   distributed bundle's bridge stops planning at `not_after` and when listed.
-- Each statement binds the stable policy digest. Listing the statements in the
-  policy changes that digest, so the policy is never re-signed. The bridges are
-  authorized by a recovery-shaped metadata and catalog (next sequences, no
-  workflow identity). The fixed policy is therefore an input of the statements.
+- Each statement binds the stable policy digest for a workflow-signed release and
+  the `root.json` digest for a legacy-signed one. Listing the statements in the
+  policy changes the stable policy digest, so the policy is never re-signed. The bridges
+  are authorized by a recovery-shaped metadata and catalog (next sequences, no
+  workflow identity). The fixed policy is therefore an input of every statement with a
+  workflow-signed end. (Implementation note, 2026-12-31: this item named only the stable
+  policy digest; corrected to what the verifiers check, no decision changed.)
 - A workflow-signed catalog must equal the policy's bridge list, so
   `stable prepare` withdraws recovery-only bridges: the route lasts until the next
   stable release. It refuses when the policy lists a bridge the catalog dropped

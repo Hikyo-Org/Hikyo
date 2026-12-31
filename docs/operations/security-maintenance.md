@@ -396,7 +396,13 @@ so keep journal access limited to administrators.
 The coordinator applies [release trust](manual-upgrades.md#release-trust-gate) to
 every release it prepares. Where it reads the settings depends on the kind:
 
-- Native: the managed server's environment file.
+- Native: the managed server's environment file. With a pinned root and an evidence
+  directory, preparing a release raises the release trust list that the coordinator
+  accepts. Until that release is installed, a check of the installed release can
+  therefore read the current list, with its policies and bridge statements, from
+  `raw.githubusercontent.com`. No request names the installed release. The evidence
+  directory must cover the current list, and still cover the lists that the installed
+  release and an unfinished update were prepared under.
 - Compose: the configured `environment_file`, `/etc/hikyo/install.env` here. The
   shipped `compose.yaml` forwards the same values to the server container. With a
   pinned root, mount its directory and the evidence directory into the container
@@ -965,7 +971,10 @@ delete status to reacquire update authority, restart an older image or restore
 the database automatically. The only older image that is safe to start is the
 journal's own source while the unattended journal is still `preparing` and the
 database has never been written; the source's boot check refuses it in every other
-state. Finish the exact pending target through its owning
+state. One exception: after a failed upgrade, the image that the installation last
+admitted, normally the source, can, if it has `hikyo restore prove`, [restore your own
+backup](https://hikyo.app/docs/cloud-upgrades/#restore-your-own-backup-after-a-failed-unattended-upgrade)
+into an empty database. Finish the exact pending target through its owning
 upgrade/deployment recovery procedure; the checker observes completion of that
 original target and cannot replace uncertain work with a newer advisory target.
 
@@ -1076,7 +1085,9 @@ timer run does the same once `timeout_seconds` has passed, under a manual policy
 above the longest migration the installation needs. Before the host starts a rollback
 it needs the earlier release's verified archive in `/var/lib/hikyo-upgrader/downloads`,
 which `enroll` and every update keep until the operation finishes. A rollback never
-runs from a feed or network lookup. It writes only over the exact state the update
+runs from a feed, and the signed bundles of the update and of the earlier release prove
+that archive without a network. Only when a pinned root accepts neither does the
+rollback read the current release trust list. It writes only over the exact state the update
 produced: if the live row belongs to another backup or has passed the final gate at
 the target, it is refused and the operation stays pinned. If the target passes the final gate in the
 moment before the stop, nothing is restored: that target is started again, the run still reports an
