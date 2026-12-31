@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 
@@ -734,9 +733,12 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 // then runs only the items of that snapshot, so an item reopened or added later
 // never runs unseen. A nil digest is for in-process callers with no operator.
 //
-// Before anything runs, the scope is listed again. When something appeared since
-// the last listing it joins the ledger and the call is a conflict that spends no
-// proof, so the operator sees it before the incident continues.
+// Before anything runs, the scope is listed again. A new object of a kind the hold
+// covers joins the ledger and the call is a conflict that spends no proof, so the
+// operator sees it before the incident continues. Any other new object joins the
+// ledger too but waits for the next resume: people make those without a responder,
+// so stopping for them would let a suspected account hold off its own containment
+// by signing in again and again.
 func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, confirmed *string) (ResumeResult, error) {
 	var res ResumeResult
 	// Resume performs the containment the ledger enumerated, so it needs a fresh
@@ -745,7 +747,7 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 	if err != nil {
 		return res, err
 	}
-	added, err := s.relist(ctx, actor, id)
+	added, later, err := s.relist(ctx, actor, id)
 	if err != nil {
 		return res, err
 	}
@@ -775,7 +777,10 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		if confirmed != nil && api.IncidentItemsDigest(ids) != *confirmed {
 			return fmt.Errorf("%w: the incident's open items are not the set you confirmed (it has %d now); list them again", domain.ErrConflict, len(ids))
 		}
-		return nil
+		if later != nil {
+			_, err = addNew(ctx, az, caller, inc, later, s.now())
+		}
+		return err
 	})
 	if err != nil {
 		return res, err
@@ -792,14 +797,15 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 }
 
 // relist enumerates an open incident's scope again, as opening it again does, and
-// returns how many objects it added to the ledger. A scope that is gone and an
-// account that is contained have nothing new to list. A source this caller may
-// not read is left as the ledger has it.
-func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (int, error) {
+// adds the new objects the hold covers to the ledger. It returns how many those
+// were, and the rest of what it found, for the caller to add. A scope that is gone
+// and an account that is contained have nothing new to list. A source this caller
+// may not read is left as the ledger has it.
+func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (added int, later *collector, err error) {
 	now := s.now()
 	var found *collector
 	var inc authz.Incident
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		found = nil
 		caller, open, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil {
@@ -819,28 +825,51 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (int, er
 		return err
 	})
 	if err != nil || found == nil {
-		return 0, err
+		return 0, nil, err
 	}
 	err = s.readTenantSources(ctx, actor, found)
 	if inc.ScopeKind == domain.IncidentScopeAdapter && errors.Is(err, domain.ErrNotFound) {
-		return 0, nil // the adapter was deleted
+		return 0, nil, nil // the adapter was deleted
 	}
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	found.cands = slices.DeleteFunc(found.cands, func(c incidentCandidate) bool { return c.unread })
-	added := 0
+	covered := &collector{census: found.census}
+	later = &collector{census: found.census}
+	for _, c := range found.cands {
+		switch {
+		case c.unread:
+		case heldKinds[c.kind]:
+			covered.cands = append(covered.cands, c)
+		default:
+			later.cands = append(later.cands, c)
+		}
+	}
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil || inc.Status != domain.IncidentOpen {
 			return err
 		}
-		if added, err = addFound(ctx, az, inc, found, now); err != nil || added == 0 {
-			return err
-		}
-		_, err = recordOpened(ctx, az, caller, inc, found, true, added)
+		added, err = addNew(ctx, az, caller, inc, covered, now)
 		return err
 	})
+	return added, later, err
+}
+
+// heldKinds are the ledger objects only a responder can add while the incident is
+// open. An account appears in an org incident when a person is given access.
+var heldKinds = map[string]bool{
+	domain.ObjectKindAccount: true, domain.ObjectKindDeveloperCred: true, domain.ObjectKindMachineCredential: true,
+	domain.ObjectKindSCIMCredential: true, domain.ObjectKindEmailInvitation: true, domain.ObjectKindLease: true,
+}
+
+// addNew adds what the ledger lacks and records it as a repeated open does.
+func addNew(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, found *collector, now time.Time) (int, error) {
+	added, err := addFound(ctx, az, inc, found, now)
+	if err != nil || added == 0 {
+		return added, err
+	}
+	_, err = recordOpened(ctx, az, caller, inc, found, true, added)
 	return added, err
 }
 

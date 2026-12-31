@@ -67,3 +67,15 @@ func refuseRuleUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker 
 	}
 	return nil
 }
+
+// signupHeld reports whether an open incident holds the access a sign-up under
+// policy would give. Whoever signs up is no responder yet, so any such incident
+// does. It is asked where the policy is, before the budget and any write, so the
+// refusal is the uniform one.
+func signupHeld(ctx context.Context, az *authz.TxAuthorizer, policy authz.RegistrationPolicy) (bool, error) {
+	if LandingKind(policy.Landing) != LandingOrgTemplate {
+		return false, nil
+	}
+	incidents, err := az.OpenIncidentsCovering(ctx, domain.Scope{Org: policy.OrgID}, "", "")
+	return len(incidents) > 0, err
+}

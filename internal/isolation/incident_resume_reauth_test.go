@@ -99,6 +99,29 @@ func (f resumeFixture) swapOpenSet(t *testing.T, db *store.DB) {
 	execRaw(t, db, `UPDATE incident_items SET outcome='pending', reason='' WHERE id=(SELECT MIN(id) FROM incident_items WHERE incident_id='`+f.id+`' AND outcome='out_of_scope')`)
 }
 
+// A resume that stops because a credential appeared spends no proof: the same
+// one-time code still resumes the list that now names it (#1835).
+func TestIncidentResumeStoppedByANewCredentialSpendsNoProof(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := newResumeFixture(t, db)
+		ctx := t.Context()
+		insertDeveloperCredential(t, db, "devc_resume", "devp_resume", "usr_resume_member", "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+		*f.clk = f.base.Add(120 * time.Second)
+		code := totpCode(t, f.uri, *f.clk)
+		confirmed := f.openDigest(t, db)
+		if _, err := f.incidents.Resume(ctx, f.actor, f.id, code, &confirmed); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("resume over a new credential = %v, want a conflict", err)
+		}
+		if f.openDigest(t, db) == confirmed {
+			t.Fatal("the new credential did not join the open items")
+		}
+		confirmed = f.openDigest(t, db)
+		if _, err := f.incidents.Resume(ctx, f.actor, f.id, code, &confirmed); err != nil {
+			t.Fatalf("the same code after the stop: %v", err)
+		}
+	})
+}
+
 // Resume performs the containment the ledger enumerated, so it needs a fresh
 // account-security proof of its own (ADR O2). Each refusal below leaves the
 // incident untouched, and a one-time code is spent by one call.

@@ -9,16 +9,22 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
 
 - `refuseUnderIncident` in `internal/service/incident_hold.go` is the one check.
   A new writer of access or of a credential must call it before it writes.
-- Every grant passes it in `writeGrantRowState`, which only the host-local
-  recovery command skips, by name. An empty maker is an error, not an exemption.
+- Every grant to a person or service account passes it in `writeGrantRowState`,
+  which only the host-local recovery command skips, by name. An empty maker is an
+  error, not an exemption. First-boot setup and instance connections write their
+  grants elsewhere and are not held.
+- A sign-up is refused before the budget, next to the policy check.
 - `Incidents.relist` runs before a resume spends its proof. It reuses the
-  enumeration of `Open`.
-- No migration, no new operation and no new API field. Held writes answer the
-  existing conflict; accepting an invitation answers its uniform 404 and records
-  the cause `incident-hold`.
+  enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
+  make without a responder must not be added there, or a suspected account could
+  hold off its own containment.
+- No migration, no new operation and no new API field. The grant, template and
+  email invitation routes now declare the 409 they answer. Accepting an invitation
+  and signing up keep their uniform refusal and record the cause `incident-hold`.
 
 ## Coverage
 
-`internal/isolation/incident_hold_test.go`, on SQLite and PostgreSQL: each writer
-under an open incident, by a responder and after closing; the area rules; renewal
-and revocation; and a resume that stops for a new credential.
+`internal/isolation/incident_hold_test.go`, on SQLite and PostgreSQL: the writers
+under an open incident and after closing, a responder on the shared paths, the area
+rules, renewal and revocation, and the second listing. SSH certificates and
+emergency access are covered in their own test files.

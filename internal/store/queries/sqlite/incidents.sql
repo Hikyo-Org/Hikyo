@@ -29,7 +29,7 @@ WHERE incidents.status = 'open' AND incidents.id > sqlc.arg(after_id)
 ORDER BY incidents.id
 LIMIT sqlc.arg(row_limit);
 
--- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. An account incident is matched only when the instance or the written org owns it, so no other org's incident shows.
+-- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's; an instance-wide write sees every org's, because it gives access there.
 -- hikyo:authn-resolution
 -- name: OpenIncidentsCovering :many
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version

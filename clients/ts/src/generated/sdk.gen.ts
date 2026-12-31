@@ -2941,6 +2941,9 @@ export const listOpenIncidents = <ThrowOnError extends boolean = false>(options?
  * open incident enumerates again and adds only the objects the ledger lacks
  * (`reopened`), so a repeat never resets a recorded outcome.
  *
+ * Until the incident is closed, new access and new credentials in its scope
+ * are a `409` for everyone but an incident responder.
+ *
  * The caller needs credential-reset at the incident's owning org, or at the
  * instance for an incident that spans orgs. This route dispatches between the
  * two by the target. Every failure that could enumerate an account target
@@ -2989,14 +2992,15 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
 /**
  * Run the open items and report what the pass did.
  *
- * Opening an incident only enumerates what the scope leaves behind; this route
- * does the work. It re-reads each open item and runs its owner function once.
+ * Opening an incident enumerates what the scope leaves behind and ends nothing;
+ * this route does the work. It re-reads each open item and runs its owner function once.
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
  *
- * It first lists the incident's scope again. When something appeared since
- * the last listing, that joins the ledger and the call is a `409` that runs
- * nothing and spends no proof.
+ * It first lists the incident's scope again. When a credential, invitation,
+ * lease or member account appeared since the last listing, that joins the
+ * ledger and the call is a `409` that runs nothing and spends no proof. Other
+ * new objects join the ledger and wait for the next resume.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,

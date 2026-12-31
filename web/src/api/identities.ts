@@ -1012,7 +1012,7 @@ export function identityRefusalText(error: unknown): string {
         400: 'The server refused that as malformed. Check the issuer, subject, audience and the pinned claims; every one of them is matched byte-for-byte.',
         403: 'The server refused this act. Minting or binding needs a disclosure capability over every environment the account reaches in the resulting state, plus a fresh reauthentication.',
         404: 'That service account is no longer here.',
-        409: 'The server refused this as a conflict: the live-credential ceiling, or an identical binding that already exists.',
+        409: (error) => error.detail ?? 'The server refused this as a conflict: the live-credential ceiling, or an identical binding that already exists.',
         429: commonRefusalText.requests,
       },
       `The act could not be completed (server error ${String(error.status)}).`,

@@ -49,6 +49,7 @@ const (
 	signupCauseNoVerifiedEmail = "no-verified-email"
 	signupCauseCap             = "cap"
 	signupCauseIdentityExists  = "identity-exists"
+	signupCauseIncidentHold    = "incident-hold"
 )
 
 // errSignupIdentityRace is the UNIQUE (kind, issuer, subject) key refusing
@@ -183,6 +184,11 @@ func (g *federatedSignup) run(ctx context.Context, r store.Repos, az *authz.TxAu
 		return refuse(signupCauseAuthorityLost, policy.ID)
 	default:
 		return refuse(signupCausePrecondition, policy.ID)
+	}
+	if held, err := signupHeld(ctx, az, policy); err != nil {
+		return authz.Account{}, err
+	} else if held {
+		return refuse(signupCauseIncidentHold, policy.ID)
 	}
 	entryAt := slices.IndexFunc(policy.Entries, func(e authz.RegistrationEntry) bool {
 		return e.ProviderKind == g.kind && e.ProviderID == g.providerID

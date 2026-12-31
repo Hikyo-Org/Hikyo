@@ -2489,7 +2489,7 @@ var registry = map[EventType]TypeSpec{
 			"cause": {Kind: KindString, Required: true, Enum: []string{
 				"closed", "predicate", "precondition", "budget", "authority-lost", "identity-exists",
 				"cap", "email-exists", "no-verified-email", "malformed", "unknown", "expired",
-				"epoch-superseded",
+				"epoch-superseded", "incident-hold",
 			}},
 			"scope":       {Kind: KindString, Required: true},
 			"policy_id":   {Kind: KindString},

@@ -399,8 +399,8 @@ export function Incidents() {
     <div className="page page--chrome incident">
       <h1>Incident containment</h1>
       <p className="page__lede">
-        Contain an affected scope and follow what remains. Opening only lists what the scope leaves behind; resuming does the
-        work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
+        Contain an affected scope and follow what remains. Opening lists what the scope leaves behind, and until you
+        close the incident only a responder can add access or credentials there. Resuming does the work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
         organisation, or at the instance for an incident that spans several organisations or none, and a session that passed
         multi-factor sign-in: a weaker session sees the same answer as for an incident that does not exist. Session reset and
         local secret removal are not full containment: unresolved items stay listed until an owner confirms them or you

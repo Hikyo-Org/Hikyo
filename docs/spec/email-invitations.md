@@ -31,6 +31,10 @@ timing residuals of section 2 on 2026-11-07.
 
 ## 2. Sending (`inviteOrgMemberByEmail`)
 
+While an incident holds new access in the organisation, sending is refused with a
+`409` unless an incident responder sends
+([incident-containment ADR](../adr/incident-containment.md)).
+
 `POST /api/v1/orgs/{org}/email-invitations` with `{email, template}`, formula
 `manage-members@org`.
 

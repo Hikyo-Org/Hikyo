@@ -52,7 +52,11 @@ an old value.
    `credential-reset` and an MFA-mandatory session. Org-scope holders reach only
    targets whose grants lie in exactly one org. Instance-capability targets have no
    network reset path and need the host-local command. Removing a member needs
-   `manage-members` at the addressed scope.
+   `manage-members` at the addressed scope. While an incident is open, only a holder of
+   `credential-reset` can give access or mint credentials in its area, and still needs the
+   permission for that action. Before you open one, make sure that somebody holds
+   `credential-reset` together with `manage-members` and `manage-identities` there: nobody
+   else can make a second such person afterwards.
 4. **A clean second manager** at every affected org and at instance scope, with
    independent authentication and recoverable custody, before any grant is removed.
    The last-manager invariant refuses removal of the last holder. Do not widen a
@@ -170,11 +174,12 @@ The oldest events come first: while `exhausted` is false, repeat with `--after-s
 `next_after_seq` and `--to-seq` set to `upper_seq`. Then read it with
 `hikyo incident show INCIDENT`.
 Containing the last `manage-members` holder of an organisation, or your own account, is
-refused and the item reads `refused`: assign another clean manager first, and have
-another operator contain your own account.
+refused and the item reads `refused`: assign another clean manager first (as a responder,
+because the open incident holds the grant for everyone else), and have another operator
+contain your own account.
 
 ```sh
-hikyo incident open --scope account --account PRINCIPAL          # changes nothing
+hikyo incident open --scope account --account PRINCIPAL          # lists; holds new access
 hikyo incident resume INCIDENT                                   # lists what it would run
 hikyo incident resume INCIDENT --yes                             # contains; asks for your code
 hikyo incident items INCIDENT                                    # account.contain and session.revoke read done
@@ -295,7 +300,8 @@ Federation bindings are listed and revoked through `sa credential`. Removing an 
 revoking its bindings. `sa delete --id ID` releases the identity's grants, so use it
 deliberately. `sa credential rotate` revokes its predecessor right after delivery of
 the replacement, without waiting for adoption, and a failed final revoke leaves both
-live, so check its result. Turn off a project's machine delivery where it is not needed
+live, so check its result. Under an open incident on the project or organisation, only a
+responder can run it. Turn off a project's machine delivery where it is not needed
 with `hikyo project-settings machine-reveal set --enabled false`. That does not disable
 human access.
 
@@ -312,7 +318,7 @@ hikyo scim binding delete BINDING
 
 Grants that come from SCIM origins are released through SCIM, not by a manual grant
 removal. A surviving lockout-retention origin means the org has no other manager:
-assign and verify a clean manager first.
+assign and verify a clean manager first. Under an open incident, a responder does that.
 
 ### 4.5 Login providers and linked identities
 
@@ -467,7 +473,7 @@ session that did not pass multi-factor sign-in reads every incident as one that 
 not exist: run `hikyo account factor step-up` and retry.
 
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
-  the scope leaves behind, as items, and performs nothing. Opening a scope that
+  the scope leaves behind, as items, and ends nothing. Opening a scope that
   already has an open incident adds only the missing objects.
 - `hikyo incident list --org <org>` lists that organisation's open incidents, and
   `hikyo incident list --instance-wide` those no organisation owns. Each needs the
@@ -508,8 +514,10 @@ not exist: run `hikyo account factor step-up` and retry.
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
   replaces the list with the current one and asks you to confirm again. The server also
-  lists the scope again before it runs anything. If something appeared since the last
-  listing, it joins the incident and the call stops with the same conflict. An account that has
+  lists the scope again before it runs anything. If a credential, invitation, lease or
+  member appeared since the last listing, it joins the incident and the call stops with the
+  same conflict. Other new objects, such as a session, join it without stopping the call and
+  wait for the next resume. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
   the incident to another responder who has a password or an authenticator; federated

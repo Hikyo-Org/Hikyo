@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,8 +34,9 @@ func makeResponder(t *testing.T, db *store.DB, p domain.PrincipalID) {
 	seedOrigins(t, db)
 }
 
-// heldThenAllowed asks one writer three times: a bystander is held while the
-// incident is open, a responder is not, and closing it frees the bystander.
+// heldThenAllowed asks one writer in turn: a bystander is held while an incident
+// covers it and free once that is closed, another org's incident holds nobody, and
+// a responder is never held.
 func heldThenAllowed(t *testing.T, db *store.DB, maker domain.PrincipalID, write func() error) {
 	t.Helper()
 	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
@@ -42,8 +44,10 @@ func heldThenAllowed(t *testing.T, db *store.DB, maker domain.PrincipalID, write
 		t.Fatalf("under an open incident = %v, want ErrIncidentHold", err)
 	}
 	closeIncidentRows(t, db)
+	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjB1), string(orgB))
 	if err := write(); err != nil {
-		t.Fatalf("after the incident closed: %v", err)
+		t.Fatalf("after the incident closed, with another org's open: %v", err)
 	}
 	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
 	if err := write(); !errors.Is(err, service.ErrIncidentHold) {
@@ -57,7 +61,7 @@ func heldThenAllowed(t *testing.T, db *store.DB, maker domain.PrincipalID, write
 
 func TestIncidentHoldsGrants(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		caps := []domain.Capability{domain.CapPin, domain.CapEdit, domain.CapReveal}
+		caps := []domain.Capability{domain.CapPin, domain.CapEdit}
 		next := 0
 		heldThenAllowed(t, db, orgAdmin, func() error {
 			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: reader, Capability: caps[next], Scope: prjScope()})
@@ -83,6 +87,12 @@ func TestIncidentHoldArea(t *testing.T) {
 		}
 		if err := grant(domain.CapEdit, domain.Scope{Org: orgA, Project: prjA2}); err != nil {
 			t.Errorf("a grant in another project: %v", err)
+		}
+		// An instance-wide grant reaches the project, so its org's responder is not enough.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_root', '`+string(orgAdmin)+`', 'manage-members', `+ts+`)`)
+		makeResponder(t, db, custodian)
+		if err := grant(domain.CapRead, domain.Scope{}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("an instance-wide grant = %v, want ErrIncidentHold", err)
 		}
 		// Access that exists already is no new access.
 		if err := grant(domain.CapRead, orgAScope); err != nil {
@@ -132,6 +142,11 @@ func TestIncidentHoldOnAnAccount(t *testing.T) {
 		if err := grant(orgAdmin, grantee, domain.CapReveal, prjScope()); !errors.Is(err, service.ErrIncidentHold) {
 			t.Fatalf("an instance incident on the account, by an org's responder = %v, want ErrIncidentHold", err)
 		}
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_inst', '`+string(orgAdmin)+`', 'credential-reset', `+ts+`)`)
+		seedOrigins(t, db)
+		if err := grant(orgAdmin, grantee, domain.CapReveal, prjScope()); err != nil {
+			t.Fatalf("the same by an instance responder: %v", err)
+		}
 	})
 }
 
@@ -157,6 +172,12 @@ func TestIncidentHoldsRules(t *testing.T) {
 		}
 		if err := create(where(false, prjA2)); err != nil {
 			t.Errorf("a rule on another project: %v", err)
+		}
+		// Replacing rules can widen them, so it is held too.
+		_, err := rules.Replace(t.Context(), service.LocalPrincipal(orgAdmin), service.ReplaceRulesSpec{Target: grantee, Org: orgA,
+			Create: []service.RuleSpec{{Target: grantee, Capability: domain.CapEdit, Org: orgA, Where: where(false, prjA1)}}})
+		if !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("replacing rules = %v, want ErrIncidentHold", err)
 		}
 	})
 }
@@ -316,6 +337,9 @@ func TestIncidentHoldsSCIM(t *testing.T) {
 		if err := join(); !errors.Is(err, service.ErrIncidentHold) {
 			t.Fatalf("a push that gives access = %v, want ErrIncidentHold", err)
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM scim_group_members`); n != 0 {
+			t.Fatalf("the refused push left %d group members", n)
+		}
 		if _, err := s.MintCredential(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, false, ""); !errors.Is(err, service.ErrIncidentHold) {
 			t.Fatalf("a provisioning credential = %v, want ErrIncidentHold", err)
 		}
@@ -361,6 +385,9 @@ func TestIncidentHoldsEmailInvitations(t *testing.T) {
 		if _, err := rig.send(orgAdmin, "other@example.test"); !errors.Is(err, service.ErrIncidentHold) {
 			t.Fatalf("a new invitation = %v, want ErrIncidentHold", err)
 		}
+		if rig.rows() != 1 {
+			t.Fatalf("a refused invitation left a row: %d rows, want 1", rig.rows())
+		}
 		closeIncidentRows(t, db)
 		if _, err := rig.svc.Accept(t.Context(), session, token); err != nil {
 			t.Fatalf("the invitation after the incident closed: %v", err)
@@ -397,6 +424,36 @@ func TestIncidentResumeStopsWhenSomethingNewAppeared(t *testing.T) {
 		}
 		if got := w.itemMap(t, incResponder, id)[key]; got != "done/" {
 			t.Fatalf("the new credential's item = %q, want done", got)
+		}
+	})
+}
+
+// A suspected account must not hold off its own containment by signing in or
+// enrolling a passkey between two attempts.
+func TestIncidentResumeIsNotHeldOffBySigningIn(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		id := w.openAccount(t, incResponder).Incident.ID
+		mintStrongSession(t, db, incTarget)
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
+			t.Fatalf("resume after the account signed in again: %v", err)
+		}
+		if got := w.containmentState(t, incTarget); got != "contained" {
+			t.Fatalf("the account is %q, want contained", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE principal_id = '`+string(incTarget)+`'`); n != 0 {
+			t.Fatalf("%d sessions survived the containment", n)
+		}
+		// The new session is in the ledger, for the next resume to confirm.
+		open := 0
+		for key, state := range w.itemMap(t, incResponder, id) {
+			if strings.HasPrefix(key, "session.revoke|session|") && state == "pending/" {
+				open++
+			}
+		}
+		if open != 1 {
+			t.Fatalf("open session items = %d, want the new one", open)
 		}
 	})
 }

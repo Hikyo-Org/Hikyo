@@ -8,7 +8,7 @@ surfaces: [web, cli]
 targets: [dev]
 criteria:
   - id: AC1
-    text: "`incident open` performs nothing and lists every item; `resume` is refused, spending nothing, if the items changed since the listing."
+    text: "`incident open` ends nothing and lists every item; `resume` is refused, spending nothing, if the items changed since the listing."
     mode: todo
   - id: AC2
     text: "A contained account's sessions and tokens are refused at the next request."
@@ -23,7 +23,7 @@ criteria:
     text: "A deleted org or project mid-flight does not keep leases or adapter targets running (#1714)."
     mode: todo
   - id: AC7
-    text: "While an incident is open, only an incident responder adds access or credentials in its area; `resume` stops, spending nothing, when something new appeared."
+    text: "While an incident is open, only an incident responder adds access or credentials in its area; `resume` stops, spending nothing, when a new credential, invitation, lease or member appeared."
     mode: todo
   - id: AC6
     text: "Where safe automatic repair is impossible, Hikyo refuses and prints steps."
@@ -37,7 +37,7 @@ As an org admin who suspects a leak, I want to contain the affected account, pro
 
 ## Journey
 
-1. With a multi-factor session, open the organisation's Incidents page or `hikyo incident open --scope account --account <principal>` and review the listed items (nothing is done yet).
+1. With a multi-factor session, open the organisation's Incidents page or `hikyo incident open --scope account --account <principal>` and review the listed items (nothing is ended yet, and new access is held).
 2. `hikyo incident resume <id> --yes`, confirm with TOTP; items run once.
 3. `hikyo access request emergency --env production --capability C --reason R`.
 4. Rotate the secrets the incident items list; `hikyo incident attest` items handled outside Hikyo.

@@ -549,7 +549,7 @@ after the release, with nothing on the rotation to show the incident.
   compares the digest; when another operator has reopened, added or settled items since, the set
   differs (even at the same size) and the call is a `409` that spends no proof. A matching call
   runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
-  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open only enumerates and performs nothing. A
+  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds new access and credentials. A
   caller who cannot see the incident gets the uniform not-found before any proof is verified.
 - Limitation: an account with neither a password nor a confirmed factor (for example one that
   only signs in through a linked identity) has no pre-existing credential to prove with and
@@ -672,16 +672,20 @@ after the release, with nothing on the rotation to show the incident.
 ## Amendment: an open incident holds new access and credentials (#1835)
 
 **Hold.** From opening until closing, a write that gives access or issues a credential in the
-incident's area is refused with a conflict, unless its maker is a responder: someone who holds
-`credential-reset` where the incident is authorized (O2). The check runs in the write's own
-transaction, after its own authorization, and records nothing. It adds no capability and no
-state: the open incident row is the state, and an existing index serves the read.
+incident's area is refused, unless its maker is a responder: someone who holds
+`credential-reset` where the incident is authorized (O2). The answer is a conflict, except for an
+accepted invitation and a sign-up, which keep their uniform refusal and record the cause
+`incident-hold`; a refused developer credential records it too. The check runs in the write's own
+transaction, after its own authorization. It adds no capability and no state: the open incident
+row is the state, and an existing index serves the read. It asks what the maker holds, not how
+strong the session is: the write's own operation decides that.
 
-- **Area.** An org incident covers the org. A project incident covers the project, and an
-  org-wide or instance-wide write, because that reaches the project. An account incident covers
-  what the account receives and what it makes, in the org that owns the incident, or everywhere
-  when no org does; an incident of another org is never visible here. An adapter incident holds
-  nothing, because Hikyo issues no access or credential for one adapter.
+- **Area.** An org incident covers the org. A project incident covers the project and an org-wide
+  write, because that reaches the project. Both also cover an instance-wide write, for the same
+  reason. An account incident covers what the account receives and what it makes, in the org that
+  owns the incident, or everywhere when no org does; an org-owned one does not cover an
+  instance-wide write. A write in one org never meets another org's incident. An adapter incident
+  holds nothing, because Hikyo issues no access or credential for one adapter.
 - **Maker.** Whoever performs the write. For an accepted invitation and a sign-up that is the
   person who gets the access, not the inviter or the policy's authority. A SCIM connection is
   never a responder. The subject of an account incident is never a responder for it: the account
@@ -690,20 +694,27 @@ state: the open incident row is the state, and an existing index serves the read
   temporary access, email invitations, machine credentials and federation bindings, developer
   credentials, SCIM credentials, database leases, SSH and PKI certificates.
 - **Not held.** Every act that takes authority away; access and credentials that already exist;
-  renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in
-  and a person's own password and factors, which containment covers; credentials Hikyo holds for
-  another system; instance connections; and the host-local `hikyo admin grant`, which is how an org
-  without a member manager recovers (O3).
+  renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in,
+  account setup, linked identities and a person's own password and factors, which containment
+  covers; an account or service account without access, and an SSH profile's requester list, which
+  give nothing until a held write does; credentials Hikyo holds for another system and the
+  scheduled rotations that replace them; instance connections; and the host-local
+  `hikyo admin grant`, which is how an org without a member manager recovers (O3).
 - **Cost.** A workload that asks for a new lease or certificate in the area is refused until the
   incident closes, and a SCIM push that would give access is refused whole. Only a person with
   `credential-reset` opens an incident, so an attacker cannot trigger this by tripping a rule.
 
 **List again before continuing.** After the proof is checked and before it is spent, resume
-enumerates the scope as opening it again does. Objects the ledger lacks are added, with the same
-`incident.opened` event as a repeated open, and the call is a conflict: no item runs and no proof
-is spent. The operator lists again and confirms. A scope that no longer resolves and an account
+enumerates the scope as opening it again does. A new developer, machine or SCIM credential,
+invitation, lease or member account is added, with the same `incident.opened` event as a repeated
+open, and the call is a conflict: no item runs and no proof is spent. The operator lists again and
+confirms. Any other new object (a session, a factor, a linked identity, a service account, an
+adapter's work) is added in the transaction that spends the proof and waits for the next resume.
+People make those without a responder, so stopping for them would let a suspected account hold off
+its own containment by signing in again and again. Nothing runs unseen either way. A scope that no longer resolves and an account
 that is contained have nothing new to list. A source the caller may not read is left as the ledger
-has it, and adds no `blocked` marker. Grants and rules stay census (O4 A), so a responder's new
+has it, and adds no `blocked` marker. The bounds of the enumeration apply, and certificates are not
+enumerated. Grants and rules stay census (O4 A), so a responder's new
 grant does not stop a resume.
 
 ## Not decided here
