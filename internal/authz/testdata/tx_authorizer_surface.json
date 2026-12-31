@@ -130,6 +130,7 @@
   "DeleteGrantRow": "func(ctx context.Context, grantID string, p domain.PrincipalID) (bool, error)",
   "DeleteOAuth2Provider": "func(ctx context.Context, id string) error",
   "DeleteOrgEmailInvitationInOrg": "func(ctx context.Context, id string, org domain.OrgID) (bool, error)",
+  "DeleteOrgEmailInvitationsForAccount": "func(ctx context.Context, org domain.OrgID, account string) ([]EmailInvitationListing, error)",
   "DeleteProvider": "func(ctx context.Context, id string) error",
   "DeleteRegistrationPolicy": "func(ctx context.Context, id string, expected int64) (bool, error)",
   "DeleteRegistrationSignup": "func(ctx context.Context, id string) (bool, error)",

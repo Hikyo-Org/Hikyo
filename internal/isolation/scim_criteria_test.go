@@ -107,8 +107,8 @@ var scimCriteria = map[string]scimClause{
 		Fixtures: []string{"runSCIMUserLifecycle", "runSCIMTransitionTable"}},
 	"SC2.h": {Text: "deprovision: org origins released; instance generation preserved even with zero grant delta",
 		Fixtures: []string{"runSCIMUserLifecycle", "runSCIMOrgChangesPreserveUnrelatedOrgSession"}},
-	"SC2.i": {Text: "deprovision: manual grants survive + attention flag + honest-remainder wording",
-		Fixtures: []string{"runSCIMManualRemainsMeansManual", "runSCIMManualRemainderWording"}},
+	"SC2.i": {Text: "deprovision: access given by hand ends; an earlier deactivation's remainder keeps its flag and honest wording",
+		Fixtures: []string{"runSCIMDeactivationInOneOfTwoBindings", "runSCIMManualRemainderWording"}},
 	"SC2.j": {Text: "provider disable: the whole wire surface fails closed, state preserved, attention state",
 		Fixtures: []string{"runSCIMProviderFailClosed"}},
 

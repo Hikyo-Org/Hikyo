@@ -514,6 +514,10 @@ func (a *TxAuthorizer) DeleteOrgEmailInvitationInOrg(ctx context.Context, id str
 	return a.r.DeleteOrgEmailInvitationInOrg(ctx, id, org)
 }
 
+func (a *TxAuthorizer) DeleteOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) ([]EmailInvitationListing, error) {
+	return a.r.DeleteOrgEmailInvitationsForAccount(ctx, org, account)
+}
+
 // DeleteProvider removes a provider.
 func (a *TxAuthorizer) DeleteProvider(ctx context.Context, id string) error {
 	return a.r.DeleteProvider(ctx, id)

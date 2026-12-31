@@ -122,6 +122,8 @@ Uniformity rules:
 `{id, email, template, invited_by, created_at, expires_at}`.
 `DELETE /api/v1/orgs/{org}/email-invitations/{invitation}` revokes one and
 writes `member.email_invitation_revoked`. Both need `manage-members@org`.
+Deactivating a person through SCIM deletes the rows bound to their account in
+that organisation and writes the same event.
 Expired rows are not listed and are deleted by the existing hourly pruning run.
 
 ## 4. Acceptance

@@ -155,6 +155,24 @@ func (r *Resolver) DeleteOrgEmailInvitationInOrg(ctx context.Context, id string,
 	return n == 1, err
 }
 
+// DeleteOrgEmailInvitationsForAccount deletes the addressed organisation's
+// pending rows bound to one account. The result carries only id and email.
+func (r *Resolver) DeleteOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) ([]EmailInvitationListing, error) {
+	var out []EmailInvitationListing
+	if r.sq != nil {
+		rows, err := r.sq.DeleteOrgEmailInvitationsForAccount(ctx, sqlitegen.DeleteOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: sql.NullString{String: account, Valid: true}})
+		for _, row := range rows {
+			out = append(out, EmailInvitationListing{ID: row.ID, Email: row.Email})
+		}
+		return out, err
+	}
+	rows, err := r.pg.DeleteOrgEmailInvitationsForAccount(ctx, pggen.DeleteOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: pgtype.Text{String: account, Valid: true}})
+	for _, row := range rows {
+		out = append(out, EmailInvitationListing{ID: row.ID, Email: row.Email})
+	}
+	return out, err
+}
+
 // ConsumeOrgEmailInvitation deletes the row by id and verifier; false means a
 // concurrent acceptance or revocation already took it.
 func (r *Resolver) ConsumeOrgEmailInvitation(ctx context.Context, id string, verifier []byte) (bool, error) {

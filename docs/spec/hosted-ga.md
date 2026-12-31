@@ -248,7 +248,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - When a person links a placeholder account to an existing one, an existing key record stays and the placeholder's slots are dropped. That can leave an environment below two key holders, with the usual alert (SS28).
 - A session holds a set of sign-ins (SS10). Reach is checked at the operation, not only at login.
 - Removing access always proceeds, with an alert (SS4). SY28 has two exceptions. A SCIM binding that waits for approval refuses `DELETE` and group changes, so only `active:false` takes access away. And removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. A bulk removal gives one alert (SS13).
-- SCIM `active:false` releases the grants SCIM gave, blocks the org-bound link and ends its sign-ins. Grants given by hand survive (SS20 as corrected). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
+- SCIM `active:false` ends all access in the org, given by SCIM or by hand, blocks the org-bound link and ends its sign-ins (SS20, and the owner on 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
 - Removing a provider deletes the accounts it leaves without any login (SS27). The last admin is kept, as under SY16. If accounts of key holders in a Sealed org would go, the removal waits until a person confirms it (SY28).
 - Provider pins and accepted sign-in methods are in the signed org policy (SS12, SS23, SY2).
 - SS25 to SS28 are owner decisions. They were added after the ticket's last review, so W10 checks them first.
@@ -449,7 +449,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY15. Milestones.** The ADR allows a launch without unattended access. The map's destination includes it. Both hold when the first launch (M2, M3) and general availability (M4) are separate.
 
-**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login keeps the grants an admin gave it by hand. Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
+**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login stays, without access in that org (owner, 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
 
 **SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
 
@@ -666,7 +666,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 *SCIM while a binding waits for approval:*
 
 - *What passes.* A request that does nothing except set `active` to `false` for a user the binding already has: a PATCH with only that change, or a PUT that is otherwise equal to what is stored. A request that also changes something else is refused as a whole.
-- *What it does.* The same as in an approved binding. The grants this binding gave go, grants given by hand stay (SS20 as corrected), and the last admin is kept. It can only take access away.
+- *What it does.* The same as in an approved binding. All access in the org goes, given by SCIM or by hand (owner, 2026-12-31), and the last admin is kept. It can only take access away.
 - *What stays refused.* Reading, creating, `active:true`, `DELETE` and every change to a group.
 - **What it does not solve.** A directory that takes someone out of a group, sends `DELETE`, or insists on reading the user first gets a refusal. That person then keeps access until the approval, or until an org admin removes them. Nobody has tried this with a real directory (section 9.5).
 - It holds only while a binding waits for approval. A binding whose provider is disabled or removed still refuses every request, as the SCIM ADR says.
@@ -741,7 +741,8 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | L7: import can put an org over its limit | IM12† | An import is checked first, so "import" goes from the causes |
 | L10: free limits are the registration defaults | LT9, SA8† | The numbers exist, and signup refuses to open without them |
 | RB2: concurrent writers conflict and retry | LT8† | They queue |
-| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. Only SCIM's own grants go. An agent drafted both |
+| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. An agent drafted this. The part about `active:false` is overtaken by the next row |
+| SS20 as corrected†, SY16†: grants given by hand survive `active:false` and `DELETE` | Owner, 2026-12-31 ([#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)) | Both end all access in that org. The account and access in other orgs stay, except where `DELETE` removes the account itself |
 | BR9: first action on a hostile release | MV14 | Stop, revoke, change credentials, then abort, finalize, redeploy or ship a recovery release |
 | BR1, BR6: a clean release computes the exposure report | MV15 | Only once the hostile release can no longer commit |
 | BR2, OL17: the control plane holds contacts | MB9†, SY5† | The region holds them |

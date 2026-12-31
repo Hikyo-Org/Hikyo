@@ -649,6 +649,9 @@ const (
 	OpSCIMUserReplace Operation = "scim-user.replace"
 	OpSCIMUserPatch   Operation = "scim-user.patch"
 	OpSCIMUserDelete  Operation = "scim-user.delete"
+	// OpSCIMUserEndAccess ends one environment's access request or temporary
+	// access while a deactivation ends everything the person holds (#1831).
+	OpSCIMUserEndAccess Operation = "scim-user.end-access"
 
 	OpSCIMGroupCreate  Operation = "scim-group.create"
 	OpSCIMGroupGet     Operation = "scim-group.get"
@@ -5271,7 +5274,8 @@ var operationTable = map[Operation]opSpec{
 		// A create with `active:false` on an existing account also deactivates.
 		events: []audit.EventType{
 			audit.EventSCIMUserProvisioned, audit.EventSCIMUserDeprovisioned,
-			audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+			audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
+			audit.EventMemberEmailInvitationRevoked,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -5310,10 +5314,18 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMUserDeleted, audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventSCIMUserDeleted, audit.EventGrantRevoked, audit.EventGrantModified, audit.EventRuleRevoked,
+			audit.EventMemberEmailInvitationRevoked,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
+	},
+	OpSCIMUserEndAccess: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  scimWireFormula,
+		storeOps: map[StoreOp]bool{StoreAccessRequestResolve: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAccessCancelled, audit.EventAccessRevoked},
 	},
 
 	OpSCIMGroupCreate: {
@@ -6108,7 +6120,8 @@ func withCure(base map[StoreOp]bool) map[StoreOp]bool {
 
 var scimUserMutationEvents = []audit.EventType{
 	audit.EventSCIMUserUpdated, audit.EventSCIMUserDeprovisioned,
-	audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+	audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
+	audit.EventMemberEmailInvitationRevoked,
 	audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 	audit.EventSCIMAttentionCleared,
 }
@@ -6526,6 +6539,7 @@ var scimUserWriteOps = map[StoreOp]bool{
 	StoreSCIMUpdateUser:               true,
 	StoreSCIMDeleteUser:               true,
 	StoreSCIMRemoveMembershipsForUser: true,
+	StoreAccessRequestActiveInOrg:     true,
 }
 
 var scimGroupWriteOps = map[StoreOp]bool{

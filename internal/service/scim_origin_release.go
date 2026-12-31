@@ -91,11 +91,11 @@ type releaseOutcome struct {
 	// being revoked.
 	Retained []string
 	// ManualRemains reports whether the principal still holds a grant in this
-	// org on a MANUAL origin — the honest remainder the per-user attention flag
-	// exists for (§5.3): "IdP deprovisioned this user; manual grants remain."
+	// org on a MANUAL origin. After a deactivation that is true only while
+	// another active user of the same account keeps those grants (§5.3).
 	//
 	// Deliberately narrow. A row surviving on ANOTHER BINDING's `scim` origin
-	// is not a manual grant and must not raise this flag: nothing about it
+	// is not a manual grant and must not set this: nothing about it
 	// needs a human decision, and the second identity provider is still
 	// asserting it. Whether that case deserves wording of its own is post-v1;
 	// inventing a state for it here would widen the closed enumeration.
@@ -117,6 +117,9 @@ type releaseArgs struct {
 	// missing lockout conversion would hide.
 	grant func(domain.Grant) bool
 	cause domain.SCIMCause
+	// manual also releases the origins people put on this org's grants. Only a
+	// user the provider switched off loses those (§5.3).
+	manual bool
 }
 
 // accepts reports whether a grant row is in scope for this release.
@@ -170,11 +173,14 @@ func releaseSCIMOrigins(
 		if !args.accepts(st.grant.Grant) {
 			continue
 		}
-		var doomed []authz.Origin
-		survivors := 0
+		var doomed, kept []authz.Origin
 		for _, o := range st.origins {
 			if o.Kind != domain.OriginSCIM {
-				survivors++
+				if args.manual && st.grant.Grant.Scope.Org == args.org && domain.IsMintableOrigin(o.Kind) {
+					doomed = append(doomed, o)
+				} else {
+					kept = append(kept, o)
+				}
 				continue
 			}
 			key, ok := domain.ParseSCIMOriginSubject(o.Subject)
@@ -188,12 +194,12 @@ func releaseSCIMOrigins(
 				doomed = append(doomed, o)
 				continue
 			}
-			survivors++
+			kept = append(kept, o)
 		}
 		if len(doomed) == 0 {
 			// Nothing of ours on this row. It is the honest remainder only if a
 			// HUMAN put it there.
-			if st.grant.Grant.Scope.Org == args.org && hasManualOrigin(st.origins) {
+			if st.grant.Grant.Scope.Org == args.org && hasManualOrigin(kept) {
 				out.ManualRemains = true
 			}
 			continue
@@ -202,7 +208,7 @@ func releaseSCIMOrigins(
 		// The lockout interplay, decided BEFORE the release so the conversion
 		// and the release commit together.
 		convert := false
-		if survivors == 0 {
+		if len(kept) == 0 {
 			cause, err := wouldLockOut(ctx, az, principal, st.grant.Grant)
 			if err != nil {
 				return out, nil, err
@@ -261,7 +267,7 @@ func releaseSCIMOrigins(
 		}
 		if remaining > 0 {
 			out.ManualRemains = out.ManualRemains ||
-				(st.grant.Grant.Scope.Org == args.org && hasManualOrigin(st.origins))
+				(st.grant.Grant.Scope.Org == args.org && hasManualOrigin(kept))
 			events = append(events, grantModifiedEvent(args, principal, st.grant, doomed))
 			continue
 		}
@@ -372,7 +378,6 @@ func scimGrantPayload(
 		"target_principal": string(principal),
 		"capability":       string(row.Grant.Capability),
 		"scope":            renderScope(row.Grant.Scope),
-		"origin_kind":      string(domain.OriginSCIM),
 		"self_grant":       false,
 		"unheld":           false,
 		"target_class":     string(domain.ClassHuman),
@@ -381,13 +386,18 @@ func scimGrantPayload(
 	// One release can name several mapping rows on one grant (a user in two
 	// mapped groups that both expand to the same capability). The event records
 	// them sorted and de-duplicated so the trail is stable.
-	rows, groups := map[string]bool{}, map[string]bool{}
+	kinds, rows, groups := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, o := range released {
+		kinds[string(o.Kind)] = true
+		if o.Kind != domain.OriginSCIM {
+			continue
+		}
 		if key, ok := domain.ParseSCIMOriginSubject(o.Subject); ok {
 			rows[key.MappingRow] = true
 			groups[key.Group] = true
 		}
 	}
+	p["origin_kind"] = strings.Join(slices.Sorted(maps.Keys(kinds)), ",")
 	p["origin_mapping_row"] = strings.Join(slices.Sorted(maps.Keys(rows)), ",")
 	p["origin_group"] = strings.Join(slices.Sorted(maps.Keys(groups)), ",")
 	return p

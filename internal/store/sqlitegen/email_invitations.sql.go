@@ -66,6 +66,45 @@ func (q *Queries) DeleteOrgEmailInvitationInOrg(ctx context.Context, arg DeleteO
 	return result.RowsAffected()
 }
 
+const deleteOrgEmailInvitationsForAccount = `-- name: DeleteOrgEmailInvitationsForAccount :many
+DELETE FROM org_email_invitations WHERE org_id = ? AND account_id = ? RETURNING id, email
+`
+
+type DeleteOrgEmailInvitationsForAccountParams struct {
+	OrgID     string
+	AccountID sql.NullString
+}
+
+type DeleteOrgEmailInvitationsForAccountRow struct {
+	ID    string
+	Email string
+}
+
+// hikyo:reason SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names.
+// hikyo:authn-resolution
+func (q *Queries) DeleteOrgEmailInvitationsForAccount(ctx context.Context, arg DeleteOrgEmailInvitationsForAccountParams) ([]DeleteOrgEmailInvitationsForAccountRow, error) {
+	rows, err := q.db.QueryContext(ctx, deleteOrgEmailInvitationsForAccount, arg.OrgID, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteOrgEmailInvitationsForAccountRow
+	for rows.Next() {
+		var i DeleteOrgEmailInvitationsForAccountRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getOrgEmailInvitationByVerifier = `-- name: GetOrgEmailInvitationByVerifier :one
 SELECT id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at
 FROM org_email_invitations WHERE token_verifier = ?

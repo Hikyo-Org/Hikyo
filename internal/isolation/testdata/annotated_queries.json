@@ -974,6 +974,13 @@
   },
   {
     "engine": "postgres",
+    "name": "DeleteOrgEmailInvitationsForAccount",
+    "annotation": "authn-resolution",
+    "hash": "c9714cf6753e1cd01559f5fa80c19eb43930302d3b484eedf4d48b2fbbc83fe2",
+    "reason": "SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names."
+  },
+  {
+    "engine": "postgres",
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "a3995eb06a94904a81ecd77108d1e41c59a7780fbe45a91777e409dd71b7c5ec"
@@ -5282,6 +5289,13 @@
     "annotation": "authn-resolution",
     "hash": "914df871adfc747c37f83fb89a22a0e15527915507d4ffd19174ff50cf2a96a0",
     "reason": "Revocation deletes the addressed org's own row after authorizing manage-members at that org."
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteOrgEmailInvitationsForAccount",
+    "annotation": "authn-resolution",
+    "hash": "f2cd209edf865c7a447c40e319da5c6891e897ef2dc34607c103772d853c124a",
+    "reason": "SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names."
   },
   {
     "engine": "sqlite",
