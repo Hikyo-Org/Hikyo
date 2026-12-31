@@ -156,8 +156,10 @@ two cases only:
 - the server stopped right after its own upgrade, before it recorded its image, and the
   newer image already began to prepare the next upgrade. This needs a previous image from
   after 1.2.0. A previous 1.2.0 that stopped there is refused, and can also be refused when
-  the newer image had not begun to prepare. Start it with a bundle of its own release then,
-  as the operations guide below says under its limits.
+  the newer image had not begun to prepare. Only in that second case you can start it with a
+  bundle of its own release, as the operations guide below says under its limits. Once the
+  newer image has begun to prepare, go on with the newer image, as that guide says under
+  "When neither image starts".
 
 All of this needs a newer image from after 1.2.0. An image up to and including 1.2.0
 records itself first, and the previous image then stops with `stable rollback or

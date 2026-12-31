@@ -315,13 +315,17 @@ This holds for a target from after 1.2.0, with any source. Limits:
   `HIKYO_UPGRADE_BUNDLE` naming a
   [bundle of its own release](manual-upgrades.md#assemble-a-public-stable-bundle-offline)
   and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` naming `unattended/operator.pub`. Remove these
-  three again before you start a target. See
-  [when neither image starts](#when-neither-image-starts), and
+  three again before you start a target. This works only while
+  `unattended/operation.json` does not exist or says `"phase":"complete"`. At `preparing`
+  the database can already be frozen for the target. The source then refuses with
+  `upgrade route requires its next exact binary; maintenance retained`: go on with the
+  target, as [when neither image starts](#when-neither-image-starts) says. See
   [after a failed database change](#after-a-failed-database-change) for the way back with
   your own copy of the database.
 - A 1.2.0 source that stopped after its own upgrade, before its final image record, can
   lose the bundle that it starts from when a target downloads its release. It then stops
-  with `rollback or equivocation refused`. Start it as in the previous item.
+  with `rollback or equivocation refused`. Start it as in the previous item, with the same
+  condition on the phase.
 - A source that was revoked in the meantime starts, as at an ordinary restart, unless it
   has to download its release again.
 - After a failure later than that, the source starts only as described next. Once the
@@ -375,8 +379,9 @@ sudo grep -o '"phase":"[a-z-]*"' /srv/hikyo/upgrade/unattended/operation.json
 
 With another setup, use the file in your own state directory. Then:
 
-- **The file does not exist, or says `"phase":"complete"`:** the new image refused before it
-  changed anything. Remove the cause that its log names, and start the new image again.
+- **The file does not exist, or says `"phase":"complete"`:** no upgrade is unfinished. The new
+  image refused before it changed anything, or its upgrade finished and it stopped after that.
+  Remove the cause that its log names, and start the new image again.
 - **Exactly `"phase":"preparing"`:** the database is unchanged. Remove the cause that the log
   names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
   image again: it makes and proves a new backup, then upgrades.
