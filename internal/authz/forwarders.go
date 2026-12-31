@@ -94,6 +94,7 @@ type txForwarded interface {
 	LiveDeveloperCredentialsInOrg(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, afterID string, limit int, now time.Time) ([]DeveloperCredential, error)
 	// LiveDeveloperCredentialsByAuthority reads at most limit live delegations of
 	// one person (not revoked, not expired, current epoch and authority generation).
+	// A stopped person and an unknown id have none.
 	LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error)
 	// LiveDeveloperCredentialInOrg reads one live delegation of the org by id; absent
 	// or no longer live is ErrNotFound.

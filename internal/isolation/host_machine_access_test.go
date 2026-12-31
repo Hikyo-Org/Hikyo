@@ -284,8 +284,8 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 	})
 }
 
-// No incident opens on a contained, restricted or erased account, so this listing
-// is its only one. Admission refuses its delegations; everything else is listed.
+// No account incident opens on a contained, restricted or erased account, so this is
+// the one listing of all it left behind. Admission refuses its delegations; everything else is listed.
 func TestBreakGlassMachineAccessOfAStoppedAccount(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		newIncidentWorld(t, db)

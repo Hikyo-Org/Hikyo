@@ -873,6 +873,7 @@ func (a *TxAuthorizer) LiveDeveloperCredentialInOrg(ctx context.Context, org dom
 
 // LiveDeveloperCredentialsByAuthority reads at most limit live delegations of
 // one person (not revoked, not expired, current epoch and authority generation).
+// A stopped person and an unknown id have none.
 func (a *TxAuthorizer) LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error) {
 	return a.r.LiveDeveloperCredentialsByAuthority(ctx, authority, limit, now)
 }

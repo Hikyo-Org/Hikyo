@@ -483,8 +483,13 @@ not exist: run `hikyo account factor step-up` and retry.
 
   It shows at most 1,000 of each kind. When there are more, that kind's count reads
   `more than 1000` and a `PARTIAL` line follows: the file is then not the complete
-  record, and no option shows the rest. Find it with `hikyo sa list` and the developer
-  delegations of each project, and `hikyo rotation list --env ENV` of each environment.
+  record, and no option shows the rest. Find it with these, by the account's principal id:
+  - `hikyo sa list -o json` in every project, and compare `created_by`;
+  - `hikyo rotation list --env ENV -o json` of every environment, and compare
+    `authority_principal_id`. It shows 100 per page: go on with `--after`;
+  - Project settings in the browser for developer delegations. No CLI command lists those
+    of somebody else.
+
   The listing goes to standard error: add `2> machine-access.txt` to keep it for the
   journal. Run it with the server's own configuration and root key.
 
@@ -509,17 +514,27 @@ not exist: run `hikyo account factor step-up` and retry.
   ```
 
   **Do not leave out `run-now`.** A new rotation first runs one full interval after its
-  creation, which can be later than the old credential's expiry. Then check with `runs`
-  that the run published, and that the services took the new value before the old
-  credential expires. An environment that is protected or under an approval policy
-  refuses the new rotation: set the value by hand there. A delete is refused:
+  creation, which can be later than the old credential's expiry. The new run also revokes the
+  old credential: DELAY after it published, or at the credential's own expiry when that comes
+  first. So choose a DELAY that is longer than your services need to take the new value. Then
+  check with `runs` that the run published, and check within DELAY that every service uses the
+  new value. An environment that is protected or under an approval policy refuses the new
+  rotation: set the value by hand there. A delete is refused:
   - while a run is in flight: let it finish, or add `--abandon`, which closes the run and
     can leave a role behind at the provider, so read `hikyo rotation runs` first;
-  - while a restore holds the rotation: run `hikyo rotation release-hold ROTATION --env
-    ENV` first, and delete it right after, because an active rotation can run again once
-    the hold is gone.
+  - while a restore holds the rotation. Read `hikyo rotation runs ROTATION --env ENV` first,
+    because a release also drops new credentials that were never published, and a service may
+    use one. Then pause it, release it and delete it, in this order. A release of an active
+    rotation is refused when its account is contained, restricted or has lost its rights, and
+    a paused one cannot run again. Leave out the pause when it is already paused or halted:
 
-  Use the command for the accounts no incident can open (section 4.1): an account with an
+    ```sh
+    hikyo rotation pause ROTATION --env ENV
+    hikyo rotation release-hold ROTATION --env ENV
+    hikyo rotation delete ROTATION --env ENV
+    ```
+
+  Use the command for the accounts no account incident can open (section 4.1): an account with an
   instance-scope grant, one whose only organisation is the instance's own, one that is
   already contained, and one whose data is privacy-restricted or erased. The last two
   have no live delegation, and the rest is listed as usual. It refuses the id of a
