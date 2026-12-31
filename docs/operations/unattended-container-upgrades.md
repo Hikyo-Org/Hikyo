@@ -316,7 +316,8 @@ This holds for a target from after 1.2.0, with any source. Limits:
   [bundle of its own release](manual-upgrades.md#assemble-a-public-stable-bundle-offline)
   and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` naming `unattended/operator.pub`. Remove these
   three again before you start a target. This works only while
-  `unattended/operation.json` does not exist or says `"phase":"complete"`. At `preparing`
+  the database is not frozen for a target: `unattended/operation.json` does not exist or says
+  `"phase":"complete"`, and you did not move a `preparing` file away. At `preparing`
   the database can already be frozen for the target. The source then refuses with
   `upgrade route requires its next exact binary; maintenance retained`: go on with the
   target, as [when neither image starts](#when-neither-image-starts) says. See
@@ -381,7 +382,8 @@ With another setup, use the file in your own state directory. Then:
 
 - **The file does not exist, or says `"phase":"complete"`:** no upgrade is unfinished. The new
   image refused before it changed anything, or its upgrade finished and it stopped after that.
-  Remove the cause that its log names, and start the new image again.
+  Remove the cause that its log names, and start the new image again. When you moved a
+  `preparing` file away earlier, this is also the way on, not the old image.
 - **Exactly `"phase":"preparing"`:** the database is unchanged. Remove the cause that the log
   names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
   image again: it makes and proves a new backup, then upgrades.

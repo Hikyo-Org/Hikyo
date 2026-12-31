@@ -354,13 +354,9 @@ Pod is ready, then delete the key.
 
 ## Scheduled rotation upgrade notes
 
-This is only about an upgrade from a nightly: 1.0.0 and 1.1.0 have no scheduled
-rotations. A scheduled credential rotation that an earlier nightly only recorded now
-runs after you upgrade: once its next run is due, the server mints, publishes and
-later revokes credentials without a person present. Before upgrading, list your
-rotations in each environment (`hikyo rotation list --env <env>`) and pause any
-you do not want to start, then resume them deliberately. See
-[Scheduled credential rotation](/docs/rotation/).
+1.0.0 and 1.1.0 have no scheduled credential rotation, so there is nothing to
+prepare for an upgrade from them. On a nightly, the rotations that you created go on
+after the upgrade. See [Scheduled credential rotation](/docs/rotation/).
 
 ## Access rules by environment name
 

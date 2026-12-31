@@ -244,15 +244,19 @@ hikyo_run() {
 In the Compose setup, `/var/lib/hikyo` in these steps is a path inside the container. On the
 host it is `HIKYO_SERVER_DATA_DIR`, and the state directory is `HIKYO_UPGRADE_INSTALLATION_DIR`.
 
+Also set the age recipient of your own backups, for steps 3 and 5. Set both again when you
+open a new shell:
+
+```bash
+AGE_RECIPIENT='age1...'
+```
+
 With another setup, use the user, the settings and the paths of your own server. For Helm, see
 [Compose and Kubernetes](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes).
 
 ## 3. Make a normal backup with the old release
 
-Use the age recipient of your own backups:
-
 ```bash
-AGE_RECIPIENT='age1...'
 hikyo_run backup export --out /var/lib/hikyo/backup --recipient "$AGE_RECIPIENT"
 ```
 
@@ -354,8 +358,8 @@ or [`sudo hikyo upgrade`](/docs/upgrades/#if-the-database-change-fails).
 
 > **1.2.0 may have changed credentials in other systems.**
 >
-> 1.2.0 can run [scheduled rotations](/docs/rotation/), which 1.0.0 and 1.1.0 do not have, and
-> it can issue dynamic credentials. The old release knows nothing about what 1.2.0 did. After
+> 1.2.0 can run [scheduled credential rotations](/docs/rotation/), which 1.0.0 and 1.1.0 do not
+> have, and it can issue dynamic credentials. The old release knows nothing about what 1.2.0 did. After
 > you go back:
 >
 > - it can serve a password that 1.2.0 already replaced and revoked. Check that each rotated
@@ -364,7 +368,7 @@ or [`sudo hikyo upgrade`](/docs/upgrades/#if-the-database-change-fails).
 > - values that 1.2.0 sent to other systems, such as GitHub or Kubernetes, stay there. Publish
 >   again from the old release if they must match.
 >
-> To limit this, create no scheduled rotation and issue no dynamic credentials with 1.2.0 until
+> To limit this, create no scheduled credential rotation and issue no dynamic credentials with 1.2.0 until
 > you no longer need the way back.
 
 1. If 1.2.0 still runs, export its audit log first. It shows what you have to repeat: see
@@ -400,6 +404,11 @@ is older than the rotation as well, so it needs the extra step for
 ### Restore a backup of 1.0.0 or 1.1.0
 
 Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
-for every command. Two kinds of backup need a later release than 1.2.0: one of an instance
-that never had an organization, because the test restore of 1.2.0 asks for a project, and
-one with a published configuration revision that was not applied. A PostgreSQL backup needs a PostgreSQL 18 server to restore into.
+for every command. Two kinds of backup need a later release than 1.2.0:
+
+- one with no organization besides the instance configuration, because the test restore of
+  1.2.0 asks for a principal and a project;
+- one of 1.0.0 that was made while a published configuration revision was not applied, or
+  while an Apply was under way.
+
+A PostgreSQL backup needs a PostgreSQL 18 server to restore into.
