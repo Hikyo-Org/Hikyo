@@ -7832,7 +7832,7 @@ paths:
       x-hikyo-min-revision: 1
       responses:
         "200":
-          description: Current version and the newest release on the configured channel.
+          description: Current version and the newest release on the configured channel that this installation may move to, or else the newest release as not available.
           content:
             application/json:
               schema:

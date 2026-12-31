@@ -17,7 +17,8 @@ date=$2
 run=$3
 commit=$4
 
-if ! is_semver "$stable" || [ "${stable%%[-+]*}" != "$stable" ]; then
+# is_semver accepts leading zeros, which the arithmetic below would read as octal.
+if ! is_semver "$stable" || [ "${stable%%[-+]*}" != "$stable" ] || printf '%s\n' "$stable" | grep -Eq '(^|\.)0[0-9]'; then
 	printf 'next nightly version: %s is not a stable SemVer version\n' "$1" >&2
 	exit 2
 fi

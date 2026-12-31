@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,30 +34,41 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 const nightlyTestVersion = "1.0.1-nightly.20260824.1.gaaaaaaaa"
 
-func TestApplyRefusesStableAtOrBelowNightlyBaseBeforeDownload(t *testing.T) {
-	for _, transition := range [][2]string{
-		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.0.9"},
-		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0"},
-		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0+rebuilt"},
-		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.0"},
-		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.1"},
-		{"1.1.1", "1.1.1-nightly.20270102.150.gaaaaaaaa"},
+func TestApplyChecksTheVersionBeforeDownload(t *testing.T) {
+	for _, transition := range []struct {
+		installed, version string
+		allowed            bool
+	}{
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.0.9", false},
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0", false},
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0+rebuilt", false},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.0", false},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.1", false},
+		{"1.1.1", "1.1.1-nightly.20270102.150.gaaaaaaaa", false},
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.1", true},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.2", true},
 	} {
-		installed, version := transition[0], transition[1]
+		installed, version := transition.installed, transition.version
+		channel := updatecheck.ChannelStable
+		if strings.Contains(version, "-") {
+			channel = updatecheck.ChannelNightly
+		}
+		reached := errors.New("reached the executable")
 		t.Run(installed+"/"+version, func(t *testing.T) {
 			installer := newInstaller(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				t.Fatal("refused transition attempted a download")
+				t.Fatal("the version check attempted a download")
 				return nil, nil
 			})}, func() (string, error) {
-				t.Fatal("refused transition accessed executable")
-				return "", nil
+				return "", reached
 			})
 			err := installer.Apply(t.Context(), updatecheck.Status{
-				Available: true, Channel: updatecheck.ChannelNightly, Prerelease: strings.Contains(version, "-"),
+				Available: true, Channel: channel, Prerelease: strings.Contains(version, "-"),
 				CurrentVersion: installed, LatestVersion: version,
 			})
-			if err == nil || !strings.Contains(err.Error(), "not newer") ||
-				!strings.Contains(err.Error(), "wait for a stable release with a higher number or stay on nightly") {
+			if errors.Is(err, reached) != transition.allowed {
+				t.Fatalf("Apply = %v; want allowed %t", err, transition.allowed)
+			}
+			if !transition.allowed && !strings.Contains(err.Error(), "selected release "+version+" is not newer than the installed version "+installed+"; from a nightly, wait for a stable release with a higher number or stay on nightly") {
 				t.Fatalf("Apply = %v; want downgrade refusal", err)
 			}
 		})

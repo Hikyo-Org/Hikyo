@@ -558,8 +558,8 @@ the root-owned-file rules relax for this mode only, and only as far as needed:
 After a proven healthy `run`, and only then, the coordinator patches its own CronJob to
 the image the deployment owner observed, once that image is bound to its release's
 signed inventory and the release is not withdrawn (see
-[The coordinator's own binary](#the-coordinators-own-binary)), so the next run is the
-release that was just verified. `check`, `enroll` and `reconcile` never write the
+[The coordinator's own binary](#the-coordinators-own-binary), also for the versions it
+leaves alone), so the next run is the release that was just verified. `check`, `enroll` and `reconcile` never write the
 CronJob. The enrollment hook that runs on every `helm upgrade` succeeds for an enrolled
 installation from its stored status, without the cluster or the coordinator lock, unless
 its pin was removed for a re-pin. It still mounts the state volume, so on a read-write-once

@@ -20,8 +20,10 @@ release.
   verifier say the same when they refuse it.
 - `releaseidentity.IsUpdate` replaces `CompareUpdateVersions`, which put every nightly above
   the stable release with its number. With the new numbers that is wrong: `1.1.1-nightly...`
-  gets its number before `1.1.1` is published. Update selection, the installer, the bridge verifier and the
-  maintenance coordinator all use the one rule.
+  gets its number before `1.1.1` is published. Update selection, the installer and the
+  maintenance coordinator use this rule in both directions. The bridge verifier uses it only
+  from nightly to stable: from stable to nightly it compares sequences, as before, and the
+  recovery key decides which bridge exists.
 
 ## Limit
 

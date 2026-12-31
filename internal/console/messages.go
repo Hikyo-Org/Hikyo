@@ -84,7 +84,11 @@ func UpdateCurrentMessage(info UpdateInfo) string {
 	if info.HeldBack != "" {
 		number, _, _ := strings.Cut(info.Current, "-")
 		message += fmt.Sprintf("Release %s is not offered: this nightly can hold database migrations that it lacks.\n"+
-			"Wait for a stable release above %s, or stay on nightly: hikyo update channel nightly\n", info.HeldBack, number)
+			"Wait for a stable release above %s, or stay on nightly", info.HeldBack, number)
+		if info.Channel != "nightly" {
+			message += ": hikyo update channel nightly"
+		}
+		message += "\n"
 	}
 	return message
 }

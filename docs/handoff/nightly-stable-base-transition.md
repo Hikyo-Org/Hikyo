@@ -1,6 +1,7 @@
 # Nightly base versions and stable transition eligibility
 
-> The numbering below was replaced on 2026-12-31: see
+> The numbering and the shared update order (`CompareUpdateVersions`) below were replaced on
+> 2026-12-31: see
 > [nightlies carry the next patch version](1813-nightly-next-version.md).
 
 Nightlies now retain the latest stable major/minor/patch version instead of

@@ -95,6 +95,7 @@ func TestSelectAcrossTheNightlyNumberingChange(t *testing.T) {
 		{newStyle, ChannelStable, []string{"1.1.0", "1.1.1"}, "1.1.1", false, true},
 		{newStyle, ChannelStable, []string{"1.1.1", "1.1.2"}, "1.1.2", true, false},
 		{newStyle, ChannelStable, []string{"1.1.1", "1.2.0"}, "1.2.0", true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.2.0-rc.1"}, newStyle, false, false},
 		{newStyle, ChannelStable, []string{"1.2.1"}, "1.2.1", true, false},
 		{newStyle, ChannelStable, []string{"2.1.1"}, "2.1.1", true, false},
 	} {
