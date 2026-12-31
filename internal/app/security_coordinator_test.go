@@ -68,7 +68,10 @@ func TestCoordinatorFollowsOnlyAnOlderRelease(t *testing.T) {
 		{"newer coordinator is never downgraded", "1.4.0", releaseidentity.StableV1, 0},
 		{"newer coordinator under a nightly image", "1.4.0", releaseidentity.NightlyV1, 0},
 		{"nightly coordinator under a stable image", "1.3.1-nightly.9", releaseidentity.StableV1, 0},
-		{"stable coordinator under its nightly image", "1.3.1", releaseidentity.NightlyV1, 1},
+		{"nightly coordinator under a higher stable image", "1.3.0-nightly.9", releaseidentity.StableV1, 1},
+		{"nightly coordinator under a later nightly", "1.3.0-nightly.9", releaseidentity.NightlyV1, 1},
+		{"stable coordinator under the nightly before it", "1.3.1", releaseidentity.NightlyV1, 0},
+		{"stable coordinator under a later nightly", "1.3.0", releaseidentity.NightlyV1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := newCoordinatorProbe(tc.own)

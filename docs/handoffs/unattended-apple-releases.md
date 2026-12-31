@@ -18,7 +18,7 @@ publication holds remain unchanged. No stable policy is activated.
   Each DMG is submitted once, Accepted with matching diagnostics, stapled and
   validated before Gatekeeper and mounted-payload checks.
 - Nightly policy: existing automatic daily schedule and trusted default-branch
-  repository dispatch. Version derives from the stable base, UTC date, original
+  repository dispatch. Version derives from the latest stable release, UTC date, original
   run number and eight-character source SHA. Recovery retains that identity.
 - Trust: existing recovery-authorized `nightly/v1` policy, pinned root, workflow
   identity, numeric repository/owner IDs, provenance, rollback floors and

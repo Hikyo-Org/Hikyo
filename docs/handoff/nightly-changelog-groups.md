@@ -9,7 +9,7 @@ and unclassified subjects. Each heading names its SemVer level: major, minor,
 patch, no bump or unclassified.
 
 A summary line suggests a bump from the commit types in the range. Nightly versions
-stay on the latest stable base, so the line is advisory and covers only that range.
+do not follow it ([#1813](1813-nightly-next-version.md)), so the line is advisory and covers only that range.
 A breaking change is a non-merge commit with a `!` after the type or scope, or with
 a line starting `BREAKING CHANGE:` or `BREAKING-CHANGE:` in its message.
 

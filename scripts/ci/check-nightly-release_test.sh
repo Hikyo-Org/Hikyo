@@ -45,6 +45,7 @@ grep -F 'set -o pipefail' "$workflow" >/dev/null || fail 'paginated release disc
 grep -F './scripts/release/latest-stable-version.sh' "$workflow" >/dev/null || fail 'stable release discovery is missing'
 grep -F 'select(.draft == false and .prerelease == false' "$stable_resolver" >/dev/null || fail 'stable resolver admits prereleases'
 grep -F './scripts/release/nightly-version.sh "$INITIAL_NIGHTLY_VERSION"' "$workflow" >/dev/null || fail 'first nightly does not use the initial version'
+grep -A1 -F 'version=$(./scripts/release/next-nightly-version.sh' "$workflow" | grep -F '"$stable_tag" "$release_date" "$RUN_NUMBER" "$COMMIT")' >/dev/null || fail 'a nightly after a stable release does not get the next version'
 if grep -F 'releases/latest' "$workflow" >/dev/null; then
 	fail 'no-release bootstrap still depends on the latest-release endpoint'
 fi
