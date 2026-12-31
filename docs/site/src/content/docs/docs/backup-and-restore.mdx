@@ -455,8 +455,10 @@ not restore again: solve what the message names, and see step 6 for
 [Restore an unattended container](#restore-an-unattended-container). When its host is
 lost, the operator key is lost too: it exists only in the server's encrypted vault.
 Go on as a manual installation: leave `HIKYO_UPGRADE_UNATTENDED` unset from now
-on, use a copy of `unattended/operator.pub` from the state directory as the
-operator's public key, and restore as above. Then put your own operator key in its
+on, let `HIKYO_UPGRADE_BUNDLE` name the verified bundle of the release you restore
+with, and use a copy of `unattended/operator.pub` from the state directory as the
+operator's public key. On a new host, restore with the three steps above. On the same
+host, keep the state directory and leave `--custody` out. Then put your own operator key in its
 place with a
 [break-glass rotation](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation),
 which shows the statement to sign, and sign with that key in step 6.
@@ -526,7 +528,10 @@ data. Evidence from before the restore is not accepted.
 A container with `HIKYO_UPGRADE_UNATTENDED=true` holds the operator key itself, so
 one command replaces steps 1 to 3. Keep the root key and the upgrade state directory
 as they are. Use the image that was installed. After an upgrade that failed once it
-had begun to write to the database, that is the previous image.
+had begun to write to the database, that is the previous image. Name it by its exact
+version or digest, not by a channel tag such as `nightly`: with the Compose example, set
+`HIKYO_SERVER_IMAGE`. Pause an image updater until the server runs again. With another
+image, both commands below stop and name the release that they need.
 
 Go on as a manual installation instead, as
 [section 4](#4-restore-into-an-empty-target) describes for unattended containers, when
@@ -541,9 +546,18 @@ one of these is true:
   schema route`, because the installation keeps only the releases of its last upgrade.
 - The installed image cannot upgrade the backup in one step. `restore prove` then names
   both releases.
+- The operator key was rotated. The new key is not in the vault.
+- `HIKYO_PQ_EVIDENCE_DIR` is set, and the upgrade that failed recorded a newer trust list
+  than the previous image has. `restore prove` then stops at the admission, every time.
+  Restore with the newer release.
+
+`restore prove` also refuses, before it changes anything, a backup from an older release
+that was made while a configuration change waited for its **Apply**. Restore another
+backup then, from before that change was published or after it was applied.
 
 1. Stop the server container. Set the database aside and put an empty one in its
    place: an empty data directory with the same owner and mode, or a new PostgreSQL
+   database. `HIKYO_DB`, and `HIKYO_DB_RUNTIME` if you use it, must both name the new
    database. The PostgreSQL scratch database stays configured.
 2. Restore and prove in one-off containers with the server's own settings, volumes
    and image. With the [Compose example](/docs/container-upgrades/), add the same
@@ -556,6 +570,10 @@ one of these is true:
    docker compose run --rm server restore prove
    ```
 
+   If `restore run` stops, empty only the database, keep the state directory, and run it
+   again. But if the message says that the data is restored or written, keep the
+   database and solve what the message names.
+
    `restore prove` backs up the restored database, restores that backup into a
    scratch database, and signs the result with the operator key. If it stops, remove
    the reason and run it again: it goes on, or says that you must start again with an
@@ -566,12 +584,48 @@ one of these is true:
    which is memory in the Compose example.
 3. Start the server container. It refuses the restored database when step 2 was not
    finished, and names the command.
-4. Reconcile as in [step 5](#5-reconcile-identities), and go on with steps 4 and 5
-   above. Run these commands in the running container.
+4. Only now reconcile as in [step 5](#5-reconcile-identities), and go on with steps 4
+   and 5 of [section 6](#6-prove-the-restore-and-start-the-server). Run these commands in
+   the running container.
+5. With [security maintenance](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md),
+   run the `reconcile --confirm` command that its `status` prints. Automatic security
+   updates stay blocked until then.
 
 When the backup is from the release that the installed image replaced, `restore prove`
-upgrades it as well. On Kubernetes, scale the deployment to zero and run both commands in a pod with the
-server's image, environment and volumes.
+upgrades it as well.
+
+#### On Kubernetes
+
+Set `image.digest` to the image described above, and then scale the deployment to zero.
+Run each command in a pod made from the deployment. It keeps the init containers, which
+put the root key in place. Here the archive and the backup identity are on a volume with
+the claim `hikyo-restore`, readable by user 65532. Save this as `restore-pod.jq`:
+
+```text
+{apiVersion: "v1", kind: "Pod",
+ metadata: {name: "hikyo-restore", namespace: .metadata.namespace, labels: .spec.template.metadata.labels},
+ spec: (.spec.template.spec
+  | .restartPolicy = "Never"
+  | .containers |= map(select(.name == "server")
+    | del(.ports, .startupProbe, .readinessProbe, .livenessProbe, .lifecycle)
+    | .args = $ARGS.positional
+    | .volumeMounts += [{name: "restore", mountPath: "/restore", readOnly: true}])
+  | .volumes += [{name: "restore", persistentVolumeClaim: {claimName: "hikyo-restore", readOnly: true}}])}
+```
+
+```bash
+run_in_pod() {
+  kubectl -n hikyo get deployment hikyo-hikyo -o json |
+    jq -f restore-pod.jq --args "$@" | kubectl create -f -
+  until kubectl -n hikyo logs --follow hikyo-restore -c server; do sleep 2; done
+  kubectl -n hikyo delete pod hikyo-restore
+}
+run_in_pod restore run --from /restore/<archive> --identity-file /restore/hikyo-backup-identity
+run_in_pod restore prove
+```
+
+Read the output of the first command before you run the second one. Scale the deployment
+back to one when `restore prove` says that the database is admitted.
 
 ### After a key rotation, and with configuration rollouts
 

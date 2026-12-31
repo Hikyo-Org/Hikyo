@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"os"
@@ -18,7 +19,9 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/multicall"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 )
 
 func TestWriteVersionUsesReadableBuildSummary(t *testing.T) {
@@ -220,6 +223,56 @@ func TestUnattendedHostCommandsResolveBeforeDispatch(t *testing.T) {
 				t.Fatalf("dispatched=%v code=%d, want dispatched=%v", called, code, test.dispatched)
 			}
 		})
+	}
+}
+
+// `restore run` works on an installation whose upgrade failed; other commands do not.
+func TestUnattendedRestoreArgumentsReachTheResolver(t *testing.T) {
+	state, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(state, "unattended")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	digest := releaseidentity.Hash([]byte("fixture"))
+	identity := releaseidentity.Identity{Profile: releaseidentity.StableV1, Version: "1.0.0", Sequence: 1, Commit: strings.Repeat("a", 40), CompatibilitySHA256: digest, ManifestSHA256: digest}
+	for name, record := range map[string]any{
+		"enrollment.json": map[string]any{"format": "hikyo.unattended-enrollment/v1", "initial_target": identity, "instance": "installation", "operator": digest},
+		"operation.json": map[string]any{"format": "hikyo.container-upgrade/v1", "phase": "restore-required", "target": identity, "instance": "installation", "route": digest, "hop": 0, "runtime": map[string]any{},
+			"source": upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: identity}, Migrations: releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{}}, SchemaSHA256: digest}},
+	} {
+		raw, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HIKYO_DB", "sqlite:"+filepath.Join(state, "unattended.db"))
+	t.Setenv("HIKYO_UPGRADE_UNATTENDED", "true")
+	t.Setenv("HIKYO_UPGRADE_STATE_DIR", state)
+	for command, want := range map[string]string{
+		"run": "no usable image record", "prove": "no usable image record", // the check after the journal
+		"status": "an unattended upgrade is unfinished",
+	} {
+		stderr := os.Stderr
+		read, write, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = write
+		code := runOperator(t.Context(), "restore", []string{command}, func(context.Context, *config.Config, *slog.Logger, []string, io.Writer, *disclose.TerminalSession, error) error {
+			return nil
+		})
+		os.Stderr = stderr
+		_ = write.Close()
+		text, err := io.ReadAll(read)
+		if err != nil || code != 1 || !strings.Contains(string(text), want) {
+			t.Errorf("restore %s: code %d, %s, want %q", command, code, text, want)
+		}
 	}
 }
 

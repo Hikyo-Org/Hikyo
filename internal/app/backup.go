@@ -579,10 +579,10 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	diagnostics.Printf(ctx, 1, "restore: data restore complete")
 	fmt.Fprintf(stderr, "restored %s (schema %d); credential epoch is now %d\n",
 		manifest.Engine, manifest.SchemaVersion, status.State.CredentialEpoch)
-	printPending(stderr, status)
 	if cfg.Upgrade.Unattended {
-		_, _ = fmt.Fprintln(stderr, "next: run hikyo restore prove, then start the container")
+		_, _ = fmt.Fprintln(stderr, "next: run hikyo restore prove, then start the container, and only then reconcile")
 	}
+	printPending(stderr, status)
 	return nil
 }
 

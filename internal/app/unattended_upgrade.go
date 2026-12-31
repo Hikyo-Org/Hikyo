@@ -336,17 +336,17 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	if err != nil {
 		return err
 	}
-	if restoreUnfinished(state, previous) {
-		return fmt.Errorf("%w: this database was restored from a backup; run hikyo restore prove, then start again", upgradegate.ErrRestoreRequired)
-	}
-	if previous != nil && (previous.Phase == "restore-required" || state.Pending.Phase == upgrade.RestoreRequired) {
-		applyUnattendedEvidence(cfg, previous.Runtime)
-		if state.Maintenance && options.PreparedConfiguration != nil {
-			if err := prepareUnattendedMaintenance(ctx, cfg, root, options); err != nil {
-				return err
-			}
+	restored := restoreUnfinished(state, previous)
+	if restored || previous != nil && (previous.Phase == "restore-required" || state.Pending.Phase == upgrade.RestoreRequired) {
+		refusal := fmt.Errorf("%w: the upgrade failed. Keep this database and the upgrade state directory. %s", upgradegate.ErrRestoreRequired, containerRestoreAdvice)
+		if restored {
+			refusal = restoredRefusal(state, directory)
 		}
-		return upgradegate.ErrRestoreRequired
+		if previous != nil && state.Maintenance && options.PreparedConfiguration != nil {
+			applyUnattendedEvidence(cfg, previous.Runtime)
+			refusal = errors.Join(refusal, prepareUnattendedMaintenance(ctx, cfg, root, options))
+		}
+		return refusal
 	}
 	if previous != nil && previous.Phase != "complete" && previous.Target != target.Identity {
 		if !previous.sourceIs(target.Identity) || !previous.preparationNeverWrote(state, stateErr) {

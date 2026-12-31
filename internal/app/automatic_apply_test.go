@@ -194,7 +194,7 @@ func TestAutomaticRouteMaintainsFenceAcrossHopsAndPersistsExactIntent(t *testing
 	}
 }
 
-// Both coordinators print the kept backup and no way back; a migration that
+// Both coordinators print the kept backup, and only a container names a restore; a migration that
 // stopped before the schema write is run again, so it prints neither.
 func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 	for phase, written := range map[upgrade.Phase]bool{upgrade.SchemaWriteStarted: true, upgrade.Prepared: false} {
@@ -207,6 +207,9 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 		requireMigrationRecovery(t, err, written)
 		if written && !strings.Contains(err.Error(), "https://hikyo.app/docs/upgrades/#if-the-database-change-fails ") {
 			t.Fatalf("a host is not sent to its guide: %v", err)
+		}
+		if strings.Contains(err.Error(), "Restore an unattended container") {
+			t.Fatalf("a host got the advice for a container: %v", err)
 		}
 	}
 	container := &automaticJournal{Format: containerJournalFormat}

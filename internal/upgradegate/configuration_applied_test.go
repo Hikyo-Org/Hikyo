@@ -158,6 +158,27 @@ func TestRestoredStoreAndStartedUpgradeAreNotAskedForAnApply(t *testing.T) {
 				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err == nil || strings.Contains(err.Error(), "Apply") {
 					t.Fatalf("a restored store was asked for an Apply: %v", err)
 				}
+				// Its proof asks before the backup: this release would refuse it on every try,
+				// after the schema write. It reads the saved configuration and changes nothing.
+				read := false
+				seen := func(_ context.Context, projection *upgrade.CandidateConfiguration, _ map[string]string) error {
+					read = projection != nil
+					return nil
+				}
+				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, seen); err == nil || !strings.Contains(err.Error(), "restore a backup from before that change") || !read {
+					t.Fatalf("proof of a backup that waits for an Apply: %v, saved configuration read: %t", err, read)
+				}
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(restored) {
+					t.Fatalf("the check changed the restored store: %v", err)
+				}
+				upgradegate.ExecForTest(t, x.cfg, "DELETE FROM snapshots WHERE id='ahead'")
+				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, seen); err != nil {
+					t.Fatalf("proof of an applied configuration: %v", err)
+				}
+				hybrid := errors.New("saved policy refused")
+				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error { return hybrid }); !errors.Is(err, hybrid) {
+					t.Fatalf("the check of the saved policy was ignored: %v", err)
+				}
 				// The shared check never read a restored store, and still says only that.
 				if _, err := upgradegate.CheckSourceConfiguration(t.Context(), x.cfg, bytes.Clone(x.request.RootKey), nil); err == nil || !strings.Contains(err.Error(), "unavailable in the current upgrade phase") {
 					t.Fatalf("shared check of a restored store: %v", err)

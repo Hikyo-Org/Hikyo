@@ -205,12 +205,14 @@ values this way instead:
   prepared volume on Docker. `docker cp` can also copy a file out of or into a Docker
   container without a tool inside it.
 
-`hikyo restore run` and `hikyo restore prove` are the exception to the list above.
-They run in a one-off container while the server is stopped, accept an empty or a
-restored database, and accept an unfinished upgrade: the restore ends it. Only a
-rollback by the security coordinator still blocks them. `restore prove` takes the
-coordinator lock and uses the operator key in the vault, only for a database that
-`restore run` wrote. See
+`hikyo restore run` and `hikyo restore prove` are an exception to the second point of
+the list above; the other points still hold. They run in a one-off container while the
+server is stopped, accept an empty or a restored database, and accept an unfinished
+upgrade: the restore ends it. Only a rollback by the security coordinator still blocks
+them. `restore prove` takes the coordinator lock, uses the operator key in the vault, and
+migrates a backup of the release before the installed one. It refuses a database that
+does not wait for a proof after a restore, and an installation whose operator key was
+rotated. See
 [Restore an unattended container](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container).
 
 Manual installations (`HIKYO_UPGRADE_UNATTENDED` unset) are unchanged and keep the
@@ -309,7 +311,8 @@ Unless the security coordinator rolls back, as described above, use explicit ope
 recovery. The service remains fenced and can show recovery-required status. Never
 delete the state directory, switch to an older image or restore the database
 automatically to make readiness green. Once the target has written its journal, an
-older image has a use in two cases only. The source of a journal still at `preparing`
-starts, as described above. The source of a failed upgrade can [restore your own
+older image has a use in three cases only. The source of a journal still at `preparing`
+starts, as described above. So does the source that the security coordinator put back in a
+rollback. The source of a failed upgrade can [restore your own
 backup](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
 into an empty database, and starts after that.

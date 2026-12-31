@@ -127,7 +127,9 @@ updates but does not remotely apply them.
 Keep the journal, target artifacts, and backup. Resume the same authorized
 operation only when its coordinator or manual runbook permits it. An uncertain
 schema write requires [operator recovery](/docs/backup-and-restore/), not an old
-container, reverse SQL, restored historical journal, or regenerated root key.
+container on the same database, reverse SQL, restored historical journal, or
+regenerated root key. With unattended container upgrades, the previous image restores
+[into an empty database](/docs/backup-and-restore/#restore-an-unattended-container).
 Restore into an empty target through the recovery procedure and preserve current
 installation authority. A cloud snapshot by itself cannot prove an authorized
 Hikyo rollback.

@@ -87,7 +87,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 		return err
 	}
 	if journal != nil && journal.Phase != "complete" && (!restoring || journal.Phase == "rolling-back") {
-		return fmt.Errorf("an unattended upgrade is unfinished (phase %q); operator commands wait until the server completes or recovers it", journal.Phase)
+		return fmt.Errorf("an unattended upgrade is unfinished (phase %q); operator commands wait until the server completes or recovers it. If you restored a backup since, run hikyo restore prove first", journal.Phase)
 	}
 	image, err := readUnattendedImage(directory)
 	if err != nil {
@@ -97,7 +97,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	// the real binding is the signed build claim matched against the bundle below.
 	digest, err := fileDigest(executable)
 	if err != nil || strings.TrimPrefix(digest, "sha256:") != string(image.BinarySHA256) {
-		return errors.Join(err, errors.New("this executable differs from the image the installation last admitted"))
+		return errors.Join(err, fmt.Errorf("this executable differs from the image the installation last admitted, which is release %s", image.Identity.Version))
 	}
 	claim, _, err := buildcompat.Current()
 	if err != nil {
@@ -117,6 +117,9 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	}
 	if !restoring {
 		if err := requireHealthyAdmittedState(state); err != nil {
+			if restoreUnfinished(state, journal) {
+				return errors.Join(err, errors.New("this database was restored from a backup, or its operator key was rotated: run hikyo restore prove first"))
+			}
 			return err
 		}
 	}

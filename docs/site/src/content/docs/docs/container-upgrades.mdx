@@ -83,6 +83,9 @@ login. Delete `admin-authority` from the data directory once you have copied it 
 `hikyo admin`, `backup` and `restore` read back the release and operator pin the
 server admitted and pass the same signed-release and custody gate. They never
 enroll, migrate or start an updater, and they refuse while an upgrade is unfinished.
+Two commands are different: `restore run` and `restore prove` run while the server is
+stopped, also after an upgrade that failed, and `restore prove` can upgrade an older
+backup. See [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container).
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
 for the exact refusals.
 

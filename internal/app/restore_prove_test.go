@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"maps"
@@ -19,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -49,6 +51,7 @@ func TestRestoreUnfinishedStates(t *testing.T) {
 		"proof failed its health check":        {phase: upgrade.RestoreRequired, journal: journal("complete"), unfinished: true, imageStays: true},
 		"second step of an unfinished upgrade": {phase: upgrade.SchemaWriteStarted, journal: journal("write-intent"), imageStays: true},
 		"upgrade makes its backup":             {phase: upgrade.BackupPreparing},
+		"failed upgrade":                       {phase: upgrade.RestoreRequired, journal: journal("write-intent"), imageStays: true},
 		"unfinished upgrade of another image":  {phase: upgrade.SchemaWriteStarted, journal: another},
 		"running after a finished upgrade":     {phase: upgrade.Healthy, serving: true, journal: journal("complete")},
 		"running":                              {phase: upgrade.Healthy, serving: true},
@@ -62,6 +65,21 @@ func TestRestoreUnfinishedStates(t *testing.T) {
 	}
 	if err := runRestoreProve(t.Context(), &config.Config{}, []string{"prove", "--from"}, io.Discard); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
 		t.Fatalf("restore prove with an argument: %v", err)
+	}
+	if err := runRestoreProve(t.Context(), &config.Config{}, []string{"prove"}, io.Discard); err == nil || !strings.Contains(err.Error(), "a manual installation signs the evidence with its own operator key") {
+		t.Fatalf("restore prove on a manual installation: %v", err)
+	}
+}
+
+// After a crash only the journal names the backup of the failed upgrade.
+func TestRestoreProveRecordsTheBackupBeforeItRemovesTheJournal(t *testing.T) {
+	source, err := os.ReadFile("restore_prove.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named, kept, removed := strings.Index(string(source), "journal.namesBackup()"), strings.Index(string(source), "retainLastBackup("), strings.Index(string(source), "restoreAutomaticUnstartedJournal(")
+	if named < 0 || kept < named || removed < kept {
+		t.Fatalf("namesBackup at %d, retainLastBackup at %d, journal removed at %d", named, kept, removed)
 	}
 }
 
@@ -80,6 +98,20 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	// The copy gets a scratch database of its own.
 	if err := os.Remove(filepath.Join(directory, "scratch-ownership.json")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
+	}
+	// Its records name the original directory, and a path outside the copy keeps nothing.
+	for _, name := range []string{"operation.json", retainedBackupFile} {
+		path := filepath.Join(directory, name)
+		raw, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(raw), live.Upgrade.StateDirectory, copied)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	live.Upgrade.StateDirectory = copied
 	journalPath := filepath.Join(directory, "operation.json")
@@ -144,6 +176,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	if engine == store.EnginePostgres {
 		live.Upgrade.ScratchPostgresDSN = upgradeDrillDatabase(t, engine).DSN
 	}
+	var output bytes.Buffer
 	restoring := func(change func(*config.Config), args ...string) error {
 		cfg := live
 		if err := resolveUnattendedOperator(ctx, &cfg, executable, true); err != nil {
@@ -152,11 +185,16 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		if change != nil {
 			change(&cfg)
 		}
-		return RunRestore(ctx, &cfg, testLogger(), args, io.Discard, nil, nil)
+		output.Reset()
+		return RunRestore(ctx, &cfg, testLogger(), args, &output, nil, nil)
 	}
 	other := live
-	if err := resolveUnattendedOperator(ctx, &other, executable, false); err == nil {
-		t.Fatal("another command ran on an installation without a database")
+	noDatabase := "no readable database"
+	if fixture.Operator == "restore-previous" {
+		noDatabase = "an unattended upgrade is unfinished"
+	}
+	if err := resolveUnattendedOperator(ctx, &other, executable, false); err == nil || !strings.Contains(err.Error(), noDatabase) {
+		t.Fatalf("another command on an installation without a database: %v", err)
 	}
 	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "run hikyo restore run first") {
 		t.Fatalf("a proof without a database: %v", err)
@@ -164,6 +202,29 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	if err := restoring(nil, "run", "--from", archive, "--identity-file", identity); err != nil {
 		t.Fatalf("restore run: %v", err)
 	}
+	if text := output.String(); !strings.Contains(text, "next: run hikyo restore prove") || strings.Index(text, "next: ") > strings.Index(text, "principal") {
+		t.Fatalf("the proof is not named before the reconciliation: %s", text)
+	}
+	other = live
+	if err := resolveUnattendedOperator(ctx, &other, executable, false); err == nil || !strings.Contains(err.Error(), "run hikyo restore prove first") {
+		t.Fatalf("another command before the proof: %v", err)
+	}
+	records := func() (found [3]string) {
+		for i, name := range []string{"operation.json", retainedBackupFile} {
+			raw, err := os.ReadFile(filepath.Join(directory, name))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			found[i] = string(raw)
+		}
+		state, err := upgrade.InspectControl(ctx, backupGateConfig(target))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found[2] = string(mustJSON(t, state))
+		return found
+	}
+	untouched := records()
 	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), "hikyo restore prove") {
 		t.Fatalf("start on the restored database without a proof: %v", err)
 	}
@@ -181,14 +242,21 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		}
 		cfg.ManagedInputs["HIKYO_BACKUP_RECIPIENTS"], cfg.BackupDir = hybrid, t.TempDir()
 	}, "prove")
-	if !errors.Is(err, ErrHybridPolicyClassicalCustody) || !slices.Equal(attemptCopies(t, directory), copies) {
+	if !errors.Is(err, ErrHybridPolicyClassicalCustody) || !strings.Contains(err.Error(), "restore it as a manual installation") || !slices.Equal(attemptCopies(t, directory), copies) || records() != untouched {
 		t.Fatalf("a classical proof under a hybrid backup policy: %v", err)
+	}
+	rotated := filepath.Join(t.TempDir(), "rotated.pub")
+	if err := os.WriteFile(rotated, trustfixture.New(t).PrimaryPublic, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoring(func(cfg *config.Config) { cfg.Upgrade.OperatorPublicKeyFile = rotated }, "prove"); !errors.Is(err, upgradegate.ErrOperatorKeyDiffers) || !strings.Contains(err.Error(), "go on as a manual installation") || records() != untouched {
+		t.Fatalf("a proof with another operator key than the vault's: %v", err)
 	}
 	server := flock.New(filepath.Join(directory, "coordinator.lock"))
 	if held, err := server.TryLock(); err != nil || !held {
 		t.Fatal(held, err)
 	}
-	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "stop the server container first") {
+	if err := restoring(nil, "prove"); err == nil || !strings.Contains(err.Error(), "stop the server container first") || records() != untouched {
 		t.Fatalf("a proof next to a running server: %v", err)
 	}
 	if err := server.Unlock(); err != nil {
@@ -229,6 +297,27 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		if err := restoring(func(cfg *config.Config) { cfg.Store.Path = failed.Store.Path }, "prove"); err == nil || !strings.Contains(err.Error(), "cannot be used any more") {
 			t.Fatalf("a proof after one that failed: %v", err)
 		}
+		// With an open journal the same database is the live one of a failed upgrade.
+		failedUpgrade := &automaticJournal{Format: containerJournalFormat, Phase: "restore-required", Target: fixture.Target.Identity, Instance: state.InstanceID, Route: releaseidentity.Hash([]byte("route")),
+			Source: upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: fixture.Target.Identity}, Migrations: releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{}}, SchemaSHA256: releaseidentity.Hash([]byte("schema"))}}
+		saved, readErr := os.ReadFile(journalPath)
+		if err := writeAutomaticJournal(journalPath, failedUpgrade); err != nil {
+			t.Fatal(err)
+		}
+		if err := restoring(func(cfg *config.Config) { cfg.Store.Path = failed.Store.Path }, "prove"); err == nil || !strings.Contains(err.Error(), "no backup was restored into it. Keep it") {
+			t.Fatalf("a proof on the database of a failed upgrade: %v", err)
+		}
+		if err := start(failed); !errors.Is(err, upgradegate.ErrRestoreRequired) || strings.Contains(err.Error(), "hikyo restore prove") || !strings.Contains(err.Error(), "Keep this database") {
+			t.Fatalf("start on the database of a failed upgrade: %v", err)
+		}
+		if errors.Is(readErr, os.ErrNotExist) {
+			err = os.Remove(journalPath)
+		} else {
+			err = os.WriteFile(journalPath, saved, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := restoring(nil, "prove"); err != nil {
 		t.Fatalf("restore prove: %v", err)
@@ -249,16 +338,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 	if journal, err := readAutomaticJournal(journalPath); err != nil || journal != nil && journal.Phase != "complete" {
 		t.Fatalf("the failed upgrade is still open: %+v %v", journal, err)
 	}
-	for _, name := range attemptCopies(t, directory) {
-		if !slices.Contains(copies, name) {
-			t.Fatalf("the proof left %s", name)
-		}
-	}
-	if fixture.Operator == "restore-previous" {
-		for _, name := range upgradeBackup {
-			if _, err := os.Stat(filepath.Join(directory, name)); err != nil {
-				t.Fatalf("the backup of the failed upgrade is gone: %v", err)
-			}
-		}
+	if left := attemptCopies(t, directory); !slices.Equal(left, copies) {
+		t.Fatalf("backups after the proof = %v, want %v", left, copies)
 	}
 }

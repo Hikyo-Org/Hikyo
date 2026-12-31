@@ -99,8 +99,8 @@ func CheckSourceConfiguration(ctx context.Context, store upgrade.Config, root []
 }
 
 // CheckRestoredConfiguration runs check over the saved configuration of a database
-// in maintenance, such as a restored one before its proof. It is read-only, like
-// CheckSourceConfiguration.
+// in maintenance, such as a restored one before its proof, and refuses one that waits
+// for an Apply this release cannot make. It is read-only, like CheckSourceConfiguration.
 func CheckRestoredConfiguration(ctx context.Context, store upgrade.Config, root []byte, check ConfigurationCheck) error {
 	return upgrade.WithLock(ctx, store, func(session *upgrade.Session) error {
 		state, err := session.Read(ctx)
@@ -111,7 +111,10 @@ func CheckRestoredConfiguration(ctx context.Context, store upgrade.Config, root 
 		if err != nil {
 			return err
 		}
-		return checkUpgradeableConfiguration(ctx, keys, root, check)
+		if err := checkUpgradeableConfiguration(ctx, keys, root, check); err != nil {
+			return err
+		}
+		return session.CheckRestoredConfigurationApplied(ctx, state)
 	})
 }
 

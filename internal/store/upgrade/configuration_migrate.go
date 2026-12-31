@@ -99,6 +99,35 @@ func (s *Session) CheckConfigurationApplied(ctx context.Context, current State) 
 	if current.Pending == nil || current.Pending.Phase != Healthy {
 		return nil
 	}
+	binding, adds, err := s.storedConfiguration(ctx, current, s.HealthyKeys)
+	if err != nil || binding == nil {
+		return err
+	}
+	if err := binding.checkSuspended(current, "start the source release, Apply, then upgrade again"); err != nil {
+		return err
+	}
+	if !adds {
+		return nil
+	}
+	return binding.checkApplied()
+}
+
+// CheckRestoredConfigurationApplied asks the same of a restored database before its
+// proof: MigrateConfiguration would refuse it on every try, after the schema write.
+func (s *Session) CheckRestoredConfigurationApplied(ctx context.Context, current State) error {
+	binding, adds, err := s.storedConfiguration(ctx, current, s.MaintenanceConfigurationKeys)
+	if err != nil || binding == nil || !adds {
+		return err
+	}
+	if err := binding.checkApplied(); err != nil {
+		return fmt.Errorf("this release cannot start on this backup, because a configuration change waited for its Apply when it was made; nothing was changed. Put an empty database in its place and restore a backup from before that change was published or after it was applied: %w", err)
+	}
+	return nil
+}
+
+// storedConfiguration reads the binding, and whether MigrateConfiguration will add to
+// it. The binding is nil when there is no managed configuration to migrate.
+func (s *Session) storedConfiguration(ctx context.Context, current State, read func(context.Context, State) (*candidateKeys, error)) (*configurationBinding, bool, error) {
 	// The oldest releases with an upgrade ledger do not record a migration version.
 	columns := "SELECT count(*) FROM pragma_table_info('self_config_binding') WHERE name='migration_version'"
 	if s.engine == releaseidentity.Postgres {
@@ -106,27 +135,21 @@ func (s *Session) CheckConfigurationApplied(ctx context.Context, current State) 
 	}
 	var versioned int
 	if err := s.conn.QueryRowContext(ctx, columns).Scan(&versioned); err != nil || versioned == 0 {
-		return err
+		return nil, false, err
 	}
-	keys, err := s.HealthyKeys(ctx, current)
+	keys, err := read(ctx, current)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	projection, err := keys.Configuration(ctx)
 	if err != nil || projection == nil {
-		return err
+		return nil, false, err
 	}
 	binding, err := s.configurationBinding(ctx, current, projection)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	if err := binding.checkSuspended(current, "start the source release, Apply, then upgrade again"); err != nil {
-		return err
-	}
-	if !addsConfiguration(projection, binding.version) {
-		return nil
-	}
-	return binding.checkApplied()
+	return &binding, addsConfiguration(projection, binding.version), nil
 }
 
 // CheckConfigurationApplied asks the same for a manual upgrade export. Data
