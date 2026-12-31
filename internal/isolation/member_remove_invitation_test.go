@@ -72,16 +72,40 @@ func TestRemoveMemberWithdrawsPendingInvitations(t *testing.T) {
 			t.Errorf("the list of invitations changed:\n%s\n%s", before, after)
 		}
 
-		// Somebody who is only invited is no member, and the refused removal is the same
-		// as for anybody else and changes nothing.
-		if _, err := grantSvc(db).RemoveMember(t.Context(), admin, orgA, stranger); !errors.Is(err, service.ErrNoSuchMember) {
-			t.Fatalf("removing somebody who is only invited = %v, want ErrNoSuchMember", err)
+		// Somebody who is only invited is no member, and the refused removal reads the same
+		// as for somebody who does not exist and changes nothing.
+		_, invited := grantSvc(db).RemoveMember(t.Context(), admin, orgA, stranger)
+		_, absent := grantSvc(db).RemoveMember(t.Context(), admin, orgA, "usr_inv_absent")
+		if !errors.Is(invited, service.ErrNoSuchMember) || fmt.Sprintf("%#v", invited) != fmt.Sprintf("%#v", absent) {
+			t.Fatalf("removing somebody who is only invited = %v, somebody unknown = %v; want the same ErrNoSuchMember", invited, absent)
 		}
 		if _, err := rig.svc.Accept(t.Context(), service.LocalPrincipal(stranger), tokens[stranger]); err != nil {
 			t.Fatalf("another person's invitation: %v", err)
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations WHERE id = 'inv_leaver_b' AND account_id = 'acc_usr_inv_leaver'`); n != 1 {
 			t.Error("the invitation to another org was withdrawn too")
+		}
+
+		// Two members who differ only in an invitation: the answer and the events agree.
+		var answers, events []string
+		for _, id := range []string{"usr_inv_with", "usr_inv_without"} {
+			p := rig.account(id, id+"@example.test")
+			if _, err := grantSvc(db).Create(t.Context(), admin, service.GrantSpec{Target: p, Capability: domain.CapPin, Scope: prjScope()}); err != nil {
+				t.Fatal(err)
+			}
+			if id == "usr_inv_with" {
+				inviteMember(t, db, p)
+			}
+			last := queryInt(t, db, `SELECT MAX(seq) FROM audit_tenant_events`)
+			res, err := grantSvc(db).RemoveMember(t.Context(), admin, orgA, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answers = append(answers, fmt.Sprintf("%+v", res))
+			events = append(events, strings.ReplaceAll(queryStrings(t, db, fmt.Sprintf(`SELECT type || payload || ' ' FROM audit_tenant_events WHERE seq > %d ORDER BY seq`, last)), id, "usr"))
+		}
+		if answers[0] != answers[1] || events[0] != events[1] || events[0] == "" {
+			t.Errorf("a removal shows the invitation:\n%s %s\n%s %s", answers[0], events[0], answers[1], events[1])
 		}
 
 		// A new invitation after the removal works.

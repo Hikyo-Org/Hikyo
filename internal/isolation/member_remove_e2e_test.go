@@ -73,6 +73,7 @@ func memberState(t *testing.T, db *store.DB, p domain.PrincipalID) map[string]in
 		"sessions":      `SELECT COUNT(*) FROM sessions s JOIN principals p ON p.id = s.principal_id AND p.session_generation = s.session_generation WHERE p.id = ` + id,
 		"generation":    `SELECT COALESCE(SUM(session_generation), 0) FROM principals WHERE id = ` + id,
 		"values":        `SELECT COUNT(*) FROM personal_values WHERE owner_principal_id = ` + id,
+		"invitations":   `SELECT COUNT(*) FROM org_email_invitations WHERE org_id = 'org_a' AND account_id = (SELECT id FROM accounts WHERE principal_id = ` + id + `)`,
 		"events":        `SELECT (SELECT COUNT(*) FROM audit_tenant_events) + (SELECT COUNT(*) FROM audit_instance_events)`,
 	} {
 		out[name] = queryInt(t, db, q)
@@ -193,6 +194,17 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 
 // Deleting the sessions is the last write. Refusing it must undo every grant,
 // rule, credential and event before it.
+// inviteMember binds a pending invitation to org A to the person's account.
+func inviteMember(t *testing.T, db *store.DB, p domain.PrincipalID) {
+	t.Helper()
+	if queryInt(t, db, `SELECT COUNT(*) FROM accounts WHERE principal_id = '`+string(p)+`'`) == 0 {
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_inv_`+string(p)+`', '`+string(p)+`', 'inv-`+string(p)+`', 'Member', `+ts+`)`)
+	}
+	tag := queryInt(t, db, `SELECT COUNT(*) FROM org_email_invitations`) + 1
+	execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) `+
+		`SELECT 'inv_`+string(p)+`', 'org_a', '`+string(p)+`@example.test', 'viewer', 'usr_orgadmin', id, `+blobLiteral(db, int(tag))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z' FROM accounts WHERE principal_id = '`+string(p)+`'`)
+}
+
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-rollback")
@@ -201,6 +213,7 @@ func TestRemoveMemberRollsBackWhole(t *testing.T) {
 		} else {
 			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused'; END; $$; CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
 		}
+		inviteMember(t, db, leaver)
 		before := memberState(t, db, leaver)
 		_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
 		if err == nil || !strings.Contains(err.Error(), "removal refused") {
@@ -232,6 +245,8 @@ func TestRemoveMemberRefusals(t *testing.T) {
 		execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_scim_read', 'g_scim_read', 'scim', 'group', `+ts+`)`)
 		seedOrigins(t, db)
 
+		inviteMember(t, db, grantee)
+		inviteMember(t, db, orgAdmin)
 		weak := service.Bearer(mintSession(t, db, orgAdmin, `["password"]`))
 		for name, tc := range map[string]struct {
 			actor  service.Actor
@@ -257,6 +272,9 @@ func TestRemoveMemberRefusals(t *testing.T) {
 			}
 			after := memberState(t, db, tc.target)
 			delete(after, "events")
+			if tc.target == grantee && after["invitations"] != 1 {
+				t.Errorf("%s: %d bound invitations, want 1", name, after["invitations"])
+			}
 			if !mapsEqual(before, after) {
 				t.Errorf("%s changed the member: before %v, after %v", name, before, after)
 			}
@@ -280,8 +298,8 @@ func TestRemoveMemberRefusals(t *testing.T) {
 		if _, err := g.RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, orgAdmin); !errors.Is(err, service.ErrLastMemberManager) {
 			t.Fatalf("the last manager removing themselves = %v, want ErrLastMemberManager", err)
 		}
-		if after := memberState(t, db, orgAdmin); after["grants"] != before["grants"] {
-			t.Fatalf("a refused removal took grants: %v to %v", before, after)
+		if after := memberState(t, db, orgAdmin); after["grants"] != before["grants"] || after["invitations"] != 1 {
+			t.Fatalf("a refused removal took grants or an invitation: %v to %v", before, after)
 		}
 	})
 }
