@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
+
+	"golang.org/x/term"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
@@ -48,7 +52,8 @@ type Table struct {
 	// machine shape is the API's shape rather than a hand-written echo of it.
 	JSON any
 	// Verbatim names the columns that hold stored values, which are not cleaned
-	// (tabs and line breaks still act as table layout). Every other cell is.
+	// (tabs and line breaks still act as table layout); a terminal gets them
+	// with visible escapes. Every other cell is cleaned.
 	Verbatim []string
 }
 
@@ -64,6 +69,7 @@ func Render(w io.Writer, format Format, t Table) error {
 	if format == FormatJSON {
 		return jsonwire.Encode(w, t.JSON, jsontext.WithIndent("  "))
 	}
+	terminal := isTerminal(w)
 	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
 	if len(t.Columns) > 0 {
 		fmt.Fprintln(tw, strings.Join(t.Columns, "\t"))
@@ -73,6 +79,9 @@ func Render(w io.Writer, format Format, t Table) error {
 		for i, cell := range row {
 			if i < len(t.Columns) && slices.Contains(t.Verbatim, t.Columns[i]) {
 				cells[i] = cell
+				if terminal {
+					cells[i] = visibleControls(cell)
+				}
 			} else {
 				// A line break would end the row, so it becomes a space.
 				cells[i] = cleanName(strings.ReplaceAll(cell, "\n", " "))
@@ -81,6 +90,31 @@ func Render(w io.Writer, format Format, t Table) error {
 		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}
 	return tw.Flush()
+}
+
+// isTerminal is a variable so a test can stand in for a terminal.
+var isTerminal = func(w io.Writer) bool {
+	f, ok := w.(interface{ Fd() uintptr })
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// visibleControls writes control and invisible format characters as escapes.
+// Tabs, line breaks and the joiner inside an emoji stay.
+func visibleControls(value string) string {
+	var b strings.Builder
+	var previous rune
+	for i, r := range value {
+		keep := r == '\t' || r == '\n' || (r == '\r' && strings.HasPrefix(value[i:], "\r\n")) ||
+			(r == '\u200d' && previous > unicode.MaxASCII)
+		previous = r
+		if keep || !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			b.WriteRune(r)
+			continue
+		}
+		quoted := strconv.QuoteRuneToASCII(r)
+		b.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return b.String()
 }
 
 // parseInterspersed parses a flag set that allows flags AFTER positional

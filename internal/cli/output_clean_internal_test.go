@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"testing"
@@ -58,5 +60,28 @@ func TestTargetEchoCleansNames(t *testing.T) {
 	r := Resolved{Values: map[Dimension]string{DimProject: "sh\x1bop"}, Sources: map[Dimension]Source{DimProject: "flag"}}
 	if got, want := r.Echo(), "project=shop (flag)"; got != want {
 		t.Errorf("echo = %q, want %q", got, want)
+	}
+}
+
+func TestRenderShowsControlCharactersOfValuesOnATerminal(t *testing.T) {
+	original := isTerminal
+	t.Cleanup(func() { isTerminal = original })
+	// One cell per row, so the column padding stays out of the comparison.
+	table := Table{Columns: []string{"VALUE"}, Verbatim: []string{"VALUE"}, Rows: [][]string{
+		{"a\x1bb\u202ec\u009b\rd"},
+		{"Grüße 🎉 👨\u200d👩 one\r\ntwo"},
+	}}
+	for terminal, want := range map[bool]string{
+		true:  "VALUE\na\\x1bb\\u202ec\\u009b\\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\n",
+		false: "VALUE\na\x1bb\u202ec\u009b\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\n",
+	} {
+		isTerminal = func(io.Writer) bool { return terminal }
+		var out bytes.Buffer
+		if err := Render(&out, FormatTable, table); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != want {
+			t.Errorf("terminal=%v: table = %q, want %q", terminal, out.String(), want)
+		}
 	}
 }

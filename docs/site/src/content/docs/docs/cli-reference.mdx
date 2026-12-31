@@ -577,9 +577,10 @@ characters and line separators are left out, or appear as escapes where the name
 is quoted. A line break inside a table cell shows as a space. Suggested
 commands, file paths and arguments you typed are kept as they are.
 
-Stored values and parameter patterns are not cleaned. In a table, tabs and line
-breaks inside them still affect the layout; use `-o json` for the exact value.
-JSON output is not changed.
+Stored values and parameter patterns are not cleaned. When a table goes to a
+terminal, such characters in them appear as visible escapes like `\x1b`; tabs
+and line breaks still affect the layout. Piped or redirected output, `-o json`
+and revealed values are exact.
 
 ## Exit codes
 
