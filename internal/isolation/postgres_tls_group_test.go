@@ -48,8 +48,8 @@ func runPrimaryStoreTLSGroup(t *testing.T, target realPGTarget) {
 	}
 	admission, gated := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(store.EnginePostgres), DSN: dsn}, store.MigrationsFS, "migrations/postgres", root)
 
-	// One session makes every change, unless it is lost. It outlives a reload, so
-	// the reset works even when the server refuses new connections from this client.
+	// One session makes every change, unless its reset fails. It outlives a reload,
+	// so the reset works even when the server refuses new connections from this client.
 	setGroups := func(statement string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
