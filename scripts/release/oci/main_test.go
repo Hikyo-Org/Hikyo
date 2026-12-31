@@ -236,6 +236,16 @@ func TestPublishTagsRefusesWithoutWriting(t *testing.T) {
 	}
 }
 
+// cancelWhenWaiting ends a verification at the moment it reports a missing tag.
+type cancelWhenWaiting context.CancelFunc
+
+func (cancel cancelWhenWaiting) Write(line []byte) (int, error) {
+	if bytes.HasPrefix(line, []byte("waiting for ")) {
+		cancel()
+	}
+	return len(line), nil
+}
+
 func TestPublishTagsReadsBackWhatItWrote(t *testing.T) {
 	f := newFixture(t)
 	f.dropTags.Store(true)
@@ -246,10 +256,15 @@ func TestPublishTagsReadsBackWhatItWrote(t *testing.T) {
 
 func TestVerifyTagsReadsBothAnonymouslyAndWritesNothing(t *testing.T) {
 	f := newFixture(t)
+	if err := verifyTags(t.Context(), f.subjects, time.Nanosecond, time.Minute, &bytes.Buffer{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("%v, want that the wait ends at its limit", err)
+	}
 	for _, s := range f.subjects {
-		err := verifyTags(t.Context(), f.subjects, 50*time.Millisecond, time.Millisecond, &bytes.Buffer{})
-		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, errUnused) || !strings.Contains(err.Error(), s.tag.String()) {
-			t.Fatalf("%v, want a timeout that names the missing %s", err, s.tag)
+		ctx, cancel := context.WithCancel(t.Context())
+		err := verifyTags(ctx, f.subjects, time.Minute, time.Minute, cancelWhenWaiting(cancel))
+		cancel()
+		if !errors.Is(err, context.Canceled) || !errors.Is(err, errUnused) || !strings.HasPrefix(err.Error(), s.tag.String()+": ") {
+			t.Fatalf("%v, want that it waited for the missing %s", err, s.tag)
 		}
 		if err := publishTags(t.Context(), []subject{s}, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)

@@ -430,8 +430,8 @@ existing draft before starting another version.
 An existing version tag is never recreated. If a build fails before all OCI
 and draft assets exist, inspect the original run and follow "A failed tag build" under
 [Routine releases](#routine-releases). The build
-refuses a version that the registry already has, because then other bytes
-were released under it. If the original byte set cannot
+refuses a version that the registry already has, because that version already
+names other bytes. If the original byte set cannot
 be completed safely, use a new version. Publication never rebuilds artifacts.
 
 ### Version tags
@@ -445,14 +445,15 @@ already holds the released bytes is left alone, and one that holds other bytes i
 Its job may read the repository and write packages, nothing else. It has no OIDC token, so it
 cannot sign, and it cannot change a release.
 
-If `publish` cannot confirm the tags, look at the line above its last message and at the
+If `publish` cannot confirm the tags, look at the `release OCI` line above its last message and at the
 `release-oci-tags` run of the release:
 
 - **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
   and do not delete the tag before you know who wrote it.
 - **The run is not finished:** wait for it, then repeat `publish`. That changes nothing that is
   already public.
-- **The run passed:** the registry did not answer this computer. Repeat `publish`.
+- **The run passed:** it finished after the wait, or the registry did not answer this computer.
+  Repeat `publish`.
 - **The run failed:** re-run its failed job, then repeat `publish`.
 - **There is no run, its re-run fails again, or it is older than 30 days:** add the tags from
   this computer. `publish` has verified the release by then. Log in with a token that may write
@@ -524,8 +525,10 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
 jobs. Never use GitHub's **Re-run all jobs** for this: Apple notarization refuses to run
-again for new bytes, so the version would be burned. Never delete the `vX.Y.Z` draft: it is
-complete, and a new one would need a new review.
+again for new bytes, so the version would be burned. Do not delete the `vX.Y.Z` draft: it is
+complete, and a new one would need a new review. The one exception is a burned version, for
+example when the desktop job fails because of the tagged commit: then follow "A failed tag
+build" under [Routine releases](#routine-releases).
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the

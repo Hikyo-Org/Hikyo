@@ -194,7 +194,7 @@ type publicationWorkflow struct {
 // nobody can pull a version before its release exists.
 func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 	build, _ := decodeWorkflow[publicationWorkflow](t, "release.yml")
-	guard, image, chart := -1, -1, -1
+	guard, image, chart, pushes := -1, -1, -1, 0
 	steps := build.Jobs["build-signed-draft"].Steps
 	for i, step := range steps {
 		if step.If != "" || step.ContinueOnError {
@@ -210,21 +210,24 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 			guard = i
 		case strings.HasPrefix(step.Uses, "docker/build-push-action@"):
 			image = i
+			pushes++
 		case strings.Contains(step.Run, "oci push-chart"):
 			chart = i
+			pushes++
 		}
 	}
-	if guard < 0 || image <= guard || chart <= image {
-		t.Fatalf("guard %d, image %d, chart %d: the guard must come before both pushes", guard, image, chart)
+	if guard < 0 || image <= guard || chart <= image || pushes != 2 {
+		t.Fatalf("guard %d, image %d, chart %d, %d pushes: the guard must come before the only two pushes", guard, image, chart, pushes)
 	}
 	with := steps[image].With
 	if with["tags"] != "" || with["push"] != "" ||
 		with["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
 		t.Fatalf("the build must push the image by digest without a tag, got %v", with)
 	}
-	unused := strings.Index(steps[chart].Run, `./scripts/release/check-oci-unused.sh "$chart:$version"`)
-	push := strings.Index(steps[chart].Run, `chart_digest=$(go run ./scripts/release/oci push-chart "dist/hikyo-$version.tgz" "$chart")`)
-	if unused < 0 || push <= unused {
+	if !strings.Contains(steps[chart].Run, `
+./scripts/release/check-oci-unused.sh "$chart:$version"
+chart_digest=$(go run ./scripts/release/oci push-chart "dist/hikyo-$version.tgz" "$chart")
+`) {
 		t.Fatal("the build must refuse a used chart version before it pushes the chart by digest")
 	}
 
@@ -287,7 +290,7 @@ func TestReleaseVersionTagsFollowPublication(t *testing.T) {
 	if job.ContinueOnError || job.If != "${{ startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-nightly.') }}" {
 		t.Fatalf("nightlies and desktop releases must be skipped, got %q", job.If)
 	}
-	verified, loggedIn, tagged := -1, -1, -1
+	var order []string
 	for i, step := range job.Steps {
 		if step.If != "" || step.ContinueOnError {
 			t.Fatalf("step %d must always run and always count: %+v", i, step)
@@ -297,8 +300,13 @@ func TestReleaseVersionTagsFollowPublication(t *testing.T) {
 			if step.With["ref"] != "${{ github.sha }}" || step.With["persist-credentials"] != "false" {
 				t.Fatalf("the job must run the released commit without credentials: %v", step.With)
 			}
+			order = append(order, "checkout")
+		case strings.HasPrefix(step.Uses, "actions/setup-go@"):
+			order = append(order, "go")
+		case strings.HasPrefix(step.Run, "mkdir -p \"$HOME/.cosign\"\n./scripts/ci/fetch-pinned-tool.sh cosign-linux-amd64 ") && strings.Count(step.Run, "\n") == 5:
+			order = append(order, "cosign")
 		case strings.Contains(step.Run, "stable verify"):
-			verified = i
+			order = append(order, "verify")
 			if want := `release="$RUNNER_TEMP/release"
 mkdir "$release"
 gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$release"
@@ -308,15 +316,17 @@ go run ./scripts/release/stable verify --trust release/trust --directory "$relea
 				t.Fatalf("the published release must be verified in full, got %q for %q", step.Run, step.Env["TAG"])
 			}
 		case strings.HasPrefix(step.Uses, "docker/login-action@"):
-			loggedIn = i
+			order = append(order, "login")
 		case strings.Contains(step.Run, "publish-tags"):
-			tagged = i
+			order = append(order, "tag")
 			if want := `go run ./scripts/release/oci publish-tags "$RUNNER_TEMP/release/release-manifest.json"`; step.Run != want {
 				t.Fatalf("the tags must come from the verified manifest, got %q", step.Run)
 			}
+		default:
+			t.Fatalf("unexpected step %d in a job that may write packages: %+v", i, step)
 		}
 	}
-	if verified < 0 || loggedIn <= verified || tagged <= loggedIn {
-		t.Fatalf("steps verify %d, login %d, tag %d: the release must be verified before the registry login", verified, loggedIn, tagged)
+	if want := []string{"checkout", "go", "cosign", "verify", "login", "tag"}; !slices.Equal(order, want) {
+		t.Fatalf("steps %v, want %v: the release must be verified before the registry login", order, want)
 	}
 }

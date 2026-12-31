@@ -39,7 +39,7 @@ read_release() (
 )
 # release-oci-tags.yml adds the version tags after publication.
 verify_oci_tags() {
-  go run ./scripts/release/oci verify-tags "$1" || { printf 'publication: %s is public, but its image and chart version tags could not be confirmed. The line above says why. See "Version tags" in docs/release/online-signing.md, then run this publication again\n' "$tag" >&2; exit 1; }
+  go run ./scripts/release/oci verify-tags "$1" || { printf 'publication: %s is public, but its image and chart version tags could not be confirmed. The \"release OCI\" line above says why. See "Version tags" in docs/release/online-signing.md, then run this publication again\n' "$tag" >&2; exit 1; }
 }
 immutability=$("$GH_BIN" api "repos/$repository/immutable-releases")
 printf '%s\n' "$immutability" | jq -e '.enabled == true' >/dev/null || { printf 'publication: immutable GitHub releases must be enabled\n' >&2; exit 1; }

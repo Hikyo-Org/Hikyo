@@ -752,7 +752,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # release-oci-tags.yml creates the version tag after publication, so a failed run of
-      # this job leaves only bytes without a version and can be repeated.
+      # this job leaves bytes without a version and can be repeated. A draft that it left
+      # must be deleted by hand first, because this job cannot tell it from a reviewed one.
       - name: Refuse an already-used image version or an existing release
         env:
           IMAGE: ${{ needs.build-artifacts.outputs.image }}
