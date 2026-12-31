@@ -79,7 +79,7 @@ func seedManualRemains(t *testing.T, db *store.DB, binding, user string) {
 
 // blobLiteral is a distinct token verifier in the engine's own syntax.
 func blobLiteral(db *store.DB, tag int) string {
-	if db.PG() != nil {
+	if db.Engine() == store.EnginePostgres {
 		return `'\x` + fmt.Sprintf("%02x", tag) + `'::bytea`
 	}
 	return `X'` + fmt.Sprintf("%02x", tag) + `'`
