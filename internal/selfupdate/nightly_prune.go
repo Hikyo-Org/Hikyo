@@ -19,9 +19,9 @@ import (
 
 // PruneNightlyCache removes verified release directories, assembled bundles,
 // extracted executables and abandoned staging directories that no kept
-// identity references. Every full release is several hundred MiB, and a route
-// with intermediate hops multiplies that, so the cache is trimmed after each
-// completed upgrade. The trust state and lock files are never touched: the
+// identity references, except retained bundles. Every full release is several
+// hundred MiB, and a route with intermediate hops multiplies that, so the cache
+// is trimmed after each completed upgrade. The trust state and lock files are never touched: the
 // state carries the rollback floor and the highest observed release.
 func (i *Installer) PruneNightlyCache(ctx context.Context, keep ...releaseidentity.Identity) error {
 	return i.pruneNightlyCache(ctx, false, keep...)
@@ -29,7 +29,7 @@ func (i *Installer) PruneNightlyCache(ctx context.Context, keep ...releaseidenti
 
 // PruneNightlyScratch keeps all verified releases and executables while an
 // unfinished journal may still require their exact bytes to resume.
-// Derived private bundles can be rebuilt from those retained releases.
+// Other derived private bundles can be rebuilt from those retained releases.
 func (i *Installer) PruneNightlyScratch(ctx context.Context) error {
 	return i.pruneNightlyCache(ctx, true)
 }
@@ -83,7 +83,7 @@ func (i *Installer) pruneNightlyCache(ctx context.Context, scratchOnly bool, kee
 		if scratchOnly && (strings.HasPrefix(name, "nightly-") || strings.HasPrefix(name, "stable-") || strings.HasPrefix(name, "executable-")) {
 			return false
 		}
-		return generatedNightlyEntry(name) && !retained[name] && !retainedExecutable(retained, name)
+		return generatedNightlyEntry(name) && !retained[name] && !retainedExecutable(retained, name) && !slices.Contains(i.retainedBundles, name)
 	})
 }
 
