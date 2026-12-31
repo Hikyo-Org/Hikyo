@@ -33,5 +33,5 @@ the last member manager.
 
 ## Remaining
 
-- The upgrade guide and release notes need one line: an upgrade does not remove
-  what an earlier deactivation left. The SCIM page explains it.
+- The release notes need one line: an upgrade does not remove what an earlier
+  deactivation left. The upgrade guide and the SCIM page explain it.

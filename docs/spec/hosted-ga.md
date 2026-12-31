@@ -449,7 +449,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY15. Milestones.** The ADR allows a launch without unattended access. The map's destination includes it. Both hold when the first launch (M2, M3) and general availability (M4) are separate.
 
-**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login stays, without access in that org (owner, 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
+**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login stays, without access in that org except for what [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3 keeps (owner, 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
 
 **SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
 

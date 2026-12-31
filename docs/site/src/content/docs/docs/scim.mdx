@@ -106,11 +106,13 @@ Access given by hand and developer credentials do not come back.
 
 ### Users deactivated by an earlier version
 
-Earlier versions kept grants made by hand, and flagged the user with
-"deprovisioned, manual grants remain". Upgrading does not remove those grants.
-To end them, delete the user at the identity provider. If the account has another
+Earlier versions kept access given by hand. They flagged a user who still had
+grants with "deprovisioned, manual grants remain", but not one who had only
+access rules, temporary access, open access requests or email invitations. So
+check every inactive user. Upgrading does not end that access.
+To end it, delete the user at the identity provider. If the account has another
 active SCIM user in the same binding, deactivate or delete that one too, or the
-grants stay. Or remove the member, which also ends their sessions:
+access stays. Or remove the member, which also ends their sessions:
 `hikyo access member remove --principal <id> --org <org-id>`. Hikyo refuses that
 while a SCIM binding or the last-manager rule holds one of their grants.
 
