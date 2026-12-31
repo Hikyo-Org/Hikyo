@@ -234,7 +234,7 @@ exists:
 
 | Class | Where | Meaning |
 | --- | --- | --- |
-| Configured support | server log `native listener TLS policy ... evidence=configured` at each generation; `tls_profile` in the CLI trust entry | What the hop is set to enforce. Not proof any connection used it |
+| Configured support | server log `native listener TLS policy ... evidence=configured` at each generation; `tls_profile` in the CLI trust entry; `spec.tlsProfile` of a `HikyoInstance` for the operator | What the hop is set to enforce. Not proof any connection used it |
 | Test negotiation | `go test` evidence in the PR and handoff | A handshake in an isolated fixture. Not production |
 | Observed negotiation | server debug log `native listener TLS negotiation ... evidence=observed`; CLI `-vv` line `TLS hop=cli-client profile=... version=... group=... evidence=observed` | A handshake that reached verification in this process, which runs before the handshake finishes, so it may still fail afterwards. Recorded with TLS version and `ConnectionState.CurveID` mapped to closed names. An unmapped or missing group is `unknown`, never inferred |
 

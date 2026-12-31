@@ -130,7 +130,9 @@ reconciles each principal with `hikyo restore reconcile --principal ID`.
 | 2.5 Observe | `hikyo -vv <verb>` shows the TLS line with `tls1.3` and `x25519mlkem768`; a classical-only client is refused | Observed line; refusal | | NOTRUN |
 
 CLI strict needs a provisioned trust bundle with `tls_profile`; a CLI older than
-the closed-set trust-store decoder silently reads it as `compat`. Strict gives
+the closed-set trust-store decoder silently reads it as `compat`. Since 2026-12-31,
+not at this candidate, a `HikyoInstance` selects strict for the operator with
+`spec.tlsProfile`; without the field it stays `compat`. Strict gives
 confidentiality only; authentication stays classical (E-20). No external hop
 (adapters, federation, mail, database, update, pairing) is reached.
 
