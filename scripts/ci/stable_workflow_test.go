@@ -200,7 +200,7 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 		if step.If != "" || step.ContinueOnError {
 			t.Fatalf("step %d of the draft build must always run and always count: %+v", i, step)
 		}
-		for _, forbidden := range []string{"helm push", "imagetools", "docker push", "docker tag", "cosign copy", "publish-tags"} {
+		for _, forbidden := range []string{"helm push", "docker buildx", "docker build", "docker push", "docker tag", "cosign copy", "publish-tags"} {
 			if strings.Contains(step.Run, forbidden) {
 				t.Fatalf("step %d of the draft build can create a version tag: %s", i, forbidden)
 			}
