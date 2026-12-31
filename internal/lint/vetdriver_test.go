@@ -99,8 +99,9 @@ type vetOutcome struct {
 // decodeVetOutput parses vet's concatenated JSON trees. go prefixes a package's
 // output with a "# pkg" header line, and warns "ignoring symlink" for each
 // symlinked directory under the pattern (such as pnpm's node_modules); anything
-// else that is not JSON is a tool failure and fails the decode.
-func decodeVetOutput(raw []byte) (*vetOutcome, error) {
+// else that is not JSON is a tool failure and fails the decode. root is this
+// checkout's: a result replayed from another one is reported there.
+func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 	var kept []byte
 	for line := range bytes.Lines(raw) {
 		// `go: downloading` is the go command's progress on a cold module cache, not vet JSON (#1870).
@@ -127,6 +128,9 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 				for _, d := range result.Diagnostics {
 					if d.Category != SummaryCategory {
 						finding := formatFinding(d.Posn, analyzer, d.Message)
+						if checkout := checkoutRoot(pkg, d.Posn); checkout != "" && root != "" { // messages can hold paths too
+							finding = strings.ReplaceAll(finding, checkout+"/", root+"/")
+						}
 						out.Findings = append(out.Findings, finding)
 						continue
 					}
@@ -150,6 +154,22 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 	}
 	slices.Sort(out.Findings)
 	return out, nil
+}
+
+// checkoutRoot is the root of the checkout that produced a diagnostic of package
+// pkg, which vet may replay from another one: the position is in the package's
+// directory. It is "" for a position elsewhere, such as a //line directive's.
+func checkoutRoot(pkg, posn string) string {
+	pkg, _, _ = strings.Cut(pkg, " [") // a test variant: "p [p.test]"
+	file, _, _ := strings.Cut(filepath.ToSlash(posn), ".go:")
+	for _, path := range []string{pkg, strings.TrimSuffix(pkg, "_test")} {
+		if rel, ok := strings.CutPrefix(path, Module); ok {
+			if root, ok := strings.CutSuffix(file[:max(0, strings.LastIndex(file, "/"))], rel); ok {
+				return root
+			}
+		}
+	}
+	return ""
 }
 
 // feedbackGcflags is the feedback lanes' compiler flag. On the command line it
@@ -226,21 +246,45 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 		args = append(args, "-overlay="+overlay)
 	}
 	flags = append(slices.Clone(flags), "-rawsql.context="+pinContext(ctx, flags))
-	args = append(append(args, flags...), patterns...)
+	args = append(append(args, sharedRootFlags(flags)...), patterns...)
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = moduleRoot()
-	cmd.Env = append(ctx.Env(), env...)
+	// PWD makes vet name files under the same spelling of the root when a symlink leads here.
+	cmd.Env = append(append(ctx.Env(), env...), rootEnv+"="+moduleRoot(), "PWD="+moduleRoot())
+	command := "cd " + moduleRoot() + " && env"
+	for _, kv := range cmd.Env {
+		if name, _, _ := strings.Cut(kv, "="); slices.Contains([]string{"GOFLAGS", "GOOS", "CGO_ENABLED", rootEnv}, name) {
+			command += " '" + kv + "'"
+		}
+	}
+	command += " go " + strings.Join(args, " ")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
+		t.Fatalf("%s under %s: %v\n%s", command, ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...))
+	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...), moduleRoot())
 	if err != nil {
-		t.Fatalf("go %s under %s: %v", strings.Join(args, " "), ctx.Name, err)
+		t.Fatalf("%s under %s: %v", command, ctx.Name, err)
 	}
 	outcome.Context, outcome.Flags = ctx.Name, flags
 	return outcome
+}
+
+// sharedRootFlags passes the repository's own root through the environment, which
+// vet does not key on, so every checkout with the same sources shares one cached
+// result. GitHub Actions, which builds without -trimpath, keeps the literal root.
+func sharedRootFlags(flags []string) []string {
+	flags = slices.Clone(flags)
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		return flags
+	}
+	for i, flag := range flags {
+		if name, ok := strings.CutSuffix(flag, ".root="+moduleRoot()); ok {
+			flags[i] = name + ".root=" + rootFromEnv
+		}
+	}
+	return flags
 }
 
 // pinContext is the context name the tool judges the rawsql pins under. ui takes
@@ -384,10 +428,10 @@ type vetFixture struct {
 
 func TestDecodeVetOutputIgnoresDownloadProgressAndShowsTheFailure(t *testing.T) {
 	ok := []byte("go: downloading golang.org/x/term v0.48.0\n{}\ngo: downloading k8s.io/client-go v0.37.3\n{}\n")
-	if _, err := decodeVetOutput(ok); err != nil {
+	if _, err := decodeVetOutput(ok, ""); err != nil {
 		t.Fatalf("download progress broke decoding: %v", err)
 	}
-	_, err := decodeVetOutput([]byte("{}\nnot json here\n"))
+	_, err := decodeVetOutput([]byte("{}\nnot json here\n"), "")
 	if err == nil || !strings.Contains(err.Error(), "not json here") {
 		t.Fatalf("decode error does not show the failing input: %v", err)
 	}

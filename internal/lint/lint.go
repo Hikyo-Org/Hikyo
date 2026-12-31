@@ -61,7 +61,14 @@ func (c BuildContext) Env() []string {
 		}
 		env = append(env, kv)
 	}
-	env = append(env, "GOFLAGS="+loaderGOFLAGS)
+	flags := loaderGOFLAGS
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		// Without -trimpath the build and vet cache keys hold the checkout's
+		// directory, so every new worktree would vet the whole module again.
+		// CI checks out at one path and shares its seeds with plain builds.
+		flags += " -trimpath"
+	}
+	env = append(env, "GOFLAGS="+flags)
 	if c.GOOS != "" {
 		env = append(env, "GOOS="+c.GOOS, "CGO_ENABLED=0")
 	}
