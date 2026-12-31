@@ -160,7 +160,7 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 	if err != nil {
 		return err
 	}
-	// Also at "complete": a stop right after it leaves the record on the source.
+	// Also at "complete": a target from before the record came first can have left it on the source.
 	if journal != nil {
 		installer.RetainBundle(journal.Runtime.BundleDirectory)
 	}
@@ -347,14 +347,17 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	if err != nil {
 		return err
 	}
-	if previous != nil && (previous.Phase == "restore-required" || state.Pending.Phase == upgrade.RestoreRequired) {
-		applyUnattendedEvidence(cfg, previous.Runtime)
-		if state.Maintenance && options.PreparedConfiguration != nil {
-			if err := prepareUnattendedMaintenance(ctx, cfg, root, options); err != nil {
-				return err
-			}
+	restored := restoreUnfinished(state, previous)
+	if restored || previous != nil && (previous.Phase == "restore-required" || state.Pending.Phase == upgrade.RestoreRequired) {
+		refusal := fmt.Errorf("%w: the upgrade failed. Keep this database and the upgrade state directory. %s", upgradegate.ErrRestoreRequired, containerRestoreAdvice)
+		if restored {
+			refusal = restoredRefusal(state, directory)
 		}
-		return upgradegate.ErrRestoreRequired
+		if previous != nil && state.Maintenance && options.PreparedConfiguration != nil {
+			applyUnattendedEvidence(cfg, previous.Runtime)
+			refusal = errors.Join(refusal, prepareUnattendedMaintenance(ctx, cfg, root, options))
+		}
+		return refusal
 	}
 	if previous != nil && previous.Phase != "complete" && previous.Target != target.Identity {
 		if !previous.sourceIs(target.Identity) || !previous.preparationNeverWrote(state, stateErr) {
@@ -513,7 +516,7 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			return err
 		}
 	}
-	host := &unattendedProcessHost{cfg: cfg, root: root, directory: directory, options: options}
+	host := &unattendedProcessHost{cfg: cfg, root: root, directory: directory, target: target, options: options}
 	defer host.FenceAndStop(context.Background())
 	staged := make(map[releaseidentity.Identity]string)
 	for identity, prepared := range route.Executables {
@@ -598,7 +601,8 @@ func readUnattendedImage(directory string) (selfupdate.PreparedNightly, error) {
 // target still names it.
 //
 // The database decides, not the record: an image from before this rule recorded
-// itself before it was admitted. Without this installation's own database the image
+// itself before it was admitted. Only a restore, or an upgrade that began to write,
+// leaves the record in charge (installedImageStays). Without this installation's own database the image
 // cannot go on, so it stops before anything is recorded. Only the security
 // coordinator may be replacing that database, and its journal names the image that
 // it puts back.
@@ -632,18 +636,26 @@ func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory
 	if state.InstanceID != enrollment.Instance {
 		return image, false, errors.New("unattended enrollment differs from installed database")
 	}
-	if state.Applied == (releaseidentity.Source{Release: image.Identity}) {
+	if installedImageStays(state, journal, image.Identity) {
 		return image, true, nil
 	}
-	// A stop right after "complete" leaves the record behind. The journal still names the
-	// installed image: as its target, or as the source once the next target prepares.
+	// A target from before the record came first can have left it behind. The journal still names the
+	// installed image: as its target, or as the source of the next upgrade.
 	if journal != nil && journal.Phase == "complete" && state.Applied == (releaseidentity.Source{Release: journal.Target}) {
 		return selfupdate.PreparedNightly{Identity: journal.Target, BundleDirectory: journal.Runtime.BundleDirectory}, true, nil
 	}
-	if journal != nil && journal.Phase == "preparing" && state.Applied.IsRelease() && state.Applied == journal.Source.Identity {
-		return selfupdate.PreparedNightly{Identity: state.Applied.Release}, true, nil
+	if journal != nil && journal.Phase != "complete" && journal.Source.Identity.IsRelease() && (journal.Phase != "preparing" || state.Applied == journal.Source.Identity) {
+		return selfupdate.PreparedNightly{Identity: journal.Source.Identity.Release}, true, nil
 	}
 	return image, false, nil
+}
+
+// installedImageStays also holds in the middle of an upgrade of several steps and of
+// a restore: the database then names another release, but only this image can restore
+// or prove, and the target has not finished. A "preparing" journal has not changed the
+// applied release, so without a restore the database alone decides there.
+func installedImageStays(state upgrade.State, journal *automaticJournal, image releaseidentity.Identity) bool {
+	return state.Applied == (releaseidentity.Source{Release: image}) || restoreUnfinished(state, journal) || journal != nil && journal.Phase != "complete" && journal.Phase != "preparing" && journal.sourceIs(image)
 }
 
 // cachedUnattendedImage reports whether prepared is the running image. prepared

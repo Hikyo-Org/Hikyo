@@ -98,6 +98,23 @@ func CheckSourceConfiguration(ctx context.Context, store upgrade.Config, root []
 	return checked, err
 }
 
+// CheckRestoredConfiguration runs check over the saved configuration of a database
+// in maintenance, such as a restored one before its proof. It is read-only, like
+// CheckSourceConfiguration.
+func CheckRestoredConfiguration(ctx context.Context, store upgrade.Config, root []byte, check ConfigurationCheck) error {
+	return upgrade.WithLock(ctx, store, func(session *upgrade.Session) error {
+		state, err := session.Read(ctx)
+		if err != nil {
+			return err
+		}
+		keys, err := session.MaintenanceConfigurationKeys(ctx, state)
+		if err != nil {
+			return err
+		}
+		return checkUpgradeableConfiguration(ctx, keys, root, check)
+	})
+}
+
 // CheckSourceApplied asks a source that still runs what its upgrade export would
 // refuse, so that `sudo hikyo upgrade` does not stop the service for nothing, and
 // a new container image refuses while the previous one can still start and Apply.
