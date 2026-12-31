@@ -170,7 +170,7 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	}
 	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.20261208.144.gaaaaaaaa", 2, strings.Repeat("a", 40)
 	first := trustfixture.JSON(t, declaration)
-	f, material, _ := trustfixture.Nightly(t, first, false)
+	f, _, _ := trustfixture.Nightly(t, first, false)
 	writeRelease := func(material releasetrust.NightlyMaterial) releasetrust.VerifiedRelease {
 		t.Helper()
 		payloads := t.TempDir()
@@ -189,7 +189,8 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 		}
 		return release
 	}
-	previous := writeRelease(material)
+	// Nightly signs its own fixed version; this route starts at an old-style one.
+	previous := writeRelease(f.SignNightly(first, declaration.Version, declaration.Sequence))
 	var sqlite upgradecompat.EngineDeclaration
 	for _, engine := range declaration.Engines {
 		if engine.Migrations.Engine == releaseidentity.SQLite {
