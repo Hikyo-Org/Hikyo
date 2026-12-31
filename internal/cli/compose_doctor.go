@@ -440,7 +440,7 @@ func renderComposeFindings(w io.Writer, f Format, findings []compose.Finding) er
 	if len(rows) == 0 {
 		rows = append(rows, []string{"ok", "compose", "no findings"})
 	}
-	return Render(w, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, Rows: rows, JSON: report})
+	return Render(w, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, KeepBackslashes: []string{"MESSAGE"}, Rows: rows, JSON: report})
 }
 
 // ---------------------------------------------------------------------------

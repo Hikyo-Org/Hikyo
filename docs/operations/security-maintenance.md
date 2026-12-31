@@ -1035,6 +1035,29 @@ database is still the one the fence protected: no tenant write can have committe
 while `maintenance` was set, so nothing is lost. A database that a target already
 served from, or that belongs to another instance, stays pinned for you.
 
+With a pinned PQ root, the earlier release can be refused after the rollback, because the
+target's own PQ-verified release is remembered as the lowest one that may start. The
+instance then stays down. Remove `HIKYO_PQ_ROOT_FILE`, `HIKYO_PQ_ROOT_SHA256` and
+`HIKYO_PQ_EVIDENCE_DIR`, set `HIKYO_RELEASE_TRUST=strict`, and approve the digest of the
+earlier release as in step 1 of
+[Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release). Then
+start the earlier release (not rehearsed):
+
+- Native: wait until `timeout_seconds` (30 minutes by default) has passed since the
+  update began, and then run `run --once`. An earlier run changes nothing, and
+  `reconcile` refuses while the service is down. The fence is on, so `systemctl` does
+  not start the service.
+- Compose and Kubernetes: the coordinator starts the earlier release with the settings
+  from before the update. Stop its timer or suspend its CronJob, and set the previous
+  image back yourself with the changed settings, as in the first row of the
+  [table above](#target-stopped-before-writing-the-database). When it is healthy, run
+  `reconcile --confirm VALUE` and start the timer or CronJob again.
+
+Targets are checked under the changed settings too. So every update is refused until you
+also approve the digest of each release in its route. Put the three settings back only
+when that update is installed: with them, the earlier release is refused again at its next
+start, and on Kubernetes the change itself restarts it.
+
 A rollback counts as a failure that reached the running service (see below).
 `status` then reports that the earlier release is serving and the security fix is
 not applied, in `retry_cause` and, where nothing else owns it, `detail`. ECS is not

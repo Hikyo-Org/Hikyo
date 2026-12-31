@@ -101,6 +101,8 @@ func TestAdapterConfigureFinalWriteRechecksAfterProviderResponse(t *testing.T) {
 		for _, expireSession := range []bool{false, true} {
 			t.Run(fmt.Sprintf("add=%v/expired-session=%v", add, expireSession), func(t *testing.T) {
 				svc, bearer, input, now, offset := adapterClockFixture(t)
+				// On the real clock a slow host lets the one-second consent lapse before it is used.
+				svc.Auth.Now = svc.Now
 				environments := []string{"env_one"}
 				if add {
 					environments = append(environments, "env_two")

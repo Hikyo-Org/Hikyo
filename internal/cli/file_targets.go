@@ -153,7 +153,7 @@ func fileTargetTable(items []apigen.FileTarget, raw any, environmentLabel func(s
 		})
 	}
 	return Table{
-		Columns: []string{"ID", "NAME", "ENVIRONMENT", "SERVICE ACCOUNT", "GENERATION", "KEYS", "REPORTED", "APPLIED REVISION", "REPORTED AT"},
-		Rows:    rows, JSON: raw,
+		Columns: []string{"ID", "NAME", "ENVIRONMENT", "SERVICE ACCOUNT", "GENERATION", "KEYS", "REPORTED", "APPLIED REVISION", "REPORTED AT"}, KeepBackslashes: []string{"ENVIRONMENT"},
+		Rows: rows, JSON: raw,
 	}
 }

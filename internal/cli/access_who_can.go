@@ -84,7 +84,7 @@ func whoCanTable(answer apigen.AccessResolution) Table {
 			rows = append(rows, []string{group.state, idWithName(p.PrincipalId, p.PrincipalName), string(p.Kind), whoCanVia(p)})
 		}
 	}
-	return Table{Columns: []string{"STATE", "PRINCIPAL", "KIND", "VIA"}, Rows: rows, JSON: answer}
+	return Table{Columns: []string{"STATE", "PRINCIPAL", "KIND", "VIA"}, KeepBackslashes: []string{"PRINCIPAL", "VIA"}, Rows: rows, JSON: answer}
 }
 
 // whoCanVia names what decided a principal's state: the grants and rules that
@@ -114,7 +114,7 @@ func whoCanVia(p apigen.AccessPrincipal) string {
 			case k.Folder != nil && *k.Folder == "":
 				out = append(out, "folder:(root)")
 			case k.Folder != nil:
-				out = append(out, "folder:"+displaySafe(*k.Folder))
+				out = append(out, "folder:"+cleanName(*k.Folder))
 			case k.Key != nil:
 				out = append(out, "key:"+*k.Key)
 			}

@@ -30,7 +30,8 @@ func (i *Installer) PrepareRelease(ctx context.Context, status updatecheck.Statu
 }
 
 // PrepareReleaseSource permits historical evidence only for an exact identity
-// already selected from authenticated compatibility declarations.
+// already selected from authenticated compatibility declarations, or admitted
+// before: the installed release, or the target of an unfinished upgrade or first start.
 func (i *Installer) PrepareReleaseSource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (PreparedNightly, error) {
 	if expected.Validate() != nil {
 		return PreparedNightly{}, errors.New("selfupdate: exact source identity is required")
