@@ -683,7 +683,10 @@ server:
   sudo hikyo upgrade [--target VERSION] [--config FILE]
                                         verified in-place upgrade on a Linux systemd host (nightly channel, SQLite systemd installs only)
   hikyo upgrade                         macOS/Windows: install the newest verified CLI release
+  hikyo upgrade operator statement --new-public-key FILE --out FILE [--local-break-glass]
+                                        write the unsigned statement for an operator key rotation
   hikyo upgrade operator rotate --statement FILE --signature FILE --new-public-key FILE
+                                [--local-break-glass --root-key-file PATH]
 
 kubernetes operator (separate deployable; HIKYO_OPERATOR_* env only):
   hikyo operator

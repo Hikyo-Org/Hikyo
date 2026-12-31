@@ -505,7 +505,12 @@ func runSecurityImageCommand(ctx context.Context, args []string, out io.Writer) 
 	if (action == "stage" || action == "rollback") && releaseidentity.Digest(expected).Validate() != nil {
 		return errors.New(action + " requires --expected-manifest with a complete lowercase SHA-256")
 	}
-	cfg, _, err := config.Load("server", nil, os.Getenv, os.Environ())
+	load := config.Load
+	if action == "stage" {
+		// Staging asks what the target asks at its start, so it loads the same way.
+		load = config.LoadBootstrap
+	}
+	cfg, _, err := load("server", nil, os.Getenv, os.Environ())
 	if err != nil {
 		return err
 	}
