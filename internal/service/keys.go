@@ -1038,6 +1038,9 @@ func (s *Keys) UpdateMetadata(ctx context.Context, actor Actor, scope domain.Sco
 			if err := confirmMoveWidening(ctx, r, az, p, caller, scope, id, before.FolderPath, merged.FolderPath, gains, m.ConfirmWidening); err != nil {
 				return err
 			}
+			if err := refuseGainsUnderIncident(ctx, az, caller, gainedPrincipals(gains), scope); err != nil {
+				return err
+			}
 		}
 		if err := r.Catalogue().UpdateMetadata(ctx, p, id, merged); err != nil {
 			return err

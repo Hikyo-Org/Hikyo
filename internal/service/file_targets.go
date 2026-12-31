@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"regexp"
 	"time"
 
@@ -149,6 +150,18 @@ func (s *FileTargets) UpdateKeys(ctx context.Context, actor Actor, scope domain.
 		resolved, err := resolveFileTargetKeys(ctx, r, p, keyIDs, selection)
 		if err != nil {
 			return err
+		}
+		selected, err := r.FileTargets().Keys(ctx, p, id)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(resolved, func(key string) bool {
+			return !slices.ContainsFunc(selected, func(k store.FileTargetKey) bool { return k.KeyID == key })
+		}) {
+			// The bound machine reads the added key with the credential it already has.
+			if err := refuseUnderIncident(ctx, az, caller, "", scope); err != nil {
+				return err
+			}
 		}
 		ok, err := r.FileTargets().ReplaceKeys(ctx, p, current, expectedGeneration, resolved, string(caller.Principal), now)
 		if err != nil {

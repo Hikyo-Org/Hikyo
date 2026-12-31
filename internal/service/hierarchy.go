@@ -975,6 +975,13 @@ func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Sco
 			return err
 		}
 		if sourceEnvID != "" {
+			gained, err := change.cloneGains(ctx, az, domain.EnvID(sourceEnvID))
+			if err != nil {
+				return err
+			}
+			if err := refuseGainsUnderIncident(ctx, az, caller, gained, scope); err != nil {
+				return err
+			}
 			// The row exists now, so the destination half of the copy formula
 			// can be evaluated against the environment being created — which
 			// is what the ADR requires it to be evaluated against.

@@ -492,8 +492,8 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account` answers "not found" both for an unknown
   account and when you lack credential-reset where the account holds access: its
   organisation, or the instance when it spans several.
-- From opening until closing an account, organisation or project incident, only an incident responder can add access or credentials in
-  the incident's area. The
+- From opening until closing an account, organisation or project incident, new grants, access rules, credentials and some
+  settings in its area need an incident responder. The
   [user page](https://hikyo.app/docs/incident-containment/#what-is-held-while-an-incident-is-open)
   lists what is held and what is not. A workload that asks for a new lease or certificate
   there is refused, so plan that interruption before you open an organisation incident.

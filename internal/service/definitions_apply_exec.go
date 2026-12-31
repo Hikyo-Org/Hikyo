@@ -846,6 +846,9 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 	} else if !ok {
 		return refuse()
 	}
+	if err := refuseGainsUnderIncident(ctx, az, caller, gainedPrincipals(union), scope); err != nil {
+		return err
+	}
 	for _, m := range moves {
 		if err := confirmMoveWidening(ctx, r, az, p, caller, scope, m.id, m.from, m.to, m.gains, gainedPrincipals(m.gains)); err != nil {
 			return err

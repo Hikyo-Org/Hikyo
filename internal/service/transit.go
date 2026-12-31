@@ -746,6 +746,19 @@ func (s *Transit) ConfigureKey(ctx context.Context, actor Actor, scope domain.Sc
 			}
 			m.Callers = &callers
 		}
+		listed, err := r.Transit().ListCallers(ctx, proof, k.ID)
+		if err != nil {
+			return err
+		}
+		was := transitAccess{state: k.State, callers: listed, minDecrypt: k.MinDecryptVersion}
+		is := was
+		is.minDecrypt = m.MinDecryptVersion
+		if req.Callers != nil {
+			is.callers = callers
+		}
+		if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {
+			return err
+		}
 		if err := r.Transit().Configure(ctx, proof, m); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				return &transitRefusal{cause: "state"}
@@ -793,6 +806,70 @@ var transitTransitions = map[string]struct {
 	"cancel-deletion":   {[]string{TransitStatePendingDeletion}, TransitStateDisabled},
 }
 
+// transitAccess is what decides who may use a key, beside their grants.
+type transitAccess struct {
+	state      string
+	callers    []store.TransitCaller // empty: every holder of crypto-use
+	minDecrypt uint32
+}
+
+// transitUseRank orders what a state permits: nothing, reading only, everything.
+func transitUseRank(state string) int {
+	switch state {
+	case TransitStateActive:
+		return 2
+	case TransitStateRetired:
+		return 1
+	}
+	return 0
+}
+
+// refuseTransitGains asks the incident hold for everybody who may do more with the key
+// after the change than before it.
+func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, was, is transitAccess) error {
+	if transitUseRank(is.state) == 0 {
+		return nil
+	}
+	forAll := transitUseRank(is.state) > transitUseRank(was.state) || is.minDecrypt < was.minDecrypt
+	var gained []domain.PrincipalID
+	if len(is.callers) == 0 {
+		if !forAll && len(was.callers) == 0 {
+			return nil
+		}
+		lines, err := az.GrantLinesInOrg(ctx, string(scope.Org))
+		if err != nil {
+			return err
+		}
+		gained = append(gained, "") // whoever holds the capability on the instance
+		for _, line := range lines {
+			if line.Grant.Capability == domain.CapCryptoUse && scopeCovers(line.Grant.Scope, scope) && !slices.Contains(gained, line.Principal) {
+				gained = append(gained, line.Principal)
+			}
+		}
+	}
+	for _, c := range is.callers {
+		if !forAll {
+			i := slices.IndexFunc(was.callers, func(b store.TransitCaller) bool { return b.PrincipalID == c.PrincipalID })
+			if len(was.callers) == 0 || i >= 0 && !slices.ContainsFunc(c.Operations, func(op string) bool { return !slices.Contains(was.callers[i].Operations, op) }) {
+				continue
+			}
+		}
+		grants, err := az.GrantsOf(ctx, domain.PrincipalID(c.PrincipalID))
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(grants, func(g domain.Grant) bool { return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope) }) {
+			gained = append(gained, domain.PrincipalID(c.PrincipalID))
+		}
+	}
+	for _, holder := range gained {
+		if err := refuseUnderIncident(ctx, az, caller, holder, scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ChangeKeyState applies one lifecycle action (ADR D6). delay applies to
 // schedule-deletion only; zero means seven days, and the accepted range is
 // 24 hours through 90 days. Canceling deletion leaves the key disabled and is
@@ -838,6 +915,16 @@ func (s *Transit) ChangeKeyState(ctx context.Context, actor Actor, scope domain.
 			payload["to_state"] = k.State
 			payload["compromised_through_version"] = int64(through)
 		} else {
+			listed, err := r.Transit().ListCallers(ctx, proof, k.ID)
+			if err != nil {
+				return err
+			}
+			was := transitAccess{state: k.State, callers: listed, minDecrypt: k.MinDecryptVersion}
+			is := was
+			is.state = transition.to
+			if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {
+				return err
+			}
 			change := store.TransitStateChange{KeyID: k.ID, From: transition.from, To: transition.to, At: now}
 			if transition.to == TransitStatePendingDeletion {
 				change.DeletionAfter = now.Add(delay)

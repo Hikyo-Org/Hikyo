@@ -23,7 +23,7 @@ criteria:
     text: "A deleted org or project mid-flight does not keep leases or adapter targets running (#1714)."
     mode: todo
   - id: AC7
-    text: "While an account, organisation or project incident is open, only an incident responder adds access or credentials in its area; `resume` stops, spending nothing, and `close` leaves the incident open, when a new credential, invitation or lease of a kind the incident lists appeared; a trusted responder's replacement machine credential stops only `close`."
+    text: "While an account, organisation or project incident is open, new grants, access rules and credentials in its area need an incident responder; `resume` stops, spending nothing, and `close` leaves the incident open, when a new credential, invitation or lease of a kind the incident lists appeared; a trusted responder's replacement machine credential stops only `close`."
     mode: todo
   - id: AC6
     text: "Where safe automatic repair is impossible, Hikyo refuses and prints steps."

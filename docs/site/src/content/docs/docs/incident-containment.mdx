@@ -7,7 +7,7 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 When an account, an organisation, a project or a deployment adapter may be
 compromised, an **incident** records what that scope leaves behind and tracks
 each piece until it is dealt with. Opening an incident lists the work, as items,
-and, except for an adapter, [holds new access and credentials](#what-is-held-while-an-incident-is-open)
+and, except for an adapter, [holds new grants, access rules and credentials](#what-is-held-while-an-incident-is-open)
 in that scope. It ends nothing that exists. Resuming it does the work, after you confirm the
 listed items and prove your account again. The full procedure, including the
 manual steps the incident does not cover, is the
@@ -73,8 +73,8 @@ and shows its ledger, with the same resume, attest and close actions.
 
 ## What is held while an incident is open
 
-From the moment you open an incident until you close it, only an incident
-responder can add access or credentials in its area. A responder is someone who
+From the moment you open an incident until you close it, the changes listed below
+need an incident responder in its area. A responder is someone who
 holds `credential-reset` where the incident belongs, in its organisation or on
 the instance, and is signed in with a second factor. A responder still needs the permission for the action itself, such
 as `manage-members` for a grant. So before you open an incident, make sure that
@@ -99,14 +99,18 @@ Held are:
 
 - grants, role templates, access rules, approved or emergency temporary access,
   and access that a SCIM push, a sign-up or an accepted invitation would give;
-- creating, renaming or deleting an environment and moving a key, by hand or with a
-  definitions apply, when that gives a person or a machine access through an access
-  rule that names the environment or the folder. Any other such change stays possible;
+- creating, renaming, deleting or cloning an environment and moving a key, by hand or
+  with a definitions apply, when that gives a person or a machine access through an
+  access rule that selects by environment name or folder;
 - new email invitations;
 - new machine credentials and federation bindings, developer credentials, SCIM
   credentials, database leases, SSH certificates and PKI certificates;
 - turning on machine reveal for a project, and widening the networks a service
-  account may use.
+  account may use;
+- adding a key to a file target, and pinning a workload that may reveal history to an
+  earlier revision with secrets;
+- letting somebody do more with a transit key: a wider or empty list of callers,
+  enabling the key, or accepting an older version.
 
 Not held are:
 
@@ -117,6 +121,10 @@ Not held are:
 - signing in, setting up an account, linking a sign-in, and changing a password
   or a factor. Resuming contains the account, which blocks its sign-in and ends
   its sessions. Factors and linked sign-ins stay until they are removed by hand;
+- the same changes when they give nobody access, such as a rename that no rule selects
+  or a shorter list of callers;
+- a new and still empty project, environment or key that existing access already
+  covers, and policies for access and sign-up, which give nothing by themselves;
 - an invitation of a new account without a role, and a new service account, until
   someone gives them access;
 - adapter and dynamic provider credentials, which Hikyo holds for another system,

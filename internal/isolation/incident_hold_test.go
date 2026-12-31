@@ -387,8 +387,48 @@ func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
 				queryStrings(t, db, `SELECT type || ' ' FROM audit_tenant_events WHERE type IN ('rule.env_widening_confirmed', 'rule.move_widening_confirmed') ORDER BY seq`)
 		}
 
+		clone := func(name string, source domain.Scope) error {
+			_, _, err := envs.CloneConfirming(ctx, actor, project, name, string(source.Env), nil, nil)
+			return err
+		}
+		// An incident on another project of the org holds nothing here.
+		sibling := openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		if err := move("moved", []domain.PrincipalID{folder}); err != nil {
+			t.Errorf("a move while another project has an incident: %v", err)
+		}
+		if err := move("start", nil); err != nil {
+			t.Fatal(err)
+		}
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+sibling+`'`)
+
+		// An account incident covers what that person gains, not what somebody else does.
+		if err := move("moved", []domain.PrincipalID{folder}); err != nil {
+			t.Fatal(err)
+		}
+		if err := move("start", nil); err != nil {
+			t.Fatal(err)
+		}
+		second := rule("usr_held_second", domain.CapEdit, domain.Where{EnvMode: domain.AxisAll, KeyMode: domain.AxisOnly,
+			Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("moved")}}})
+		own := openIncidentRow(t, db, domain.IncidentScopeAccount, string(second), "org_a")
+		if err := move("moved", []domain.PrincipalID{folder, second}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("a move that gives the subject of an account incident access = %v, want ErrIncidentHold", err)
+		}
+		if err := move("planmoved", []domain.PrincipalID{folder}); err != nil {
+			t.Errorf("a move that gives only somebody else access: %v", err)
+		}
+		if err := move("start", nil); err != nil {
+			t.Fatal(err)
+		}
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+own+`'`)
+		execRaw(t, db, `DELETE FROM rule_items WHERE rule_id IN (SELECT id FROM rules WHERE principal_id = 'usr_held_second')`)
+		execRaw(t, db, `DELETE FROM rules WHERE principal_id = 'usr_held_second'`)
+
 		openIncidentRow(t, db, domain.IncidentScopeProject, string(f.project), string(orgA))
 		// Changes that give nobody access.
+		if err := clone("plaincopy", plain); err != nil {
+			t.Errorf("cloning an environment that the same people reach: %v", err)
+		}
 		if _, err := envs.CreateConfirming(ctx, actor, project, "extra", nil, nil); err != nil {
 			t.Errorf("creating an environment no rule names: %v", err)
 		}
@@ -424,6 +464,9 @@ func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
 					return err
 				}
 			}},
+			{"cloning an environment", except, func() func([]domain.PrincipalID) error {
+				return func([]domain.PrincipalID) error { return clone("gonecopy", gone) }
+			}},
 			{"deleting an environment", except, func() func([]domain.PrincipalID) error {
 				return func(confirm []domain.PrincipalID) error { return envs.DeleteConfirming(ctx, actor, gone, confirm) }
 			}},
@@ -444,6 +487,14 @@ func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
 				})
 			}},
 		} {
+			if c.name == "deleting an environment" {
+				// Whoever may read the source by a grant gains nothing from a clone.
+				execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_held_except', 'usr_held_except', 'read', 'org_a', '`+string(f.project)+`', '`+string(gone.Env)+`', `+ts+`)`)
+				if err := clone("gonecopy2", gone); err != nil {
+					t.Errorf("cloning an environment everybody concerned may read: %v", err)
+				}
+				execRaw(t, db, `DELETE FROM grants WHERE id = 'g_held_except'`)
+			}
 			do, confirm := c.do(), []domain.PrincipalID{c.gains}
 			before := state()
 			if err := do(confirm); !errors.Is(err, service.ErrIncidentHold) {

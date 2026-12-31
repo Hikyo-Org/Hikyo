@@ -254,6 +254,19 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 				return err
 			}
 		}
+		// A pin delivers the secrets of an earlier revision to a workload that may
+		// reveal history. Renewing one adds nothing: an expired pin still delivers.
+		if len(disclosedSecrets) > 0 && !renewing {
+			gains, err := mayRevealHistory(ctx, az, workload, scope)
+			if err != nil {
+				return err
+			}
+			if gains {
+				if err := refuseUnderIncident(ctx, az, caller, request.WorkloadPrincipalID, scope); err != nil {
+					return err
+				}
+			}
+		}
 		validationErr := validatePinnedSnapshot(ctx, r, p, sealer, scope, target)
 		if validationErr != nil {
 			if !errors.Is(validationErr, domain.ErrInvalid) {
@@ -415,6 +428,22 @@ func validatePinnedSnapshot(ctx context.Context, r store.Repos, p authz.Proof, s
 		return err
 	}
 	return index.validateResolvedPublish(cells, string(scope.Env), contract.Declarations)
+}
+
+// mayRevealHistory reports whether the workload holds reveal-history in scope's
+// environment, by a grant or by any rule that gives it.
+func mayRevealHistory(ctx context.Context, az *authz.TxAuthorizer, workload authz.ServiceAccount, scope domain.Scope) (bool, error) {
+	grants, err := az.GrantsOf(ctx, workload.PrincipalID)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(grants, func(g domain.Grant) bool {
+		return g.Capability == domain.CapRevealHistory && scopeCovers(g.Scope, scope)
+	}) {
+		return true, nil
+	}
+	rules, err := az.MachineRulesOf(ctx, workload.PrincipalID, workload.Kind)
+	return slices.ContainsFunc(rules, func(rule domain.Rule) bool { return rule.Capability == domain.CapRevealHistory }), err
 }
 
 func pinnedHistoricalSecrets(ctx context.Context, r store.Repos, p authz.Proof,

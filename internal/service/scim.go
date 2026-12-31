@@ -157,6 +157,9 @@ type scimContext struct {
 	// — a restored or superseded link, referred to operator reconciliation. A
 	// slug stored here would fail that check on every provisioned login.
 	providerID string
+	// maker is the person behind an administration call, with the session the incident
+	// hold judges. It is empty on the wire, where the connection is the maker.
+	maker authz.Identity
 }
 
 // loadBinding reads the binding and, for a WIRE operation, proves its provider
@@ -621,7 +624,11 @@ func (s *SCIM) applyMappings(
 			// A binding controls only this org's grants. It must not retire
 			// an instance-wide login or pending proof when policy moves here.
 			// Every authorized operation reads current grants in its transaction.
-			out, err := writeGrantRowState(ctx, az, spec, origin, authz.Identity{Principal: c.actor}, now)
+			maker := c.maker
+			if maker.Principal == "" {
+				maker.Principal = c.actor
+			}
+			out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -983,6 +990,7 @@ func (s *SCIM) adminTx(
 			return err
 		}
 		c.actor = caller.Principal
+		c.maker = caller
 		a := &scimAdminContext{
 			repos: r, authorizer: az, caller: caller, scimContext: c,
 		}

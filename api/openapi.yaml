@@ -6877,9 +6877,9 @@ paths:
         open incident enumerates again and adds only the objects the ledger lacks
         (`reopened`), so a repeat never resets a recorded outcome.
 
-        Until an account, org or project incident is closed, only an incident
-        responder can add access or credentials in its scope. For anyone else that
-        is a `409`; accepting an invitation and signing up keep their uniform
+        Until an account, org or project incident is closed, new grants, access
+        rules, credentials and some settings in its scope need an incident
+        responder. For anyone else that is a `409`; accepting an invitation and signing up keep their uniform
         refusal.
 
         The caller needs credential-reset at the incident's owning org, or at the

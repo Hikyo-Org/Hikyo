@@ -31,7 +31,7 @@ func refuseUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker auth
 			}
 		}
 		if !responder {
-			return &detailErr{err: ErrIncidentHold, detail: "an incident is open for this area; until it is closed, only an incident responder can add access or credentials here"}
+			return &detailErr{err: ErrIncidentHold, detail: "an incident is open for this area; until it is closed, an incident responder has to make this change"}
 		}
 	}
 	return nil
@@ -69,7 +69,7 @@ func refuseRuleUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker 
 }
 
 // refuseGainsUnderIncident asks the hold for everybody who gains access through a rule
-// that is already there, when an environment or a key it names changes.
+// or a grant that is already there, when what it reaches changes.
 func refuseGainsUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, gained []domain.PrincipalID, scope domain.Scope) error {
 	for _, holder := range gained {
 		if err := refuseUnderIncident(ctx, az, maker, holder, domain.Scope{Org: scope.Org, Project: scope.Project}); err != nil {

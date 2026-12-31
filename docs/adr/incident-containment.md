@@ -6,7 +6,7 @@
 
 > **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
 
-> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; recorded on the originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared; a trusted responder's replacement machine credential stops only the close. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
+> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; recorded on the originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when that pull request merges):** while an incident is open, the changes listed under Held are refused in its area unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared; a trusted responder's replacement machine credential stops only the close. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
@@ -549,7 +549,7 @@ after the release, with nothing on the rotation to show the incident.
   compares the digest; when another operator has reopened, added or settled items since, the set
   differs (even at the same size) and the call is a `409` that spends no proof. A matching call
   runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
-  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds new access and credentials, except for an adapter incident. A
+  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds the changes listed in the amendment below, except for an adapter incident. A
   caller who cannot see the incident gets the uniform not-found before any proof is verified.
 - Limitation: an account with neither a password nor a confirmed factor (for example one that
   only signs in through a linked identity) has no pre-existing credential to prove with and
@@ -671,8 +671,8 @@ after the release, with nothing on the rotation to show the incident.
 
 ## Amendment: an open incident holds new access and credentials (#1835)
 
-**Hold.** From opening until closing, a write that gives access or issues a credential in the
-incident's area is refused, unless its maker is a responder: someone who holds
+**Hold.** From opening until closing, the changes listed under Held are refused in the
+incident's area, unless the maker is a responder: someone who holds
 `credential-reset` where the incident is authorized (O2), in a session that could open it, with the
 same second factor and step-up. The answer is a conflict, except for an
 accepted invitation and a sign-up, which keep their uniform refusal and record the cause
@@ -692,18 +692,23 @@ the instance here too.
   never a responder. The subject of an account incident is never a responder for it: the account
   may be the attacker's.
 - **Held.** Grants from every source (by hand, template, SCIM, sign-up, invitation), access rules,
-  creating, renaming or deleting an environment and moving a key when that gives somebody access
-  through an existing rule, alone or in a definitions apply,
+  creating, renaming, deleting or cloning an environment and moving a key when that gives somebody
+  access through a rule that selects by name or folder, also in a definitions apply,
   temporary access, email invitations, machine credentials and federation bindings, developer
-  credentials, SCIM credentials, database leases, SSH and PKI certificates. Two switches that bring
-  existing machine credentials more access are held in that direction only: turning on machine
-  reveal, and widening a service account's allowed networks.
+  credentials, SCIM credentials, database leases, SSH and PKI certificates. Some settings
+  are held only in the direction that gives more: turning on machine reveal, widening a service
+  account's allowed networks, adding a key to a file target, pinning a workload that may reveal
+  history to an earlier revision with secrets, and letting somebody do more with a transit key
+  (its callers, its state and the oldest version it accepts). A SCIM mapping asks for the same
+  session as a direct grant.
 - **Not held.** Every act that takes authority away, narrowing a rule included; a change to an
   environment, a key or the definitions that gives nobody access; access and credentials that already exist;
   renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in,
   account setup, linked identities and a person's own password and factors, which containment
   covers; an account or service account without access, and an SSH profile's requester list, which
-  give nothing until a held write does; the settings of a federation issuer, which instance
+  give nothing until a held write does; a new and still empty project, environment or key that
+  existing access already covers; policies for access and sign-up, which give nothing by themselves;
+  the settings of a federation issuer, which instance
   configuration owns; credentials Hikyo holds for another system and the
   scheduled rotations that replace them; instance connections; and the host-local
   `hikyo admin grant`, which is how an org without a member manager recovers (O3).

@@ -13,9 +13,12 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   which only the host-local recovery command skips, by name. An empty maker is an
   error, not an exemption. First-boot setup and instance connections write their
   grants elsewhere and are not held.
-- `envChange.record` and `confirmMoveWidening` ask it for everybody who gains access through an
-  existing rule. Every environment change, key move and definitions apply ends in one of them, before
-  the machine widening gate.
+- `refuseGainsUnderIncident` asks it once for each person or machine that gains access when an
+  environment changes or is cloned, or a key moves: in `envChange.confirm`, `Keys.UpdateMetadata`,
+  `confirmWidenings` and the clone in `Environments.create`, before the machine widening gate.
+- `refuseTransitGains`, `FileTargets.UpdateKeys` and `Pins.Set` ask it only when somebody can do or
+  read more than before.
+- A SCIM mapping passes the person who makes it (`scimContext.maker`), so the hold judges their session.
 - A sign-up is refused before the budget, next to the policy check.
 - The restore drill sets `Identities.drill`, because the scratch copy of an old
   release has no incidents table.
