@@ -228,10 +228,14 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 			}
 			step := func(name string, revision int64, downgraded int) {
 				t.Helper()
-				if _, err := s.Recover(t.Context(), revision); err != nil {
+				got, err := s.Recover(t.Context(), revision)
+				if err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
 				recoveries++
+				if want := (SelfConfigRecoveryStatus{OwnerInstanceID: owner, Managed: true, Generation: int64(3 + recoveries), DesiredRevision: revision}); got != want {
+					t.Fatalf("%s: recovery status = %+v, want %+v", name, got, want)
+				}
 				recovered = append(recovered, fmt.Sprintf(`{"generation":%d,"owner_instance_id":"%s","revision":%d}`, 3+recoveries, owner, revision))
 				downgrades += downgraded
 				check(name, revision)
