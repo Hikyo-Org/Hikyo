@@ -539,7 +539,7 @@ The mode is `prior-key` when the prior key signs. A statement is valid only for 
 state that it names. When `rotate` answers `operator transition does not match current
 authority`, make a new one, with another `--out` file, and sign that one.
 
-Releases up to 1.1.0 have `rotate` but not `statement`: write the JSON yourself there.
+Releases up to and including 1.2.0 have `rotate` but not `statement`: write the JSON yourself there.
 `instance_id`, `restore_epoch` and `recovery_incarnation` (the column `incarnation`) are
 in the table `upgrade_control`. The `openssl` command above also prints
 `current_key_id`, for the current `operator.pub`. `max_known_credential_epoch` is the

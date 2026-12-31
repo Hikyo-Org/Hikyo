@@ -33,6 +33,10 @@ keep the secrets apart from each other as described above:
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
+Releases up to and including 1.2.0 cannot make a custody bundle. While you run one of
+them, keep a private copy of the whole `HIKYO_UPGRADE_STATE_DIR` instead, and make the
+bundle after your next upgrade.
+
 Make the bundle on the server host, as the user the server runs as. The server
 may keep running:
 
@@ -437,7 +441,13 @@ from `hikyo backup upgrade-export`, which only proves that an upgrade can be und
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
 If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
 
-**Only when the host is lost**, restore on a new host with your custody bundle:
+**Only when the host is lost**, restore on a new host with your custody bundle. All
+steps for a lost host below need that bundle, so they are for a server that ran a release
+after 1.2.0. For an older one, put your copy of its state directory back where
+`HIKYO_UPGRADE_STATE_DIR` points, and run the command above. If its operator key exists
+only in a vault, as described below, then do the break-glass rotation from below, with a
+statement that you write by hand: the runbook shows it for these releases. With neither
+the bundle nor that copy, `restore run` refuses.
 
 1. Install the release you ran, with its verified upgrade bundle, and configure it
    as before. `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` names your own copy of the
@@ -535,8 +545,8 @@ not help. Go on as a manual installation too. As root on the new host:
    as_service restore reconcile --principal <principal-id>
    ```
 
-7. Go on with the [first start](#6-prove-the-restore-and-start-the-server), with
-   `as_service` before its `hikyo` commands and these differences:
+7. Go on with the [first start](#6-prove-the-restore-and-start-the-server). Use
+   `as_service` in place of `hikyo` in its commands, with these differences:
 
    - Export with `--out /srv/restore`.
    - The drill needs your private key, so it does not run on this server. Run it on the
