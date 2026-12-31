@@ -2158,13 +2158,12 @@ paths:
         `all` list's exceptions, or into an `only` list. Such a rename is
         refused with 409 `conflict` carrying `widening` until it is resent
         with `confirm_widening` naming exactly those principals. A machine
-        that newly reaches secret plaintext (`read` with `reveal` or
-        `reveal-history`) also needs the caller's `manage-identities`, the
-        matching disclosure capability, `read` included, and a fresh
-        reauthentication over the
-        environment. A machine that newly gains `read` alone receives config
-        values and needs the same, with `read` as the disclosure capability; a
-        machine newly reaching neither needs the confirmation alone.
+        that newly reaches config values or secret plaintext also needs the
+        caller's `manage-identities`, a fresh reauthentication over the
+        environment, and the caller's own capability for each kind that is newly
+        reached: `read` for config values, `reveal` or `reveal-history` for
+        secret plaintext. A machine newly reaching neither needs the
+        confirmation alone.
         A rename that only narrows access needs no
         confirmation.
       x-hikyo-class: tenant
@@ -4248,9 +4247,10 @@ paths:
         A plan whose environment or folder changes give principals access
         through their rules is refused with 409 until `confirm_widening` names
         exactly those principals. When a machine newly reaches an environment's
-        values, the caller also needs `manage-identities` on the project, their
-        own `read` there (and `reveal` or `reveal-history` where the machine also
-        holds it) and a live reauthentication window over it. A 409 names the
+        values, the caller also needs `manage-identities` on the project, a live
+        reauthentication window over it, and their own capability for each kind
+        that is newly reached: `read` for config values, `reveal` or
+        `reveal-history` for secret plaintext. A 409 names the
         environment to reauthenticate over, or the capability the caller lacks.
         An environment that the plan creates cannot be
         reauthenticated over, so that plan is always refused.
