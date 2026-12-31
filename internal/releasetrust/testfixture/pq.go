@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -217,6 +220,39 @@ func NewPQLegacy(t testing.TB) *PQFixture {
 		signed := f.AddStable(t, "1.0.0", 1, strings.Repeat("a", 40), []byte("compatibility"))
 		return &pqBase{fixture: *f, material: f.Material(t), stable: signed.Material}
 	})
+}
+
+// AttachPQ adds a PQ pin and valid evidence to a stable fixture a test built itself.
+func AttachPQ(t testing.TB, fx *PQFixture) *PQFixture {
+	t.Helper()
+	fx.RecoveryKey, fx.ReleaseKey, fx.HashRecoveryKey = newMLDSA(t), newMLDSA(t), newSLHDSA(t)
+	return attachPQ(t, fx)
+}
+
+// TrustSettings writes an operator's pinned root and evidence, with the signature set
+// of one release manifest, and returns the settings that select them.
+func (fx *PQFixture) TrustSettings(t testing.TB, root, evidence string, manifest releaseidentity.Digest) releasetrust.ReleaseTrustSettings {
+	t.Helper()
+	put := func(directory, name string, raw []byte) {
+		t.Helper()
+		path := filepath.Join(directory, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, raw, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(root, "root.json", fx.RootV2)
+	for name, raw := range fx.KeyFiles {
+		put(root, name, raw)
+		put(evidence, "keys/"+name, raw)
+	}
+	snapshot := "snapshots/" + string(releaseidentity.Hash(fx.Material.Metadata)) + "/"
+	put(evidence, "keyset.json", fx.Sets.Keyset)
+	put(evidence, "keyset.sigset.json", fx.Sets.KeysetSet)
+	put(evidence, snapshot+"metadata.sigset.json", fx.Sets.MetadataSet)
+	put(evidence, snapshot+"catalog.sigset.json", fx.Sets.CatalogSet)
+	put(evidence, snapshot+"stable-policy.sigset.json", fx.Sets.StablePolicySet)
+	put(evidence, "releases/"+string(manifest)+".sigset.json", fx.ManifestSet)
+	return releasetrust.ReleaseTrustSettings{PQRootFile: filepath.Join(root, "root.json"), PQRootSHA256: string(releaseidentity.Hash(fx.RootV2)), PQEvidenceDir: evidence}
 }
 
 func attachPQ(t testing.TB, fx *PQFixture) *PQFixture {
