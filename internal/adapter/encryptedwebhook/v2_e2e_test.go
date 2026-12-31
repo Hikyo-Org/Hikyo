@@ -364,7 +364,9 @@ func TestV2AmbiguousResponsesStayUnknownAndNeverDowngrade(t *testing.T) {
 				which = servesV1 // a receiver that was never upgraded
 			}
 			h := newHarnessV2(t, which)
-			h.override = handler
+			if handler != nil { // a nil HandlerFunc would be a non-nil http.Handler
+				h.override = handler
+			}
 			j := newJournal()
 			for attempt := range 2 {
 				_, err := h.sync(j, 1, manifest(marker), false)

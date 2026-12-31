@@ -318,6 +318,18 @@ export const OwnRequest: Story = {
   },
 };
 
+// Without a readable policy the server's flag still takes Approve away.
+export const OwnRequestRefusedByServer: Story = {
+  parameters: queue([
+    { ...queueRequest, policy_id: 'apol_00000000-0000-0000-0000-0000000000ff', requester: authenticatedIdentity.principal.id, self_approval_refused: true },
+  ]),
+  play: async ({ canvas }) => {
+    await openQueue(canvas);
+    await expect(await canvas.findByText('You cannot approve your own request under this policy.')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Approve' })).toBeNull();
+  },
+};
+
 // The server reports a request past its lifetime as expired: no actions remain.
 export const RequestExpired: Story = {
   parameters: queue([{ ...queueRequest, state: 'expired', expires_at: '2026-09-02T00:00:00Z' }]),

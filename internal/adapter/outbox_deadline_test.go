@@ -3,8 +3,12 @@ package adapter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -413,4 +417,210 @@ func TestWorkerEveryJobKindHasTwoMinuteAttemptDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A superseded job no longer counts for its org, so its attempt must not sit out a long
+// rate limit in a place of the node.
+func TestWorkerRefusedAttemptLeavesItsRateLimitWait(t *testing.T) {
+	for _, tc := range []struct {
+		kind    JobKind
+		refusal error
+	}{{Converge, ErrSuperseded}, {Converge, ErrUnauthorized}, {Activate, ErrSuperseded}} {
+		t.Run(string(tc.kind)+" "+tc.refusal.Error(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				started := time.Now()
+				limited := retryAtTestError{at: started.Add(100 * time.Second)}
+				module := workerModule{syncErr: limited, connectionErr: limited}
+				var loader Loader = workerLoader{module: module}
+				if tc.kind == Activate {
+					loader = workerActivationLoader{module: module}
+				}
+				store := &workerJobStore{job: Job{ID: "job_refused", Kind: tc.kind, Attempt: 1}, journal: admissionJournal{gate: func(context.Context) error {
+					if time.Since(started) > 12*time.Second {
+						return tc.refusal
+					}
+					return nil
+				}}}
+				worker := Worker{Store: store, Loader: loader, ID: "worker"}
+				if worked, err := worker.RunOnce(t.Context()); !worked || err != nil || !store.failed {
+					t.Fatalf("refused attempt = %v, %v, failed=%v", worked, err, store.failed)
+				}
+				if elapsed := time.Since(started); elapsed != 15*time.Second {
+					t.Fatalf("refused attempt ended after %s, want 15s", elapsed)
+				}
+			})
+		})
+	}
+}
+
+// A Gate that cannot answer does not end the wait, and the sync resumes exactly when the
+// provider allows it.
+func TestWorkerSitsOutALongRateLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, syncs := time.Now(), 0
+		module := attemptModule{sync: func(context.Context, SyncRequest, Journal) (SyncResult, error) {
+			if syncs++; syncs == 1 {
+				return SyncResult{}, retryAtTestError{at: started.Add(12 * time.Second)}
+			}
+			return SyncResult{}, nil
+		}}
+		store := &workerJobStore{job: Job{ID: "job_limited", Kind: Converge, Attempt: 1}, journal: admissionJournal{gate: func(context.Context) error {
+			if time.Since(started) > 0 {
+				return errors.New("authority datastore is unavailable")
+			}
+			return nil
+		}}}
+		worker := Worker{Store: store, Loader: workerLoader{module: module}, ID: "worker"}
+		if worked, err := worker.RunOnce(t.Context()); !worked || err != nil || !store.succeeded || syncs != 2 {
+			t.Fatalf("limited attempt = %v, %v, succeeded=%v, syncs=%d", worked, err, store.succeeded, syncs)
+		}
+		if elapsed := time.Since(started); elapsed != 12*time.Second {
+			t.Fatalf("limited attempt ended after %s, want 12s", elapsed)
+		}
+	})
+}
+
+// queuedOutcomeJournal records an outcome only after a wait, as behind other writes.
+type queuedOutcomeJournal struct {
+	outcomeJournal
+	wait time.Duration
+}
+
+func (j *queuedOutcomeJournal) Finish(ctx context.Context, effect Effect, outcome Completion) error {
+	select {
+	case <-ctx.Done():
+	case <-time.After(j.wait):
+	}
+	return j.outcomeJournal.Finish(ctx, effect, outcome)
+}
+
+func TestWorkerRecordsAnOutcomeThatWaitedPastTheAttemptDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		journal := &queuedOutcomeJournal{wait: 2 * time.Second}
+		store := &attemptStore{workerJobStore: workerJobStore{journal: journal}, jobs: []Job{{ID: "queued", Kind: Converge, Attempt: 1}}}
+		module := attemptModule{sync: func(ctx context.Context, _ SyncRequest, journal Journal) (SyncResult, error) {
+			time.Sleep(AttemptTimeout - time.Second)
+			return SyncResult{}, journal.Finish(ctx, Effect{}, Completion{Outcome: OutcomeSuccess, State: Owned})
+		}}
+		worker := Worker{Store: store, Loader: workerLoader{module: module}, ID: "worker"}
+		if worked, err := worker.RunOnce(t.Context()); !worked || err != nil || len(journal.outcomes) != 1 || !store.succeeded {
+			t.Fatalf("attempt = %v, %v; outcomes=%+v succeeded=%v", worked, err, journal.outcomes, store.succeeded)
+		}
+	})
+}
+
+// orgStore holds jobs in due order and, like the real claim, runs at most four per org. It
+// counts every attempt that ended, also one that the real store would not settle.
+type orgStore struct {
+	workerJobStore
+	mu      sync.Mutex
+	queued  []Job
+	owners  []string
+	running map[string]int
+	done    map[string]int
+}
+
+func (s *orgStore) ClaimDue(ctx context.Context, owner string, _, _ time.Time) (Job, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, job := range s.queued {
+		if ctx.Err() == nil && s.running[job.OrgID] < 4 {
+			s.queued = slices.Delete(s.queued, i, i+1)
+			s.running[job.OrgID]++
+			s.owners = append(s.owners, owner)
+			return job, true, nil
+		}
+	}
+	return Job{}, false, ctx.Err()
+}
+
+func (s *orgStore) settle(job Job) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running[job.OrgID]--
+	s.done[job.OrgID]++
+	return nil
+}
+
+func (s *orgStore) Succeed(_ context.Context, job Job, _ int64, _ []string, _ time.Time) error {
+	return s.settle(job)
+}
+
+func (s *orgStore) Retry(_ context.Context, job Job, _ time.Time, _ int64, _ []Change, _ []string, _ error) error {
+	return s.settle(job)
+}
+
+func (s *orgStore) counts() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return fmt.Sprint("running ", s.running, " done ", s.done)
+}
+
+// distinctOwners counts the lease owners that claimed a job.
+func (s *orgStore) distinctOwners() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(slices.Compact(slices.Sorted(slices.Values(s.owners))))
+}
+
+func TestWorkerRunsSyncsSideBySide(t *testing.T) {
+	jobs := func(org string, count int) (out []Job) {
+		for i := range count {
+			out = append(out, Job{ID: fmt.Sprintf("%s_%d", org, i), OrgID: org, Kind: Converge, Attempt: 1})
+		}
+		return out
+	}
+	// Every sync of an org named slow hangs until its attempt ends, and a second longer.
+	run := func(t *testing.T, queued []Job) (*orgStore, context.CancelFunc, <-chan struct{}) {
+		store := &orgStore{queued: queued, running: map[string]int{}, done: map[string]int{}}
+		module := attemptModule{sync: func(ctx context.Context, request SyncRequest, _ Journal) (SyncResult, error) {
+			if strings.HasPrefix(request.JobID, "slow") {
+				<-ctx.Done()
+				time.Sleep(time.Second)
+			}
+			return SyncResult{}, ctx.Err()
+		}}
+		ctx, cancel := context.WithCancel(t.Context())
+		stopped := make(chan struct{})
+		// No poll falls on a moment that a test looks at.
+		worker := Worker{Store: store, Loader: workerLoader{module: module}, ID: "worker", Poll: 29 * time.Second, Log: slog.New(slog.DiscardHandler)}
+		go func() { defer close(stopped); worker.Run(ctx) }()
+		return store, cancel, stopped
+	}
+	expect := func(t *testing.T, when string, store *orgStore, want string) {
+		t.Helper()
+		synctest.Wait()
+		if got := store.counts(); got != want {
+			t.Fatalf("%s: %s, want %s", when, got, want)
+		}
+	}
+	t.Run("a slow org leaves room, and a finished sync frees its org's share at once", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			// Nine quick syncs exceed the org's four, so later ones start without a poll.
+			store, cancel, stopped := run(t, append(jobs("slow", 6), jobs("quick", 9)...))
+			expect(t, "at the start", store, "running map[quick:0 slow:4] done map[quick:9]")
+			if owners := store.distinctOwners(); owners != 13 {
+				t.Fatalf("13 claims shared %d lease owners", owners)
+			}
+			time.Sleep(AttemptTimeout + time.Second)
+			expect(t, "after the attempt deadline", store, "running map[quick:0 slow:2] done map[quick:9 slow:4]")
+			cancel()
+			<-stopped
+		})
+	})
+	t.Run("a node runs no more than its places, and stops after its syncs ended", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			store, cancel, stopped := run(t, append(append(jobs("slow1", 4), jobs("slow2", 4)...), jobs("slow3", 1)...))
+			expect(t, "at the start", store, "running map[slow1:4 slow2:4] done map[]")
+			cancel()
+			synctest.Wait()
+			select {
+			case <-stopped:
+				t.Fatal("the worker stopped before its syncs ended")
+			default:
+			}
+			<-stopped
+			expect(t, "after the stop", store, "running map[slow1:0 slow2:0] done map[slow1:4 slow2:4]")
+		})
+	})
 }

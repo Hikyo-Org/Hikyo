@@ -87,8 +87,43 @@ func TestPeerReadAloneRefusesALinkAPipeAForeignOrOversizedFile(t *testing.T) {
 	}
 }
 
+// lock refuses on its own what inspect refuses, for a file swapped in between the two, and
+// never waits on a pipe.
+func TestPeerLockAloneRefusesALinkAPipeAndAForeignFile(t *testing.T) {
+	for name, plant := range map[string]func(t *testing.T, path string) error{
+		"link": func(_ *testing.T, path string) error {
+			if err := os.WriteFile(path+".target", nil, 0o600); err != nil {
+				return err
+			}
+			return os.Symlink(path+".target", path)
+		},
+		"pipe": func(_ *testing.T, path string) error { return unix.Mkfifo(path, 0o600) },
+		"foreign file, as root": func(t *testing.T, path string) error {
+			if os.Geteuid() != 0 {
+				t.Skip("needs root, to own a file in a folder of another user")
+			}
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				return err
+			}
+			return os.Chown(path, 4242, 4242)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			directory := t.TempDir()
+			if err := plant(t, filepath.Join(directory, lockFile)); err != nil {
+				t.Fatal(err)
+			}
+			peer := Peer{Directory: directory, UID: os.Geteuid(), Owner: "hikyo:hikyo"}
+			if release, err := peer.lock(); err == nil {
+				release()
+				t.Fatal("it was locked")
+			}
+		})
+	}
+}
+
 // As root: a lock file of another user in the service folder is named with the command that
-// hands it back. The lock is never read, so only inspect sees it.
+// hands it back. inspect refuses it before the lock is taken.
 func TestPeerNamesAForeignLockFile(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root, to own a file in a folder of another user")

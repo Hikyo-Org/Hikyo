@@ -316,7 +316,7 @@ curl --fail --silent --max-time 2 "http://127.0.0.1:$ops_port/readyz" >/dev/null
 
 # 7. Refusals leave state untouched and the server serving.
 refused 'HIKYO_UPGRADE_BUNDLE belongs to manual installations' docker exec --env HIKYO_UPGRADE_BUNDLE=/tmp "$container" /usr/local/bin/hikyo admin config status
-refused 'HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY belongs to manual installations' docker exec --env HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/tmp/x "$container" /usr/local/bin/hikyo backup keygen
+refused 'HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY belongs to manual installations' docker exec --env HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/tmp/x "$container" /usr/local/bin/hikyo restore status
 helper 'cp /state/unattended/operator.pub /state/operator.pub.keep; printf replaced >/state/unattended/operator.pub'
 refused 'operator pin differs from enrolled custody' op admin config status
 helper 'cp /state/operator.pub.keep /state/unattended/operator.pub; rm /state/operator.pub.keep; chown 65532:65532 /state/unattended/operator.pub'

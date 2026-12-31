@@ -312,14 +312,17 @@ ON CONFLICT (credential_id) DO UPDATE SET
     window_start = excluded.window_start, window_events = excluded.window_events,
     window_total = excluded.window_total, window_addresses = excluded.window_addresses;
 
--- Aged-out windows holding refusals that got no event of their own.
+-- Aged-out windows holding refusals that got no event of their own, and windows
+-- ahead of the clock: it stepped back, and the sweep moves those to the current
+-- minute (#2350).
 -- hikyo:reason The system sweep lists windows still owing a summary; counters and owning ids only, bounded page.
 -- hikyo:authn-resolution
 -- name: ListUnsealedNetworkRefusals :many
 SELECT credential_id, service_account_id, org_id, project_id, last_refused_ip, last_refused_at,
        window_start, window_events, window_total, window_addresses
 FROM network_refusals
-WHERE window_total > window_events AND window_start <= sqlc.arg(started_before)
+WHERE window_total > window_events
+  AND (window_start <= sqlc.arg(started_before) OR window_start > sqlc.arg(started_before) + 60)
 ORDER BY window_start, credential_id
 LIMIT 100;
 

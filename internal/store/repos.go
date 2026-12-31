@@ -49,6 +49,7 @@ func PGTxReadRepos(tx pggen.DBTX, tok *authz.TxToken) ReadRepos {
 
 type sqliteReadRepos struct{ r sqliteRepos }
 
+func (s sqliteReadRepos) SCIM() SCIMMembershipReader      { return s.r.SCIM() }
 func (s sqliteReadRepos) Orgs() OrgReader                 { return s.r.Orgs() }
 func (s sqliteReadRepos) Keys() KeyReader                 { return s.r.Keys() }
 func (s sqliteReadRepos) Catalogue() CatalogueReader      { return s.r.Catalogue() }
@@ -71,6 +72,7 @@ func (s sqliteReadRepos) Definitions() DefinitionsReader  { return s.r.Definitio
 
 type pgReadRepos struct{ r pgRepos }
 
+func (p pgReadRepos) SCIM() SCIMMembershipReader      { return p.r.SCIM() }
 func (p pgReadRepos) Orgs() OrgReader                 { return p.r.Orgs() }
 func (p pgReadRepos) Keys() KeyReader                 { return p.r.Keys() }
 func (p pgReadRepos) Catalogue() CatalogueReader      { return p.r.Catalogue() }

@@ -184,6 +184,7 @@ func operationDoesNotParseCommon(operation AuthOperation) bool {
 		"context create", "context list", "context show", "context delete", "context export-trust",
 		"account passkey enrol", "account passkey list", "account passkey remove",
 		"definitions scaffold", "scan",
+		"adapter webhook keygen", "adapter webhook sender-keygen", "adapter webhook psk-keygen", "adapter webhook pubkey", "adapter webhook fingerprint",
 		"update channel stable", "update channel nightly", "update channel off", "update check":
 		return true
 	default:
