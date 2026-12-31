@@ -442,6 +442,13 @@ artifact and repeats the durability checks.
 
 ## 4. Restore into an empty target
 
+An archive holds no PostgreSQL logins and no rights on the database itself. On a new
+database server, create the `HIKYO_DB` login first and let it own the empty database:
+
+```sql
+CREATE DATABASE hikyo OWNER hikyo;
+```
+
 Stop the server. Configure `HIKYO_DB` for a new SQLite path or an empty
 PostgreSQL database, then run:
 
@@ -456,13 +463,6 @@ from `hikyo backup upgrade-export`, which only proves that an upgrade can be und
 
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
 If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
-
-An archive holds no PostgreSQL logins and no rights on the database itself. On a new
-database server, create the `HIKYO_DB` login first and let it own the empty database:
-
-```sql
-CREATE DATABASE hikyo OWNER hikyo;
-```
 
 If the server uses a [separate database role](/docs/configuration/#separate-database-role),
 create that login too, before you start the server in

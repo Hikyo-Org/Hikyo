@@ -332,9 +332,13 @@ X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
 [Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
-The custody host needs `cosign`, and these settings for the drill:
+On the operator custody host, use the reported ciphertext and receipt paths, the same
+public trust and an independently empty scratch target. The host needs `cosign` and `jq`, and
+these settings for the drill:
 
 ```sh
+UPGRADE_ARCHIVE=/custody/the-reported-ciphertext.age
+UPGRADE_RECEIPT=/custody/the-reported-receipt.json
 export HIKYO_DB=sqlite:/scratch/unused.db
 export HIKYO_UPGRADE_BUNDLE=/custody/bundle
 export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
@@ -346,12 +350,11 @@ export HIKYO_UPGRADE_OPERATOR_INSTANCE="$(jq -er .snapshot.instance_id "$UPGRADE
 installation uses PostgreSQL. The bundle is the same as on the server.
 `HIKYO_UPGRADE_STATE_DIR` is a private directory (mode 0700) with a current copy of the
 installation's `operator-custody.json` (mode 0600), and the drill only reads it. The instance
-id must be the one that you recorded for this installation: do not only trust the receipt. When
-the signing key has a password, set `COSIGN_PASSWORD`: the drill does not ask for it. Remove
-the instance override for live export.
+id must be the one that you recorded for this installation: compare it before you run the
+drill, and do not only trust the receipt. When the signing key has a password, set
+`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live export.
 
-On the operator custody host, use the reported ciphertext and receipt paths,
-the same public trust and an independently empty scratch target:
+Then run the drill:
 
 ```sh
 hikyo backup upgrade-drill \
@@ -385,9 +388,6 @@ With PostgreSQL:
 psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
   -c "SELECT org_id || '/' || id, name FROM projects"
 ```
-
-Compare `HIKYO_UPGRADE_OPERATOR_INSTANCE` once with `instance_id` in `operator-custody.json`, or
-with the id that you recorded.
 
 Only clean scratch resources owned by this run; retain failures for inspection.
 

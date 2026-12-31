@@ -480,15 +480,14 @@ For the explicit first-deployment Docker/Kubernetes opt-in, see
 [unattended container upgrades](/docs/container-upgrades/). Its release status
 and custody requirements are separate from the systemd procedure below.
 
-On a Linux systemd server with a local SQLite database, first stop Hikyo and make
-your own copy of the database. If the database change fails, `sudo hikyo upgrade`
-does not undo it, and no command opens its encrypted backup for you. The
-[way back that was tested](#if-the-database-change-fails) needs your own copy.
-Write down the version that the first command prints. If `mkdir` says that the
-directory exists, move the old one away first, for example with
-`sudo mv /root/hikyo-before-upgrade /root/hikyo-before-upgrade.old`. Never put two
-copies in one directory. If your database has another path, use the one from
-`HIKYO_DB`.
+On a Linux systemd server with a local SQLite database, first stop Hikyo and make your
+own copy of the database. If the database change fails, `sudo hikyo upgrade` does not
+undo it, and no command opens its encrypted backup for you. The [way back that was
+tested](#if-the-database-change-fails) needs your own copy. Write down the version that
+the first command prints. If `mkdir` says that the directory exists, move the old one
+away first, for example with `sudo mv /root/hikyo-before-upgrade
+/root/hikyo-before-upgrade-$(date +%Y%m%d-%H%M%S)`. Never put two copies in one
+directory. If your database has another path, use the one from `HIKYO_DB`.
 
 ```sh
 hikyo --version
@@ -500,9 +499,10 @@ sudo hikyo upgrade
 
 If this was the first run of this upgrade and it stopped before it printed `2/5`,
 nothing was upgraded. Start Hikyo again with `sudo systemctl start hikyo`, and make a
-new copy before the next try. After any later run, do not start Hikyo yourself and do
-not replace your copy: follow what the command prints, or
-[if the database change fails](#if-the-database-change-fails).
+new copy before the next try. After any later run, unless the command started Hikyo
+again and said that nothing was migrated, do not start Hikyo yourself and do not replace
+your copy: follow what the command prints, or [if the database change
+fails](#if-the-database-change-fails).
 
 The command verifies the signed nightly and its complete migration route,
 assembles release evidence, stops writers, exports an encrypted backup, restores
@@ -574,8 +574,9 @@ first, and only the running server can do that.
 
 Run in a terminal, the command therefore asks whether to start the installed release
 again. Answer `y` and remove the cause. Hikyo has served since your copy, so stop it and
-make a new copy as at the start of this section, then run `sudo hikyo upgrade` again. The
-command starts the installed release only if all of this is proven, and otherwise leaves the
+make a new copy as at the start of [One-command nightly
+upgrade](#one-command-nightly-upgrade), then run `sudo hikyo upgrade` again. The command
+starts the installed release only if all of this is proven, and otherwise leaves the
 service stopped and says what is not:
 
 - this upgrade did not reach its database change, and the database is still the one of

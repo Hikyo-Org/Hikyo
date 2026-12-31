@@ -47,9 +47,9 @@ back that was tested](#after-a-failed-database-change) needs your own copy.
    sudo sh -c 'cp -a /srv/hikyo/data/hikyo.db* /srv/hikyo-before-upgrade/'
    ```
 
-   If `mkdir` says that the directory exists, move the old one away first, for example with
-   `sudo mv /srv/hikyo-before-upgrade /srv/hikyo-before-upgrade.old`. Never put two copies in one
-   directory. With PostgreSQL, copy the database with your own tools.
+   If `mkdir` says that the directory exists, move the old one away first, for example with `sudo
+   mv /srv/hikyo-before-upgrade /srv/hikyo-before-upgrade-$(date +%Y%m%d-%H%M%S)`. Never put two
+   copies in one directory. With PostgreSQL, copy the database with your own tools.
 3. Write down the digest of the image that ran until now.
    [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/) has the command. Then start the new
    image.
