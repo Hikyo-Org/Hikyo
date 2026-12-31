@@ -30,6 +30,33 @@ and checks health before serving. It does not independently switch to a newer
 `latest` release. No manual public bundle or operator key mount is needed in
 this mode. Network access to the release and trust endpoints remains necessary.
 
+## Before you start a newer image
+
+**Make your own copy of the stopped database first.** Unless [security
+maintenance](security-maintenance.md) runs the upgrade and rolls it back, nothing undoes a failed
+database change by itself. The container makes an encrypted backup before it changes the database,
+but it encrypts it for a key in its own vault, and no command opens it for an operator. The [way
+back that was tested](#after-a-failed-database-change) needs your own copy.
+
+1. Stop the container.
+2. Copy the database to a new, private directory outside the data and upgrade directories. With
+   SQLite, take every `hikyo.db*` file, because `-wal` and `-shm` belong to the same copy:
+
+   ```sh
+   sudo mkdir -m 0700 /srv/hikyo-before-upgrade
+   sudo sh -c 'cp -a /srv/hikyo/data/hikyo.db* /srv/hikyo-before-upgrade/'
+   ```
+
+   If `mkdir` says that the directory exists, move the old one away first, for example with `sudo
+   mv /srv/hikyo-before-upgrade /srv/hikyo-before-upgrade-$(date +%Y%m%d-%H%M%S)`. Never put two
+   copies in one directory. With PostgreSQL, copy the database with your own tools.
+3. Write down the digest of the image that ran until now.
+   [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/) has the command. Then start the new
+   image.
+
+Watchtower and other updaters replace the container without this copy. If you use one, you can
+only go back to the last copy that you made yourself, and everything after it is lost.
+
 ## Docker with SQLite
 
 Use [server-unattended.yaml](../../install/compose/server-unattended.yaml) for a
@@ -187,6 +214,11 @@ The command refuses, with a distinct message and no change to state, when:
   `HIKYO_UPGRADE_TARGET_MANIFEST`, `HIKYO_UPGRADE_EVIDENCE`, `HIKYO_UPGRADE_BACKUP`
   or `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` is also set, because an unattended installation has one source for them.
 
+From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
+exception. They use only the files that you name, so none of this stops them. In 1.2.0
+they pass the same checks as the other commands. This read-back and its refusals came
+with 1.2.0: 1.0.0 and 1.1.0 do not have them, and have no `hikyo backup rewrap`.
+
 The Compose example sets `HIKYO_ROOT_KEY_FILE` in the container environment, and the
 chart already does, so `docker exec` and `kubectl exec` find the root key. The image
 has no shell, `cat` or `tar`, so `kubectl cp` and `docker exec cat` do not work. Move
@@ -226,13 +258,15 @@ A target that refuses before it writes its journal leaves the installation as it
 an unsupported route, custody that differs from the backup policy, a published
 configuration revision that awaits Apply. `unattended/image.json` keeps naming the
 installed image, and its bundle stays, until the database is admitted for the target.
-So the source image starts from its own verified release, without a download. A
-download would refuse it, because the target's release is already recorded as the
-newest accepted one; that record is never lowered. The database decides which image is
-the installed one. When the database of this installation is absent, unreadable or
-another one, the target stops before it downloads or records anything, unless the
-security coordinator is restoring that database. The bundle of the source stays until
-the next bundle is assembled.
+So the source image starts from its own verified release, without a download. The target's
+release is already recorded as the newest accepted one, and that record is never lowered:
+an older image that needs a download is refused, except the installed one, the target of
+an unfinished upgrade, and the image of a first start that already enrolled the
+installation. An installed image up to and including 1.2.0 is refused too. The database
+decides which image is the installed one. When the database of this installation is
+absent, unreadable or another one, the target stops before it downloads or records
+anything, unless the security coordinator is restoring that database. The bundle of the
+source stays until the next bundle is assembled.
 
 While an upgrade is unfinished, its journal names the target and the bundle, and that
 bundle also stays when another image starts in between. From `write-intent` on, the
@@ -240,9 +274,23 @@ target starts again from its own verified release, without a release lookup or a
 download, also when that release was revoked in the meantime: the source may not start
 any more. Before `write-intent` it asks for the current release trust again, unless it
 was aborted and only idles, or the security coordinator staged it. A route with an
-intermediate release, or an online revocation check, can still need the network. With
-strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between with a
-newer trust list can still block the unfinished target.
+intermediate release, or an online revocation check, can still need the network.
+
+With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, an image that starts in between can
+record a newer trust list. If the target has a PQ signature set, the older list in its
+kept bundle is then refused. The target downloads its own release again and checks it
+under the current list. The same happens when the security coordinator staged the target
+and an intermediate release in its route has a PQ signature set. That needs the release
+source and the evidence for that list, and a release that was revoked in the meantime
+stays refused.
+
+If such a target cannot go on after `write-intent`, first restore the release source or
+add the missing evidence. When that is not possible, remove the three PQ settings and
+approve the digest of each release in its route, as in
+[Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release). The
+target then starts from its kept bundle with the older list, so first check yourself that
+no newer list revokes these releases. The source may not start any more: without the
+target, only a rollback by the security coordinator or a recovery by an operator is left.
 
 In two states the target does not go on after a restart. At `restore-required` it refuses
 the upgrade, and an operator has to recover the installation. There is one exception: when
@@ -253,16 +301,34 @@ coordinator has restored the source.
 
 This holds for a target from after 1.2.0, with any source. Limits:
 
-- With `HIKYO_PQ_EVIDENCE_DIR`, the target raises the recorded trust list. A source
-  that checks strict release trust then refuses its own older list.
+- With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, the source can be refused in two
+  ways. When a newer image recorded a newer trust list and the source has a PQ signature
+  set, a source up to and including 1.2.0 refuses its own older list; a later one
+  downloads its own release again, with the same needs as the target above. And when a
+  target that has a PQ signature set began to prepare the upgrade, no older release starts
+  under the pinned PQ root any more.
+  [Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release) says
+  how to start the source then.
 - A target up to and including 1.2.0 that refused has already named itself in
   `image.json`. The source then stops with `rollback or equivocation refused`. To use
   the source again, start its image with `HIKYO_UPGRADE_UNATTENDED=false`,
   `HIKYO_UPGRADE_BUNDLE` naming a
   [bundle of its own release](manual-upgrades.md#assemble-a-public-stable-bundle-offline)
   and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` naming `unattended/operator.pub`. Remove these
-  three again before you start a target.
-- A source that was revoked in the meantime starts, as at an ordinary restart.
+  three again before you start a target. This works only while
+  the database is not frozen for a target: `unattended/operation.json` does not exist or says
+  `"phase":"complete"`, and you did not move a `preparing` file away. At `preparing`
+  the database can already be frozen for the target. The source then refuses with
+  `upgrade route requires its next exact binary; maintenance retained`: go on with the
+  target, as [when neither image starts](#when-neither-image-starts) says. See
+  [after a failed database change](#after-a-failed-database-change) for the way back with
+  your own copy of the database.
+- A 1.2.0 source that stopped after its own upgrade, before its final image record, can
+  lose the bundle that it starts from when a target downloads its release. It then stops
+  with `rollback or equivocation refused`. Start it as in the previous item, with the same
+  condition on the phase.
+- A source that was revoked in the meantime starts, as at an ordinary restart, unless it
+  has to download its release again.
 - After a failure later than that, the source starts only as described next. Once the
   journal is at `write-intent`, also when nothing was written yet, only a rollback by
   the security coordinator lets it start. Release 1.0.0 cannot lift the freeze of a
@@ -272,17 +338,17 @@ A target that fails before the database is written leaves the source frozen unde
 `backup-preparing` with the journal at `preparing`: only the control row changed,
 at the same generation and schema. The target marks the journal and idles without
 serving; after a restart it finds the marker and idles again instead of retrying,
-because a retry could pass `write-intent` before the source is back. Starting the
-journal's own source image then lifts the freeze, records why in
-`unattended/preparation-abandoned.json`, clears the journal and serves. Any other
-image, or any journal at `write-intent` or later, still refuses. The security
-coordinator on Compose and Kubernetes does this itself on any later run, so you
-need not set the image back. A target that never reported (it could not start, or
-died before writing its marker) is rolled back there too, once `timeout_seconds` has
-passed; setting the previous image back only ends it sooner. ECS and Compose without
-the security coordinator (for example `server-unattended.yaml` or the Watchtower
-nightly) need you to set the previous image back; until then the target keeps
-idling, by design. The
+because a retry could pass `write-intent` before the source is back.
+
+The security coordinator on Compose and Kubernetes can put the source image back, because it
+prepares the target in a cache of its own. The source image, which must be 1.1.0 or later, then
+lifts the freeze, records why in `unattended/preparation-abandoned.json`, clears the journal and
+serves. Any other image, or any journal at `write-intent` or later, still refuses. The
+coordinator does this itself on any later run, so you need not set the image back. A target that
+never reported (it could not start, or died before writing its marker) is rolled back there too,
+once `timeout_seconds` has passed; setting the previous image back only ends it sooner. On ECS,
+and on Compose without the security coordinator (for example `server-unattended.yaml` or the
+Watchtower nightly), the target keeps idling until you follow the steps below. The
 [security maintenance runbook](security-maintenance.md#target-stopped-before-writing-the-database)
 lists each case. The failed attempt's encrypted backup, its pinned copy and its
 restore scratch are removed, and any left by an attempt that was killed are removed
@@ -299,6 +365,136 @@ If a schema write fails or its outcome is uncertain, preserve the journal and
 backup. Unless the security coordinator rolls back, as described above, use explicit
 operator recovery. The service remains fenced and can
 show recovery-required status. Never delete the state directory, switch to an
-older image or restore the database automatically to make readiness green. The one
-older image that may start is the source of a journal still at `preparing`, as
-described above.
+older image or restore the database automatically to make readiness green. An older image may
+start in two cases only: the security coordinator puts back the source of a journal still at
+`preparing`, as described above, or you go back by hand with your own copy of the database, as
+described [after a failed database change](#after-a-failed-database-change).
+
+### When neither image starts
+
+Stop the container and read the phase of the upgrade:
+
+```sh
+sudo grep -o '"phase":"[a-z-]*"' /srv/hikyo/upgrade/unattended/operation.json
+```
+
+With another setup, use the file in your own state directory. Then:
+
+- **The file does not exist, or says `"phase":"complete"`:** no upgrade is unfinished. The new
+  image refused before it changed anything, or its upgrade finished and it stopped after that.
+  Remove the cause that its log names, and start the new image again. When you moved a
+  `preparing` file away earlier, the database can still be frozen for the new image: start that
+  one again, not the old one.
+- **Exactly `"phase":"preparing"`:** the database is unchanged. Remove the cause that the log
+  names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
+  image again: it makes and proves a new backup, then upgrades.
+- **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
+  does not try again. If 1.0.0 had an unapplied configuration, follow
+  [its own section](#way-back-for-a-100-container-with-an-unapplied-configuration).
+  Otherwise use explicit operator recovery.
+- **`write-intent` or any other phase:** leave the file where it is, and start the same new image
+  once more. It goes on if the interruption came before or after the database change. If it stops
+  again with `migration failed; service remains stopped`, the database change itself failed, and
+  more restarts do not help. Never start the old image on this database. Follow the next
+  section.
+
+### After a failed database change
+
+The log says `migration failed; service remains stopped`, and later starts stop as well. The
+database is partly changed: neither image can use it. Stop the container, and keep the state
+directory, the volume and the log.
+
+**You need [your own copy of the database](#before-you-start-a-newer-image)** from before the new
+image started. Without one there is no tested way back: change nothing, and ask for help in a
+[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
+that was written after the copy is lost.
+
+**What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
+members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
+out before you start any image: at your reverse proxy or firewall, allow only your own address.
+Then follow
+[after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+
+**`migration-error.log` can contain private details,** such as settings and stored values. Read it
+before you put any part of it in an issue.
+
+These steps were tested in Docker, on SQLite and on PostgreSQL 18, not on Kubernetes. The tests
+used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source with test keys:
+
+1. Move the failed database aside, and put the copy in its place. Leave the state directory as it
+   is. With SQLite (if `mkdir` says that the directory exists, move the old one away first):
+
+   ```sh
+   sudo mkdir -m 0700 /srv/hikyo-failed
+   sudo sh -c 'mv /srv/hikyo/data/hikyo.db* /srv/hikyo-failed/'
+   sudo sh -c 'cp -a /srv/hikyo-before-upgrade/hikyo.db* /srv/hikyo/data/'
+   ```
+
+   The files must belong to UID 65532. With PostgreSQL, keep the failed database under another
+   name and restore the copy under the old name, with the same owner.
+2. Then choose one:
+   - **Upgrade again.** First read why the change failed, and remove the cause, for example a full
+     disk. The reason is in `unattended/migration-error.log` in the state directory:
+
+     ```sh
+     sudo cat /srv/hikyo/upgrade/unattended/migration-error.log
+     ```
+
+     **Read only its end,** after `follow what it printed instead:`. There is the reason, for example
+     `database or disk is full`. The numbered steps before it are for upgrades by hand: do not
+     follow them for a container.
+
+     If that file does not exist or does not help, go back instead. Then start the same new image.
+     It upgrades the copy.
+
+     The failed try made and proved a backup before its database change. That proof is valid for
+     24 hours. After that the new image stops with `upgrade attestation binding or validity
+     refused`. If the failed try started more than 24 hours ago, stop the container, move
+     `unattended/operation.json` out of the state directory and keep it. Then start the same new
+     image: it makes and proves a new backup of the copy.
+   - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
+     that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
+     `stable rollback or equivocation refused`.
+3. To upgrade later from the old release: remove the cause, stop the container, and make a new copy
+   of the database. Move `unattended/operation.json` out of the state directory and keep it. Set
+   `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the new image.
+
+### Way back for a 1.0.0 container with an unapplied configuration
+
+On 1.0.0, apply the newest published revision of the instance configuration **before** the 1.2.0
+image starts. A container finds a missing Apply only after the migration. Its log then says
+`managed configuration has a published revision awaiting Apply`, and the phase is
+`restore-required`.
+
+**You need [your own copy of the database](#before-you-start-a-newer-image)** from before the 1.2.0
+image started. Without one there is no tested way back. Keep the state directory and the volume, and ask for help in a
+[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
+
+Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
+nothing is lost if you made the copy when you stopped 1.0.0.
+
+**What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
+members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
+out before you start any image: at your reverse proxy or firewall, allow only your own address.
+Then follow
+[after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+
+These steps were tested with 1.0.0, built from source with test keys, on SQLite, not on Kubernetes or with
+PostgreSQL:
+
+1. Stop the container. Move the migrated database aside, including its `-wal` and `-shm` files,
+   and put the copy in its place, owned by UID 65532. Leave the state directory as it is.
+2. Assemble a bundle that contains only 1.0.0. Follow step 2 of
+   [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/#2-get-120-and-check-it), but give
+   `--release` once, for 1.0.0. Put the bundle in the state directory, readable for UID 65532.
+3. Start the 1.0.0 image with `HIKYO_UPGRADE_UNATTENDED=false`, `HIKYO_UPGRADE_BUNDLE` set to
+   that bundle and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` set to `unattended/operator.pub` in the
+   state directory. Keep all other settings. Use exactly the 1.0.0 image that ran before, by its
+   digest: this mode does not compare it with the release that the container recorded.
+4. Apply the newest revision. If you do not want it, publish a revision that undoes it and apply
+   that one.
+5. **Only if you put the database copy back in step 1:** stop the container, move
+   `unattended/operation.json` out of the state directory, and keep it. With the migrated
+   database still in place, leave the file where it is.
+6. Set `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the 1.2.0
+   image. It makes a new backup and upgrades.

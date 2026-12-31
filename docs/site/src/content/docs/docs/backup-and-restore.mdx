@@ -4,8 +4,9 @@ description: Create encrypted exports, prove they can restore, and reconcile acc
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/backup-and-restore.mdx
 ---
 
-Hikyo backup and restore are host-only commands. They operate on the configured
-datastore and have no network API.
+Hikyo backup and restore are host-only commands and have no network API. They operate on
+the configured datastore, except `hikyo backup keygen` and `hikyo backup rewrap`, which
+need no server.
 
 Add global `-v`, `-vv` or `-vvv` before the command to see phases, operational
 details or timings, for example `hikyo -vvv backup export --out DIR --recipient R`. Archive contents,
@@ -36,7 +37,9 @@ keep the secrets apart from each other as described above:
 Releases up to and including 1.2.0 cannot make a custody bundle. While you run one of
 them, keep a private copy of the whole `HIKYO_UPGRADE_STATE_DIR` instead. Make a new copy
 after every upgrade, restore and operator key rotation, and destroy the old one: these
-releases do not notice an old copy. Make the bundle after your next upgrade.
+releases do not notice an old copy, and it can make a rotated-out key valid again. If the
+server still has its state directory, always use that one and not a copy. Make the bundle
+after your next upgrade.
 
 Make the bundle on the server host, as the user the server runs as and with the server's
 settings, in a directory where that user can write. The server may keep running:
@@ -59,18 +62,18 @@ whether someone changed it: keep it where nobody else can write, or compare the
 SHA-256 that both commands print. The root key, the backup identity and the
 operator keys are not in it: keep those yourself, as the table says.
 
-:::caution[Never keep or use an older custody bundle]
-The bundle also records which operator key is valid, which old
-credentials may never come back, and, unless you configured another directory for
-it, which upgrade bridges were revoked. Make a new one after **every upgrade, every
-restore and every operator key rotation**, once the server runs again, and destroy
-the old one. Until then `custody-export` refuses. An older bundle
-forgets those decisions: it can make a rotated-out key valid again. Hikyo refuses a
-bundle from before an upgrade, restore or rotation that the archive knows about. It
-cannot see what happened after both were made, a bridge revoked between two
-upgrades, or the order after you restored an older archive. If the server still has
-its state directory, always use that one and not a bundle.
-:::
+> **Never keep or use an older custody bundle.**
+>
+> The bundle also records which operator key is valid, which old
+> credentials may never come back, and, unless you configured another directory for
+> it, which upgrade bridges were revoked. Make a new one after **every upgrade, every
+> restore and every operator key rotation**, once the server runs again, and destroy
+> the old one. Until then `custody-export` refuses. An older bundle
+> forgets those decisions: it can make a rotated-out key valid again. Hikyo refuses a
+> bundle from before an upgrade, restore or rotation that the archive knows about. It
+> cannot see what happened after both were made, a bridge revoked between two
+> upgrades, or the order after you restored an older archive. If the server still has
+> its state directory, always use that one and not a bundle.
 
 With unattended container upgrades the state directory also holds the operator's
 keys, encrypted with the root key, in `unattended`. A Linux host that uses
@@ -91,6 +94,11 @@ hikyo backup keygen --output-file /secure-custody/hikyo-backup-identity
 
 The private identity is delivered once. The command prints its public recipient,
 which is safe to place in server configuration.
+
+It needs no server, so run it on the machine that keeps the identity. A release up to and
+including 1.2.0 asks for `HIKYO_DB` there, also for `hikyo backup rewrap`: put
+`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. Neither command creates
+that file.
 
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.
@@ -436,6 +444,16 @@ artifact and repeats the durability checks.
 
 ## 4. Restore into an empty target
 
+An archive holds no PostgreSQL logins and no rights on the database itself. On a new
+database server, first create the `HIKYO_DB` login and let it own the empty database.
+Run this in `psql` as an administrator:
+
+```sql
+CREATE ROLE hikyo LOGIN;
+\password hikyo
+CREATE DATABASE hikyo OWNER hikyo;
+```
+
 Stop the server. Configure `HIKYO_DB` for a new SQLite path or an empty
 PostgreSQL database, then run:
 
@@ -450,6 +468,12 @@ from `hikyo backup upgrade-export`, which only proves that an upgrade can be und
 
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
 If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
+
+If the server uses a [separate database role](/docs/configuration/#separate-database-role),
+create that login too, before you start the server in
+[step 6](#6-prove-the-restore-and-start-the-server). Without it the start stops
+and names `HIKYO_DB_RUNTIME`. Create the login and start again: the server gives it its
+rights, and needs no new evidence.
 
 ### When the host is lost
 
@@ -469,7 +493,10 @@ state directory. Use the same list, with these differences:
   [those two cannot start a restored server](#backups-from-100-and-110). Its upgrade
   bundle must then hold both releases:
   [assemble it](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline),
-  also where a step says to use your copy of the bundle.
+  also where a step says to use your copy of the bundle. When you never made an
+  organization, 1.2.0 cannot do the drill of the first start. Install a later release
+  then, if its release notes list your release as a supported source, with a bundle that
+  holds both.
 - **State directory.** Do not leave it empty: put the content of your latest copy in it.
   The service user must own everything. The directory needs mode 0700, and the files
   directly in it need mode 0600.
@@ -720,6 +747,12 @@ sudo install -d -m 0700 -o hikyo -g hikyo /srv/restore-export /srv/restore-evide
 2. Run `hikyo backup upgrade-drill` on that export, against an empty scratch
    target. Use the exact command from the
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+   Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as
+   a user exists. When you never made an organization, do steps 1 to 3 with a later release
+   then, also the start of the server, and leave out both. Its release notes must list your
+   release as a supported source, and its upgrade bundle must hold both releases. With an organization but no
+   project, this drill cannot pass: make a project while your server still runs, and then
+   a new backup.
 3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and
    signature to `attestation.json` and `attestation.sigstore.json`, in one
    directory. The commands write these files with mode 0600, so give them to the service
@@ -796,9 +829,10 @@ its drafts together. One of them unsets the setting the release added, because
 the pending revision did not have it. Set that setting again, publish, and apply
 the newest revision.
 
-Releases up to and including 1.2.0 refuse such a backup with `has a published
-revision awaiting Apply` or `Apply is unfinished`. The backup is intact: restore
-it with a later release.
+1.2.0 refuses such a backup of 1.0.0 with `has a published revision awaiting Apply` or
+`Apply is unfinished`. The backup is intact: restore it with a later release. Such a
+backup of 1.1.0 restores with 1.2.0. While you run 1.0.0, apply the newest revision before you
+make a backup you want to rely on.
 
 ## 7. Recurring restore drill
 
@@ -880,6 +914,60 @@ With `--cleanup`, SQLite scratch files are removed only after every drill step
 and its recovery-time check pass. A failed or refused drill retains the target
 for inspection, including any pre-existing database. PostgreSQL scratch cleanup
 remains an explicit database-administrator action.
+
+## After you put a database copy back
+
+This is about your own copy of the database files or of the PostgreSQL database,
+for example to go back to an older release. `hikyo restore run` makes every
+restored credential inert. A copy does not: everything works again as it was when
+you made the copy.
+
+If Hikyo did not run since you made the copy, there is nothing to repeat.
+Otherwise do this:
+
+**Before you put the copy back,** export the audit log if Hikyo still runs. It
+shows what was done since the copy. Run the first command once, and the second
+one for each organisation, with the time of your copy:
+
+```sh
+hikyo audit export --instance-scope --from 2026-10-01T08:00:00Z > instance.jsonl
+hikyo audit export --org ORG --from 2026-10-01T08:00:00Z > ORG.jsonl
+```
+
+If Hikyo does not run any more, use the audit records that you exported earlier.
+
+**Before you start Hikyo with the copy,** keep users and SCIM provisioning out: at
+your reverse proxy or firewall, allow only your own address. Then repeat what was
+done since the copy:
+
+- **Everything that you revoked works again:** machine, SCIM and remote-instance
+  credentials, developer sessions, invitations, leases, SSH and other
+  certificates, and removed federation links. Revoke or remove each one again.
+- **Old passwords, second factors, passkeys and used recovery codes work again.**
+  Ask the people who changed them to change them again. Reset an account again
+  that you had reset, with `hikyo admin reset-credential`. Its old password works
+  until that person sets a new one. From 1.2.0 on, `--factors` also removes its
+  second factors.
+- **Ended sessions work again** until they expire. From 1.2.0 on, end them all
+  with `hikyo admin revoke-sessions --confirm`. 1.0.0 and 1.1.0 do not have this
+  command: there, resetting an account ends its sessions.
+- **Removed access is back.** Remove the roles, access rules and organisation
+  members again, and let your identity provider send its SCIM users once more in
+  full. From 1.2.0 on, also repeat the containment of an
+  [incident](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/incident-containment.md).
+- **Restricted and erased people are back.** Use `hikyo admin privacy reapply`
+  with each restriction or erasure receipt that is still in force. Repeat
+  corrections and released restrictions by hand. See
+  [personal data after a restore](/docs/privacy/#backups-and-restoration).
+- **Deleted data is back:** values, keys, environments, projects and
+  organisations. Delete it again.
+- **Other systems did not go back.** Hikyo has forgotten the logins, leases and
+  certificates that it issued since the copy: revoke them in the other system. A
+  password that Hikyo rotated since then can be wrong in the copy: check each one,
+  and correct it in both places.
+
+Then let users in. Delete the database that you moved aside when you no longer
+need it: it holds personal data too.
 
 ## Upgrade proof and restored admission
 
