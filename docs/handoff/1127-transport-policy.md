@@ -299,8 +299,7 @@ Remaining:
    absent value stays `compat`.
 2. Done (owner decision 2026-12-31): host-authority recovery to a revision that
    lowers, or may lower, the profile emits the downgrade event with
-   `source=host_recovery` (E-21). `configuration.mdx` and
-   `managed-configuration.mdx` do not name this source yet.
+   `source=host_recovery` (E-21).
 3. An install that has not adopted managed configuration and keeps
    `HIKYO_TLS_PROFILE=compat` records the downgrade again at every start.
 4. An operator instance that omits `spec.tlsProfile` is `compat` and only logs a
