@@ -701,7 +701,7 @@ func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) strin
 			chip := o.Subject
 			// Quoted: a display name may hold ")" and ",", which would read as more origins.
 			if name := names[o.Subject]; name != nil && *name != "" {
-				chip += ` "` + cleanName(quoteEscaper.Replace(*name)) + `"`
+				chip += ` "` + cleanText(quoteEscaper.Replace(*name)) + `"`
 			}
 			chips = append(chips, "manual("+chip+")")
 			continue

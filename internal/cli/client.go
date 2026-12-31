@@ -351,13 +351,13 @@ func refusalFromResponse(status int, header http.Header, payload []byte) error {
 		return failf(exitForStatus(status), "server returned %d", status)
 	}
 	code := body.Error.Code
-	message := cleanName(body.Error.Message)
+	message := cleanText(body.Error.Message)
 	if body.Error.Detail != nil && *body.Error.Detail != "" {
 		if code == apigen.ErrorCodeBadRequest && *body.Error.Detail == noProofCredentialDetail {
 			// A federated-only responder: no proof the CLI could ask for would help.
 			message = noProofCredentialText
 		} else {
-			message += " (" + cleanName(*body.Error.Detail) + ")"
+			message += " (" + cleanText(*body.Error.Detail) + ")"
 		}
 	}
 	// A Surface-2 secret-scanning refusal (#74) carries a typed findings array.

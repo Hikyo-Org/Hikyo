@@ -27,8 +27,18 @@ func idWithName(id string, name *string) string {
 }
 
 // cleanName is for display only: a comparison or a request uses the original.
+// It takes a name as stored, once: a typed \x, \u or \U gets a second backslash
+// so that it does not read as an escape.
 func cleanName(name string) string {
-	return replaceControls(name, func(int, rune) bool { return false })
+	return cleanText(typedEscapes.Replace(name))
+}
+
+var typedEscapes = strings.NewReplacer(`\x`, `\\x`, `\u`, `\\u`, `\U`, `\\U`)
+
+// cleanText is cleanName for text that may already hold escapes, such as a
+// table cell or a server message. Cleaning it again changes nothing.
+func cleanText(text string) string {
+	return replaceControls(text, func(int, rune) bool { return false })
 }
 
 // replaceControls writes every control, invisible format and line separator

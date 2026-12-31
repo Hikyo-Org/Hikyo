@@ -71,10 +71,11 @@ func TestRenderShowsControlCharactersOfValuesOnATerminal(t *testing.T) {
 	table := Table{Columns: []string{"VALUE"}, Verbatim: []string{"VALUE"}, Rows: [][]string{
 		{"a\x1bb\u202ec\u009b\rd"},
 		{"Grüße 🎉 👨\u200d👩 one\r\ntwo"},
+		{"C:\\users\tand\nmore"},
 	}}
 	for terminal, want := range map[bool]string{
-		true:  "VALUE\na\\x1bb\\u202ec\\u009b\\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\n",
-		false: "VALUE\na\x1bb\u202ec\u009b\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\n",
+		true:  "VALUE\na\\x1bb\\u202ec\\u009b\\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\nC:\\users  and\nmore\n",
+		false: "VALUE\na\x1bb\u202ec\u009b\rd\nGrüße 🎉 👨\u200d👩 one\r\ntwo\nC:\\users  and\nmore\n",
 	} {
 		isTerminal = func(io.Writer) bool { return terminal }
 		var out bytes.Buffer
@@ -98,6 +99,7 @@ func TestOnlyTheJoinerInsideAnEmojiStays(t *testing.T) {
 		"trailing":  {"👩\u200d", `👩\u200d`},
 		"head":      {"🙂\u200d\u2194\ufe0f", "🙂\u200d\u2194\ufe0f"},
 		"symbols":   {"★\u200d★", `★\u200d★`},
+		"backslash": {`a\b C:\Temp`, `a\b C:\Temp`},
 		"doubled":   {"👩\u200d\u200d💻", `👩\u200d\u200d💻`},
 	} {
 		if got := cleanName(tc.in); got != tc.want {
@@ -106,7 +108,7 @@ func TestOnlyTheJoinerInsideAnEmojiStays(t *testing.T) {
 		if got := visibleControls(tc.in); got != tc.want {
 			t.Errorf("%s: shown = %q, want %q", name, got, tc.want)
 		}
-		if again := cleanName(cleanName(tc.in)); again != tc.want {
+		if again := cleanText(cleanName(tc.in)); again != tc.want {
 			t.Errorf("%s: cleaned twice = %q, want %q", name, again, tc.want)
 		}
 	}
@@ -117,10 +119,10 @@ func TestOnlyTheJoinerInsideAnEmojiStays(t *testing.T) {
 func TestWizardChoicesAndManifestNamesStayDistinct(t *testing.T) {
 	var out bytes.Buffer
 	p := newTerminalPrompter(IO{Stdin: strings.NewReader("\n"), Stderr: &out})
-	if _, err := p.Choose("pick", []string{"a\u200db", "ab", "👩\u200d💻"}, 0); err != nil {
+	if _, err := p.Choose("pick", []string{"a\u200db", `a\u200db`, `a\b`, "👩\u200d💻"}, 0); err != nil {
 		t.Fatal(err)
 	}
-	if want := "pick\n  1) a\\u200db\n  2) ab\n  3) 👩\u200d💻\nchoice [1]: "; out.String() != want {
+	if want := "pick\n  1) a\\u200db\n  2) a\\\\u200db\n  3) a\\b\n  4) 👩\u200d💻\nchoice [1]: "; out.String() != want {
 		t.Errorf("choices = %q, want %q", out.String(), want)
 	}
 	if quoteImportNames([]string{"👩\u200d💻"}) == quoteImportNames([]string{"👩💻"}) {
@@ -133,5 +135,19 @@ func TestOriginChipKeepsANameInsideItsQuotes(t *testing.T) {
 	got := renderOrigins([]apigen.GrantOrigin{{Kind: "manual", Subject: "usr_1"}}, map[string]*string{"usr_1": &name})
 	if want := `manual(usr_1 "Dana\\\"), manual(usr_9 \\\"Eve\x1b")`; got != want {
 		t.Errorf("chip = %s, want %s", got, want)
+	}
+}
+
+func TestOnlyNamesDoubleATypedEscape(t *testing.T) {
+	for in, want := range map[string]string{`\x1b`: `\\x1b`, `\u200d`: `\\u200d`, `\U000e0041`: `\\U000e0041`} {
+		if got := cleanName(in); got != want {
+			t.Errorf("name %q = %q, want %q", in, got, want)
+		}
+		if got := cleanText(in); got != in {
+			t.Errorf("text %q = %q, want it unchanged", in, got)
+		}
+		if got := visibleControls(in); got != in {
+			t.Errorf("value %q = %q, want it unchanged", in, got)
+		}
 	}
 }

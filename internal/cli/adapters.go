@@ -1103,7 +1103,7 @@ func runAdapterAction(ctx context.Context, ios IO, sub string, args []string) er
 			rows = append(rows, []string{string(c.Surface), c.EffectiveName, string(c.Disposition)})
 		}
 		for _, warning := range out.Warnings {
-			_, _ = fmt.Fprintf(ios.Stderr, "warning: %s\n", cleanName(warning))
+			_, _ = fmt.Fprintf(ios.Stderr, "warning: %s\n", cleanText(warning))
 		}
 		return Render(ios.Stdout, f, Table{Columns: []string{"SURFACE", "NAME", "DISPOSITION"}, Rows: rows, JSON: out})
 	case "sync":

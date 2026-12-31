@@ -82,7 +82,7 @@ func Render(w io.Writer, format Format, t Table) error {
 				}
 			} else {
 				// A line break would end the row, so it becomes a space.
-				cells[i] = cleanName(lineBreaks.Replace(cell))
+				cells[i] = cleanText(lineBreaks.Replace(cell))
 			}
 		}
 		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))
@@ -98,7 +98,7 @@ var isTerminal = func(w io.Writer) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// visibleControls is cleanName for a stored value: tabs and line breaks stay.
+// visibleControls is cleanText for a stored value: tabs and line breaks stay.
 func visibleControls(value string) string {
 	return replaceControls(value, func(i int, r rune) bool {
 		return r == '\t' || r == '\n' || strings.HasPrefix(value[i:], "\r\n")
