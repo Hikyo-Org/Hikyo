@@ -176,6 +176,32 @@ func (q *Queries) GetOpenIncidentForScope(ctx context.Context, arg GetOpenIncide
 	return i, err
 }
 
+const incidentItemsForObject = `-- name: IncidentItemsForObject :one
+SELECT COUNT(*) FROM incident_items
+WHERE incident_id = ?1 AND owner_function = ?2 AND object_kind = ?3 AND object_id = ?4
+`
+
+type IncidentItemsForObjectParams struct {
+	IncidentID    string
+	OwnerFunction string
+	ObjectKind    string
+	ObjectID      string
+}
+
+// hikyo:reason Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentItemsForObject(ctx context.Context, arg IncidentItemsForObjectParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, incidentItemsForObject,
+		arg.IncidentID,
+		arg.OwnerFunction,
+		arg.ObjectKind,
+		arg.ObjectID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertIncident = `-- name: InsertIncident :execrows
 
 INSERT INTO incidents (id, scope_kind, scope_id, org_id, status, opened_by, opened_at, row_version)
@@ -597,7 +623,7 @@ func (q *Queries) ReopenHandedOverIncidentItems(ctx context.Context, arg ReopenH
 
 const responderGrantsAt = `-- name: ResponderGrantsAt :one
 SELECT COUNT(*) FROM grants
-WHERE grants.principal_id = ?1 AND grants.capability = 'credential-reset' AND grants.created_at <= ?2
+WHERE grants.principal_id = ?1 AND grants.capability = 'credential-reset' AND grants.created_at < ?2
   AND (grants.org_id IS NULL OR (grants.org_id = ?3 AND grants.project_id IS NULL))
 `
 
@@ -607,7 +633,7 @@ type ResponderGrantsAtParams struct {
 	OrgID       sql.NullString
 }
 
-// hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+// hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned.
 // hikyo:authn-resolution
 func (q *Queries) ResponderGrantsAt(ctx context.Context, arg ResponderGrantsAtParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, responderGrantsAt, arg.PrincipalID, arg.At, arg.OrgID)
@@ -621,7 +647,7 @@ SELECT COUNT(*) FROM incidents
 WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= CAST(?1 AS TEXT)) AND (
     (incidents.scope_kind = 'account' AND incidents.scope_id = ?2)
     OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
-        AND incident_items.object_id = ?2 AND incident_items.outcome = 'done')
+        AND incident_items.object_kind = 'account' AND incident_items.object_id = ?2 AND incident_items.outcome = 'done')
 )
 `
 

@@ -43,11 +43,11 @@ WHERE incidents.status = 'open' AND (
 )
 ORDER BY incidents.id;
 
--- hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+-- hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned.
 -- hikyo:authn-resolution
 -- name: ResponderGrantsAt :one
 SELECT COUNT(*) FROM grants
-WHERE grants.principal_id = sqlc.arg(principal_id) AND grants.capability = 'credential-reset' AND grants.created_at <= sqlc.arg(at)
+WHERE grants.principal_id = sqlc.arg(principal_id) AND grants.capability = 'credential-reset' AND grants.created_at < sqlc.arg(at)
   AND (grants.org_id IS NULL OR (grants.org_id = sqlc.arg(org_id) AND grants.project_id IS NULL));
 
 -- hikyo:reason Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count.
@@ -57,8 +57,14 @@ SELECT COUNT(*) FROM incidents
 WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= CAST(sqlc.arg(made_at) AS TEXT)) AND (
     (incidents.scope_kind = 'account' AND incidents.scope_id = sqlc.arg(principal_id))
     OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
-        AND incident_items.object_id = sqlc.arg(principal_id) AND incident_items.outcome = 'done')
+        AND incident_items.object_kind = 'account' AND incident_items.object_id = sqlc.arg(principal_id) AND incident_items.outcome = 'done')
 );
+
+-- hikyo:reason Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned.
+-- hikyo:authn-resolution
+-- name: IncidentItemsForObject :one
+SELECT COUNT(*) FROM incident_items
+WHERE incident_id = sqlc.arg(incident_id) AND owner_function = sqlc.arg(owner_function) AND object_kind = sqlc.arg(object_kind) AND object_id = sqlc.arg(object_id);
 
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution

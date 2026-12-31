@@ -770,6 +770,10 @@ func (a *TxAuthorizer) IncidentItems(ctx context.Context, incidentID, afterID st
 	return a.r.IncidentItems(ctx, incidentID, afterID, limit, openOnly)
 }
 
+func (a *TxAuthorizer) IncidentLists(ctx context.Context, incidentID, ownerFunction, objectKind, objectID string) (bool, error) {
+	return a.r.IncidentLists(ctx, incidentID, ownerFunction, objectKind, objectID)
+}
+
 // IncidentMemberAccountExists reports whether a principal is a human with an
 // account row, and whether its privacy is active, whatever its containment: an
 // org incident's member selection, which its owners check after containing.

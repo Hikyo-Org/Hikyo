@@ -61,6 +61,8 @@ type incidentCandidate struct {
 	// recorded them.
 	maker domain.PrincipalID
 	made  time.Time
+	// tenant marks an object a tenant reader found, in a transaction of its own.
+	tenant bool
 }
 
 // tenantRead is one existing tenant reader to run after the proofless step. The

@@ -660,13 +660,14 @@ incident containment:
   hikyo incident attest <incident> <item> [-o table|json]
   hikyo incident close <incident> [--with-residuals] [-o table|json]
 
-  open only enumerates what the scope leaves behind, as items, and performs
-  nothing; opening a scope that already has an open incident adds only the
+  open enumerates what the scope leaves behind, as items, and ends nothing. It
+  holds new access and credentials there until the incident closes, unless an
+  incident responder makes them. Opening a scope that already has an open incident adds only the
   missing objects. resume does the work: it lists the open items and stops
   unless you confirm them with --yes, then asks for your TOTP code (or password
   if you have no factor), runs each item through its owner function once and
   cannot be undone. It is refused, spending nothing, if the open items changed
-  since the listing. items shows a refused item (its owner said no) apart from
+  since the listing or a new credential, invitation or lease appeared. items shows a refused item (its owner said no) apart from
   one that is not yet run, and a rotation's own state as the server read it
   just now. attest records your statement that an open item was dealt with
   outside this system; it is not a confirmation. release lifts one contained
@@ -674,11 +675,12 @@ incident containment:
   it asks for your TOTP code (or password); an account with a password needs a
   credential established while this incident holds it, and every linked
   identity needs an attested item (an account with neither is not released). It
-  restores no session, grant or delegation. close needs --with-residuals while
-  items are open, and is refused (with or without it) while the incident still
-  holds a contained account: release it first, or, when another open incident
-  also recorded that account as contained, close hands it to that incident and
-  succeeds. Requires credential-reset at the incident's
+  restores no session, grant or delegation. close first lists the scope again
+  and stays open when a new credential, invitation or lease appeared. It needs
+  --with-residuals while items are open, and is refused (with or without it)
+  while the incident still holds a contained account: release it first, or, when
+  another open incident also recorded that account as contained, close hands it
+  to that incident and succeeds. Requires credential-reset at the incident's
   organisation, or at the instance for one that spans several organisations or
   none, and a session that passed multi-factor sign-in: a weaker session sees
   the same answer as for an incident that does not exist, so step up

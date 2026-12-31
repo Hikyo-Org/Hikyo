@@ -6,7 +6,7 @@
 
 > **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
 
-> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; no cross-provider review ran and none is claimed CLEAN; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume lists the scope again first and stops when something new appeared. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
+> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
@@ -712,8 +712,9 @@ the instance here too.
   `credential-reset` opens an incident, so an attacker cannot trigger this by tripping a rule.
 
 **List again before continuing.** After the proof is checked and before it is spent, resume
-enumerates the scope as opening it again does. A new developer, machine or SCIM credential,
-invitation or lease is added, with the same `incident.opened` event as a repeated open, and the
+enumerates the scope as opening it again does, so it finds the kinds that scope lists: machine
+credentials and leases only for a project, SCIM credentials and invitations only for an org,
+developer credentials for both and for an account. A new one of these is added, with the same `incident.opened` event as a repeated open, and the
 call is a conflict: no item runs and no proof is spent. The operator lists again and confirms, and
 the next pass revokes what was added. Any other new object (a session, a factor, a linked identity, a service account, an
 adapter's work) is added in the transaction that spends the proof and waits for the next resume.
@@ -732,7 +733,9 @@ grant does not stop a resume.
 **List again before closing.** Close lists the scope in the same way first. A new credential of a
 listed kind, invitation or lease, a new replacement, a replacement whose maker no longer qualifies,
 and the marker of a source that grew past its bound join the ledger, and the incident stays open,
-also when residuals were accepted. Other new objects do not stop a close.
+also when residuals were accepted. Other new objects do not join the ledger and do not stop a close.
+The transaction that closes makes the listing itself. Only the readers of SCIM, adapters and
+dynamic providers list right before it, each in a transaction of its own.
 
 **A responder's replacement.** The exception exists because responders need replacements, so a pass
 must not revoke them. A machine credential or federation binding issued after the incident opened
@@ -740,7 +743,9 @@ is listed as `consumer.adopt`, `unknown`, when the server's own record of its ma
 who held `credential-reset` for the incident before it opened, through a grant that still exists,
 who is not contained or restricted, and who has not been the subject of an account incident or
 contained by any incident that is open or closed after the credential was made. A release does not
-clear that: what the account made before may be the attacker's. The check spans orgs, as
+clear that: what the account made before may be the attacker's, and until that other incident
+closes nobody has settled what the account does after it. A credential the ledger already lists to
+revoke stays that. The check spans orgs, as
 containment does, and shows only as an item to revoke. Such an item does not stop a pass, and its owner only reads: it confirms the item once
 the credential is no longer live, and never revokes. Until then a person attests it, or revokes
 the credential by hand. The maker may attest it too, as a responder may already close the incident.

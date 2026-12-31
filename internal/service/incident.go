@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,7 +128,8 @@ type Incidents struct {
 	Now        func() time.Time
 	// AfterSnapshot, when set, runs once Resume has checked and snapshotted the
 	// open set and before it runs the first item. Tests use it to change the ledger
-	// at exactly that point; production leaves it nil.
+	// at exactly that point; production leaves it nil. Close runs it between its
+	// listing and the transaction that closes.
 	AfterSnapshot func()
 	// AfterRefusedRelease, when set, runs after a release was refused for an unlisted
 	// identity and before the relist transaction. Tests use it to change the
@@ -812,7 +814,6 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 // instance as the clean manager a containment waits for, and containing them would
 // undo that.
 func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered, later *collector, err error) {
-	covered, later = &collector{}, &collector{}
 	now := s.now()
 	var found *collector
 	var inc authz.Incident
@@ -823,43 +824,78 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered
 			return err
 		}
 		if inc = open; inc.Status != domain.IncidentOpen {
-			return nil // Resume's own transaction refuses a closed incident
+			return nil // the caller's own transaction refuses a closed incident
 		}
-		access, err := accessOfIncident(ctx, az, caller, inc)
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if found, err = s.collect(ctx, r, az, access, now); err != nil {
-			return err
-		}
-		found, err = setReplacementsApart(ctx, az, inc, found)
+		found, err = s.listAgain(ctx, r, az, caller, inc, now)
 		return err
 	})
 	if err != nil || found == nil {
-		return covered, later, err
+		return &collector{}, &collector{}, err
 	}
+	proofless := len(found.cands)
 	err = s.readTenantSources(ctx, actor, found)
 	if inc.ScopeKind == domain.IncidentScopeAdapter && errors.Is(err, domain.ErrNotFound) {
-		return covered, later, nil // the adapter was deleted
+		return &collector{}, &collector{}, nil // the adapter was deleted
 	}
 	if err != nil {
-		return covered, later, err
+		return nil, nil, err
 	}
+	for i := proofless; i < len(found.cands); i++ {
+		found.cands[i].tenant = true
+	}
+	covered, later = splitListing(inc, found)
+	return covered, later, nil
+}
+
+// listAgain is the part of relist that needs no tenant reader, in the caller's
+// transaction. It returns nil when there is nothing to list here.
+func (s *Incidents) listAgain(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, now time.Time) (*collector, error) {
+	access, err := accessOfIncident(ctx, az, caller, inc)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.collect(ctx, r, az, access, now)
+	if err != nil {
+		return nil, err
+	}
+	return setReplacementsApart(ctx, az, inc, found)
+}
+
+// splitListing sorts a repeated listing into what stops a resume and the rest. In an
+// org incident it leaves out people, their linked identities and the markers that
+// name one person: such a marker would list somebody added since the opening, and
+// the scope's own marker already says that the listing was cut.
+func splitListing(inc authz.Incident, found *collector) (covered, later *collector) {
+	covered, later = &collector{}, &collector{}
 	covered.census, later.census = found.census, found.census
 	for _, c := range found.cands {
 		switch {
 		case c.unread:
-		case inc.ScopeKind == domain.IncidentScopeOrg && (c.kind == domain.ObjectKindAccount || c.kind == domain.ObjectKindExternalIdentity):
+		case inc.ScopeKind == domain.IncidentScopeOrg && (c.kind == domain.ObjectKindAccount || c.kind == domain.ObjectKindExternalIdentity ||
+			c.kind == domain.ObjectKindEnumeration && c.id != inc.ScopeID):
 		case heldKinds[c.kind] && c.owner != domain.OwnerConsumerAdoption:
 			covered.cands = append(covered.cands, c)
 		default:
 			later.cands = append(later.cands, c)
 		}
 	}
-	return covered, later, nil
+	return covered, later
+}
+
+// closeStops are the objects of a repeated listing that keep an incident open. Nobody
+// confirms a replacement after the close, so one that is new stops it too, as does a
+// source that has grown past what the ledger lists.
+func closeStops(covered, later *collector) []incidentCandidate {
+	stops := slices.Clone(covered.cands)
+	for _, c := range later.cands {
+		if c.owner == domain.OwnerConsumerAdoption || c.kind == domain.ObjectKindEnumeration {
+			stops = append(stops, c)
+		}
+	}
+	return stops
 }
 
 // heldKinds are the ledger objects only a responder can add while the incident is
@@ -1202,20 +1238,27 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 	var out IncidentView
 	// The scope is listed again before the incident ends, as before it continues: no
 	// listed kind of credential may outlive it unseen, and neither may a replacement
-	// whose maker came under suspicion after somebody attested it. Nobody confirms a
-	// replacement after the close, so one that is new stops it too, as does a source
-	// that has grown past what the ledger lists.
+	// whose maker came under suspicion after somebody attested it. The transaction that
+	// closes lists again itself, so nothing slips in between.
+	//
+	// shortcut: SCIM credentials come from a tenant reader with its own transaction, so
+	// one a responder makes right before the close is not seen; upgrade when that reader
+	// can run in the closing transaction.
 	covered, later, err := s.relist(ctx, actor, id)
 	if err != nil {
 		return out, err
 	}
-	for _, c := range later.cands {
-		if c.owner == domain.OwnerConsumerAdoption || c.kind == domain.ObjectKindEnumeration {
-			covered.cands = append(covered.cands, c)
+	var tenant []incidentCandidate
+	for _, c := range closeStops(covered, later) {
+		if c.tenant {
+			tenant = append(tenant, c)
 		}
 	}
+	if s.AfterSnapshot != nil {
+		s.AfterSnapshot()
+	}
 	added := 0
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := s.now()
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil {
@@ -1227,7 +1270,16 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is already closed", domain.ErrConflict)
 		}
-		if added, err = addNew(ctx, az, caller, inc, covered, now); err != nil || added > 0 {
+		stops := &collector{cands: tenant, census: covered.census}
+		found, err := s.listAgain(ctx, r, az, caller, inc, now)
+		if err != nil {
+			return err
+		}
+		if found != nil {
+			nowCovered, nowLater := splitListing(inc, found)
+			stops = &collector{cands: slices.Concat(closeStops(nowCovered, nowLater), tenant), census: found.census}
+		}
+		if added, err = addNew(ctx, az, caller, inc, stops, now); err != nil || added > 0 {
 			return err
 		}
 		counts, err := az.IncidentItemCounts(ctx, inc.ID)

@@ -249,7 +249,7 @@ func (r *Resolver) OpenIncidentsCovering(ctx context.Context, scope domain.Scope
 }
 
 // WasResponderAt reports whether p held credential-reset at org or at the instance
-// by at, through a grant it still holds. A grant given again later is a new one.
+// before at, through a grant it still holds. A grant given again later is a new one.
 func (r *Resolver) WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error) {
 	var n int64
 	var err error
@@ -271,6 +271,19 @@ func (r *Resolver) SuspectedSince(ctx context.Context, p domain.PrincipalID, sin
 		n, err = r.sq.SuspicionsSince(ctx, sqlitegen.SuspicionsSinceParams{MadeAt: encodeTime(since), PrincipalID: string(p)})
 	} else {
 		n, err = r.pg.SuspicionsSince(ctx, pggen.SuspicionsSinceParams{MadeAt: pgTimestamp(since), PrincipalID: string(p)})
+	}
+	return n > 0, err
+}
+
+// IncidentLists reports whether the incident's ledger already has this owner's item
+// for the object.
+func (r *Resolver) IncidentLists(ctx context.Context, incidentID, ownerFunction, objectKind, objectID string) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.IncidentItemsForObject(ctx, sqlitegen.IncidentItemsForObjectParams{IncidentID: incidentID, OwnerFunction: ownerFunction, ObjectKind: objectKind, ObjectID: objectID})
+	} else {
+		n, err = r.pg.IncidentItemsForObject(ctx, pggen.IncidentItemsForObjectParams{IncidentID: incidentID, OwnerFunction: ownerFunction, ObjectKind: objectKind, ObjectID: objectID})
 	}
 	return n > 0, err
 }

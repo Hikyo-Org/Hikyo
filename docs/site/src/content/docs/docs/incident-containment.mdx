@@ -185,8 +185,8 @@ again, check them, and resume again. In the web dialog, a conflict replaces the
 list with the current items and asks you to confirm again.
 
 Before it runs anything, the server also lists the scope again. When a new
-credential, invitation or lease appeared since the last listing, it is added to
-the incident and the call stops with a conflict: nothing runs and no code is
+credential, invitation or lease that the incident lists appeared since the last
+listing, it is added to the incident and the call stops with a conflict: nothing runs and no code is
 spent. List the items, check the new ones and resume again.
 
 The next resume revokes what was added. A replacement machine credential or
@@ -202,6 +202,11 @@ account incident, the next resume or close lists the credential as an item to
 revoke. That also holds if somebody attested it before, and if the maker was
 released since. A credential that is listed to revoke stays so.
 
+A responder whom another incident contained and released again can make
+credentials, but they are listed to revoke while that other incident is open, or
+if it closed after they were made. Make replacements after it is closed, or let
+another responder make them.
+
 SCIM credentials, developer credentials, database leases and invitations have no
 such exception. Make replacements of those after you close the incident.
 
@@ -209,7 +214,16 @@ Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
 person cannot hold off their own containment by signing in again and again.
 
-The second listing has limits. It does not report new grants and rules, or the
+The second listing has limits. It finds only the kinds that the first one lists:
+
+- an account incident: new developer credentials;
+- an organisation incident: new developer credentials, SCIM credentials and
+  invitations;
+- a project incident: new developer credentials, machine credentials and leases.
+
+To find new machine credentials or leases, open an incident on the project too.
+
+It does not report new grants and rules, or the
 people a responder gave access; open the incident on the same scope again to list
 those people. It does not report certificates, an object the incident already
 lists, objects beyond the number a source can list, or a source you may not read.
@@ -272,10 +286,14 @@ action. With `-o json` it prints
 hikyo incident close INCIDENT [--with-residuals]
 ```
 
-Closing first lists the scope again, like resuming. If a new credential,
-invitation or lease appeared, a responder's replacement included, it is added and
-the incident stays open, also with `--with-residuals`. Check the new items and
-close again.
+Closing first lists the scope again, like resuming. The incident stays open, also
+with `--with-residuals`, when a credential, invitation or lease that the incident
+lists appeared, a responder's replacement included, when the maker of a
+replacement is no longer a trusted responder, or when there are now more objects
+of one kind than the incident can list. What was found is added to the incident.
+Check the new items, resume or attest them, and close again. Closing again with
+`--with-residuals` leaves them as they are. Other new objects, such as a session,
+are not added and do not stop the close.
 
 An incident with open items closes only with `--with-residuals`, which records
 the items still open as residuals. Closing is refused while the incident still

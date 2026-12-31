@@ -22,10 +22,14 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   `consumer.adopt`, so that no resume revokes it. It trusts only what the server
   recorded: maker, time, a `credential-reset` grant from before the opening, and no
   incident against the maker that was open when the credential was made or later.
+  A credential the ledger already lists to revoke stays that.
 - `Incidents.relist` runs before a resume spends its proof and before a close. It reuses the
   enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
   make without a responder must not be added there, or a suspected account could
   hold off its own containment.
+- `Close` lists again in the transaction that closes (`listAgain`), so nothing is
+  added in between. SCIM, adapters and dynamic providers are read right before it,
+  each in a transaction of its own.
 - No migration, no new operation and no new API field. The grant, template,
   email invitation and machine reveal routes now declare the 409 they answer. Accepting an invitation
   and signing up keep their uniform refusal and record the cause `incident-hold`.

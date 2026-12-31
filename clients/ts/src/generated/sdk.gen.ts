@@ -3000,11 +3000,13 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * open. The counts describe this pass only.
  *
  * It first lists the incident's scope again. When a credential, invitation
- * or lease appeared since the last listing, that joins the
- * ledger and the call is a `409` that runs nothing and spends no proof. Other
- * new objects join the ledger and wait for the next resume. So does a
- * replacement machine credential, if its maker was a responder before the
- * incident opened and still is.
+ * or lease that an incident on this scope lists appeared since the last
+ * listing, that joins the ledger and the call is a `409` that runs nothing and
+ * spends no proof. Other new objects join the ledger and wait for the next
+ * resume. So does a replacement machine credential, if its maker was a
+ * responder before the incident opened, still is, and was not contained, or
+ * the subject of an account incident, in an incident that was open when the
+ * credential was made or later.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
@@ -3058,9 +3060,11 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * recorded as contained is handed to that incident, still contained.
  *
  * It first lists the incident's scope again. When a credential, invitation or
- * lease appeared, or a replacement's maker came under suspicion, that joins
- * the ledger and the call is a `409` that leaves the incident open, also with
- * residuals accepted.
+ * lease that an incident on this scope lists appeared, a replacement's maker is
+ * no longer a trusted responder, or a source grew past the number the ledger
+ * lists, that joins the ledger and the call is a `409` that leaves the incident
+ * open, also with residuals accepted. Other new objects neither join the ledger
+ * nor stop the call.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({

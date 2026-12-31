@@ -515,16 +515,21 @@ not exist: run `hikyo account factor step-up` and retry.
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
   replaces the list with the current one and asks you to confirm again. The server also
-  lists the scope again before it runs anything. If a credential, invitation or lease
-  appeared since the last listing, it joins the incident and the call stops with the same
+  lists the scope again before it runs anything. It finds only the kinds an incident on that
+  scope lists: machine credentials and leases only in a project incident, SCIM credentials and
+  invitations only in an organisation incident, developer credentials in both and in an account
+  incident. If one of those appeared since the last listing, it joins the incident and the call stops with the same
   conflict. The next resume revokes it. A replacement machine credential or federation
   binding made by someone who was a responder before the incident opened, and still is, is
   listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
   its maker stops being one, or came under suspicion since, the next resume or close lists it to
-  revoke, also after a release. Close lists the scope again too, and the incident stays open when
-  a new credential, invitation or lease appeared. Make
-  replacements of SCIM credentials, developer credentials and leases after closing the incident. Other new objects, such as a session, join it without stopping the call and
-  wait for the next resume. An account that has
+  revoke, also after a release. A responder whom another incident contained and released makes
+  replacements after that incident is closed: earlier ones are listed to revoke. Other new objects, such as a session, join it without stopping
+  the resume and wait for the next one. Close lists the scope again too. The incident stays open
+  when it finds such a credential, invitation or lease, a replacement whose maker no longer
+  qualifies, or more objects of one kind than the incident can list; a close neither adds other
+  new objects nor stops for them. Make replacements of SCIM credentials, developer credentials,
+  invitations and leases after closing the incident. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
   the incident to another responder who has a password or an authenticator; federated

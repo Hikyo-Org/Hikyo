@@ -1891,6 +1891,13 @@
   },
   {
     "engine": "postgres",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "IncidentMemberAccountExists",
     "annotation": "authn-resolution",
     "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
@@ -3749,8 +3756,8 @@
     "engine": "postgres",
     "name": "ResponderGrantsAt",
     "annotation": "authn-resolution",
-    "hash": "77d34f811a41c002ad6fbb53798ba858f2efaf5e83734f2392cb682db6e147f2",
-    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned."
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
   },
   {
     "engine": "postgres",
@@ -4226,7 +4233,7 @@
     "engine": "postgres",
     "name": "SuspicionsSince",
     "annotation": "authn-resolution",
-    "hash": "65a60f3b2f249caf7161534154be74e8377625a95dda2d6b0be0ba9cb11ba5e4",
+    "hash": "5b518430626381de1c609a7256fe08d8cadfcae35eab9c26ec307be8cb5d0622",
     "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
   },
   {
@@ -6223,6 +6230,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already lists a credential to revoke, after the operation authorized credential-reset at the incident scope; only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "IncidentMemberAccountExists",
     "annotation": "authn-resolution",
     "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
@@ -8074,8 +8088,8 @@
     "engine": "sqlite",
     "name": "ResponderGrantsAt",
     "annotation": "authn-resolution",
-    "hash": "77d34f811a41c002ad6fbb53798ba858f2efaf5e83734f2392cb682db6e147f2",
-    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned."
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -8537,7 +8551,7 @@
     "engine": "sqlite",
     "name": "SuspicionsSince",
     "annotation": "authn-resolution",
-    "hash": "e2760b8b56a8aadef0cfd18fb9417d5f44dfed054bc4a01fb275aceecccb7ca9",
+    "hash": "e9acedbf42573b1578223f3e36707aa001b1b4e2ee2d271dd28f45b489e4154c",
     "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
   },
   {

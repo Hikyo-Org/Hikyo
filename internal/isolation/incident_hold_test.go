@@ -2,7 +2,9 @@ package isolation
 
 import (
 	"errors"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,11 +17,16 @@ import (
 // The incident hold (#1835): while an incident is open, only an incident
 // responder adds access or credentials in its area.
 
+var incidentRows atomic.Int64
+
 // openIncidentRow opens an incident without its enumeration. org is empty for an
-// incident no org owns.
-func openIncidentRow(t *testing.T, db *store.DB, kind domain.IncidentScopeKind, scopeID, org string) {
+// incident no org owns. Each row has its own id: a closed one stays, and the same
+// scope can be opened again. It returns that id.
+func openIncidentRow(t *testing.T, db *store.DB, kind domain.IncidentScopeKind, scopeID, org string) string {
 	t.Helper()
-	execRaw(t, db, `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_`+string(kind)+`_`+scopeID+`_`+org+`', '`+string(kind)+`', '`+scopeID+`', '`+org+`', 'usr_x', `+ts+`)`)
+	id := "inc_row_" + strconv.FormatInt(incidentRows.Add(1), 10)
+	execRaw(t, db, `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('`+id+`', '`+string(kind)+`', '`+scopeID+`', '`+org+`', 'usr_x', `+ts+`)`)
+	return id
 }
 
 func closeIncidentRows(t *testing.T, db *store.DB) {
@@ -288,7 +295,7 @@ func TestIncidentHoldOfADeletedOrg(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		openIncidentRow(t, db, domain.IncidentScopeOrg, "org_gone", "org_gone")
-		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incTarget), "org_gone")
+		orgGone := openIncidentRow(t, db, domain.IncidentScopeAccount, string(incTarget), "org_gone")
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_gone_mm', '`+string(incInstance)+`', 'manage-members', `+ts+`), ('g_hold_gone_root', '`+string(orgAdmin)+`', 'manage-members', `+ts+`)`)
 		seedOrigins(t, db)
 		give := func(actor domain.PrincipalID) error {
@@ -301,7 +308,7 @@ func TestIncidentHoldOfADeletedOrg(t *testing.T) {
 		if err := give(incInstance); err != nil {
 			t.Fatalf("the same by an instance responder: %v", err)
 		}
-		if _, err := w.svc.Resume(t.Context(), w.as(incInstance), "inc_account_"+string(incTarget)+"_org_gone", "", nil); err != nil {
+		if _, err := w.svc.Resume(t.Context(), w.as(incInstance), orgGone, "", nil); err != nil {
 			t.Fatalf("resuming an account incident whose org is gone: %v", err)
 		}
 	})
@@ -650,7 +657,7 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 		if live(early) {
 			t.Fatal("a credential from before the opening survived")
 		}
-		execRaw(t, db, `UPDATE incidents SET opened_at = `+ts+` WHERE id = '`+id+`'`)
+		execRaw(t, db, `UPDATE incidents SET opened_at = '2026-01-02T00:00:00.000000Z' WHERE id = '`+id+`'`)
 
 		replacement := mint(incResponder)
 		w.resume(t, incResponder, id) // does not stop
@@ -694,7 +701,8 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 		// A responder who may not revoke there does not leave the item blocked, which
 		// nobody could attest.
 		last := mint(incResponder)
-		w.resume(t, incLimited, id)
+		w.resume(t, incLimited, id) // lists it
+		w.resume(t, incLimited, id) // asks its owner
 		if got := state("consumer.adopt", last); got != "unknown/owner_unconfirmed" {
 			t.Fatalf("a replacement after a resume by a limited responder = %q", got)
 		}
@@ -725,6 +733,230 @@ func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE id = '`+id+`' AND status = 'open'`); n != 1 {
 			t.Fatal("the refused close ended the incident")
+		}
+	})
+}
+
+// replacementWorld opens a project incident on the second day of the year, so the
+// responders, seeded on the first, were responders before it.
+func replacementWorld(t *testing.T, db *store.DB) (w *incidentWorld, id string, mint func(domain.PrincipalID) string, state func(owner, credential string) string) {
+	t.Helper()
+	w = newIncidentWorld(t, db)
+	w.realOwners()
+	opened, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: prjScope()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id = opened.Incident.ID
+	execRaw(t, db, `UPDATE incidents SET opened_at = '2026-01-02T00:00:00.000000Z' WHERE id = '`+id+`'`)
+	mint = func(maker domain.PrincipalID) string {
+		t.Helper()
+		minted, err := identitySvc(db).MintCredential(t.Context(), w.as(maker), prjScope(), "sa_it", service.MintRequest{})
+		if err != nil {
+			t.Fatalf("mint by %s: %v", maker, err)
+		}
+		return minted.Credential.ID
+	}
+	state = func(owner, credential string) string {
+		t.Helper()
+		return w.itemMap(t, incLimited, id)[owner+"|machine_credential|"+credential]
+	}
+	return w, id, mint, state
+}
+
+// A replacement is one only while nothing makes its maker doubtful. An incident that
+// ended before the credential was made does not; one still open then does, also when
+// it released the maker before that.
+func TestIncidentReplacementMaker(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w, id, mint, state := replacementWorld(t, db)
+		list := func() {
+			t.Helper()
+			if _, err := w.svc.Open(t.Context(), w.as(incLimited), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: prjScope()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		verdict := func(name, credential string, trusted bool) {
+			t.Helper()
+			adopt, revoke := state("consumer.adopt", credential), state("machine_credential.revoke", credential)
+			if trusted != (adopt != "" && revoke == "") || trusted == (adopt == "" && revoke != "") {
+				t.Errorf("%s: adoption item %q, revoke item %q; trusted should be %v", name, adopt, revoke, trusted)
+			}
+			// A service account holds only a few live credentials.
+			execRaw(t, db, `UPDATE machine_credentials SET revoked_at = `+ts+` WHERE id = '`+credential+`'`)
+		}
+		checkBy := func(name string, maker domain.PrincipalID, trusted bool) {
+			t.Helper()
+			credential := mint(maker)
+			list()
+			verdict(name, credential, trusted)
+		}
+		check := func(name string, trusted bool) {
+			t.Helper()
+			checkBy(name, incResponder, trusted)
+		}
+		closed := func(incident, at string) {
+			t.Helper()
+			execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+at+` WHERE id = '`+incident+`'`)
+		}
+		check("no other incident", true)
+
+		account := openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
+		closed(account, ts)
+		check("an account incident that ended before", true)
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incTarget), "org_a")
+		check("an open account incident on somebody else", true)
+
+		// One maker, one listing: made before and after an incident on them ended.
+		before := mint(incResponder)
+		ended := openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
+		closed(ended, "'"+time.Now().UTC().Format("2006-01-02T15:04:05.000000Z")+"'")
+		time.Sleep(time.Millisecond) // the clock moves past the end of that incident
+		after := mint(incResponder)
+		list()
+		verdict("made before an account incident ended", before, false)
+		verdict("made after it ended", after, true)
+
+		// Which grants make a responder: one for this org or the whole instance.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_rep_1', '`+string(incInstance)+`', 'manage-identities', 'org_a', `+ts+`), ('g_rep_2', '`+string(incOrgB)+`', 'manage-identities', 'org_a', `+ts+`), ('g_rep_3', '`+string(incOrgB)+`', 'credential-reset', 'org_a', '2026-01-03T00:00:00.000000Z')`)
+		seedOrigins(t, db)
+		checkBy("a responder of the whole instance", incInstance, true)
+		checkBy("a responder of another org who became one here later", incOrgB, false)
+
+		org := openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		item := func(suffix, person, outcome string) {
+			execRaw(t, db, `INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at) VALUES ('itm_`+suffix+`', '`+org+`', 'account.contain', 'account', '`+person+`', '', '`+outcome+`', '', 1, `+ts+`, `+ts+`)`)
+		}
+		item("other", string(incTarget), "done")
+		item("maker", string(incResponder), "pending")
+		check("an open org incident that contained somebody else", true)
+		execRaw(t, db, `UPDATE incident_items SET outcome = 'done' WHERE id = 'itm_maker'`)
+		check("contained and released by an org incident still open", false)
+		closed(org, ts)
+		check("contained by an org incident that ended before", true)
+
+		execRaw(t, db, `UPDATE incidents SET opened_at = `+ts+` WHERE id = '`+id+`'`)
+		check("became a responder at the moment of the opening", false)
+	})
+}
+
+// A credential the ledger already lists to revoke stays that and gets no second item
+// that says the opposite.
+func TestIncidentReplacementListedToRevokeStaysSo(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w, id, mint, state := replacementWorld(t, db)
+		credential := mint(incResponder)
+		restrictPrincipal(t, db, incResponder)
+		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("closing over the credential of a restricted maker = %v, want a refusal", err)
+		}
+		execRaw(t, db, `UPDATE principals SET privacy_state = 'active' WHERE id = '`+string(incResponder)+`'`)
+		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); err != nil {
+			t.Fatalf("closing again: %v", err)
+		}
+		if adopt, revoke := state("consumer.adopt", credential), state("machine_credential.revoke", credential); adopt != "" || revoke == "" {
+			t.Fatalf("adoption item %q, revoke item %q; want the revoke item only", adopt, revoke)
+		}
+	})
+}
+
+// What changes after Close listed the scope and before it closes still counts.
+func TestIncidentCloseListsAgainAsItCloses(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w, id, mint, state := replacementWorld(t, db)
+		closeAfter := func(change func()) {
+			t.Helper()
+			w.svc.AfterSnapshot = change
+			defer func() { w.svc.AfterSnapshot = nil }()
+			if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("close = %v, want a refusal", err)
+			}
+		}
+		var credential string
+		closeAfter(func() { credential = mint(incResponder) })
+		if state("consumer.adopt", credential) == "" {
+			t.Fatal("the credential made during the close is not listed")
+		}
+		if err := w.svc.Attest(t.Context(), w.as(incLimited), id, w.itemID(t, id, credential)); err != nil {
+			t.Fatal(err)
+		}
+		closeAfter(func() { openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a") })
+		if state("machine_credential.revoke", credential) == "" {
+			t.Fatal("the credential of a maker suspected during the close is not listed to revoke")
+		}
+		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); err != nil {
+			t.Fatalf("closing with nothing new: %v", err)
+		}
+	})
+}
+
+// A source that has grown past what the ledger lists keeps the incident open. A new
+// object that people make without a responder does not.
+func TestIncidentCloseStopsForACutListingOnly(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w, id, _, _ := replacementWorld(t, db)
+		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it2', 'machine', 'workload', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it2', 'mch_it2', 'org_a', 'prj_a1', 'it-sa2', 'workload', `+ts+`, 'usr_itarget')`)
+		w.svc.MaxLookups = 1
+		if _, err := w.svc.Close(t.Context(), w.as(incLimited), id, true); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("closing over a cut listing = %v, want a refusal", err)
+		}
+		if got := w.itemMap(t, incLimited, id)["machine_credential.revoke|enumeration|prj_a1"]; got != "unknown/enumeration_truncated" {
+			t.Fatalf("the marker of the cut listing = %q", got)
+		}
+
+		w.svc.MaxLookups = 0
+		account := w.openAccount(t, incResponder).Incident.ID
+		execRaw(t, db, `INSERT INTO sessions (id, principal_id, verifier, artifact, session_generation, credential_epoch, auth_method, factors, authenticated_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at, source_ip, user_agent) `+
+			`VALUES ('ses_again', 'usr_itarget', `+blobLit(db, []byte("verifier-again"))+`, 'cli', 1, 0, 'local', '[]', `+ts+`, `+ts+`, `+ts+`, '2099-01-01T00:00:00.000000Z', '2099-01-01T00:00:00.000000Z', '', '')`)
+		if _, err := w.svc.Close(t.Context(), w.as(incResponder), account, true); err != nil {
+			t.Fatalf("closing after the person signed in again: %v", err)
+		}
+	})
+}
+
+// A federation binding is a replacement like a machine credential.
+func TestIncidentReplacementFederationBinding(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w, _, _, state := replacementWorld(t, db)
+		r := newFedRig(t, db)
+		shape := oidctest.GitHubActionsShape("acme/app", 4242, 77, "refs/heads/main", "push")
+		r.configureIssuer(t, domain.IssuerGitHubActions, []string{shape.DefaultAudience})
+		bound, err := r.fed.CreateBinding(t.Context(), w.as(incResponder), prjScope(), "sa_it", service.BindingRequest{
+			Issuer: r.idp.Issuer(), Subject: shape.Subject, Audience: hikyoAudience, RequiredClaims: pinsOf(t, shape),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.svc.Open(t.Context(), w.as(incLimited), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: prjScope()}); err != nil {
+			t.Fatal(err)
+		}
+		if adopt, revoke := state("consumer.adopt", bound.CredentialID), state("machine_credential.revoke", bound.CredentialID); adopt == "" || revoke != "" {
+			t.Fatalf("adoption item %q, revoke item %q; want the adoption item only", adopt, revoke)
+		}
+	})
+}
+
+// A listing that is cut names the people it did not reach. Somebody a responder added
+// since the opening is not among them, and does not hold the incident open.
+func TestIncidentCloseLeavesAPersonAddedByAResponderWhenTheListingIsCut(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		w.svc.MaxLookups = 8
+		id := w.openOrg(t, incResponder)
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_clean', 'usr_grantee', 'clean', 'Clean', `+ts+`)`)
+		if _, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(incResponder), service.GrantSpec{Target: grantee, Capability: domain.CapManageMembers, Scope: orgAScope}); err != nil {
+			t.Fatal(err)
+		}
+		w.svc.MaxLookups = 40 // enough to check who the rest are
+		if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); err != nil {
+			t.Fatalf("closing after a responder added somebody: %v", err)
+		}
+		for key := range w.itemMap(t, incResponder, id) {
+			if strings.HasSuffix(key, "|"+string(grantee)) {
+				t.Fatalf("the ledger lists the person a responder just added: %s", key)
+			}
 		}
 	})
 }
