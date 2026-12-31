@@ -169,6 +169,8 @@ func TestStableSigningAndPublicationStaySeparate(t *testing.T) {
 }
 
 type publicationStep struct {
+	Name            string            `yaml:"name"`
+	Shell           string            `yaml:"shell"`
 	Run             string            `yaml:"run"`
 	If              string            `yaml:"if"`
 	Uses            string            `yaml:"uses"`
@@ -180,27 +182,45 @@ type publicationStep struct {
 type publicationJob struct {
 	If              string            `yaml:"if"`
 	ContinueOnError bool              `yaml:"continue-on-error"`
+	Defaults        yaml.Node         `yaml:"defaults"`
 	Permissions     map[string]string `yaml:"permissions"`
 	Steps           []publicationStep `yaml:"steps"`
 }
 
 type publicationWorkflow struct {
 	On          map[string]yaml.Node      `yaml:"on"`
+	Defaults    yaml.Node                 `yaml:"defaults"`
 	Permissions map[string]string         `yaml:"permissions"`
 	Jobs        map[string]publicationJob `yaml:"jobs"`
 }
 
 // The build pushes the image and the chart by digest, so a failed build can be repeated and
-// nobody can pull a version before its release exists.
+// nobody can pull a version before its release exists. This pins the one job that may write
+// packages and its steps after the registry login; it does not read the scripts they call.
 func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 	build, _ := decodeWorkflow[publicationWorkflow](t, "release.yml")
-	guard, image, chart, pushes := -1, -1, -1, 0
-	steps := build.Jobs["build-signed-draft"].Steps
+	for name, job := range build.Jobs {
+		if name != "build-signed-draft" && job.Permissions["packages"] == "write" {
+			t.Fatalf("job %s may write packages, only the draft build may", name)
+		}
+	}
+	job := build.Jobs["build-signed-draft"]
+	if build.Permissions["packages"] == "write" || !build.Defaults.IsZero() || !job.Defaults.IsZero() || job.If != "" || job.ContinueOnError {
+		t.Fatalf("the draft build must always run, always count and use the default shell: %+v", job)
+	}
+	login, guard, image, chart, pushes := -1, -1, -1, -1, 0
+	steps := job.Steps
+	var afterLogin []string
 	for i, step := range steps {
-		if step.If != "" || step.ContinueOnError {
+		if step.If != "" || step.ContinueOnError || step.Shell != "" || strings.Contains(step.Run, "set +e") {
 			t.Fatalf("step %d of the draft build must always run and always count: %+v", i, step)
 		}
-		for _, forbidden := range []string{"helm push", "docker buildx", "docker build", "docker push", "docker tag", "cosign copy", "publish-tags"} {
+		if login >= 0 {
+			afterLogin = append(afterLogin, step.Name)
+		} else if strings.HasPrefix(step.Uses, "docker/login-action@") {
+			login = i
+		}
+		for _, forbidden := range []string{"helm push", "buildx", "imagetools", "docker build", "docker push", "docker tag", "cosign copy", "publish-tags"} {
 			if strings.Contains(step.Run, forbidden) {
 				t.Fatalf("step %d of the draft build can create a version tag: %s", i, forbidden)
 			}
@@ -216,6 +236,13 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 			pushes++
 		}
 	}
+	if want := []string{
+		"Refuse an already-used image version or an existing release", "Publish unsigned multi-arch image", "Smoke the published candidate image",
+		"Published image SBOM", "Package and publish digest-pinned Helm chart", "Prepare OCI signing payloads", "Render installer with pinned trust root",
+		"Build release manifest", "Sign draft and provenance with the tag workflow identity", "Stage signed draft for human review",
+	}; !slices.Equal(afterLogin, want) {
+		t.Fatalf("steps after the registry login %q, want %q", afterLogin, want)
+	}
 	if guard < 0 || image <= guard || chart <= image || pushes != 2 {
 		t.Fatalf("guard %d, image %d, chart %d, %d pushes: the guard must come before the only two pushes", guard, image, chart, pushes)
 	}
@@ -224,15 +251,22 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 		with["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
 		t.Fatalf("the build must push the image by digest without a tag, got %v", with)
 	}
-	if !strings.Contains(steps[chart].Run, `
+	if !strings.HasSuffix(steps[chart].Run, `
+helm package "$chart_dir" --version "$version" --app-version "$version" --destination dist
+chart=$(printf 'ghcr.io/%s/charts/hikyo' "$REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
 ./scripts/release/check-oci-unused.sh "$chart:$version"
 chart_digest=$(go run ./scripts/release/oci push-chart "dist/hikyo-$version.tgz" "$chart")
+printf '%s\n' "$chart_digest" | grep -Eq '^sha256:[0-9a-f]{64}$'
+printf 'chart=%s\nchart_digest=%s\n' "$chart" "$chart_digest" >>"$GITHUB_OUTPUT"
 `) {
 		t.Fatal("the build must refuse a used chart version before it pushes the chart by digest")
 	}
 
-	if got := steps[guard].Env["TAG"]; got != "${{ github.ref_name }}" {
-		t.Fatalf("the guard looks for a release of %q", got)
+	if want := map[string]string{
+		"IMAGE": "${{ needs.build-artifacts.outputs.image }}", "VERSION": "${{ needs.build-artifacts.outputs.version }}",
+		"GH_TOKEN": "${{ github.token }}", "TAG": "${{ github.ref_name }}",
+	}; !maps.Equal(steps[guard].Env, want) {
+		t.Fatalf("the guard checks %v, want %v", steps[guard].Env, want)
 	}
 	dir := t.TempDir()
 	write := func(name, content string) {
@@ -257,6 +291,7 @@ printf '%s' "$RELEASES" | jq -r "$5"
 	}{
 		"other releases only":       {`[{"tag_name":"v1.1.0","html_url":"old"},{"tag_name":"desktop-v1.2.0","html_url":"app"}]`, "false", true},
 		"a draft of this tag":       {`[{"tag_name":"v1.2.0","draft":true,"html_url":"draft"}]`, "false", false},
+		"a release of this tag":     {`[{"tag_name":"v1.2.0","draft":false,"html_url":"public"}]`, "false", false},
 		"releases cannot be listed": {"unreadable", "false", false},
 		"a used image version":      {"[]", "true", false},
 	} {

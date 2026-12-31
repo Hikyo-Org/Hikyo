@@ -445,7 +445,7 @@ already holds the released bytes is left alone, and one that holds other bytes i
 Its job may read the repository and write packages, nothing else. It has no OIDC token, so it
 cannot sign, and it cannot change a release.
 
-If `publish` cannot confirm the tags, look at the `release OCI` line above its last message and at the
+If `publish` cannot confirm the tags, look at the error above its last message and at the
 `release-oci-tags` run of the release:
 
 - **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
