@@ -47,10 +47,10 @@ SELECT COUNT(*) FROM org_email_invitations WHERE id = sqlc.arg(id);
 -- name: DeleteOrgEmailInvitationInOrg :execrows
 DELETE FROM org_email_invitations WHERE id = ? AND org_id = ?;
 
--- hikyo:reason SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names.
+-- hikyo:reason SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate.
 -- hikyo:authn-resolution
--- name: DeleteOrgEmailInvitationsForAccount :many
-DELETE FROM org_email_invitations WHERE org_id = ? AND account_id = ? RETURNING id, email;
+-- name: UnbindOrgEmailInvitationsForAccount :exec
+UPDATE org_email_invitations SET account_id = NULL WHERE org_id = ? AND account_id = ?;
 
 -- hikyo:reason Preview and acceptance resolve an opaque single-use bearer verifier for the caller's own session before any org authority exists.
 -- hikyo:authn-resolution

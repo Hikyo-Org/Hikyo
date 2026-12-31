@@ -694,7 +694,7 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// deactivation authorizes scim-provision at the org first.
 	"UpsertOrgEmailInvitation":            true,
 	"DeleteOrgEmailInvitationInOrg":       true,
-	"DeleteOrgEmailInvitationsForAccount": true,
+	"UnbindOrgEmailInvitationsForAccount": true,
 	"ConsumeOrgEmailInvitation":           true,
 	"PruneExpiredOrgEmailInvitations":     true,
 	"eraseOrgEmailInvitations":            true,

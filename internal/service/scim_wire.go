@@ -661,23 +661,28 @@ func (s *SCIM) deprovision(
 	// Everything else the person was given or minted in this org ends for good.
 	// Sessions and other orgs' access are not this binding's to end.
 	if !activeElsewhere {
-		ended, err := s.endGivenAccess(ctx, r, az, c, principal, user.AccountID, now)
-		if err != nil {
+		if err := s.endGivenAccess(ctx, r, az, c, principal, user.AccountID, now); err != nil {
 			return nil, err
 		}
-		events = append(events, ended...)
 		if err := revokeDeveloperScope(ctx, az, c.actor, principal,
 			domain.Scope{Org: domain.OrgID(c.binding.OrgID)}, "scim-deprovisioned", now); err != nil {
 			return nil, err
 		}
-		// A warning raised before deactivation removed hand grants is now moot.
-		for _, id := range append(others, user.ID) {
-			cleared, err := s.clearAttention(ctx, r, c, domain.AttentionManualGrantsRemain, id, cause)
-			if err != nil {
-				return nil, err
-			}
-			events = append(events, cleared...)
+	}
+	// A warning raised before deactivation removed hand grants is moot once those
+	// end, and one on a deleted user would have nothing left to clear it.
+	var moot []string
+	if !activeElsewhere {
+		moot = append(others, user.ID)
+	} else if cause == domain.CauseUserDeleted {
+		moot = []string{user.ID}
+	}
+	for _, id := range moot {
+		cleared, err := s.clearAttention(ctx, r, c, domain.AttentionManualGrantsRemain, id, cause)
+		if err != nil {
+			return nil, err
 		}
+		events = append(events, cleared...)
 	}
 	typ := audit.EventSCIMUserDeprovisioned
 	payload := audit.Payload{
@@ -695,16 +700,17 @@ func (s *SCIM) deprovision(
 
 // endGivenAccess ends what people gave the user in this org outside grant rows:
 // access rules, temporary access, and what would give access back later, which is
-// an open request or a pending email invitation. It ends no session, so it
-// cannot share Grants.RemoveMember.
+// an open request or a pending email invitation. It ends no session. The
+// invitation stays listed and no event names it: either would show an
+// administrator which account an address belongs to.
 func (s *SCIM) endGivenAccess(
 	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext,
 	principal domain.PrincipalID, account string, now time.Time,
-) ([]grantEventInput, error) {
+) error {
 	org := domain.OrgID(c.binding.OrgID)
 	lines, err := az.RuleLinesInOrg(ctx, org)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, line := range lines {
 		if line.Principal != principal {
@@ -712,15 +718,15 @@ func (s *SCIM) endGivenAccess(
 		}
 		stored, _, err := az.GetRule(ctx, line.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := deleteRule(ctx, r, az, c.proof, c.actor, stored, "revoked"); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	active, err := r.Access().ActiveRequestsInOrg(ctx, c.proof, string(principal))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, req := range active {
 		if accessExpired(req, now) {
@@ -729,25 +735,13 @@ func (s *SCIM) endGivenAccess(
 		proof, err := az.Authorize(ctx, c.caller, authz.OpSCIMUserEndAccess,
 			domain.Scope{Org: org, Project: domain.ProjectID(req.ProjectID), Env: domain.EnvID(req.EnvironmentID)})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := endAccessRequest(ctx, r, az, c.actor, principal, removableRequest{req, proof}, now); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	invitations, err := az.DeleteOrgEmailInvitationsForAccount(ctx, org, account)
-	if err != nil {
-		return nil, err
-	}
-	var events []grantEventInput
-	for _, inv := range invitations {
-		events = append(events, grantEventInput{
-			typ:     audit.EventMemberEmailInvitationRevoked,
-			object:  audit.Object{Type: "email-invitation", ID: inv.ID},
-			payload: audit.Payload{"invitation_id": inv.ID, "email": audit.SanitizeFreeText(inv.Email)},
-		})
-	}
-	return events, nil
+	return az.UnbindOrgEmailInvitationsForAccount(ctx, org, account)
 }
 
 // originsJustifiedElsewhere returns the mapping rows still desired by ANOTHER

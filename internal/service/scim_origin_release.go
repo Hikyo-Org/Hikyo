@@ -381,7 +381,6 @@ func scimGrantPayload(
 		"self_grant":       false,
 		"unheld":           false,
 		"target_class":     string(domain.ClassHuman),
-		"origin_binding":   args.binding,
 	}
 	// One release can name several mapping rows on one grant (a user in two
 	// mapped groups that both expand to the same capability). The event records
@@ -398,8 +397,12 @@ func scimGrantPayload(
 		}
 	}
 	p["origin_kind"] = strings.Join(slices.Sorted(maps.Keys(kinds)), ",")
-	p["origin_mapping_row"] = strings.Join(slices.Sorted(maps.Keys(rows)), ",")
-	p["origin_group"] = strings.Join(slices.Sorted(maps.Keys(groups)), ",")
+	// A grant given by hand alone has no binding to name.
+	if kinds[string(domain.OriginSCIM)] {
+		p["origin_binding"] = args.binding
+		p["origin_mapping_row"] = strings.Join(slices.Sorted(maps.Keys(rows)), ",")
+		p["origin_group"] = strings.Join(slices.Sorted(maps.Keys(groups)), ",")
+	}
 	return p
 }
 

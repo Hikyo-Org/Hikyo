@@ -5275,7 +5275,6 @@ var operationTable = map[Operation]opSpec{
 		events: []audit.EventType{
 			audit.EventSCIMUserProvisioned, audit.EventSCIMUserDeprovisioned,
 			audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
-			audit.EventMemberEmailInvitationRevoked,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -5315,7 +5314,6 @@ var operationTable = map[Operation]opSpec{
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
 		events: []audit.EventType{
 			audit.EventSCIMUserDeleted, audit.EventGrantRevoked, audit.EventGrantModified, audit.EventRuleRevoked,
-			audit.EventMemberEmailInvitationRevoked,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -6121,7 +6119,6 @@ func withCure(base map[StoreOp]bool) map[StoreOp]bool {
 var scimUserMutationEvents = []audit.EventType{
 	audit.EventSCIMUserUpdated, audit.EventSCIMUserDeprovisioned,
 	audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
-	audit.EventMemberEmailInvitationRevoked,
 	audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 	audit.EventSCIMAttentionCleared,
 }

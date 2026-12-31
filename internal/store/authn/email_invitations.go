@@ -155,22 +155,13 @@ func (r *Resolver) DeleteOrgEmailInvitationInOrg(ctx context.Context, id string,
 	return n == 1, err
 }
 
-// DeleteOrgEmailInvitationsForAccount deletes the addressed organisation's
-// pending rows bound to one account. The result carries only id and email.
-func (r *Resolver) DeleteOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) ([]EmailInvitationListing, error) {
-	var out []EmailInvitationListing
+// UnbindOrgEmailInvitationsForAccount unbinds one account from the addressed
+// organisation's invitations, so none of them can be accepted any more.
+func (r *Resolver) UnbindOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) error {
 	if r.sq != nil {
-		rows, err := r.sq.DeleteOrgEmailInvitationsForAccount(ctx, sqlitegen.DeleteOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: sql.NullString{String: account, Valid: true}})
-		for _, row := range rows {
-			out = append(out, EmailInvitationListing{ID: row.ID, Email: row.Email})
-		}
-		return out, err
+		return r.sq.UnbindOrgEmailInvitationsForAccount(ctx, sqlitegen.UnbindOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: sql.NullString{String: account, Valid: true}})
 	}
-	rows, err := r.pg.DeleteOrgEmailInvitationsForAccount(ctx, pggen.DeleteOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: pgtype.Text{String: account, Valid: true}})
-	for _, row := range rows {
-		out = append(out, EmailInvitationListing{ID: row.ID, Email: row.Email})
-	}
-	return out, err
+	return r.pg.UnbindOrgEmailInvitationsForAccount(ctx, pggen.UnbindOrgEmailInvitationsForAccountParams{OrgID: string(org), AccountID: pgtype.Text{String: account, Valid: true}})
 }
 
 // ConsumeOrgEmailInvitation deletes the row by id and verifier; false means a

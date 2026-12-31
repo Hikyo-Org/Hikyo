@@ -99,7 +99,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 | [Regions][r1326] | RG1-RG11 | 2026-11-27 | `eu-nl` and `eu-de` first. A region is one country. Data stays there |
 | [Breach response and notification][r1318], [addendum BR16][r1318b16] | BR1-BR16 | 2026-11-27 | Notice deadlines, incident classes, guided rotation |
 | [Supply-chain posture][r1331], [addendum SC10][r1331a] | SC1-SC10 | 2026-11-27 | Two people per deploy, public deployment log, separate key origin |
-| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation |
+| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5 and SS6 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation. The owner rejected the one to SS20 on 2026-12-31 |
 | [Member key custody][r1320] | KC1-KC12 | 2026-11-27 | Keys in the OS key store or a passphrase file, an agent, device transfer |
 | [HA and scaling][r1327] | HA1-HA17 | 2026-11-27 | Three zones, synchronous replication, site restore within 4 hours |
 | [Observability that respects Sealed][r1431] | O1-O13 | 2026-11-27 | Content-free logs, traces and alerts |
@@ -166,7 +166,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5 and SS6 in the addendum, and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 

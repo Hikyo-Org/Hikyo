@@ -78,8 +78,8 @@ Removing a row releases grants created from that mapping in the same transaction
 
 - Grants that this binding created are released at once.
 - Access given by hand ends too: grants, access rules and temporary access. Open
-  access requests are cancelled, and pending email invitations to this
-  organisation are withdrawn.
+  access requests are cancelled, and email invitations to this organisation no
+  longer work for the person. They stay in the pending list until they expire.
 - The person's developer credentials for this organisation are revoked.
 - The account and its sign-in sessions stay, and so does all access in other
   organisations.
@@ -88,7 +88,10 @@ Some access is kept:
 
 - The organisation's last `manage-members` grant, whoever gave it. The binding
   flags it, and it ends once another person has `manage-members`.
-- Grants that a second binding created. Only that binding's provider ends those.
+- Grants that a second binding created, until that binding releases them.
+- Grants for the whole instance, which are not this organisation's to remove.
+- A database credential from a [dynamic provider](/docs/dynamic-secrets/) works
+  until its lease expires. Nobody can renew it. Revoke the lease to end it now.
 - Everything given by hand, while another active SCIM user in the same binding
   belongs to the same account. The grants that user's groups justify stay as
   well, and only developer credentials that no longer have access are revoked.
@@ -97,10 +100,6 @@ Some access is kept:
 A user that the provider creates as already inactive, for an account that
 exists, is treated the same way.
 
-To end the person's sessions as well, remove the member before you deactivate
-the last SCIM user, or let the sessions expire: they reach nothing in this
-organisation.
-
 Reactivation recreates grants from the current group memberships and mappings.
 Access given by hand and developer credentials do not come back.
 
@@ -108,12 +107,14 @@ Access given by hand and developer credentials do not come back.
 
 Earlier versions kept grants made by hand, and flagged the user with
 "deprovisioned, manual grants remain". Upgrading does not remove those grants.
-To end them, delete the user at the identity provider, or remove the member:
-`hikyo access member remove --principal <id> --org <org-id>`. That also ends
-their sessions. It is refused while a SCIM binding or the last-manager rule
-holds one of their grants: first deactivate every SCIM user of that account, in
-every binding, or give another person `manage-members`. The flag stays until the
-provider reactivates or deletes the user.
+To end them, delete the user at the identity provider. Or remove the member,
+which also ends their sessions:
+`hikyo access member remove --principal <id> --org <org-id>`. Hikyo refuses that
+while a SCIM binding or the last-manager rule holds one of their grants.
+
+Removing the member does not clear the flag. It goes away when the provider
+reactivates or deletes the user, when the account's last active user in the
+binding is deactivated, or when you delete the binding.
 
 ## Identity providers without hybrid TLS
 

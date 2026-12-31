@@ -514,10 +514,6 @@ func (a *TxAuthorizer) DeleteOrgEmailInvitationInOrg(ctx context.Context, id str
 	return a.r.DeleteOrgEmailInvitationInOrg(ctx, id, org)
 }
 
-func (a *TxAuthorizer) DeleteOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) ([]EmailInvitationListing, error) {
-	return a.r.DeleteOrgEmailInvitationsForAccount(ctx, org, account)
-}
-
 // DeleteProvider removes a provider.
 func (a *TxAuthorizer) DeleteProvider(ctx context.Context, id string) error {
 	return a.r.DeleteProvider(ctx, id)
@@ -1521,6 +1517,10 @@ func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at ti
 
 func (a *TxAuthorizer) TransitionIncidentItem(ctx context.Context, t ItemTransition) (bool, error) {
 	return a.r.TransitionIncidentItem(ctx, t)
+}
+
+func (a *TxAuthorizer) UnbindOrgEmailInvitationsForAccount(ctx context.Context, org domain.OrgID, account string) error {
+	return a.r.UnbindOrgEmailInvitationsForAccount(ctx, org, account)
 }
 
 // UnreconciledContainedPrincipals names the pending principals that containment holds.

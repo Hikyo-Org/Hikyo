@@ -974,13 +974,6 @@
   },
   {
     "engine": "postgres",
-    "name": "DeleteOrgEmailInvitationsForAccount",
-    "annotation": "authn-resolution",
-    "hash": "c9714cf6753e1cd01559f5fa80c19eb43930302d3b484eedf4d48b2fbbc83fe2",
-    "reason": "SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names."
-  },
-  {
-    "engine": "postgres",
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "a3995eb06a94904a81ecd77108d1e41c59a7780fbe45a91777e409dd71b7c5ec"
@@ -4283,6 +4276,13 @@
   },
   {
     "engine": "postgres",
+    "name": "UnbindOrgEmailInvitationsForAccount",
+    "annotation": "authn-resolution",
+    "hash": "08bab0be35f6b5ba6b130f6ad47857125c65016bfbadc8d1d20052fd3e36733a",
+    "reason": "SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate."
+  },
+  {
+    "engine": "postgres",
     "name": "UpdateAccountProfile",
     "annotation": "authn-resolution",
     "hash": "4356d285d4bfe10ed1781e4d7954311f00683d3eac43cd4ec31130c81ef558c4"
@@ -5289,13 +5289,6 @@
     "annotation": "authn-resolution",
     "hash": "914df871adfc747c37f83fb89a22a0e15527915507d4ffd19174ff50cf2a96a0",
     "reason": "Revocation deletes the addressed org's own row after authorizing manage-members at that org."
-  },
-  {
-    "engine": "sqlite",
-    "name": "DeleteOrgEmailInvitationsForAccount",
-    "annotation": "authn-resolution",
-    "hash": "f2cd209edf865c7a447c40e319da5c6891e897ef2dc34607c103772d853c124a",
-    "reason": "SCIM deactivation deletes the deactivated account's own invitations to the binding's org after authorizing scim-provision there, and returns only what the audit event names."
   },
   {
     "engine": "sqlite",
@@ -8577,6 +8570,13 @@
     "annotation": "authn-resolution",
     "hash": "9eceb928a758b268439aee00923b56d099e3a337c65c8f0d17378a5c65d0080d",
     "reason": "A recorded outcome compare-and-sets one item of an open incident from an open outcome after the operation authorized credential-reset at the incident scope; a stale version or a terminal item changes nothing."
+  },
+  {
+    "engine": "sqlite",
+    "name": "UnbindOrgEmailInvitationsForAccount",
+    "annotation": "authn-resolution",
+    "hash": "7660ef07ee7b6d8e013e385851b03a81766e1ceb63bfc6debc82405a251f6e83",
+    "reason": "SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate."
   },
   {
     "engine": "sqlite",

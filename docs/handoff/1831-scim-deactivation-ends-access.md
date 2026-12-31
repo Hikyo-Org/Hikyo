@@ -11,8 +11,9 @@ organisation. The account and its sessions stay.
 - `releaseArgs.manual` lets the shared release algorithm also release the origins
   people put on grants. Lockout retention therefore applies to them too.
 - `SCIM.endGivenAccess` deletes access rules, revokes temporary access, cancels
-  open requests and deletes pending email invitations. It must not call `revokeRule` or `Grants.RemoveMember`:
-  both end the person's sessions in every organisation.
+  open requests and unbinds email invitations. The invitation stays listed and no
+  event names it, so nobody learns which account an address belongs to. It must not call `revokeRule`,
+  which ends the person's sessions in every organisation.
 - Another active SCIM user of the same account in the same binding keeps
   everything given by hand. An active user in a second binding does not.
 - `scim-user.end-access` is an internal operation at environment level, because

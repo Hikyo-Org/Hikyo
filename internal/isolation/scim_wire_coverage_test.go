@@ -505,8 +505,9 @@ func samlLoginAsFormat(t *testing.T, auth *service.Auth, idp *samltest.IdP, name
 }
 
 // TestSCIMManualRemainderWording is SC2.i's other half: a person deactivated
-// before deactivation removed hand grants still has them, and the warning must
-// say HONESTLY that they are usable, including after a fresh login.
+// before deactivation removed hand grants can still have them, and the warning must
+// say HONESTLY that they are usable, including after a fresh login. The warning is
+// seeded, because this version raises none.
 func TestSCIMManualRemainderWording(t *testing.T) {
 	forEngines(t, runSCIMManualRemainderWording)
 }
@@ -526,7 +527,7 @@ func runSCIMManualRemainderWording(t *testing.T, db *store.DB) {
 	seedManualRemains(t, db, bindingID, user.ID)
 
 	// The surface says so in the ADR's own honest terms: the grants remain
-	// usable, INCLUDING after a fresh login, and a human must decide.
+	// usable, INCLUDING after a fresh login.
 	users, err := s.DirectoryUsers(ctx, service.LocalPrincipal(orgAdmin), orgA, bindingID)
 	if err != nil {
 		t.Fatal(err)
