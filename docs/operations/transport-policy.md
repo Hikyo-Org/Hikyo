@@ -30,7 +30,8 @@ Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
 database, provider adapters, mail, federation or the update check. Those
 stay at `compat` (see the matrix in the handoff).
 
-No setting controls pairing. Redemption and directory requests of
+No setting selects the TLS profile that an instance uses for its outgoing pairing
+requests. Redemption and directory requests of
 [pairing v2](../security/pqc/pairing-v2.md#channel-requirement) always use the strict
 profile. v1 connections, static remote credentials, the identity probe and the TLS
 connection to an egress proxy stay at `compat`. Pairing v2 is not yet qualified, so do

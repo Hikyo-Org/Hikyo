@@ -231,7 +231,7 @@ the excluded construction (DEC-13 (b)) and is not an option.
 ## Pairing under strict transport (what the code does now)
 
 "Now" is 2026-11-03, at `f5d549182`, and this section is about protocol v1. New
-pairings have used [protocol v2](pairing-v2.md) since 2026-12-04. Its redemption and
+pairings have used [protocol v2](pairing-v2.md) since 2026-12-05. Its redemption and
 directory requests always use the strict profile
 ([channel requirement](pairing-v2.md#channel-requirement)).
 
