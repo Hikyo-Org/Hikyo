@@ -781,10 +781,12 @@ nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and foll
 same rule: the first stable release for them is `1.1.1`.
 
 The number alone does not allow the move. A nightly server cannot move to a stable
-release by the ordinary way, also when `hikyo update check` offers one: that needs a
-recovery-authorized bridge for exactly that move, an authenticated forward migration
-route and backup/restore proof. Without the bridge the server refuses the stable release
-before it changes the database.
+release by the ordinary way, also when `hikyo update check` offers one: that needs an
+authenticated route with a recovery-authorized bridge from a nightly to a stable release,
+and backup/restore proof. Without such a route the stable release refuses to start, before
+it changes the database, and Hikyo stays down until you put the nightly binary or image
+back. So do not replace a nightly server's binary or image with a stable release until its
+bridge is published. `sudo hikyo upgrade` installs nightlies only, also when a bridge exists.
 
 Hikyo `1.2.0` and earlier versions still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
