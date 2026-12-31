@@ -6,7 +6,7 @@
 set -eu
 # The hook reads these; a developer's exported values must not leak in.
 # shellcheck disable=SC2046 # a list of variable names
-unset GOFLAGS $(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p')
+unset CI GOFLAGS GOFIPS140 $(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p')
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -713,6 +713,7 @@ push_with HIKYO_DYNAMIC_PG_REQUIRED=1 HIKYO_PREPUSH_GOTEST_WAIT=60
 expect_runs 4 5
 # A byte that is not UTF-8 elsewhere in the environment hides no variable.
 push_with LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "AAA=$(printf 'caf\351')" HIKYO_DYNAMIC_PG_REQUIRED=2
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a byte that is not UTF-8 made the environment unreadable'
 expect_runs 5 6
 push_with GOFLAGS=-race
 expect_runs 6 7
@@ -725,20 +726,34 @@ push_with "PATH=$root/nogo:$PATH"
 grep -F 'could not be recorded' "$out" >/dev/null || fail 'a pass without a readable Go setup gave no warning'
 push_with "PATH=$root/nogo:$PATH"
 expect_runs 8 9
+# Another Go toolchain, FIPS mode, CI and a changed check script count too.
+printf '#!/bin/sh\necho GOVERSION=other\n' >"$root/nogo/go"
+push_with "PATH=$root/nogo:$PATH"
+expect_runs 9 10
+push_with GOFIPS140=latest
+expect_runs 10 11
+push_with CI=fixture
+expect_runs 11 12
+echo '# changed' >scripts/ci/run-go-tool.sh
+expect_ok gt
+expect_runs 12 13
+rm scripts/ci/run-go-tool.sh
+expect_ok gt
+expect_runs 12 13
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
-expect_runs 9 10
+expect_runs 13 14
 git update-ref refs/remotes/hikyo-upstream/main gt
 expect_ok gt2
-expect_runs 10 11
+expect_runs 14 15
 git update-ref refs/remotes/hikyo-upstream/main "$base"
 # An opt-out records nothing.
 git switch -q -c gt3 gt
 commit_change internal/x.go
 (HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
-expect_runs 10 11
+expect_runs 14 15
 expect_ok gt3
-expect_runs 11 12
+expect_runs 15 16
 # A pass that cannot be recorded does not refuse the push.
 rm -f "$gitdir/hikyo-go-passes"
 mkdir "$gitdir/hikyo-go-passes"

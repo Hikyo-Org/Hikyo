@@ -90,22 +90,23 @@ record_pass() { # FILE KEY
 }
 
 # One hash of the local state a Go check's result depends on besides the commit:
-# the Go toolchain and build settings, the HIKYO_* variables (they enable tests that
-# otherwise skip, or require them) and this checkout's check scripts, which run when
+# every go setting, CI and the HIKYO_* variables (they enable tests that otherwise
+# skip, or require them), and this checkout's hook and check scripts, which run when
 # the commit has none. A hash, so that no DSN is stored.
 # shortcut: other variables a test may read (AWS_*, DOCKER_HOST) are not in it; add
 # them here when a skipped test depends on one.
 go_state() {
-	settings=$(cd / && go env GOVERSION GOTOOLCHAIN GOFLAGS GOOS GOARCH CGO_ENABLED GOEXPERIMENT) || return 1
+	settings=$(cd / && go env) || return 1
 	# LC_ALL=C: macOS sed stops at bytes that are not UTF-8.
-	names=$(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p') || return 1
+	names=$(env | LC_ALL=C sed -nE 's/^(HIKYO_[A-Z0-9_]*|CI)=.*/\1/p') || return 1
 	{
-		printf '%s\n' "$settings"
+		# GOGCCFLAGS holds a new temporary directory on every call.
+		printf '%s\n' "$settings" | LC_ALL=C sed '/^GOGCCFLAGS=/d'
 		for name in $(printf '%s\n' "$names" | LC_ALL=C sort -u); do
 			case "$name" in HIKYO_PREPUSH_*) continue ;; esac
 			eval "printf '%s=%s\n' \"\$name\" \"\${$name-}\""
 		done
-		cat "$repo_root/scripts/ci/golangci-lint-new.sh" "$repo_root/scripts/ci/go-affected-test.sh" 2>/dev/null || :
+		cat "$repo_root/.githooks/pre-push" "$repo_root"/scripts/ci/*.sh "$repo_root"/.golangci*.yml 2>/dev/null || :
 	} | git hash-object --stdin
 }
 
@@ -114,7 +115,10 @@ go_state() {
 # Git opens the connection before this hook, so a remote can drop it during a
 # long run; the next push of the same commit then goes straight through.
 once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
-	state=$(go_state) || state=
+	state=$(go_state) || {
+		state=
+		printf 'pre-push: WARNING: go env or the environment could not be read, so earlier passes are not used\n' >&2
+	}
 	pass_key="$1 $2 $3 $state"
 	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
 	pass_file=$pass_file/hikyo-go-passes
