@@ -238,7 +238,9 @@ export function incidentFailureText(error: unknown, action: 'resume' | 'release'
     return `${error.message} List them with the hikyo CLI: hikyo incident items ${error.incident} --open.`;
   }
   // The identity-provider ceremony words its own refusals.
-  if (error instanceof Error && error.name === 'OIDCCeremonyError') return error.message;
+  if (error instanceof Error && error.name === 'OIDCCeremonyError') {
+    return `${error.message} Another responder with a password or an authenticator can also resume this incident.`;
+  }
   return statusText(
     error,
     {

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 import { announceSessionChange } from '../api/sessionEpoch.ts';
-import { oidcChannelName, peekOIDCReturn, takeOIDCReturn } from '../api/oidcChannel.ts';
+import { OIDC_REAUTH_REFUSED, oidcChannelName, peekOIDCReturn, takeOIDCReturn } from '../api/oidcChannel.ts';
 import { AUTHORITY_REFUSAL } from '../api/session.ts';
 import { surfaceById } from '../app/navigation.ts';
 import { Alert } from '../ui/Alert.tsx';
@@ -58,14 +58,14 @@ export function OIDCDone() {
     : error === null
       ? null
       : purpose === 'login'
-        ? 'Your identity provider refused this sign-in. Return to sign in and try again.'
+        ? 'This sign-in was not accepted. Return to sign in and try again.'
         : purpose === 'claim'
           ? AUTHORITY_REFUSAL
           : purpose === 'establish'
-            ? 'Your identity provider refused this verification. Return to account security and try again.'
+            ? 'This verification was not accepted. Return to account security and try again.'
           : purpose === 'link'
-            ? 'Your identity provider refused this link. Return to account security and try again.'
-            : 'Your identity provider refused this reauthentication. Go back and try again.';
+            ? 'This link was not accepted. Return to account security and try again.'
+            : OIDC_REAUTH_REFUSED;
   const returnTarget =
     invalid || error === null
       ? null

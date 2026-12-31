@@ -25,7 +25,7 @@ import type { z } from 'zod';
 import { commonRefusalText, statusText } from './statusText.ts';
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { ApiError, parsed } from './client.ts';
-import { oidcChannelName, rememberOIDCReturn } from './oidcChannel.ts';
+import { OIDC_REAUTH_REFUSED, oidcChannelName, rememberOIDCReturn } from './oidcChannel.ts';
 import {
   invalidateAfterCopy,
   valuesKey,
@@ -412,7 +412,7 @@ export async function runOIDCCeremony(
     popup?.close();
     if (error instanceof ApiError && error.status === 401) {
       throw new OIDCCeremonyError(
-        'The identity provider sign-in could not start. Sign in to Hikyo again through this provider, then try again.',
+        'The sign-in could not start. The identity provider may be unreachable, or your session may have ended. Do not sign out: try again in a moment.',
       );
     }
     // A provider row with no assurance policy is refused by name at start
@@ -472,8 +472,8 @@ export async function runOIDCCeremony(
       if (message['ok']) {
         resolve();
       } else {
-        // The message carries a wire code. The return page words the same refusal for its own tab.
-        reject(new OIDCCeremonyError('Your identity provider refused this reauthentication. Try again.'));
+        // The message carries a wire code, which is never shown.
+        reject(new OIDCCeremonyError(OIDC_REAUTH_REFUSED));
       }
     };
   });

@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api/client.ts';
 import { resumeBody, type Incident, type IncidentItem } from '../api/incidents.ts';
-import { renderForm, settleTask } from '../testkit/renderForm.tsx';
+import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
 import { Incidents } from './Incidents.tsx';
 
 const signIn = { confirmed: false, pending: false, has_password: false, has_passkey: false, can_reauth_oidc: true };
@@ -108,13 +108,50 @@ it.each(['still finishes', 'is ended by it'])('ends the sign-in on Cancel and se
   }
 });
 
+it('ends the sign-in when the page goes away', async () => {
+  mocks.ceremony.mockImplementation(() => new Promise<void>(() => {}));
+  const d = await dialog(() => signIn);
+  await d.click('Run open items');
+  const signal: unknown = mocks.ceremony.mock.calls[0]?.[2]?.signal;
+  if (!(signal instanceof AbortSignal)) throw new Error('the sign-in got no signal');
+  expect(signal.aborted).toBe(false);
+  await d.view.unmount();
+  expect(signal.aborted).toBe(true);
+});
+
+// A conflict leaves the decision to the operator: no new sign-in and no new call by itself.
+it('waits for a new confirmation after a conflict', async () => {
+  const d = await dialog(() => signIn, () => { throw new ApiError(409, 'conflict', 'The incident has changed; list the items again.'); });
+  try {
+    await d.click('Run open items');
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(d.text()).toContain('The incident has changed');
+    });
+    await settleTask();
+    await settleTask();
+    expect(mocks.ceremony).toHaveBeenCalledOnce();
+    expect(d.calls).toHaveLength(1);
+    await d.click('Run open items');
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(d.calls).toHaveLength(2);
+    });
+    expect(mocks.ceremony).toHaveBeenCalledTimes(2);
+  } finally {
+    await d.view.unmount();
+  }
+});
+
 it('shows a refused sign-in and sends nothing', async () => {
   mocks.ceremony.mockRejectedValue(Object.assign(new Error('Allow popups for this site and try again.'), { name: 'OIDCCeremonyError' }));
   const d = await dialog(() => signIn);
   try {
     await d.click('Run open items');
     await settleTask();
-    expect(document.querySelector('dialog [role="alert"]')?.textContent).toContain('Allow popups for this site and try again.');
+    // The refusal, and a way that needs no provider.
+    expect(document.querySelector('dialog [role="alert"]')?.textContent).toBe(
+      'Allow popups for this site and try again. Another responder with a password or an authenticator can also resume this incident.');
     expect(d.calls).toEqual([]);
     expect(d.button('Run open items').disabled).toBe(false);
   } finally {
@@ -163,9 +200,17 @@ it('sends such an account from the desktop app to a browser', async () => {
 });
 
 it('keeps the proof field when the factor read failed', async () => {
-  const d = await dialog(() => { throw new ApiError(500, 'internal'); });
+  const d = await dialog(() => { throw new ApiError(500, 'internal'); }, () => { throw new ApiError(400, 'bad request', 'no_proof_credential', undefined, [], undefined, undefined, 'bad_request'); });
   try {
-    expect(d.proof()).not.toBeNull();
+    const proof = d.proof();
+    if (!(proof instanceof HTMLInputElement)) throw new Error('no proof field');
+    await act(async () => typeInto(proof, 'any-proof'));
+    await d.click('Run open items');
+    // The account may qualify for the sign-in: a reload offers it.
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(d.text()).toContain('Reload the page: it may offer a new sign-in at your identity provider.');
+    });
   } finally {
     await d.view.unmount();
   }

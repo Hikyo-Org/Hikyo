@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OIDC_REAUTH_REFUSED } from './oidcChannel.ts';
 import { runOIDCCeremony } from './values.ts';
 
 class TestBroadcastChannel {
@@ -97,7 +98,9 @@ describe('runOIDCCeremony', () => {
     const { pending } = await startedCeremony();
     TestBroadcastChannel.latest?.emit({ state: 'state-195', ok: false, error: 'unauthenticated' });
 
-    await expect(pending).rejects.toMatchObject({ name: 'OIDCCeremonyError', message: 'Your identity provider refused this reauthentication. Try again.' });
+    await expect(pending).rejects.toMatchObject({ name: 'OIDCCeremonyError', message: OIDC_REAUTH_REFUSED });
+    // The provider may have accepted: the text blames neither side.
+    expect(OIDC_REAUTH_REFUSED).not.toMatch(/provider refused/i);
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 
@@ -122,7 +125,7 @@ describe('runOIDCCeremony', () => {
     );
 
     await expect(runOIDCCeremony('strict', 'env-production')).rejects.toThrow(
-      'Sign in to Hikyo again through this provider',
+      'The identity provider may be unreachable, or your session may have ended. Do not sign out: try again in a moment.',
     );
     expect(popup.close).toHaveBeenCalledOnce();
   });

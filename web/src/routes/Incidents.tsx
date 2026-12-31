@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
 import {
@@ -210,8 +210,11 @@ function Ledger({ id }: { id: string }) {
   const [releasing, setReleasing] = useState<IncidentItem | null>(null);
   const [attesting, setAttesting] = useState<IncidentItem | null>(null);
   const [closing, setClosing] = useState(false);
-  const feedback = useFeedback((error) => (signInProvider !== null && releasing === null && !closing && error instanceof ApiError && error.detail === 'no_proof_credential'
-    ? 'Your sign-in for this incident no longer counts. Confirm again to sign in afresh.'
+  const feedback = useFeedback((error) => (releasing === null && !closing && error instanceof ApiError && error.detail === 'no_proof_credential' && (signInProvider !== null || inventory === undefined)
+    ? signInProvider !== null
+      ? 'Your sign-in for this incident no longer counts. Confirm again to sign in afresh.'
+      // The factor read failed, so the dialog could not offer the sign-in.
+      : 'Your account has no password or authenticator to confirm this. Reload the page: it may offer a new sign-in at your identity provider. Otherwise ask another responder with one to resume the incident.'
     : incidentFailureText(error, closing ? 'close' : releasing === null ? 'resume' : 'release')));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
@@ -232,6 +235,8 @@ function Ledger({ id }: { id: string }) {
       : null;
   // The running sign-in, so Cancel can end it.
   const [signingIn, setSigningIn] = useState<AbortController | null>(null);
+  // Leaving the page ends it too.
+  useEffect(() => () => signingIn?.abort(), [signingIn]);
   const proofId = useId();
 
   const confirmResume = async (shown: readonly IncidentItem[]) => {
