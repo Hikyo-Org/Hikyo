@@ -158,8 +158,9 @@ Once an upgrade has finished, the previous image never starts again.
 
 After an upgrade that failed: if you have an archive from `hikyo backup export`, you can
 [restore it into an empty database](/docs/backup-and-restore/#restore-an-unattended-container),
-also without a copy of the database. That guide says with which image. The backup that
-the upgrade made itself is not accepted. If security maintenance is rolling the upgrade
+also without a copy of the database, and also where the next section names such a copy as
+the only tested way back. That guide says with which image, and what to do when it has no
+`hikyo restore prove`. The backup that the upgrade made itself is not accepted. If security maintenance is rolling the upgrade
 back, let it finish first.
 
 ## If recovery is required

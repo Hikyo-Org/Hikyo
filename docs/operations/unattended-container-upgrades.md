@@ -310,7 +310,9 @@ copies.
 With an archive of your own from `hikyo backup export`, there is one more way after a
 failed upgrade than the next paragraph names: the image from before it can [restore that
 archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
-into an empty database, and starts after that. You need no copy of the database for it.
+into an empty database, and starts after that, if it has `hikyo restore prove`. For an
+older image that guide has the manual steps. You need no copy of the database for this,
+also where a section below names such a copy as the only tested way back.
 
 If a schema write fails or its outcome is uncertain, preserve the journal and
 backup. Unless the security coordinator rolls back, as described above, use explicit
