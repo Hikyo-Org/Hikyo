@@ -1683,7 +1683,7 @@ func TestDefinitionsApplyGatesEachMachineOnce(t *testing.T) {
 			t.Fatalf("apply under a window over dev alone = %v, want ErrReauthRequired over env_prod", err)
 		}
 		// Single-decision windows over both environments, replacing the
-		// session's reusable ones: a second validation over either
+		// session's reusable one over dev: a second validation over either
 		// would be refused with ErrReauthWindowSpent, so the plan gates once,
 		// and an unconsumed window shows an environment the gate skipped.
 		openSingleDecisionWindow(t, db, identRevatr, "rw_plan_dev", envA1)

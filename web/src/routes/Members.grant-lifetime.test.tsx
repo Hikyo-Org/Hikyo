@@ -7,11 +7,11 @@ import { ApiError } from '../api/client.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { GrantModal } from './Members.tsx';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), passkey: vi.fn() }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), passkey: vi.fn(), template: vi.fn() }));
 vi.mock('../api/access.ts', async (original) => ({
   ...(await original<typeof import('../api/access.ts')>()),
   useCreateGrants: () => ({ isPending: false, mutateAsync: mocks.create }),
-  useApplyTemplate: () => ({ isPending: false }),
+  useApplyTemplate: () => ({ isPending: false, mutate: mocks.template }),
 }));
 vi.mock('../api/values.ts', async (original) => ({
   ...(await original<typeof import('../api/values.ts')>()), runPasskeyCeremony: mocks.passkey,
@@ -24,6 +24,7 @@ const draft = { principal: 'mch_a', capabilities: ['read'], template: '', mode: 
 beforeEach(() => {
   mocks.create.mockReset();
   mocks.passkey.mockReset();
+  mocks.template.mockReset();
   mocks.create.mockRejectedValueOnce(new ApiError(409, 'reauth_required',
     'reauthenticate over the environments this operation makes reachable, then retry (env_a)',
   ));
@@ -101,5 +102,26 @@ it('stops when the server names the same environment again', async () => {
   expect(mocks.passkey).toHaveBeenCalledOnce();
   expect(mocks.create).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain('was not accepted for this grant');
+  await unmount();
+});
+
+it.each([
+  ['a needed passkey', 'reauthenticate over the environments this operation makes reachable, then retry (env_a)', 'Choose the capabilities one by one instead.'],
+  ['any other reason', 'the server said no', 'the server said no'],
+])('names the way on after a template was refused for %s', async (_name, detail, text) => {
+  mocks.template.mockImplementation((_input: unknown, handlers: { onError: (error: unknown) => void }) => {
+    handlers.onError(new ApiError(409, 'conflict', detail));
+  });
+  const { container, unmount } = await renderForm(<GrantModal orgName="Acme" options={[option]}
+    draft={{ ...draft, mode: 'template', template: 'viewer', capabilities: [] }}
+    effectiveScope={option.value} stage="grant" projects={[]} topologyReady topologyPending={false} topologyError={false}
+    known={['mch_a']} principalName={(id) => id} onDraft={vi.fn()} onStage={vi.fn()} onDone={vi.fn()} projectContext={false} />);
+  const confirm = [...container.querySelectorAll('button')].find((button) => /^(Grant|Apply)/.test(button.textContent ?? ''));
+  if (confirm === undefined) throw new Error('No template confirmation.');
+  await act(async () => confirm.click());
+  await settleTask();
+  expect(mocks.template).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain(text);
+  expect(mocks.passkey).not.toHaveBeenCalled();
   await unmount();
 });

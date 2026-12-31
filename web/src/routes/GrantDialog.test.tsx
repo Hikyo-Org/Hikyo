@@ -34,7 +34,7 @@ describe('GrantDialog with nothing to widen', () => {
         project={{ org: 'org_acme', project: 'prj_payments' }}
         account={ACCOUNT}
         scope={[]}
-        ruleReads={[]}
+        ruleReads={[]} rulesUnread={false}
         machineReveal={false}
         mayGrantReporting={false}
         liveCredentials={1}
@@ -84,7 +84,7 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   const { container, unmount } = await renderForm(<GrantDialog
     project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
     scope={[{ id: environment, name: 'production', read: false, reveal: current, revealHistory: true, report: false, origins: [] }]}
-    ruleReads={[]}
+    ruleReads={[]} rulesUnread={false}
     machineReveal mayGrantReporting={false} liveCredentials={1} onClose={vi.fn()} onGranted={vi.fn()}
   />);
   await settleTask();
@@ -108,6 +108,7 @@ const KEY = {
 // `read` through an access rule: known, not read yet, and gone since the page read it.
 it.each([
   { name: 'refused twice', ruleReads: true, rulesUnread: false, refuse: 2, order: ['grant', 'reauth', 'grant'], failure: 'reauthenticate over the environments', text: 'asks for no manage-identities' },
+  { name: 'refused after the first confirmation', ruleReads: false, rulesUnread: false, refuse: 1, order: ['reauth', 'grant'], failure: 'reauthenticate over the environments', text: 'It newly reaches' },
   { name: 'dismissed', ruleReads: true, rulesUnread: false, refuse: 1, dismiss: true, order: ['grant', 'reauth'], failure: 'dismissed or timed out. This grant was not made.', text: 'asks for no manage-identities' },
   { name: 'known', ruleReads: true, rulesUnread: false, refuse: 0, order: ['grant'], text: 'An access rule already gives this read' },
   { name: 'unread and there', ruleReads: false, rulesUnread: true, refuse: 0, order: ['grant'], text: 'The access rules have not been read' },
@@ -206,7 +207,7 @@ describe('GrantDialog while a grant is in flight', () => {
           project={{ org: 'org_acme', project: 'prj_payments' }}
           account={ACCOUNT}
           scope={scope}
-          ruleReads={[]}
+          ruleReads={[]} rulesUnread={false}
           machineReveal={false}
           mayGrantReporting
           liveCredentials={1}

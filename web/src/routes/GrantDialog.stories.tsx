@@ -80,6 +80,7 @@ const meta = {
     account,
     scope,
     ruleReads: [],
+    rulesUnread: false,
     machineReveal: false,
     // whoami's grant hint: off unless the story is about an org member manager.
     mayGrantReporting: false,

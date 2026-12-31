@@ -1,7 +1,8 @@
 import { CeremonyNotice } from '../../ui/CeremonyNotice.tsx';
 import { useRef, useState, type MutableRefObject } from 'react';
 import type { GrantResult } from '@hikyo/client';
-import { createGrantsSequentially, grantFailureText, GrantPartialFailure, grantWideningEnvironment } from '../../api/access.ts';
+import { createGrantsSequentially, grantFailureText, GrantPartialFailure } from '../../api/access.ts';
+import { grantWideningEnvironment } from '../../api/rules.ts';
 import { useReportingSupport } from '../../api/deliveryTargets.ts';
 import {
   disclosureReachText,
@@ -53,7 +54,7 @@ export function GrantDialog({
   account,
   scope,
   ruleReads,
-  rulesUnread = false,
+  rulesUnread,
   machineReveal,
   mayGrantReporting,
   liveCredentials,
@@ -66,7 +67,7 @@ export function GrantDialog({
   /** Environments the account already reads through an access rule. */
   ruleReads: readonly string[];
   /** The access rules are not read yet or failed, so `ruleReads` proves nothing. */
-  rulesUnread?: boolean;
+  rulesUnread: boolean;
   /** The project's machine-reveal opt-in: reveal is grantable only while it is on. */
   machineReveal: boolean;
   /** whoami's grant hint covers this project's organisation. */
@@ -158,7 +159,7 @@ function GrantBody({
   account,
   scope,
   ruleReads,
-  rulesUnread = false,
+  rulesUnread,
   machineReveal,
   reportGrantable,
   liveCredentials,
@@ -171,7 +172,7 @@ function GrantBody({
   account: ServiceAccount;
   scope: readonly MachineEnvScope[];
   ruleReads: readonly string[];
-  rulesUnread?: boolean;
+  rulesUnread: boolean;
   machineReveal: boolean;
   /** A workload account, and a caller the server lets grant report-delivery-status. */
   reportGrantable: boolean;

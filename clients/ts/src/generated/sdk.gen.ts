@@ -1872,8 +1872,10 @@ export const getDefinitionsPlan = <ThrowOnError extends boolean = false>(options
  * through their rules is refused with 409 until `confirm_widening` names
  * exactly those principals. When a machine newly reaches an environment's
  * values, the caller also needs `manage-identities` on the project, their
- * own `read` there and a live reauthentication window over it; a 409 names
- * the environment. An environment that the plan creates cannot be
+ * own `read` there (and `reveal` or `reveal-history` where the machine also
+ * holds it) and a live reauthentication window over it. A 409 names the
+ * environment to reauthenticate over, or the capability the caller lacks.
+ * An environment that the plan creates cannot be
  * reauthenticated over, so that plan is always refused.
  *
  */

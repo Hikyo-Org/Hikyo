@@ -46,9 +46,12 @@ it adds entries and never deletes.
 A plan can give a machine access, for example when it renames an environment to a name in
 the machine's access rule. A person has to confirm that with `--confirm-widening`; a CI
 token cannot apply such a plan. When the machine could not read the environment before,
-`apply` also needs that person's reauthentication over it:
+that person also needs the permissions listed under
+[Create and grant](/docs/machine-identities/#create-and-grant), and a reauthentication over
+the environment:
 
-- **Window above 0, and an authenticator enrolled:** the CLI asks for its code.
+- **Window above 0, an authenticator enrolled, and `reauth.method` not set to `browser`:**
+  the CLI asks for its code.
 - **Otherwise the CLI refuses.** Give the machine `read` on that environment first, in the
   browser under Machine access → *Add environment grant*, which asks for a passkey. Then
   apply again. Revoke that grant afterwards if the rule is enough.

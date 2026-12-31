@@ -10,7 +10,6 @@ import {
   defaultScopeValue,
   expandTemplate,
   grantFailureText,
-  grantWideningEnvironment,
   grantOutcomeSummary,
   grantScopeLabel,
   membershipFailureText,
@@ -75,6 +74,7 @@ import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
 import { WhoCan, type Question } from './accessRules/WhoCan.tsx';
 import {
+  grantWideningEnvironment,
   ruleFailureText,
   RuleSaveFailure,
   rulesListingText,

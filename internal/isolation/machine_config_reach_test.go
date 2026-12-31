@@ -58,7 +58,7 @@ func TestMachineConfigReachIsGated(t *testing.T) {
 		blind := service.Bearer(sessionWithWindows(t, db, "usr_blind", envA1))
 		var detail interface{ SafeDetail() string }
 		if _, err := grantSvcWithAuth(db).Create(ctx, blind, read); !errors.Is(err, service.ErrDisclosureAuthority) || !strings.Contains(err.Error(), "read over") ||
-			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "your own read grant on every environment") || strings.Contains(detail.SafeDetail(), string(envA1)) {
+			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "your own read grant on each environment that this concerns") || strings.Contains(detail.SafeDetail(), string(envA1)) {
 			t.Fatalf("grant by a caller without read = %v, want the read disclosure refusal, without the environment on the wire", err)
 		}
 		// The converse: reads and manages members, but not this project's identities.
@@ -70,6 +70,9 @@ func TestMachineConfigReachIsGated(t *testing.T) {
 		if _, err := grantSvcWithAuth(db).Create(ctx, reader, read); !errors.Is(err, service.ErrDisclosureAuthority) || !strings.Contains(err.Error(), "manage-identities over") ||
 			!errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), "your own manage-identities grant on the project") {
 			t.Fatalf("grant by a caller without manage-identities = %v, want that refusal, named on the wire", err)
+		}
+		if _, err := grantSvcWithAuth(db).Create(ctx, service.LocalPrincipal(identAdmin), read); !errors.Is(err, service.ErrReauthRequired) {
+			t.Fatalf("grant without a reauthentication = %v, want ErrReauthRequired", err)
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE principal_id = '`+string(sa.Principal)+`'`); n != 0 {
 			t.Fatalf("refused grants wrote %d rows", n)

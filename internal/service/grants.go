@@ -562,7 +562,7 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 // disclosureRefusal names the capability the caller lacks. The environment stays
 // out of the wire detail: the caller may not be able to list it.
 func disclosureRefusal(capability domain.Capability, at domain.Scope) error {
-	where := "every environment where the machine reaches them"
+	where := "each environment that this concerns"
 	if capability == domain.CapManageIdentities {
 		where = "the project"
 	}

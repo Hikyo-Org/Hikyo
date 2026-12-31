@@ -837,20 +837,6 @@ export function resetFailureText(error: unknown): string {
 // --- refusals ---------------------------------------------------------------
 
 /**
- * grantWideningEnvironment reads the environment a reauth-required grant refusal
- * names, or null when the refusal is anything else. The detail is the
- * server's own caller-safe carrier (`… then retry (env_…)`), the same token the
- * CLI's inline ceremony keys on; nothing is inferred from a status alone.
- */
-export function grantWideningEnvironment(error: unknown): string | null {
-  if (!(error instanceof ApiError) || error.status !== 409 || error.detail === undefined) {
-    return null;
-  }
-  const match = /reauthenticate over the environments this operation makes reachable, then retry \((env_[^)]+)\)/.exec(error.detail);
-  return match?.[1] ?? null;
-}
-
-/**
  * grantFailureText maps a refusal onto something true.
  *
  * The 403 line is not a guess: `manage-members` is MFA-mandatory, and
