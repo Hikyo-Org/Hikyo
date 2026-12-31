@@ -27,8 +27,14 @@ authenticity claim. Since #1654 strict CLI entries also refuse a pin on a
 classical key; see [owned-client authentication](#owned-client-authentication-1654).
 
 Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
-database, provider adapters, mail, federation, the update check or pairing. Those
+database, provider adapters, mail, federation or the update check. Those
 stay at `compat` (see the matrix in the handoff).
+
+No setting controls pairing. Redemption and directory requests of
+[pairing v2](../security/pqc/pairing-v2.md#channel-requirement) always use the strict
+profile. v1 connections, static remote credentials, the identity probe and the TLS
+connection to an egress proxy stay at `compat`. Pairing v2 is not yet qualified, so do
+not call pairing PQ-protected.
 
 ## Install default (DEC-05 amended, 2026-12-04)
 
@@ -188,8 +194,8 @@ few large responses that hold no secret.
 - **CLI.** The trust entry or provisioned bundle carries `"tls_profile":
   "strict"`. It is applied on top of the entry's trust mode (`system-ca` or
   `spki`; `pq-ca` since #1654) and never replaces it. Changing an established entry's profile needs
-  deliberate re-establishment, like a changed pin. There is no interactive
-  `--tls-profile` flag yet, so use a provisioned bundle. A CLI release since the system-CA
+  deliberate re-establishment, like a changed pin. For a new entry, `--tls-profile`
+  on `hikyo login` and `hikyo context create` selects the profile. A CLI release since the system-CA
   trust change (the nightlies from 2026-10-19 and `v1.0.0`) decodes the trust
   store with unknown fields disallowed, so it refuses the store rather than
   reading a strict entry as `compat`. **Earlier CLI builds decode with
