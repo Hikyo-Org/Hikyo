@@ -747,10 +747,10 @@ sudo install -d -m 0700 -o hikyo -g hikyo /srv/restore-export /srv/restore-evide
 2. Run `hikyo backup upgrade-drill` on that export, against an empty scratch
    target. Use the exact command from the
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
-   Leave out `--principal` and `--project` when you never made an organization. A release
-   up to and including 1.2.0 refuses that: do steps 1 to 3 with a later release then, also
-   the start of the server. Its release notes must list your release as a supported
-   source, and its upgrade bundle must hold both releases. With an organization but no
+   Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as
+   a user exists. When you never made an organization, do steps 1 to 3 with a later release
+   then, also the start of the server, and leave out both. Its release notes must list your
+   release as a supported source, and its upgrade bundle must hold both releases. With an organization but no
    project, this drill cannot pass: make a project while your server still runs, and then
    a new backup.
 3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and

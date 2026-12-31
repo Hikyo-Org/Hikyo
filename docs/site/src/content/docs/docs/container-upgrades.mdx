@@ -85,7 +85,8 @@ server admitted and pass the same signed-release and custody gate. They never
 enroll, migrate or start an updater, and they refuse while an upgrade is unfinished.
 From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
 exception: they use only the files that you name, and none of this stops them. In 1.2.0
-and earlier they refuse like the other commands.
+they refuse in the same cases as the other commands. 1.0.0 and 1.1.0 do not read back the
+release and pin, and have no `hikyo backup rewrap`.
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
 for the exact refusals.
 
@@ -154,7 +155,8 @@ two cases only:
   newer trust list, and the previous image has a PQ signature set;
 - the server stopped right after its own upgrade, before it recorded its image, and the
   newer image already began to prepare the next upgrade. This needs a previous image from
-  after 1.2.0: 1.2.0 itself is refused then.
+  after 1.2.0. A previous 1.2.0 that stopped there is refused, and can also be refused when
+  the newer image had not begun to prepare.
 
 All of this needs a newer image from after 1.2.0. An image up to and including 1.2.0
 records itself first, and the previous image then stops with `stable rollback or

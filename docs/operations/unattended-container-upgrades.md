@@ -215,8 +215,9 @@ The command refuses, with a distinct message and no change to state, when:
   or `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` is also set, because an unattended installation has one source for them.
 
 From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
-exception. They use only the files that you name, so none of this stops them. In 1.2.0 and
-earlier they pass the same checks as the other commands.
+exception. They use only the files that you name, so none of this stops them. In 1.2.0
+they pass the same checks as the other commands. This read-back and its refusals came
+with 1.2.0: 1.0.0 and 1.1.0 do not have them, and have no `hikyo backup rewrap`.
 
 The Compose example sets `HIKYO_ROOT_KEY_FILE` in the container environment, and the
 chart already does, so `docker exec` and `kubectl exec` find the root key. The image
