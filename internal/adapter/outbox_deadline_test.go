@@ -556,6 +556,13 @@ func (s *orgStore) counts() string {
 	return fmt.Sprint("running ", s.running, " done ", s.done)
 }
 
+// distinctOwners counts the lease owners that claimed a job.
+func (s *orgStore) distinctOwners() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(slices.Compact(slices.Sorted(slices.Values(s.owners))))
+}
+
 func TestWorkerRunsSyncsSideBySide(t *testing.T) {
 	jobs := func(org string, count int) (out []Job) {
 		for i := range count {
@@ -592,8 +599,8 @@ func TestWorkerRunsSyncsSideBySide(t *testing.T) {
 			// Nine quick syncs exceed the org's four, so later ones start without a poll.
 			store, cancel, stopped := run(t, append(jobs("slow", 6), jobs("quick", 9)...))
 			expect(t, "at the start", store, "running map[quick:0 slow:4] done map[quick:9]")
-			if owners := slices.Compact(slices.Sorted(slices.Values(store.owners))); len(owners) != 13 {
-				t.Fatalf("13 claims shared %d lease owners", len(owners))
+			if owners := store.distinctOwners(); owners != 13 {
+				t.Fatalf("13 claims shared %d lease owners", owners)
 			}
 			time.Sleep(AttemptTimeout + time.Second)
 			expect(t, "after the attempt deadline", store, "running map[quick:0 slow:2] done map[quick:9 slow:4]")
