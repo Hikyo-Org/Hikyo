@@ -825,7 +825,7 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		}
 		// A provider may ignore prompt=login and max_age=0 and report the last real
 		// authentication. For an incident that must not prove a second resume, so
-		// auth_time may not predate this sign-in nor repeat the one already spent.
+		// auth_time may not predate this sign-in nor repeat the one this session spent.
 		incidentTarget := strings.HasPrefix(txn.EnvironmentID, incidentReauthPrefix)
 		if incidentTarget {
 			if claims.AuthTime.Before(txn.CreatedAt.Add(-oidcAuthTimeSkew)) {

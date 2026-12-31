@@ -420,7 +420,9 @@ export async function runOIDCCeremony(
     // nothing about who is present. The remedy is a local possession factor.
     if (error instanceof ApiError && error.status === 409) {
       throw new OIDCCeremonyError(
-        'This sign-in provider cannot confirm it’s you again. Use a passkey or an authenticator code instead; you can add one under Settings › Security.',
+        environmentId.startsWith('incident:')
+          ? 'This sign-in provider cannot confirm it’s you again. Set a password or add an authenticator under Settings › Security instead. A passkey does not help here.'
+          : 'This sign-in provider cannot confirm it’s you again. Use a passkey or an authenticator code instead; you can add one under Settings › Security.',
       );
     }
     throw error;

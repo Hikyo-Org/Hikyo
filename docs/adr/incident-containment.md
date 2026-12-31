@@ -587,7 +587,7 @@ proof credential cannot resume and must hand the incident over.
 - **Use.** It opens a single-decision window bound to the session and the
   incident, which ends five minutes after `auth_time` at the latest. Resume spends it in the transaction that
   compares `items_digest`; a conflict spends nothing. A second resume needs a new
-  sign-in.
+  sign-in: an `auth_time` that the same session already spent on the incident is refused.
 - **Audit.** The events of a completed sign-in carry the incident it was started
   for as their correlation. It is what the caller named, in the form of an incident
   ID, not a checked link. A refused sign-in is recorded without it.
@@ -612,7 +612,9 @@ proof credential cannot resume and must hand the incident over.
   manager are never contained, but their delegations and rotations, and in an account
   incident their sessions, can still be ended. Release still needs a password or an
   authenticator, and brings back no session or credential. An identity provider that reports a false
-  `auth_time` defeats the freshness check. Resume runs only what the ledger lists,
+  `auth_time` defeats the freshness check, and one that ignores `prompt=login` can let one
+  authentication from within the allowed minute prove more than one resume, for another
+  incident or from another session. Resume runs only what the ledger lists,
   and cannot be undone.
 - **Review.** #1039 is open. Author `claude-sonnet-5-6`. An independent review
   by `claude-opus-5-6`, same provider with fresh context, classified the
@@ -620,7 +622,7 @@ proof credential cannot resume and must hand the incident over.
   repository on 2026-10-29. An independent adversarial review stays required, and it
   ran, with the same provider. No review by another provider ran. The
   [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
-  gains one sentence about it.
+  gains one entry about it.
 
 ### Slice 5: release and restore (O4 A)
 

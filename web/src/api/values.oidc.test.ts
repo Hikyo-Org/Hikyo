@@ -141,4 +141,16 @@ describe('runOIDCCeremony', () => {
     await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Use a passkey or an authenticator code instead');
     expect(popup.close).toHaveBeenCalledOnce();
   });
+
+  it('does not offer a passkey for an incident when the provider row has no assurance policy', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'conflict', message: 'the current state of this resource refuses the request' } }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(runOIDCCeremony('google', 'incident:inc_1')).rejects.toThrow('Set a password or add an authenticator');
+    expect(popup.close).toHaveBeenCalledOnce();
+  });
 });

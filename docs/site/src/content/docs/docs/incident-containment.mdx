@@ -122,7 +122,8 @@ sign in again, and that sign-in is spent by the one resume. The provider needs a
 assurance policy, which the sign-in must satisfy, and must report `auth_time`. Its
 `amr` must name a possession factor (`hwk`, `swk` or `otp`; `mfa` alone is refused).
 The `auth_time` must be at most five minutes old and not from before this sign-in
-started, so a provider that returns without asking you to sign in is refused.
+started, with one minute of clock difference allowed. So a provider that returns without
+asking you to sign in is refused, unless you signed in there within that minute.
 The CLI and the desktop app cannot do this: the CLI shows that your account has no
 password or authenticator, and you continue in the web app.
 

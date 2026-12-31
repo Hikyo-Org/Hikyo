@@ -98,7 +98,7 @@
     "api/temporaryAccess.ts": "eb8b336a40ce7193f2192932ac8b251795a9786ca8d7ebab65d8065206f76db2",
     "api/transit.ts": "c9dadff6732635f0c2b28b9c125108a2d1f3e67f0308b9385ce00da47e3fac98",
     "api/updates.ts": "4a89ec88e7b5365554e41ec7858dd2666e787e1f5c89916773f22624494bd74f",
-    "api/values.ts": "f0a3167ca26d5cba56dd3fcb6de49f28d72209eed64906e25de42976eda15bf8",
+    "api/values.ts": "35bbce10929e518a6a878ba3da75a6f596aabd01e56e779603c08e70dfdf6cbc",
     "routes/AccountPasswordDialog.tsx": "748fcf80a0d7c758ebe7e7b0b90ed5990316e737f64cfaf8e3d624aa41688b09",
     "routes/AccountProfile.tsx": "719302386eed3430e3da78e56fc7f0e860879b3de5a2ede3c51172d59886f6c6",
     "routes/AccountSecurity.tsx": "79ce6cc77c46755c22628bb3e02f5641a330b3258f652f9a250cecf4146f4b86",

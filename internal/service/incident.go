@@ -719,41 +719,46 @@ func isIncidentID(id string) bool {
 	return ok && err == nil && parsed.String() == raw
 }
 
-// consumeFederatedResumeProof spends a fresh OIDC sign-in as the resume proof
+// federatedResumeWindow finds the live, unspent OIDC sign-in that is the resume proof
 // of an account with no password, authenticator or passkey (#1590). completeReauth
 // checked auth_time and opened the window; only OIDC is accepted, not SAML.
-func (s *Auth) consumeFederatedResumeProof(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, incidentID string) error {
+func (s *Auth) federatedResumeWindow(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, incidentID string) (authz.ReauthWindow, error) {
 	account, err := az.AccountByPrincipal(ctx, caller.Principal)
 	if err != nil {
-		return err
+		return authz.ReauthWindow{}, err
 	}
 	local, err := localProofInventory(ctx, az, account.ID)
 	if err != nil {
-		return err
+		return authz.ReauthWindow{}, err
 	}
 	if local.password || local.totp {
-		return ErrReauthProofRequired
+		return authz.ReauthWindow{}, ErrReauthProofRequired
 	}
 	// A passkey is not a resume proof, and no sign-in stands in for one.
 	if local.passkey {
-		return errResumeNoProofCredential
+		return authz.ReauthWindow{}, errResumeNoProofCredential
 	}
 	w, err := az.ReauthWindowFor(ctx, caller.SessionID, incidentReauthPrefix+incidentID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return errResumeNoProofCredential
+		return authz.ReauthWindow{}, errResumeNoProofCredential
 	}
 	if err != nil {
-		return err
+		return authz.ReauthWindow{}, err
 	}
 	epoch, err := az.CredentialEpoch(ctx)
 	if err != nil {
-		return err
+		return authz.ReauthWindow{}, err
 	}
 	now := s.now()
-	if w.FactorClass != "oidc" || w.CredentialEpoch != epoch || !now.Before(w.WindowExpiresAt) || !now.Before(w.HardExpiresAt) {
-		return errResumeNoProofCredential
+	if w.Consumed || w.FactorClass != "oidc" || w.CredentialEpoch != epoch || !now.Before(w.WindowExpiresAt) || !now.Before(w.HardExpiresAt) {
+		return authz.ReauthWindow{}, errResumeNoProofCredential
 	}
-	claimed, err := az.ConsumeSingleDecisionWindow(ctx, w.ID, now)
+	return w, nil
+}
+
+// spendFederatedResumeProof spends the sign-in that federatedResumeWindow found.
+func (s *Auth) spendFederatedResumeProof(ctx context.Context, az *authz.TxAuthorizer, w authz.ReauthWindow) error {
+	claimed, err := az.ConsumeSingleDecisionWindow(ctx, w.ID, s.now())
 	if err != nil {
 		return err
 	}
@@ -799,7 +804,11 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		}
 		switch {
 		case federated:
-			if err := s.Auth.consumeFederatedResumeProof(ctx, az, caller, inc.ID); err != nil {
+			window, err := s.Auth.federatedResumeWindow(ctx, az, caller, inc.ID)
+			if err != nil {
+				return err
+			}
+			if err := s.Auth.spendFederatedResumeProof(ctx, az, window); err != nil {
 				return err
 			}
 		case evidence.kind != reauthEvidenceExempt:

@@ -6994,7 +6994,7 @@ paths:
         must carry an `auth_time` at most five minutes old and not from before the start
         of that sign-in (one minute of clock difference is allowed), satisfy that policy and
         include a recognized possession factor, or its callback is refused. One
-        `auth_time` proves one resume of the incident. This call
+        `auth_time` proves one resume of the incident in one session. This call
         spends the sign-in and must arrive within those five minutes of `auth_time`;
         after that, sign in again. Without a live sign-in the call is a `400` with the
         detail `no_proof_credential` and spends nothing. SAML and OAuth 2.0 are not
