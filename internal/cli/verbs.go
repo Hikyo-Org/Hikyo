@@ -551,6 +551,14 @@ adapters:
   hikyo adapter target remove <target> [--keep-remote] [-o table|json]
   hikyo adapter adopt --target <target> [--artifact <id>] <NAME>...
   hikyo adapter plan|sync|test --target <target> [-o table|json]     sync is the idempotent resync
+  hikyo adapter webhook keygen --dir DIR             make the keys of an encrypted-webhook receiver
+  hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+                                                 make the signing keys of this instance
+  hikyo adapter webhook psk-keygen --dir DIR         make the pre-shared key of a protocol 3 target
+  hikyo adapter webhook pubkey --pem FILE            print the public key and key ids of a signing key
+  hikyo adapter webhook fingerprint --protocol 2|3 --origin <https-origin> --recipient <recipient_key>
+      --ack-key <ack_key> --ack-key-mldsa65 <ack_key_mldsa65> [--generation N]
+                                                 print the fingerprint the instance admin confirms
   hikyo file-target list [-o table|json]
   hikyo file-target create --env E --name <name> --sa <service-account> [--keys <id,...>]
       [--names <name,...>] [--include <glob,...>] [--exclude <glob,...>] [--classification secret|config]

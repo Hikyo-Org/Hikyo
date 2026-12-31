@@ -333,7 +333,8 @@ seen doing it). Observed deployment is NOTRUN on every row.
 Unreachable today, stated plainly: PKI has ML-DSA below the API only, and Transit
 has it only at the candidate, because #1172 did not merge; strict TLS reaches no external hop; release verifiers are called by no
 shipping path; hybrid vault generation, a backup strict profile and a PQ
-webhook key generator in the product binary do not exist.
+webhook key generator in the product binary do not exist. (The key generator was
+added after this packet, on 2026-12-31: `hikyo adapter webhook`, #1128.)
 
 ## Release and blocked
 
