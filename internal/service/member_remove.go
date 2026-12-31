@@ -54,8 +54,8 @@ type removableGrant struct {
 // they could not revoke by hand. Developer credentials need no authority of
 // their own: any single grant, rule or temporary access revocation already ends
 // them. Cancelling an open request does not, so a removal that finds only
-// requests leaves sessions and developer credentials alone. Every part is
-// recorded as its own event. A grant held by SCIM or a
+// requests leaves sessions and developer credentials alone. Every part
+// except a withdrawn invitation is recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole
 // removal. Grants in other orgs and at instance scope are untouched.
 //
@@ -130,11 +130,7 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 		}
 		// A pending email invitation would give access back. It stays listed and no event
 		// names it: either would show which account an address belongs to.
-		if account, err := az.AccountByPrincipal(ctx, target); err == nil {
-			if err := az.UnbindOrgEmailInvitationsForAccount(ctx, org, account.ID); err != nil {
-				return out, err
-			}
-		} else if !errors.Is(err, domain.ErrNotFound) {
+		if err := az.UnbindOrgEmailInvitationsForPrincipal(ctx, org, target); err != nil {
 			return out, err
 		}
 		out.Grants, out.Rules = len(grants), len(rules)

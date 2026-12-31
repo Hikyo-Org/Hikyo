@@ -49,8 +49,8 @@ DELETE FROM org_email_invitations WHERE id = ? AND org_id = ?;
 
 -- hikyo:reason SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate.
 -- hikyo:authn-resolution
--- name: UnbindOrgEmailInvitationsForAccount :exec
-UPDATE org_email_invitations SET account_id = NULL WHERE org_id = ? AND account_id = ?;
+-- name: UnbindOrgEmailInvitationsForPrincipal :exec
+UPDATE org_email_invitations SET account_id = NULL WHERE org_id = ? AND account_id = (SELECT accounts.id FROM accounts WHERE accounts.principal_id = ?);
 
 -- hikyo:reason Preview and acceptance resolve an opaque single-use bearer verifier for the caller's own session before any org authority exists.
 -- hikyo:authn-resolution
