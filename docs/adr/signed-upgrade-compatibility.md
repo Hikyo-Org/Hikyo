@@ -137,10 +137,13 @@ verification tools; no new cryptographic verifier. Unsigned current nightlies
 cannot claim this profile. The gated server refuses an unsigned nightly upgrade
 of a populated database until a valid profile and bridge exist.
 
+> **Declared amendment, nightly numbering (decided by the owner, 2026-12-31, [#1813](https://github.com/Hikyo-Org/Hikyo/issues/1813)).** A nightly now gets the next patch version after the latest stable release: after `1.1.0` it is `1.1.1-nightly...`. This replaces the choice of [#727](https://github.com/Hikyo-Org/Hikyo/pull/727), which kept the number of that stable release. Every SemVer tool now sorts a nightly after the stable release that it follows. The rule below does not change and nothing is weakened. Its effect on the new numbers: `1.1.1-nightly...` cannot transition to `1.1.1`, although SemVer sorts `1.1.1` higher, because the nightly can hold migrations that `1.1.1` lacks. Published nightlies keep their number.
+
 Nightly-to-stable transitions require a stable version strictly greater than the
-nightly's major/minor/patch base, even when the target release sequence is newer.
+nightly's major/minor/patch number, even when the target release sequence is newer.
 For example, `1.1.0-nightly...` cannot transition to `1.1.0`; `1.1.1` or higher
-is eligible only with the normal forward compatibility and bridge proofs.
+is eligible only with the normal forward compatibility and bridge proofs. In the same
+way, `1.1.1-nightly...` cannot transition to `1.1.1`, only to `1.1.2` or higher.
 
 Nightly never authorizes a stable edge or stable identity. Nightly application
 is explicit CLI only; no nightly WebUI apply. A trust-profile transition or exit

@@ -1,6 +1,7 @@
 package updatecheck
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -59,6 +60,44 @@ func TestSelectStableMustExceedNightlyBase(t *testing.T) {
 					t.Fatalf("Select = %+v, %v; want available=%v", status, err, tc.available)
 				}
 			})
+		}
+	}
+}
+
+// Nightlies up to 2026 carry the number of the stable release before them, newer ones the
+// next patch version. Every step forward is offered and no step back, on both channels.
+func TestSelectAcrossTheNightlyNumberingChange(t *testing.T) {
+	const oldStyle, newStyle, later = "1.1.0-nightly.20261208.144.gaaaaaaaa", "1.1.1-nightly.20270102.150.gbbbbbbbb", "1.1.2-nightly.20270203.180.gcccccccc"
+	for _, tc := range []struct {
+		installed string
+		channel   Channel
+		published []string
+		latest    string
+		available bool
+		heldBack  bool
+	}{
+		{oldStyle, ChannelNightly, []string{"1.1.0", oldStyle, newStyle}, newStyle, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, oldStyle, "1.1.0"}, newStyle, false, false},
+		{newStyle, ChannelNightly, []string{oldStyle, "1.1.0"}, oldStyle, false, false},
+		{"1.1.0", ChannelNightly, []string{"1.1.0", oldStyle, newStyle}, newStyle, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.1.1"}, newStyle, false, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.1.1", later}, later, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.2.0"}, "1.2.0", true, false},
+		{oldStyle, ChannelStable, []string{newStyle, "1.1.0"}, "1.1.0", false, true},
+		{oldStyle, ChannelStable, []string{"1.1.0", "1.1.1"}, "1.1.1", true, false},
+		{newStyle, ChannelStable, []string{"1.1.0"}, "1.1.0", false, false},
+		{newStyle, ChannelStable, []string{"1.1.0", "1.1.1"}, "1.1.1", false, true},
+		{newStyle, ChannelStable, []string{"1.1.1", "1.1.2"}, "1.1.2", true, false},
+		{newStyle, ChannelStable, []string{"1.1.1", "1.2.0"}, "1.2.0", true, false},
+	} {
+		var releases []Release
+		for _, version := range tc.published {
+			releases = append(releases, Release{Version: version, Prerelease: strings.Contains(version, "-")})
+		}
+		status, err := Select(tc.installed, tc.channel, releases)
+		if err != nil || status.LatestVersion != tc.latest || status.Available != tc.available || status.HeldBack() != tc.heldBack {
+			t.Errorf("%s on %s with %v: latest %s, available %t, held back %t, %v; want %s, %t, %t", tc.installed, tc.channel, tc.published,
+				status.LatestVersion, status.Available, status.HeldBack(), err, tc.latest, tc.available, tc.heldBack)
 		}
 	}
 }

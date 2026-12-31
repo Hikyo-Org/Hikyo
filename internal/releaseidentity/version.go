@@ -6,9 +6,10 @@ import (
 	"github.com/Masterminds/semver/v3"
 )
 
-// CompareUpdateVersions orders nightlies after their stable base and its other
-// prereleases: they may
-// contain migrations added after that stable release. All other comparisons
+// CompareUpdateVersions orders a nightly after the stable release and the other
+// prereleases with its own major, minor and patch. Nightlies up to 2026 carry the version
+// of the stable release before them, newer ones the next patch version. Both may contain
+// migrations that a stable release with that number lacks. All other comparisons
 // retain SemVer ordering. This is eligibility, not migration authorization.
 func CompareUpdateVersions(a, b *semver.Version) int {
 	if a.Major() == b.Major() && a.Minor() == b.Minor() && a.Patch() == b.Patch() {

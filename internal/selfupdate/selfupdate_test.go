@@ -34,8 +34,15 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 const nightlyTestVersion = "1.0.1-nightly.20260824.1.gaaaaaaaa"
 
 func TestApplyRefusesStableAtOrBelowNightlyBaseBeforeDownload(t *testing.T) {
-	for _, version := range []string{"1.0.9", "1.1.0", "1.1.0+rebuilt"} {
-		t.Run(version, func(t *testing.T) {
+	for _, transition := range [][2]string{
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.0.9"},
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0"},
+		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0+rebuilt"},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.0"},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.1"},
+	} {
+		installed, version := transition[0], transition[1]
+		t.Run(installed+"/"+version, func(t *testing.T) {
 			installer := newInstaller(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				t.Fatal("refused transition attempted a download")
 				return nil, nil
@@ -45,9 +52,10 @@ func TestApplyRefusesStableAtOrBelowNightlyBaseBeforeDownload(t *testing.T) {
 			})
 			err := installer.Apply(t.Context(), updatecheck.Status{
 				Available: true, Channel: updatecheck.ChannelStable,
-				CurrentVersion: "1.1.0-nightly.20260911.1.gaaaaaaaa", LatestVersion: version,
+				CurrentVersion: installed, LatestVersion: version,
 			})
-			if err == nil || !strings.Contains(err.Error(), "not newer") {
+			if err == nil || !strings.Contains(err.Error(), "not newer") ||
+				!strings.Contains(err.Error(), "wait for a stable release with a higher number or stay on nightly") {
 				t.Fatalf("Apply = %v; want downgrade refusal", err)
 			}
 		})

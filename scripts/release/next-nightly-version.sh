@@ -1,4 +1,6 @@
 #!/bin/sh
+# Prints the nightly version that follows a stable release: the next patch version, so
+# every SemVer tool sorts the nightly after that release.
 set -eu
 
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -20,4 +22,4 @@ if ! is_semver "$stable" || [ "${stable%%[-+]*}" != "$stable" ]; then
 	exit 2
 fi
 exec "$script_dir/nightly-version.sh" \
-	"$stable" "$date" "$run" "$commit"
+	"${stable%.*}.$((${stable##*.} + 1))" "$date" "$run" "$commit"

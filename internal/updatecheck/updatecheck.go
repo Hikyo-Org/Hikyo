@@ -53,6 +53,14 @@ type Status struct {
 	Assets         []Asset   `json:"-"`
 }
 
+// HeldBack reports that SemVer sorts the latest release above the installed nightly, but
+// the nightly may not move to it: it can hold migrations that this release lacks.
+func (s Status) HeldBack() bool {
+	latest, latestErr := semver.StrictNewVersion(s.LatestVersion)
+	installed, installedErr := semver.StrictNewVersion(s.CurrentVersion)
+	return latestErr == nil && installedErr == nil && !s.Available && latest.GreaterThan(installed)
+}
+
 // ParseChannel validates a configured release track.
 func ParseChannel(raw string) (Channel, error) {
 	channel := Channel(strings.ToLower(strings.TrimSpace(raw)))

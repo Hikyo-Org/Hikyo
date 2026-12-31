@@ -276,6 +276,31 @@ func TestUpdateCheckClearlyReportsCurrentVersion(t *testing.T) {
 	}
 }
 
+func TestUpdateCheckTellsANightlyWhyAStableReleaseIsNotOffered(t *testing.T) {
+	for _, test := range []struct{ installed, stable, held string }{
+		{"1.1.0-nightly.20261208.144.gaaaaaaaa", "1.1.0", "1.1.0"},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.1", "1.1.1"},
+		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.0", ""},
+	} {
+		source := updateSourceFunc(func(context.Context) ([]updatecheck.Release, error) {
+			return []updatecheck.Release{{Version: test.stable}}, nil
+		})
+		ios, stdout, stderr := updateIO(t, source)
+		ios.Version = test.installed
+		if code := Run(t.Context(), ios, []string{"update", "check"}); code != ExitOK {
+			t.Fatalf("check exit = %d: %s", code, stderr.String())
+		}
+		want := "Hikyo is up to date\n  Version  " + test.installed + "\n  Channel  stable\n"
+		if test.held != "" {
+			want += "Release " + test.held + " is not offered: this nightly can hold database migrations that it lacks.\n" +
+				"Wait for a stable release above " + test.held + ", or stay on the nightly channel.\n"
+		}
+		if stdout.String() != want {
+			t.Errorf("%s with stable %s: stdout = %q, want %q", test.installed, test.stable, stdout.String(), want)
+		}
+	}
+}
+
 func TestNotifyUpdateUsesFreshSnapshotWithoutNetwork(t *testing.T) {
 	calls := 0
 	source := updateSourceFunc(func(context.Context) ([]updatecheck.Release, error) {

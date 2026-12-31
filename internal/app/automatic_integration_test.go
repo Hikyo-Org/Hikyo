@@ -168,7 +168,7 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	if err != nil {
 		t.Fatal(err)
 	}
-	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.1", 2, strings.Repeat("a", 40)
+	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.20261208.144.gaaaaaaaa", 2, strings.Repeat("a", 40)
 	first := trustfixture.JSON(t, declaration)
 	f, material, _ := trustfixture.Nightly(t, first, false)
 	writeRelease := func(material releasetrust.NightlyMaterial) releasetrust.VerifiedRelease {
@@ -204,7 +204,9 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	for i, engine := range declaration.Engines {
 		declaration.Engines[i].Sources = append(engine.Sources, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: previous.Identity()}, Migrations: engine.Migrations, SchemaSHA256: engine.SchemaSHA256, Mode: upgradecompat.Maintenance})
 	}
-	declaration.Version, declaration.Sequence = "1.1.0-nightly.2", 3
+	// The last hop crosses the numbering change: from the number of the stable release
+	// before the nightly to the next patch version.
+	declaration.Version, declaration.Sequence = "1.1.1-nightly.20270102.150.gaaaaaaaa", 3
 	second := trustfixture.JSON(t, declaration)
 	target := writeRelease(f.SignNightly(second, declaration.Version, declaration.Sequence))
 	bridgeDigest := releaseidentity.Hash(bridge.Statement)

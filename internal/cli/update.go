@@ -227,10 +227,12 @@ func checkForUpdate(ctx context.Context, ios IO, state *State, channel updateche
 		return updatecheck.Status{}, err
 	}
 	if !status.Available {
-		fmt.Fprint(ios.Stdout, console.UpdateCurrentMessage(console.UpdateInfo{
-			Current: ios.Version, Channel: string(current.Channel),
-		}))
-		return status, nil
+		info := console.UpdateInfo{Current: ios.Version, Channel: string(current.Channel)}
+		if status.HeldBack() {
+			info.HeldBack = status.LatestVersion
+		}
+		_, err := fmt.Fprint(ios.Stdout, console.UpdateCurrentMessage(info))
+		return status, err
 	}
 	fmt.Fprint(ios.Stdout, console.UpdateAvailableMessage(console.UpdateInfo{
 		Current: ios.Version, Latest: status.LatestVersion,

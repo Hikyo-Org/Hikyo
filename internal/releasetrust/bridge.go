@@ -187,7 +187,7 @@ func VerifyBridge(snapshot Snapshot, material BridgeMaterial) (VerifiedBridge, e
 			source, _ := semver.StrictNewVersion(statement.Source.Version) // identities validated above
 			target, _ := semver.StrictNewVersion(statement.Target.Version)
 			if releaseidentity.CompareUpdateVersions(target, source) <= 0 {
-				return VerifiedBridge{}, errors.New("stable target must be newer than the nightly base version")
+				return VerifiedBridge{}, errors.New("stable target must be newer than the version number of the nightly; wait for a stable release above it or stay on nightly")
 			}
 		}
 		if statement.Schema == BridgeSchemaV3 && (statement.SourceRootSHA256.Validate() != nil || statement.TargetRootSHA256 != snapshot.RootDigest() || statement.SourceRootSHA256 == statement.TargetRootSHA256) {
