@@ -57,7 +57,7 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 1.2.0, and the other checks depend on GitHub and Sigstore. This check also uses Hikyo's
 recovery key, which is kept outside GitHub.
 
-Put these files in one empty directory and run the block there:
+Put these files in one empty directory and run the block there. It needs `openssl` and `jq`:
 
 - `metadata.json`, `metadata.sigstore.json`, `release-manifest.json` and every file you want
   to use, from the 1.2.0 release. For the upgrade bundle in step 2, add `catalog.json` and
@@ -137,8 +137,8 @@ release that the maintainer checked and signed.
   steps below do not reach them. It keeps running the old release. Ask for help in a
   [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues) first, without any key or secret.
 - Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
-  GitHub Actions federation, session lifetimes, scheduled rotation, configuration
-  rollouts and dynamic providers can need work from you **before** the upgrade.
+  GitHub Actions federation, session lifetimes, configuration rollouts and dynamic
+  providers can need work from you **before** the upgrade.
 
 ### When your database login does not own the tables
 
@@ -202,12 +202,13 @@ Do this while you still run the old release, on another day if you can.
    every file of its `snapshot/` directory from the 1.2.0 release, also
    `stable-policy.json`. Run the assembler from the source of the tag `v1.2.0`, because the
    old source cannot check the new signatures. Before you run it, check that this source is
-   the one the release was built from. Run this with the `release-manifest.json` that you
-   checked above. Both lines must be equal:
+   the one the release was built from. Run this in the source
+   directory, with the path to the `release-manifest.json` that you checked above. Both lines
+   must be equal:
 
    ```bash
    git rev-parse HEAD
-   jq -r .source_commit release-manifest.json
+   jq -r .source_commit /path/to/checked-files/release-manifest.json
    ```
 
    For `--root` and `--recovery-key`, use `release/trust/root.json` and
@@ -248,8 +249,11 @@ With another setup, use the user, the settings and the paths of your own server.
 
 ## 3. Make a normal backup with the old release
 
+Use the age recipient of your own backups:
+
 ```bash
-hikyo_run backup export --out /var/lib/hikyo/backup --recipient <age-recipient>
+AGE_RECIPIENT='age1...'
+hikyo_run backup export --out /var/lib/hikyo/backup --recipient "$AGE_RECIPIENT"
 ```
 
 Move the archive to the place where you keep your backups.
@@ -285,12 +289,12 @@ Hikyo does not upgrade before a fresh backup was test-restored and signed with y
 operator key.
 
 ```bash
-hikyo_run backup upgrade-export --out /var/lib/hikyo/upgrade-export --recipient <age-recipient>
+hikyo_run backup upgrade-export --out /var/lib/hikyo/upgrade-export --recipient "$AGE_RECIPIENT"
 ```
 
 Run the test restore on the machine that holds your operator key, also with 1.2.0. That machine
 needs `cosign`, the bundle, the files from the export, the root key, the private key that
-belongs to `<age-recipient>`, and a current copy of `HIKYO_UPGRADE_STATE_DIR`. The settings and
+belongs to `$AGE_RECIPIENT`, and a current copy of `HIKYO_UPGRADE_STATE_DIR`. The settings and
 the full `backup upgrade-drill` command are in the [manual upgrade
 runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 Then put the results in one directory named `evidence`:
@@ -350,9 +354,9 @@ or [`sudo hikyo upgrade`](/docs/upgrades/#if-the-database-change-fails).
 
 > **1.2.0 may have changed credentials in other systems.**
 >
-> From its first start, 1.2.0 runs [scheduled rotations](/docs/rotation/) that the old releases
-> only recorded, and it can issue dynamic credentials. The old release knows nothing about that.
-> After you go back:
+> 1.2.0 can run [scheduled rotations](/docs/rotation/), which 1.0.0 and 1.1.0 do not have, and
+> it can issue dynamic credentials. The old release knows nothing about what 1.2.0 did. After
+> you go back:
 >
 > - it can serve a password that 1.2.0 already replaced and revoked. Check that each rotated
 >   value still works, and correct it in both systems;
@@ -360,8 +364,8 @@ or [`sudo hikyo upgrade`](/docs/upgrades/#if-the-database-change-fails).
 > - values that 1.2.0 sent to other systems, such as GitHub or Kubernetes, stay there. Publish
 >   again from the old release if they must match.
 >
-> To avoid this, pause your rotations before the upgrade, and resume them when you no longer
-> need the way back.
+> To limit this, create no scheduled rotation and issue no dynamic credentials with 1.2.0 until
+> you no longer need the way back.
 
 1. If 1.2.0 still runs, export its audit log first. It shows what you have to repeat: see
    [after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
@@ -396,4 +400,6 @@ is older than the rotation as well, so it needs the extra step for
 ### Restore a backup of 1.0.0 or 1.1.0
 
 Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
-for every command. A PostgreSQL backup needs a PostgreSQL 18 server to restore into.
+for every command. Two kinds of backup need a later release than 1.2.0: one of an instance
+that never had an organization, because the test restore of 1.2.0 asks for a project, and
+one with a published configuration revision that was not applied. A PostgreSQL backup needs a PostgreSQL 18 server to restore into.
