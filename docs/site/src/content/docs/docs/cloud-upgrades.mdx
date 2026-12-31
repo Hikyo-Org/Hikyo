@@ -155,14 +155,19 @@ lists `prove` there:
 4. Start the server with the same image, and
    [reconcile the identities](/docs/backup-and-restore/#5-reconcile-identities).
 
-[Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container)
-has the same steps with more detail, for Docker Compose and Kubernetes.
+Then finish with steps 4 to 6 of
+[Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container):
+a new administrator password, the Apply of the configuration, and a new custody bundle. That
+guide also has the commands for Docker Compose and Kubernetes. Everything that was written after
+the archive was made is lost, so restore only when the upgrade
+[cannot go on](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
 
 When a command says that the installation last admitted another release, use the image of
 the release that it names: the upgrade can have stopped after its last check. The archive
 must come from that image's release or from the release before it. Restore as a manual
 installation when the archive needs more than one step, when the image has no `prove`, when
-the upgrade state directory is lost, or with a hybrid backup recipient:
+the upgrade state directory is lost, after an operator key rotation, or with a hybrid backup
+recipient:
 [the steps for containers](/docs/backup-and-restore/#containers-that-upgraded-themselves).
 
 Return to [cloud deployment](/docs/cloud-deployment/) or

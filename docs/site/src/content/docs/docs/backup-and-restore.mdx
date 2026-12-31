@@ -801,30 +801,16 @@ one command replaces steps 1 to 3 above. Keep the root key and the upgrade state
 as they are. Use the image that was installed. After an upgrade that failed once it
 had begun to write to the database, that is the previous image. Name it by its exact
 version or digest, not by a channel tag such as `nightly`: with the Compose example, set
-`HIKYO_SERVER_IMAGE`. Pause an image updater until the server runs again. With another
+`HIKYO_SERVER_IMAGE`. Pause an image updater or GitOps tool until the server runs again. With another
 image, both commands below stop and name the release that they need.
 
-Go on as a manual installation instead when one of these is true. Follow the
-[steps for containers](#containers-that-upgraded-themselves), with these differences:
+After an upgrade that failed, first find out
+[which case you have](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts),
+and restore only when the database change itself failed or the phase is `restore-required`.
+Everything that was written after the archive was made is lost. If your own copy of the
+database is newer and its steps fit your case, use that copy instead.
 
-- **State directory.** While you still have it, use it as `HIKYO_UPGRADE_INSTALLATION_DIR`
-  as it is, do not empty it, and leave `--custody` out.
-- **Bundle.** For an older backup, a backup that needs more than one step, or a newer
-  image, the bundle that `image.json` names is not enough.
-  [Assemble one](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
-  that holds the release of the backup, every release between, and the one that you start.
-- **More than one step.** Follow the rule for multiple hops in the
-  [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade):
-  before the export in step 6, set `HIKYO_UPGRADE_TARGET_MANIFEST` in `compose.env` to the
-  manifest SHA-256 of the last release, and give the drill on the other machine the same
-  value. After the drill, do this for each release after the one of the backup, in order:
-  set its image, run `in_container migrate`, and start the server. Every release but the
-  last then serves only a maintenance page, and its log says `upgrade route requires its
-  next exact binary`. That is expected: stop it and go on with the next release.
-- **Releases 1.0.0, 1.1.0 and 1.2.0.** The differences for them under
-  [When the host is lost](#when-the-host-is-lost) hold here too.
-
-The cases are:
+Go on as a manual installation instead when one of these is true:
 
 - The image does not have the command: `hikyo restore --help` does not list `prove`. That
   is so for 1.2.0 and older.
@@ -847,6 +833,26 @@ The cases are:
   than the previous image has. `restore prove` then stops at the admission, every time.
   Restore with the newer release.
 
+Then follow the [steps for containers](#containers-that-upgraded-themselves), with these
+differences:
+
+- **State directory.** While you still have it, use it as `HIKYO_UPGRADE_INSTALLATION_DIR`
+  as it is, do not empty it, and leave `--custody` out.
+- **Bundle.** For an older backup, a backup that needs more than one step, or a newer
+  image, the bundle that `image.json` names is not enough.
+  [Assemble one](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
+  that holds the release of the backup, every release between, and the one that you start.
+- **More than one step.** Follow the rule for multiple hops in the
+  [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade):
+  before the export in step 6, set `HIKYO_UPGRADE_TARGET_MANIFEST` in `compose.env` to the
+  manifest SHA-256 of the last release, and give the drill on the other machine the same
+  value. After the drill, do this for each release after the one of the backup, in order:
+  set its image, run `in_container migrate`, and start the server. Every release but the
+  last then serves only a maintenance page, and its log says `upgrade route requires its
+  next exact binary`. That is expected: stop it and go on with the next release.
+- **Releases 1.0.0, 1.1.0 and 1.2.0.** The differences for them under
+  [When the host is lost](#when-the-host-is-lost) hold here too.
+
 With [security maintenance](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md),
 both commands also stop while it rolls an upgrade back. Let a rollback that is running
 finish. When its `status` says that the rollback is refused, or on ECS, which has none,
@@ -856,7 +862,8 @@ then, go on as a manual installation.
 1. Stop the server container. Set the database aside and put an empty one in its
    place: an empty data directory with the same owner and mode, or a new PostgreSQL
    database. `HIKYO_DB`, and `HIKYO_DB_RUNTIME` if you use it, must both name the new
-   database. The PostgreSQL scratch database stays configured.
+   database. The PostgreSQL scratch database stays configured. Keep the old database until
+   you have checked the restored one.
 2. Restore and prove in one-off containers with the server's own settings, volumes
    and image. With the [Compose example](/docs/container-upgrades/), add the same
    `--env-file` and `-f` options as for the server. Here the archive and the backup
@@ -888,24 +895,32 @@ then, go on as a manual installation.
 5. With security maintenance, start its timer or CronJob again if you stopped it, and
    run the `reconcile --confirm` command that its `status` prints. Automatic security
    updates stay blocked until then.
+6. Make a new custody bundle and a new copy of what else
+   [you keep](#what-to-keep-besides-the-archives), and destroy the old ones. Remove
+   `/srv/restore` from the server: the backup identity does not stay there. Delete the
+   database that you set aside when you no longer need it, because it holds secrets and
+   personal data.
 
 When the backup is from the release that the installed image replaced, `restore prove`
 upgrades it as well.
 
 #### On Kubernetes
 
-Set `image.digest` to the image described above, and then scale the deployment to zero.
-Run each command in a pod made from the deployment. It keeps the init containers, which
-put the root key in place. Here the archive and the backup identity are on a volume with
+Scale the deployment to zero first, and leave `image.digest` as it is: a new digest would
+start a pod on the old database. Run each command in a pod made from the deployment, with
+the image described above. It keeps the init containers, which put the root key in place. Here the archive and the backup identity are on a volume with
 the claim `hikyo-restore`, readable by user 65532. You need `jq` where you run
 `kubectl`. Save this as `restore-pod.jq`:
 
 ```text
+(.spec.template.spec.containers[] | select(.name == "server").image) as $old |
+def swap: if .image == $old then .image = $image else . end;
 {apiVersion: "v1", kind: "Pod",
  metadata: {name: "hikyo-restore", namespace: .metadata.namespace, labels: .spec.template.metadata.labels},
  spec: (.spec.template.spec
   | .restartPolicy = "Never"
-  | .containers |= map(select(.name == "server")
+  | .initContainers |= map(swap)
+  | .containers |= map(select(.name == "server") | swap
     | del(.ports, .startupProbe, .readinessProbe, .livenessProbe, .lifecycle)
     | .args = $ARGS.positional
     | .volumeMounts += [{name: "restore", mountPath: "/restore", readOnly: true}])
@@ -913,9 +928,10 @@ the claim `hikyo-restore`, readable by user 65532. You need `jq` where you run
 ```
 
 ```bash
+image='<repository>@<digest>'
 run_in_pod() {
   kubectl -n hikyo get deployment hikyo-hikyo -o json |
-    jq -f restore-pod.jq --args -- "$@" | kubectl create -f -
+    jq -f restore-pod.jq --arg image "$image" --args -- "$@" | kubectl create -f -
   kubectl -n hikyo wait --for=condition=PodScheduled pod/hikyo-restore --timeout=60s || return
   until kubectl -n hikyo logs --follow hikyo-restore -c server; do sleep 2; done
   kubectl -n hikyo delete pod hikyo-restore
@@ -927,13 +943,16 @@ run_in_pod restore prove
 When the wait times out or the same error keeps coming, the pod cannot start. Stop the
 command with Ctrl+C, look at `kubectl -n hikyo describe pod hikyo-restore`, remove the
 reason, delete that pod, and run the command again.
-Read the output of the first command before you run the second one. Scale the deployment
-back to one when `restore prove` says that the database is admitted.
+Read the output of the first command before you run the second one. When `restore prove`
+says that the database is admitted, set `image.digest` to the same image and the deployment
+back to one replica, and go on with step 4 above. In step 6, delete the `hikyo-restore`
+volume in place of `/srv/restore`.
 
 ### After a key rotation, and with configuration rollouts
 
-An operator key rotation needs these steps as well, and [step 5](#5-reconcile-identities)
-before them: it blocks every principal again.
+An operator key rotation needs [section 6](#6-prove-the-restore-and-start-the-server) as
+well, and [step 5](#5-reconcile-identities) before it: it blocks every principal again.
+`hikyo restore prove` cannot do this after a rotation.
 
 With a backup from before an operator key rotation, `restore run` can end with
 `the data is restored, do not restore it again` (1.2.0 and older do not print this), and the server then refuses the

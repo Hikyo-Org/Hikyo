@@ -35,8 +35,9 @@ this mode. Network access to the release and trust endpoints remains necessary.
 **Make your own copy of the stopped database first.** Unless [security
 maintenance](security-maintenance.md) runs the upgrade and rolls it back, nothing undoes a failed
 database change by itself. The container makes an encrypted backup before it changes the database,
-but it encrypts it for a key in its own vault, and no command opens it for an operator. The [way
-back that was tested](#after-a-failed-database-change) needs your own copy.
+but it encrypts it for a key in its own vault, and no command opens it for an operator. The
+[way back](#after-a-failed-database-change) needs your own copy, or an archive from
+`hikyo backup export`.
 
 1. Stop the container.
 2. Copy the database to a new, private directory outside the data and upgrade directories. With
@@ -238,8 +239,9 @@ values this way instead:
   container without a tool inside it.
 
 From the release after 1.2.0, `hikyo restore run` and `hikyo restore prove` are an exception
-to the second point of the list above, and `restore prove` also to the rule that a command never migrates; the
-other points still hold. They run in a one-off container while the server is stopped, and
+to the second point of the list above. `restore prove` also signs backup evidence, can
+migrate, and removes the journal of the failed upgrade; the backup of that upgrade stays.
+The other points still hold. They run in a one-off container while the server is stopped, and
 take the coordinator lock. `restore run` needs an empty database, `restore prove` a
 restored one. Both accept an unfinished upgrade: the restore ends it. Only a rollback by
 the security coordinator still blocks them. `restore prove` uses the operator key in the
@@ -375,21 +377,16 @@ that point the volume briefly holds two encrypted backups; no capacity check run
 beforehand, and a full volume fails the attempt, which then removes only its own
 copies.
 
-With an archive of your own from `hikyo backup export`, there is one more way after a
-failed upgrade than the next paragraph names: the image from before it can [restore that
-archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
-into an empty database, and starts after that, if it has `hikyo restore prove`. For an
-older image that guide has the manual steps. You need no copy of the database for this,
-also where a section below names such a copy as the only tested way back.
-
 If a schema write fails or its outcome is uncertain, preserve the journal and
 backup. Unless the security coordinator rolls back, as described above, use explicit
 operator recovery. The service remains fenced and can
 show recovery-required status. Never delete the state directory, switch to an
 older image or restore the database automatically to make readiness green. An older image may
-start in two cases only: the security coordinator puts back the source of a journal still at
-`preparing`, as described above, or you go back by hand with your own copy of the database, as
-described [after a failed database change](#after-a-failed-database-change).
+start in three cases only: the security coordinator puts back the source of a journal still at
+`preparing`, as described above; you go back by hand with your own copy of the database, as
+described [after a failed database change](#after-a-failed-database-change); or you [restore your
+own archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container) into an
+empty database.
 
 ### When neither image starts
 
@@ -412,7 +409,9 @@ With another setup, use the file in your own state directory. Then:
 - **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
   does not try again. If 1.0.0 had an unapplied configuration, follow
   [its own section](#way-back-for-a-100-container-with-an-unapplied-configuration).
-  Otherwise use explicit operator recovery.
+  Otherwise use explicit operator recovery, for example the [restore of your own
+  archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container) into an
+  empty database. Everything that was written after the archive is lost.
 - **`write-intent` or any other phase:** leave the file where it is, and start the same new image
   once more. It goes on if the interruption came before or after the database change. If it stops
   again with `migration failed; service remains stopped`, the database change itself failed, and
@@ -426,9 +425,11 @@ database is partly changed: neither image can use it. Stop the container, and ke
 directory, the volume and the log.
 
 **You need [your own copy of the database](#before-you-start-a-newer-image)** from before the new
-image started. Without one there is no tested way back: change nothing, and ask for help in a
-[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
-that was written after the copy is lost.
+image started, and the steps below. Without one, [restore your own
+archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container) from `hikyo
+backup export` instead. With neither there is no tested way back: change nothing, and ask for help
+in a [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
+Everything that was written after the copy or the archive is lost.
 
 **What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
 members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
@@ -488,7 +489,9 @@ image starts. A container finds a missing Apply only after the migration. Its lo
 `restore-required`.
 
 **You need [your own copy of the database](#before-you-start-a-newer-image)** from before the 1.2.0
-image started. Without one there is no tested way back. Keep the state directory and the volume, and ask for help in a
+image started. An archive from `hikyo backup export` helps only with a release after 1.2.0, because
+1.2.0 [refuses such a backup](https://hikyo.app/docs/backup-and-restore/#backups-from-100-and-110).
+Without a copy there is no tested way back. Keep the state directory and the volume, and ask for help in a
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
 
 Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
