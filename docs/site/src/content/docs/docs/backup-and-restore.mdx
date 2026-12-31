@@ -443,9 +443,12 @@ artifact and repeats the durability checks.
 ## 4. Restore into an empty target
 
 An archive holds no PostgreSQL logins and no rights on the database itself. On a new
-database server, create the `HIKYO_DB` login first and let it own the empty database:
+database server, first create the `HIKYO_DB` login and let it own the empty database.
+Run this in `psql` as an administrator:
 
 ```sql
+CREATE ROLE hikyo LOGIN;
+\password hikyo
 CREATE DATABASE hikyo OWNER hikyo;
 ```
 

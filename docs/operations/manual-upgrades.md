@@ -339,6 +339,8 @@ these settings for the drill:
 ```sh
 UPGRADE_ARCHIVE=/custody/the-reported-ciphertext.age
 UPGRADE_RECEIPT=/custody/the-reported-receipt.json
+RECOVERY_PRINCIPAL=the-principal-id
+RECOVERY_PROJECT=ORG_ID/PROJECT_ID
 export HIKYO_DB=sqlite:/scratch/unused.db
 export HIKYO_UPGRADE_BUNDLE=/custody/bundle
 export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
@@ -353,23 +355,6 @@ installation's `operator-custody.json` (mode 0600), and the drill only reads it.
 id must be the one that you recorded for this installation: compare it before you run the
 drill, and do not only trust the receipt. When the signing key has a password, set
 `COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live export.
-
-Then run the drill:
-
-```sh
-hikyo backup upgrade-drill \
-  --from "$UPGRADE_ARCHIVE" --receipt "$UPGRADE_RECEIPT" \
-  --identity-file /custody/age-identity \
-  --root-key-file /separate-escrow/root-key \
-  --signing-key /operator-custody/attestation.key \
-  --target-sqlite /scratch/unique-upgrade-drill.db \
-  --principal "$RECOVERY_PRINCIPAL" --project "$RECOVERY_PROJECT" \
-  --out /srv/upgrade-attestations
-```
-
-For PostgreSQL replace `--target-sqlite` with
-`--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
-source engine.
 
 `RECOVERY_PRINCIPAL` is a person who may manage machine identities in the project
 `RECOVERY_PROJECT`, written as `ORG_ID/PROJECT_ID`. When the server does not run, read both
@@ -388,6 +373,23 @@ With PostgreSQL:
 psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
   -c "SELECT org_id || '/' || id, name FROM projects"
 ```
+
+Then run the drill:
+
+```sh
+hikyo backup upgrade-drill \
+  --from "$UPGRADE_ARCHIVE" --receipt "$UPGRADE_RECEIPT" \
+  --identity-file /custody/age-identity \
+  --root-key-file /separate-escrow/root-key \
+  --signing-key /operator-custody/attestation.key \
+  --target-sqlite /scratch/unique-upgrade-drill.db \
+  --principal "$RECOVERY_PRINCIPAL" --project "$RECOVERY_PROJECT" \
+  --out /srv/upgrade-attestations
+```
+
+For PostgreSQL replace `--target-sqlite` with
+`--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
+source engine.
 
 Only clean scratch resources owned by this run; retain failures for inspection.
 
