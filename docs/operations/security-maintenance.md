@@ -965,8 +965,8 @@ delete status to reacquire update authority, restart an older image or restore
 the database automatically. The only older image that is safe to start is the
 journal's own source while the unattended journal is still `preparing` and the
 database has never been written; the source's boot check refuses it in every other
-state. One exception: after a failed upgrade, a source that has `hikyo restore prove`
-can [restore your own
+state. One exception: after a failed upgrade, the image that the installation last
+admitted, normally the source, can, if it has `hikyo restore prove`, [restore your own
 backup](https://hikyo.app/docs/cloud-upgrades/#restore-your-own-backup-after-a-failed-unattended-upgrade)
 into an empty database. Finish the exact pending target through its owning
 upgrade/deployment recovery procedure; the checker observes completion of that
