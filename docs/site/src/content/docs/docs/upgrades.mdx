@@ -777,10 +777,14 @@ It can therefore only move to a stable release with a higher number than its own
 `1.1.1-nightly...` cannot move to `1.1.1`, only to `1.1.2` or higher. When
 `hikyo update check` finds only a stable release that your nightly must skip, it
 names that release: wait for a stable release with a higher number, or stay on
-nightly. Server transitions still require an authenticated forward migration route,
-a recovery-authorized bridge and backup/restore proof. Older nightlies keep their
-number, such as `1.1.0-nightly...`, and follow the same rule: they can move to
-`1.1.1` or higher.
+nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and follow the
+same rule: the first stable release for them is `1.1.1`.
+
+The number alone does not allow the move. A nightly server cannot move to a stable
+release by the ordinary way, also when `hikyo update check` offers one: that needs a
+recovery-authorized bridge for exactly that move, an authenticated forward migration
+route and backup/restore proof. Without the bridge the server refuses the stable release
+before it changes the database.
 
 Hikyo `1.2.0` and earlier versions still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
