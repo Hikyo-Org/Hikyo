@@ -54,6 +54,10 @@ type AdapterAuthorizer func(context.Context, adapter.Job, adapter.Effect) error
 type AdapterRuntime struct {
 	db        *DB
 	authorize AdapterAuthorizer
+	// writing holds one token: the write transaction that runs now. Only its holder
+	// touches skipLockUntil.
+	writing       chan struct{}
+	skipLockUntil time.Time
 }
 
 type AdapterSnapshotEntry struct {
@@ -104,7 +108,7 @@ func adapterJobScope(job adapter.Job) domain.Scope {
 }
 
 func NewAdapterRuntime(db *DB, authorize AdapterAuthorizer) *AdapterRuntime {
-	return &AdapterRuntime{db: db, authorize: authorize}
+	return &AdapterRuntime{db: db, authorize: authorize, writing: make(chan struct{}, 1)}
 }
 
 // CheckProviderSwitch is a host-runtime safety predicate, not a tenant data
@@ -255,45 +259,96 @@ type pgAdapterTx struct{ tx postgresTransaction }
 func (p pgAdapterTx) Commit(ctx context.Context) error   { return p.tx.Commit(ctx) }
 func (p pgAdapterTx) Rollback(ctx context.Context) error { return p.tx.Rollback(ctx) }
 
+const (
+	// adapterWriteLock names the PostgreSQL advisory lock of the adapter outbox ("ADPT").
+	adapterWriteLock = 0x41445054
+	// adapterWriteLockWait bounds the wait for a node that holds the lock and hangs. The
+	// time to get a free connection counts too, but is not bounded by it. This node then
+	// writes without the lock for adapterWriteLockSkip, so that it does not wait again for
+	// every write. The lock only avoids aborts, SERIALIZABLE still decides what may commit.
+	adapterWriteLockWait = 2 * time.Second
+	adapterWriteLockSkip = time.Minute
+	// adapterWriteTurnWait bounds the wait for another write of this node, which can hang
+	// on a row that somebody else holds. Both waits together stay inside the 5 seconds in
+	// which an attempt can still record what the provider did.
+	adapterWriteTurnWait = time.Second
+)
+
+// transaction runs fn while no other write of an adapter worker runs, first on this node
+// and then on the others, and replays it after a PostgreSQL serialization failure. Most
+// of these writes add audit rows, which share index pages across orgs, so two that
+// overlap can conflict, and a conflict would send the sync into the outbox retry curve
+// (#2217). Waiting on this node first keeps its writes to one database connection, but
+// a write whose turn does not come, or whose waits are used up, runs beside the others.
+//
+// shortcut: one worker write at a time per instance, provider calls run beside it. Drop
+// the lock when audit writes no longer conflict across orgs (hosted-service ADR,
+// decision 10).
 func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) error) error {
-	return dbTransaction(ctx, r.db, fn)
+	// All tries share the two waits: a replay must not use up the time to record a result.
+	waitUntil := time.Now().Add(adapterWriteTurnWait + adapterWriteLockWait)
+	return retryPostgresSerialization(ctx, func() error {
+		turn := time.NewTimer(min(adapterWriteTurnWait, time.Until(waitUntil)))
+		defer turn.Stop()
+		select {
+		case r.writing <- struct{}{}:
+			defer func() { <-r.writing }()
+		case <-turn.C:
+			return dbTransaction(ctx, r.db, fn)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if r.db.Engine() != EnginePostgres || time.Now().Before(r.skipLockUntil) {
+			return dbTransaction(ctx, r.db, fn)
+		}
+		lockWait := min(adapterWriteLockWait, time.Until(waitUntil))
+		lockCtx, cancel := context.WithTimeout(ctx, lockWait)
+		tx, err := r.db.BeginPostgresSerialized(lockCtx, adapterWriteLock, 0)
+		waitedOut := lockCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err != nil && waitedOut {
+			// A short rest of the shared wait does not show that the holder hangs.
+			if lockWait >= adapterWriteLockWait/2 {
+				r.skipLockUntil = time.Now().Add(adapterWriteLockSkip)
+			}
+			return dbTransaction(ctx, r.db, fn)
+		}
+		if err != nil {
+			return err
+		}
+		return runAdapterTx(ctx, pgAdapterTx{tx: tx}, fn)
+	})
 }
 
 // dbTransaction runs fn in one engine-appropriate write transaction wrapped in
 // the adapterDBTX typed query owners. Postgres uses SERIALIZABLE for BOTH the adapter and
 // the dynamic-secret outbox (system-architecture § Transaction boundary:
 // publish-class operations are serializable; #147's handoff pins the dynamic
-// worker as "the adapter-outbox composition, verbatim"). Neither outbox wraps a
-// 40001 retry here: a serialization failure surfaces as a loud error and the
-// worker loop re-drives the transition on its next pass (via next_attempt_at),
-// exactly as the adapter path does, so no retry wrapper is added, matching
-// existing adapter behaviour (its only retry is retryAdapterProviderFence for
-// ErrProviderBusy).
+// worker as "the adapter-outbox composition, verbatim"). It does not retry a 40001:
+// AdapterRuntime.transaction does, and for the dynamic outbox a serialization failure
+// surfaces as a loud error and the worker loop re-drives the transition on its next
+// pass (via next_attempt_at).
 func dbTransaction(ctx context.Context, db *DB, fn func(adapterDBTX) error) error {
 	if db.Engine() == EnginePostgres {
 		tx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 		if err != nil {
 			return err
 		}
-		wrapped := pgAdapterTx{tx: tx}
-		defer wrapped.Rollback(ctx)
-		if err := fn(wrapped); err != nil {
-			_ = wrapped.Rollback(ctx)
-			return err
-		}
-		return wrapped.Commit(ctx)
+		return runAdapterTx(ctx, pgAdapterTx{tx: tx}, fn)
 	}
 	tx, err := db.BeginSQLite(ctx, false)
 	if err != nil {
 		return err
 	}
-	wrapped := sqliteAdapterTx{tx: tx}
-	defer wrapped.Rollback(ctx)
-	if err := fn(wrapped); err != nil {
-		_ = wrapped.Rollback(ctx)
+	return runAdapterTx(ctx, sqliteAdapterTx{tx: tx}, fn)
+}
+
+func runAdapterTx(ctx context.Context, tx adapterDBTX, fn func(adapterDBTX) error) error {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
 		return err
 	}
-	return wrapped.Commit(ctx)
+	return tx.Commit(ctx)
 }
 
 // Enqueue fences the previous goal and installs the newest target goal in one
@@ -393,6 +448,12 @@ func (r *AdapterRuntime) ClaimDue(ctx context.Context, worker string, now, lease
 	err := r.transaction(ctx, func(tx adapterDBTX) error {
 		q := tx.adapterRuntimeQueries()
 		// Paused targets remain queued; claim retains per-org and same-target concurrency fences.
+		// A superseded attempt no longer runs, but its provider write may still be open, and a
+		// new one waits for it. The syncs of one GitHub adapter share a credential that allows
+		// one change per second, so side by side they would only run into their deadlines.
+		// The org with the fewest running syncs goes first, then the one that was served
+		// longest ago, so no org waits behind another's backlog (#2217). The row locks skip
+		// a target or job that another write holds: a publish takes them in this order too.
 		row, err := q.adapterWorkerClaimDueSelectQuery(ctx, now)
 		if isNoRows(err) {
 			return ErrNotFound
@@ -403,6 +464,11 @@ func (r *AdapterRuntime) ClaimDue(ctx context.Context, worker string, now, lease
 		created, _ := time.Parse(timeFormat, row.CreatedAt)
 		out = adapter.Job{ID: row.ID, OrgID: row.OrgID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID, TargetID: row.TargetID, Kind: adapter.JobKind(row.Kind), RouteMoveID: row.RouteMoveID, AuthorityPrincipal: row.AuthorityPrincipalID, Generation: row.Generation, Attempt: int(row.AttemptCount) + 1, CreatedAt: created, LeaseOwner: worker}
 		if _, err := q.adapterWorkerClaimDueUpdate(ctx, int64(out.Attempt), worker, leaseUntil, out.ID); err != nil {
+			return err
+		}
+		// The next claims order organizations by this stamp. Most settlements stamp it
+		// again, but some do not, and a replaced or crashed attempt never settles.
+		if _, err := q.adapterWorkerClaimDueStampTarget(ctx, out, now); err != nil {
 			return err
 		}
 		return closeIndeterminateAdapterEffects(ctx, tx, out, now)
@@ -693,7 +759,10 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 		}
 
 		rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishUpdateEffect(ctx, outcomeID, string(completion.Outcome), completion.Finding, now, effectID)
-		if err != nil || rows != 1 {
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
 			return errors.New("store: adapter effect OUTCOME was not recorded exactly once")
 		}
 		if completion.Conflict {
@@ -1148,7 +1217,8 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 			payload, _ := json.Marshal(map[string][]string{"orphaned": {}}, jsonwire.Stable)
 			return insertAdapterJobAudit(ctx, tx, job, "adapter.scrub", "success", finished, payload)
 		}
-		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized)) {
+		var input adapter.InputError
+		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized) || errors.As(terminalErr, &input)) {
 
 			rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
 			if err != nil {
@@ -1204,7 +1274,7 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 				attentionMode = 1
 			}
 		}
-		// last_attempted_at is stamped at settlement. A terminal outcome
+		// last_attempted_at is stamped at claim and again here. A terminal outcome
 		// carries its own `finished`; the retry path settles with a zero
 		// `finished` (its argument is the future due-time), so the attempt's
 		// completion instant is now. This is the settlement clock the whole

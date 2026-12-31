@@ -98,13 +98,29 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		return RunRestore(t.Context(), &cfg, testLogger(), append([]string{"run", "--from", archive, "--identity-file", identity}, more...), io.Discard, nil, nil)
 	}
 	if fixture.Operator == "lost-unattended-host" {
-		rotate := func(cfg config.Config, current []byte) *trustfixture.Fixture {
+		rotate := func(cfg config.Config) *trustfixture.Fixture {
 			t.Helper()
 			next := trustfixture.New(t)
-			statement := breakGlassRotation(t, cfg, current, next.PrimaryPublic)
-			args := []string{"rotate", "--local-break-glass", "--root-key-file", keep("root-key", []byte(hex.EncodeToString(fixture.Root))),
-				"--statement", keep("rotation.json", statement), "--signature", keep("rotation.sigstore.json", trustfixture.Sign(t, next.PrimarySigner, statement)), "--new-public-key", keep("next.pub", next.PrimaryPublic)}
-			if err := RunUpgradeOperator(t.Context(), &cfg, args, io.Discard); err != nil {
+			public, unsigned := keep("next.pub", next.PrimaryPublic), filepath.Join(t.TempDir(), "rotation.json")
+			var said strings.Builder
+			operator := func(args ...string) error {
+				return RunUpgradeOperator(t.Context(), &cfg, append(args, "--new-public-key", public), &said)
+			}
+			if err := operator("statement", "--local-break-glass", "--out", unsigned); err != nil || !strings.Contains(said.String(), "with the new operator key") || !strings.Contains(said.String(), " --local-break-glass --root-key-file PATH\n") {
+				t.Fatalf("write the rotation statement: %q %v", said.String(), err)
+			}
+			statement, err := os.ReadFile(unsigned)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(unsigned); err != nil || info.Mode().Perm() != 0o600 {
+				t.Fatalf("mode of the statement: %v %v", info, err)
+			}
+			if err := operator("statement", "--local-break-glass", "--out", unsigned); !errors.Is(err, os.ErrExist) {
+				t.Fatalf("the statement replaced an existing file: %v", err)
+			}
+			if err := operator("rotate", "--local-break-glass", "--root-key-file", keep("root-key", []byte(hex.EncodeToString(fixture.Root))),
+				"--statement", unsigned, "--signature", keep("rotation.sigstore.json", trustfixture.Sign(t, next.PrimarySigner, statement))); err != nil {
 				t.Fatalf("rotate to an own operator key: %v", err)
 			}
 			return next
@@ -117,7 +133,15 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		if err := restore(host, "--custody", bundle); err != nil {
 			t.Fatalf("restore as a manual installation: %v", err)
 		}
-		own := rotate(host, vault.PublicKey())
+		own := rotate(host)
+		// The prior key signs an ordinary rotation, and the printed command takes any path.
+		var said strings.Builder
+		spaced := filepath.Join(t.TempDir(), "my rotation.json")
+		if err := RunUpgradeOperator(t.Context(), &host, []string{"statement", "--new-public-key", keep("my next.pub", trustfixture.New(t).PrimaryPublic), "--out", spaced}, &said); err != nil ||
+			!strings.Contains(said.String(), "with the prior operator key") || strings.Contains(said.String(), "--local-break-glass") ||
+			!strings.Contains(said.String(), "written to "+spaced+".") || !strings.Contains(said.String(), "--statement '"+spaced+"' --signature FILE --new-public-key '"+filepath.Join(keys, "my next.pub")+"'\n") {
+			t.Fatalf("a statement for the prior key: %q %v", said.String(), err)
+		}
 		restoreEvidenceSignedBy(t, &host, vault.Recipient(), vault.BackupUnlock(), fixture.Root, own.PrimaryPublic, func(raw []byte) []byte {
 			return trustfixture.Sign(t, own.PrimarySigner, raw)
 		})
@@ -139,7 +163,10 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 		if err := restore(host); !errors.Is(err, upgradegate.ErrBeforeOperatorRotation) || !strings.Contains(err.Error(), "the data is restored, do not restore it again") || !strings.Contains(err.Error(), "--local-break-glass") {
 			t.Fatalf("restore of a backup from before the rotation: %v", err)
 		}
-		rotate(host, own.PrimaryPublic)
+		if err := RunUpgradeOperator(t.Context(), &host, []string{"statement", "--new-public-key", keep("other.pub", trustfixture.New(t).PrimaryPublic), "--out", filepath.Join(keys, "prior-key.json")}, io.Discard); err == nil || !strings.Contains(err.Error(), "break-glass") {
+			t.Fatalf("a statement for the prior key after such a restore: %v", err)
+		}
+		rotate(host)
 		return
 	}
 	// held is what a state directory holds, without the lock files.

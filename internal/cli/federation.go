@@ -364,9 +364,9 @@ func issuerTable(list apigen.FederationIssuerList) Table {
 		// table. The count is the fact an operator scans for — an issuer with zero
 		// would be one whose default audience nothing refuses, which the server
 		// makes unrepresentable.
-		Columns: []string{"ID", "ISSUER", "TYPE", "JWKS", "REFUSED", "BINDINGS"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "ISSUER", "TYPE", "JWKS", "REFUSED", "BINDINGS"}, KeepBackslashes: []string{"ISSUER"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -390,7 +390,7 @@ func bindingTable(b apigen.FederatedBinding) Table {
 		// No VALUE column, and unlike a bearer credential there is nothing to
 		// omit: a binding holds nothing at rest, which is the whole reason
 		// federation exists.
-		Columns: []string{"ID", "SUBJECT", "AUDIENCE", "PINS", "EXPIRES", "REPLACED"},
+		Columns: []string{"ID", "SUBJECT", "AUDIENCE", "PINS", "EXPIRES", "REPLACED"}, KeepBackslashes: []string{"SUBJECT", "AUDIENCE"},
 		Rows: [][]string{{
 			b.Credential.Id, subject, audience, strconv.Itoa(pins),
 			renderExpiry(b.Credential), replaced,

@@ -15,6 +15,7 @@ import {
   assembleKeyImpact,
   matrixImpactReady,
   matrixPublishValidation,
+  publishCoveredRefusal,
   matrixMutationError,
   pendingConfigPreview,
   restorePreviewFor,
@@ -332,6 +333,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // Draft versions this page has published: spent, even if a failed signals
   // refetch still lists them.
   const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
+  // Environments a refused publish named as covered by an approval policy.
+  const [refusedAsCovered, setRefusedAsCovered] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -805,12 +808,13 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     ]);
 
   const approvalEnvironmentIds = environments.flatMap((environment) =>
+    refusedAsCovered.includes(environment.id) ||
     // A cached list survives the read being switched off, so gate on both.
-    severalPendingEnvironments &&
+    (severalPendingEnvironments &&
     !approvalPolicies.isError &&
     approvalPolicies.data?.items.some(
       (policy) => policy.enabled && (policy.environment_id === environment.id || policy.environment_id === ''),
-    ) === true
+    ) === true)
       ? [environment.id]
       : [],
   );
@@ -883,6 +887,9 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       .join(' ');
     const landed = sent.flatMap(({ batch }) => batch);
     acknowledge(landed);
+    // What published directly is no longer covered.
+    const direct = sent.flatMap(({ batch, result }) => ('environments' in result ? batch : []));
+    setRefusedAsCovered((current) => current.filter((id) => !direct.includes(id)));
     setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
     if (notice !== '') {
       setNotice(notice);
@@ -901,6 +908,11 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
       failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, environments.filter(({ id }) => failure.batch.includes(id))) : null;
     if (validation !== null) {
       recordValidation(validation.keyId, validation.environmentId, validation.message);
+    }
+    const covered =
+      failure.error instanceof Error ? publishCoveredRefusal(failure.error, failure.batch) : null;
+    if (covered !== null) {
+      setRefusedAsCovered((current) => [...current, covered]);
     }
   };
 

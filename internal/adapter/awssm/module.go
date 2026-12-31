@@ -44,7 +44,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, adapter.ErrUnauthorized
 	}
 	if req.AllowEnvironmentCreate {
-		return adapter.Connection{}, errors.New("aws-secrets-manager: environment creation does not apply")
+		return adapter.Connection{}, adapter.InputError("aws-secrets-manager: environment creation does not apply")
 	}
 	if err := adapter.ValidateAWSSecretsManagerDestination(req.Destination); err != nil {
 		return adapter.Connection{}, configError(err)

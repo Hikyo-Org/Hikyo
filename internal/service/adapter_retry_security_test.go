@@ -46,7 +46,8 @@ func TestAdapterProviderFenceRetryRechecksSecurityClock(t *testing.T) {
 				}
 			}
 			var calls atomic.Int32
-			svc := &Adapters{DB: db, Auth: &Auth{DB: db, ReauthWindow: time.Minute}, Now: func() time.Time {
+			// Auth stays at now: on the real clock a slow host lets the consent lapse before the first try.
+			svc := &Adapters{DB: db, Auth: &Auth{DB: db, ReauthWindow: time.Minute, Now: func() time.Time { return now }}, Now: func() time.Time {
 				if calls.Add(1) == 1 {
 					return now
 				}

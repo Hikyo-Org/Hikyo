@@ -24,6 +24,9 @@ the window keeps its counts and moves to the current minute, so its summary can
 hold refusals from before the step, under times earlier than the clock showed
 when they happened. Across all nodes sharing the database, each window retains
 at most 32 source/request/operation samples and emits at most five stage events.
+After a step back, a minute that was already published can be published again
+with later refusals; use the event id, not the window start, to tell summaries
+apart.
 Each stage carries `count` and `unsampled_count`; the latter explicitly accounts
 for requests beyond the shared sampling bound. Under a flood, a particular
 request need not have a sample. These are attempt counts, not distinct people,

@@ -55,13 +55,13 @@ var mountSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 // the path prefix under which every key becomes one secret.
 func ValidateDestination(destination adapter.Destination) error {
 	if destination.Kind != adapter.Repository || destination.Environment != "" || destination.RepositoryID != 0 || destination.Visibility != "" || len(destination.SelectedRepositoryIDs) != 0 {
-		return errors.New("vault-kv: destination must be kind repository with the KV mount as owner and the path prefix as name")
+		return adapter.InputError("vault-kv: destination must be kind repository with the KV mount as owner and the path prefix as name")
 	}
 	if err := validatePath("mount", destination.Owner); err != nil {
 		return err
 	}
 	if strings.HasPrefix(destination.Owner, "sys") && (destination.Owner == "sys" || strings.HasPrefix(destination.Owner, "sys/")) || destination.Owner == "auth" || strings.HasPrefix(destination.Owner, "auth/") || destination.Owner == "cubbyhole" || destination.Owner == "identity" {
-		return errors.New("vault-kv: mount names a reserved system path")
+		return adapter.InputError("vault-kv: mount names a reserved system path")
 	}
 	return validatePath("path prefix", destination.Name)
 }
@@ -71,11 +71,11 @@ func ValidateDestination(destination adapter.Destination) error {
 // in validation errors.
 func validatePath(label, path string) error {
 	if path == "" || len(path) > 255 {
-		return fmt.Errorf("vault-kv: %s must be 1..255 bytes", label)
+		return adapter.InputError("vault-kv: " + label + " must be 1..255 bytes")
 	}
 	for _, segment := range strings.Split(path, "/") {
 		if !mountSegment.MatchString(segment) || segment == "." || segment == ".." {
-			return fmt.Errorf("vault-kv: %s %q must be '/'-separated segments of letters, digits, '.', '-' or '_'", label, path)
+			return adapter.InputError("vault-kv: " + label + " must be '/'-separated segments of letters, digits, '.', '-' or '_'")
 		}
 	}
 	return nil

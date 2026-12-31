@@ -92,7 +92,8 @@ signed_pr() (
 	fi
 	"$script_dir/../git/install-hooks.sh"
 	"$script_dir/../ci/check-commit-signatures.sh" origin/main HEAD
-	git push origin "HEAD:refs/heads/$branch"
+	# The commit is made here, so nobody can have scored it; the PR is still reviewed.
+	HIKYO_PREPUSH_REVIEW=skip git push origin "HEAD:refs/heads/$branch"
 	commit=$(git rev-parse HEAD)
 	verified=$(gh api "repos/$repository/commits/$commit" --jq '.commit.verification.verified')
 	[ "$verified" = true ] || fail 'GitHub did not verify the pushed commit signature'

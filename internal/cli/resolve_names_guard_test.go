@@ -89,7 +89,7 @@ func TestEveryListedTenantScopedVerbAddressesObjectsByID(t *testing.T) {
 		{args: []string{"sa", "credential", "list", "--sa", "sa_1"}},
 		{args: []string{"scim", "binding", "list"}},
 		{args: []string{"scim", "mapping", "list", "bnd_1"}},
-		{args: []string{"scim", "mapping", "add", "bnd_1", "--group", "g", "--template", "t", "--project", "shop", "--env", "development"}, reach: true},
+		{args: []string{"scim", "mapping", "add", "bnd_1", "--group", "scg_finance", "--template", "t", "--project", "shop", "--env", "development"}, reach: true},
 		{args: []string{"scim", "credential", "list", "bnd_1"}},
 		{args: []string{"pki", "profile", "list"}},
 		{args: []string{"pki", "profile", "bind", "pfl_1", "--env", "development"}, reach: true},

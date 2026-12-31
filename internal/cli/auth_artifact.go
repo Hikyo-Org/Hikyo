@@ -65,6 +65,7 @@ var authRuleRows = []authRuleRow{
 		"account establish-credential", "account recovery begin",
 		"account passkey enrol", "account passkey list", "account passkey remove",
 		"definitions scaffold", "file-sync doctor", "scan",
+		"adapter webhook keygen", "adapter webhook sender-keygen", "adapter webhook psk-keygen", "adapter webhook pubkey", "adapter webhook fingerprint",
 		"update channel stable", "update channel nightly", "update channel off", "update check",
 	)},
 	{Kinds: humanOrMachine, Operations: authOperations("env param list", "env param add", "env param delete")},

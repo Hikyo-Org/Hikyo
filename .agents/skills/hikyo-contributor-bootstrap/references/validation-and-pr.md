@@ -119,7 +119,9 @@ alone does not authorize a commit, push, PR, or merge. For authorized changes:
    current Conventional Commit style with `git commit -S -s`.
 2. Refresh canonical main, verify DCO/signatures across the complete PR range,
    and finish relevant local checks. Preserve the real signing error on failure.
-3. Push to the chosen writable remote with the installed hook, then confirm
+3. Review the branch with the `coderabbit-preflight` skill and record its score: the
+   hook refuses a branch without one, unless `HIKYO_PREPUSH_REVIEW=skip` is set.
+   Push to the chosen writable remote with the installed hook, then confirm
    GitHub verification for every pushed PR commit. Local `G` and GitHub
    `verified: true` prove different stages.
 4. Create/update the PR using the current template, stating problem, behavior,

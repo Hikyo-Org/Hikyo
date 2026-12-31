@@ -148,6 +148,8 @@ var SpecYAML []byte
 // the list of open incidents and an incident item's `object_name` (#1835).
 // Revision 28 also adds the audit `key` filter and, on a query, the
 // newest-first `order` (#1828). Older servers ignore both.
+// Revision 28 adds `self_approval_refused` on a listed change-approval
+// request.
 const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
