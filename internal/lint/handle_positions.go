@@ -194,6 +194,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/pki_generated_queries_test.go":                   true, // binds generated PKI queries to the raw pools to prove scope, binding membership and state CAS
 	"internal/isolation/pki_restore_crl_hold_test.go":                    true, // holds a raw Postgres maintenance transaction to prove a restore hold blocks fresh CRL signing
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
+	"internal/isolation/postgres_tls_group_test.go":                      true, // admin connections set and reset ssl_groups on the disposable TLS target, and a query tracer reads the negotiated group; only a fixture database is opened
 	"internal/isolation/recovery_fixture_test.go":                        true, // VACUUM INTO and pgxpool connections snapshot the datastore into recovery fixtures; no tenant data is written
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
 	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
