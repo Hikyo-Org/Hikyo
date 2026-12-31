@@ -160,8 +160,8 @@ func jobAudit(t *testing.T, db *store.DB, job adapter.Job) []string {
 	return events
 }
 
-// A restore closes every move and leaves its jobs. Each job must still settle once, or the
-// worker claims it again after every lease.
+// A restore by an older release closed every move and left its jobs. Each job must still settle
+// once, or the worker claims it again after every lease.
 func TestAJobOfAClosedMoveSettles(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
