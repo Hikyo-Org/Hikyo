@@ -595,6 +595,27 @@ func (q *Queries) ReopenHandedOverIncidentItems(ctx context.Context, arg ReopenH
 	return result.RowsAffected()
 }
 
+const responderGrantsAt = `-- name: ResponderGrantsAt :one
+SELECT COUNT(*) FROM grants
+WHERE grants.principal_id = ?1 AND grants.capability = 'credential-reset' AND grants.created_at <= ?2
+  AND (grants.org_id IS NULL OR (grants.org_id = ?3 AND grants.project_id IS NULL))
+`
+
+type ResponderGrantsAtParams struct {
+	PrincipalID string
+	At          string
+	OrgID       sql.NullString
+}
+
+// hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) ResponderGrantsAt(ctx context.Context, arg ResponderGrantsAtParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, responderGrantsAt, arg.PrincipalID, arg.At, arg.OrgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const transitionIncidentItem = `-- name: TransitionIncidentItem :execrows
 UPDATE incident_items
 SET outcome = ?1, reason = ?2,

@@ -55,8 +55,9 @@ an old value.
    `manage-members` at the addressed scope. While an incident is open, only a holder of
    `credential-reset`, signed in with a second factor, can give access or mint credentials in
    its area, and still needs the permission for that action. Before you open one, make sure that somebody holds
-   `credential-reset` together with `manage-members` and `manage-identities` there: nobody
-   else can make a second such person afterwards.
+   `credential-reset` together with `manage-members` and `manage-identities` there.
+   Afterwards only a responder can make a second such person, or `hikyo admin grant` on the
+   server host.
 4. **A clean second manager** at every affected org and at instance scope, with
    independent authentication and recoverable custody, before any grant is removed.
    The last-manager invariant refuses removal of the last holder. Do not widen a
@@ -516,8 +517,10 @@ not exist: run `hikyo account factor step-up` and retry.
   replaces the list with the current one and asks you to confirm again. The server also
   lists the scope again before it runs anything. If a credential, invitation or lease
   appeared since the last listing, it joins the incident and the call stops with the same
-  conflict. The next resume revokes it, also when a responder minted it as a replacement: mint
-  replacements after the last resume. Other new objects, such as a session, join it without stopping the call and
+  conflict. The next resume revokes it. A replacement machine credential or federation
+  binding made by someone who was a responder before the incident opened is listed as
+  `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. Make
+  replacements of SCIM credentials, developer credentials and leases after the last resume. Other new objects, such as a session, join it without stopping the call and
   wait for the next resume. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand

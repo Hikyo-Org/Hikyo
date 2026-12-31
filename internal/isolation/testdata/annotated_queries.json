@@ -3747,6 +3747,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "77d34f811a41c002ad6fbb53798ba858f2efaf5e83734f2392cb682db6e147f2",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "RestoreAuthRefusalSeedOccupied",
     "annotation": "authn-resolution",
     "hash": "13eb6efbb0389dab5097f186a99ae96d7d8559691212fefad8211b6180a4f7d8",
@@ -8055,6 +8062,13 @@
     "name": "ResolveProjectChain",
     "annotation": "authn-resolution",
     "hash": "d50ebc48ca5cc932cb252816dc45e15e55619315c99e1593a06e1c07eb216de7"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "77d34f811a41c002ad6fbb53798ba858f2efaf5e83734f2392cb682db6e147f2",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned."
   },
   {
     "engine": "sqlite",

@@ -43,6 +43,13 @@ WHERE incidents.status = 'open' AND (
 )
 ORDER BY incidents.id;
 
+-- hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance when the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+-- hikyo:authn-resolution
+-- name: ResponderGrantsAt :one
+SELECT COUNT(*) FROM grants
+WHERE grants.principal_id = sqlc.arg(principal_id) AND grants.capability = 'credential-reset' AND grants.created_at <= sqlc.arg(at)
+  AND (grants.org_id IS NULL OR (grants.org_id = sqlc.arg(org_id) AND grants.project_id IS NULL));
+
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution
 -- name: GetOpenIncidentForScope :one

@@ -723,7 +723,7 @@ export function allowedNetworksFailureText(error: unknown): string {
       400: `The server refused the list${error.detail === undefined ? '' : `: ${error.detail}`}. Nothing changed.`,
       403: 'Changing allowed networks needs manage-identities on this project. Nothing changed.',
       404: 'That service account is no longer here.',
-      409: 'The server refused this change. Widening a list needs a disclosure capability over every environment the account reaches, plus a fresh reauthentication. Nothing changed.',
+      409: (error) => error.detail ?? 'The server refused this change. Widening a list needs a disclosure capability over every environment the account reaches, plus a fresh reauthentication. Nothing changed.',
       429: commonRefusalText.requests,
     },
     `The list could not be saved (server error ${String(error.status)}). It may still have changed: reload before retrying.`,

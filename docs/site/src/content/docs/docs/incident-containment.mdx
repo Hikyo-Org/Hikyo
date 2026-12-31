@@ -112,7 +112,8 @@ Not held are:
 - credentials and access that exist already, and renewing a database lease or a
   PKI certificate;
 - signing in, setting up an account, linking a sign-in, and changing a password
-  or a factor. Resuming the incident is what ends those;
+  or a factor. Resuming contains the account, which blocks its sign-in and ends
+  its sessions. Factors and linked sign-ins stay until they are removed by hand;
 - an invitation of a new account without a role, and a new service account, until
   someone gives them access;
 - adapter and dynamic provider credentials, which Hikyo holds for another system,
@@ -188,8 +189,16 @@ credential, invitation or lease appeared since the last listing, it is added to
 the incident and the call stops with a conflict: nothing runs and no code is
 spent. List the items, check the new ones and resume again.
 
-The next resume revokes what was added, also a replacement that a responder made.
-So replace credentials after your last resume.
+The next resume revokes what was added. A replacement machine credential or
+federation binding is the exception, if its maker was a responder before the
+incident opened and still is. It is listed with the owner `consumer.adopt`
+(**Made by a responder, to be confirmed** in the web app), stops nothing and is
+never revoked by a resume. [Attest](#attest) it if you know it, or revoke it by
+hand if you do not. If its maker is contained later, it is listed again as an
+item to revoke.
+
+SCIM credentials, developer credentials, database leases and invitations have no
+such exception. Make replacements of those after your last resume.
 
 Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
@@ -200,7 +209,9 @@ people a responder gave access; open the incident on the same scope again to lis
 those people. It does not report certificates, an object the incident already
 lists, objects beyond the number a source can list, or a source you may not read.
 An account that is already contained is not listed again: nothing new can appear
-on it.
+on it. Neither is one that no longer belongs to exactly the organisation that owns
+the incident, because it left, joined another or got a grant for the whole
+instance. Open the incident on it again then.
 
 Resume skips two kinds of open item and counts them as skipped:
 

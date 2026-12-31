@@ -270,7 +270,7 @@ export function itemStateLabel(item: IncidentItem): string {
     case 'done':
       return 'Done';
     case 'unknown':
-      return 'Unconfirmed';
+      return item.owner_function === 'consumer.adopt' ? 'Made by a responder, to be confirmed' : 'Unconfirmed';
     case 'attested':
       return 'Attested';
     case 'blocked':

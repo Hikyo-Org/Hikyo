@@ -1568,6 +1568,10 @@ func (a *TxAuthorizer) VerifiedAccountEmailExists(ctx context.Context, email str
 	return a.r.VerifiedAccountEmailExists(ctx, email)
 }
 
+func (a *TxAuthorizer) WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error) {
+	return a.r.WasResponderAt(ctx, p, org, at)
+}
+
 // WebAuthnCeremonyByChallenge resolves a ceremony by its challenge verifier.
 func (a *TxAuthorizer) WebAuthnCeremonyByChallenge(ctx context.Context, challengeVerifier []byte) (WebAuthnCeremony, error) {
 	return a.r.WebAuthnCeremonyByChallenge(ctx, challengeVerifier)

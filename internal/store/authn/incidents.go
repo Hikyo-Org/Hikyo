@@ -248,6 +248,19 @@ func (r *Resolver) OpenIncidentsCovering(ctx context.Context, scope domain.Scope
 	return out, nil
 }
 
+// WasResponderAt reports whether p held credential-reset at org or at the instance
+// by at, through a grant it still holds. A grant given again later is a new one.
+func (r *Resolver) WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error) {
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.ResponderGrantsAt(ctx, sqlitegen.ResponderGrantsAtParams{PrincipalID: string(p), At: encodeTime(at), OrgID: nullString(string(org))})
+	} else {
+		n, err = r.pg.ResponderGrantsAt(ctx, pggen.ResponderGrantsAtParams{PrincipalID: string(p), At: pgTimestamp(at), OrgID: pgText(string(org))})
+	}
+	return n > 0, err
+}
+
 // CloseIncident compare-and-sets an open incident to a closed status. It reports
 // false when the version moved or the incident is no longer open.
 func (r *Resolver) CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error) {

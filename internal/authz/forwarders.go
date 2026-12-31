@@ -80,6 +80,7 @@ type txForwarded interface {
 	IncidentByID(ctx context.Context, id string) (Incident, error)
 	ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error)
 	OpenIncidentsCovering(ctx context.Context, scope domain.Scope, maker, holder domain.PrincipalID) ([]Incident, error)
+	WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error)
 	CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error)
 	AddIncidentItem(ctx context.Context, n NewIncidentItem) (bool, error)
 	ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error)

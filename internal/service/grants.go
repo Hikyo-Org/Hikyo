@@ -139,6 +139,10 @@ type Grants struct {
 	// resolved: a grant to exactly that target skips the organisation
 	// footprint gate. Every other grant rule still applies.
 	invitee domain.PrincipalID
+	// maker is who makes the access when that is not the granting caller: the
+	// person who accepts an invitation, with the session they use, or signs up. An
+	// open incident holds access by its maker.
+	maker authz.Identity
 }
 
 func (s *Grants) now() time.Time {
@@ -348,11 +352,9 @@ func (s *Grants) grantOneWithInvalidation(
 	if s.originKind != "" {
 		origin.Kind = s.originKind
 	}
-	// Someone who accepts an invitation or signs up makes that access, whoever
-	// offered it.
 	maker := caller
-	if s.invitee != "" || s.originKind == domain.OriginRegistration {
-		maker = authz.Identity{Principal: spec.Target}
+	if s.maker.Principal != "" {
+		maker = s.maker
 	}
 	out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 	if err != nil {

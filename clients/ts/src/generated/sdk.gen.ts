@@ -2941,8 +2941,10 @@ export const listOpenIncidents = <ThrowOnError extends boolean = false>(options?
  * open incident enumerates again and adds only the objects the ledger lacks
  * (`reopened`), so a repeat never resets a recorded outcome.
  *
- * Until the incident is closed, new access and new credentials in its scope
- * are a `409` for everyone but an incident responder.
+ * Until an account, org or project incident is closed, only an incident
+ * responder can add access or credentials in its scope. For anyone else that
+ * is a `409`; accepting an invitation and signing up keep their uniform
+ * refusal.
  *
  * The caller needs credential-reset at the incident's owning org, or at the
  * instance for an incident that spans orgs. This route dispatches between the

@@ -78,3 +78,75 @@ func signupHeld(ctx context.Context, az *authz.TxAuthorizer, policy authz.Regist
 	incidents, err := az.OpenIncidentsCovering(ctx, domain.Scope{Org: policy.OrgID}, "", "")
 	return len(incidents) > 0, err
 }
+
+// setReplacementsApart keeps a responder's replacements from being revoked by the
+// incident they were made for. A machine credential issued after the incident
+// opened, by someone who was a responder before that and still is, becomes an
+// adoption item: listed, confirmed by a person and never run. Everything else stays
+// an item to revoke, and so does a replacement once its maker is contained, loses
+// the authority or becomes the subject of an incident: it may be the attacker's.
+func setReplacementsApart(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, found *collector) error {
+	trusted := map[domain.PrincipalID]bool{}
+	for i, c := range found.cands {
+		if c.owner != domain.OwnerMachineCredential || c.maker == "" || !c.made.After(inc.OpenedAt) {
+			continue
+		}
+		ok, asked := trusted[c.maker]
+		if !asked {
+			var err error
+			if ok, err = stillTrusted(ctx, az, inc, c.maker); err != nil {
+				return err
+			}
+			trusted[c.maker] = ok
+		}
+		if ok {
+			found.cands[i].owner, found.cands[i].outcome, found.cands[i].reason = domain.OwnerConsumerAdoption, domain.ItemUnknown, domain.ReasonOwnerUnconfirmed
+		}
+	}
+	return nil
+}
+
+func stillTrusted(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, p domain.PrincipalID) (bool, error) {
+	before, err := az.WasResponderAt(ctx, p, inc.OrgID, inc.OpenedAt)
+	if err != nil || !before {
+		return false, err
+	}
+	op, scope := authz.OpIncidentInstance, domain.Scope{}
+	if inc.OrgID != "" {
+		op, scope = authz.OpIncidentOrg, domain.Scope{Org: inc.OrgID}
+	}
+	// A contained or restricted principal holds nothing here.
+	holds, err := az.RegistrationAuthorityHolds(ctx, p, op, scope)
+	if err != nil || !holds {
+		return false, err
+	}
+	open, err := az.OpenIncidentsCovering(ctx, domain.Scope{Org: inc.OrgID}, p, "")
+	if err != nil {
+		return false, err
+	}
+	for _, other := range open {
+		if other.ScopeKind == domain.IncidentScopeAccount && other.ScopeID == string(p) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// narrows reports whether putting next in the place of old only takes access away,
+// now and for projects, environments and keys added later. It answers false when it
+// cannot tell, as for a single key whose folder decides.
+func narrows(old, next domain.Rule) bool {
+	if old.Principal != next.Principal || old.Capability != next.Capability || old.Org != next.Org {
+		return false
+	}
+	projects := next.Where.Projects
+	if next.Where.AllProjects {
+		projects = []domain.ProjectID{domain.FutureProjectWitness} // folders and names are the same everywhere
+	}
+	for _, project := range projects {
+		if !old.Where.ContainsWhereInProject(next.Where, project, nil) {
+			return false
+		}
+	}
+	return len(projects) > 0
+}

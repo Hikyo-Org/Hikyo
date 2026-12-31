@@ -715,19 +715,30 @@ the instance here too.
 enumerates the scope as opening it again does. A new developer, machine or SCIM credential,
 invitation or lease is added, with the same `incident.opened` event as a repeated open, and the
 call is a conflict: no item runs and no proof is spent. The operator lists again and confirms, and
-the next pass revokes what was added, a replacement made by a responder included. So replace
-credentials after the last pass. Any other new object (a session, a factor, a linked identity, a service account, an
+the next pass revokes what was added. Any other new object (a session, a factor, a linked identity, a service account, an
 adapter's work) is added in the transaction that spends the proof and waits for the next resume.
 People make those without a responder, so stopping for them would let a suspected account hold off
 its own containment by signing in again and again. Nothing runs unseen either way. In an org
-incident a person given access since the opening is not listed: only a responder can have done
-that, for instance to add the clean manager a containment waits for. Opening the scope again lists
+incident a person given access since the opening is not listed: a responder or the host-local
+recovery command did that, for instance to add the clean manager a containment waits for. Opening the scope again lists
 them. An object the ledger already holds is not reported again, so a cleared adapter or provider
 credential that is set anew does not stop a pass. A scope that no longer resolves, an account
-that is contained and one that reaches beyond the owning org by now have nothing to list here. A source the caller may not read is left as the ledger
+that is contained and one that no longer belongs to exactly the owning org (it left, joined
+another, or gained an instance grant) are not listed again. A source the caller may not read is left as the ledger
 has it, and adds no `blocked` marker. The bounds of the enumeration apply, and certificates are not
 enumerated. Grants and rules stay census (O4 A), so a responder's new
 grant does not stop a resume.
+
+**A responder's replacement.** The exception exists because responders need replacements, so a pass
+must not revoke them. A machine credential or federation binding issued after the incident opened
+is listed as `consumer.adopt`, `unknown`, when the server's own record of its maker names someone
+who held `credential-reset` for the incident before it opened, through a grant that still exists,
+who is not contained or restricted, and whose account is not the subject of an open incident. Such
+an item does not stop a pass and no owner runs it: a person attests it, or revokes the credential
+by hand. Someone who became a responder during the incident does not qualify. When the maker stops
+qualifying, the next listing adds the credential as an item to revoke. Other credentials record no
+maker (SCIM) or are the maker's own (developer credentials, leases), and an invitation offers
+access, so those stop a pass and are revoked by the next one, also when a responder made them.
 
 ## Not decided here
 

@@ -490,6 +490,14 @@ func TestIncidentHoldsEmailInvitations(t *testing.T) {
 		if rig.refusals("incident-hold") != 1 || rig.rows() != 1 || rig.grantsOf(guest) != 0 {
 			t.Fatalf("refusals %d, invitations %d, grants %d; want 1, 1 and 0", rig.refusals("incident-hold"), rig.rows(), rig.grantsOf(guest))
 		}
+		// A guest who is a responder passes only with a session that could open the incident.
+		makeResponder(t, db, guest)
+		weak := service.Bearer(seedSessionFactors(t, db, guest, `["password"]`))
+		if _, err := rig.svc.Accept(t.Context(), weak, token); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("acceptance by a responder with a password only = %v, want not found", err)
+		}
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_guest'`)
+		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_guest'`)
 		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_orgadmin'`)
 		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_orgadmin'`)
 		if _, err := rig.send(orgAdmin, "other@example.test"); !errors.Is(err, service.ErrIncidentHold) {
@@ -582,8 +590,107 @@ func TestIncidentResumeLeavesAPersonAddedByAResponder(t *testing.T) {
 		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
 			t.Fatal(err)
 		}
+		for key := range w.itemMap(t, incResponder, id) {
+			if strings.HasSuffix(key, "|"+string(grantee)) {
+				t.Fatalf("the ledger lists the person a responder just added: %s", key)
+			}
+		}
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
+			t.Fatal(err)
+		}
 		if got := w.containmentState(t, grantee); got == "contained" {
-			t.Fatal("the resume contained the person a responder just added")
+			t.Fatal("a resume contained the person a responder just added")
+		}
+	})
+}
+
+// Responders need replacements, so a resume must not revoke the one they made. Only
+// somebody who was a responder before the incident opened gets that, and only while
+// they still are one.
+func TestIncidentResumeKeepsAReplacementMadeByAResponder(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		target := service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: prjScope()}
+		opened, err := w.svc.Open(t.Context(), w.as(incResponder), target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := opened.Incident.ID
+		// Someone who becomes a responder during the incident, with every right to mint.
+		late := orgAdmin
+		makeResponder(t, db, late)
+		execRaw(t, db, `UPDATE grants SET created_at = '2098-01-01T00:00:00.000000Z' WHERE id = 'g_resp_`+string(late)+`'`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_late_mi', '`+string(late)+`', 'manage-identities', 'org_a', `+ts+`)`)
+		seedOrigins(t, db)
+		mint := func(maker domain.PrincipalID) string {
+			minted, err := identitySvc(db).MintCredential(t.Context(), w.as(maker), prjScope(), "sa_it", service.MintRequest{})
+			if err != nil {
+				t.Fatalf("mint by %s: %v", maker, err)
+			}
+			return minted.Credential.ID
+		}
+		state := func(owner, credential string) string {
+			return w.itemMap(t, incResponder, id)[owner+"|machine_credential|"+credential]
+		}
+		live := func(credential string) bool {
+			return queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id = '`+credential+`' AND revoked_at IS NULL`) == 1
+		}
+
+		replacement := mint(incResponder)
+		w.resume(t, incResponder, id) // does not stop
+		if !live(replacement) || state("consumer.adopt", replacement) != "unknown/owner_unconfirmed" || state("machine_credential.revoke", replacement) != "" {
+			t.Fatalf("the replacement: live %v, adoption item %q, revoke item %q", live(replacement), state("consumer.adopt", replacement), state("machine_credential.revoke", replacement))
+		}
+		w.resume(t, incResponder, id)
+		if !live(replacement) {
+			t.Fatal("a later resume revoked the replacement")
+		}
+		if _, err := w.svc.Open(t.Context(), w.as(incResponder), target); err != nil {
+			t.Fatal(err)
+		}
+		if got := state("machine_credential.revoke", replacement); got != "" {
+			t.Fatalf("opening the scope again lists the replacement to revoke: %q", got)
+		}
+		if err := w.svc.Attest(t.Context(), w.as(incResponder), id, w.itemID(t, id, replacement)); err != nil {
+			t.Fatalf("attesting the replacement: %v", err)
+		}
+
+		foreign := mint(late)
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("a credential by somebody who became a responder later = %v, want a stop", err)
+		}
+		w.resume(t, incResponder, id)
+		if live(foreign) {
+			t.Fatal("the credential of a later responder survived")
+		}
+
+		// The maker turns out to be the attacker.
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
+		if _, err := w.svc.Resume(t.Context(), w.as(incLimited), id, "", nil); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("resume once the maker is a subject = %v, want a stop for the replacement", err)
+		}
+		if got := state("machine_credential.revoke", replacement); got == "" {
+			t.Fatal("the replacement of a suspected maker is not listed to revoke")
+		}
+	})
+}
+
+// An account that joined another org since needs more authority than the owning
+// org's, so a resume by that org's responder does not list it again.
+func TestIncidentResumeDoesNotListAnAccountThatReachedFurther(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		id := w.openAccount(t, incResponder).Incident.ID
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_further', '`+string(incTarget)+`', 'read', 'org_b', `+ts+`)`)
+		seedOrigins(t, db)
+		insertDeveloperCredential(t, db, "devc_further", "devp_further", string(incTarget), "org_b", "prj_b1", "env_b1", "2099-01-01T00:00:00.000000Z")
+		before := len(w.itemMap(t, incResponder, id))
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if after := len(w.itemMap(t, incResponder, id)); after != before {
+			t.Fatalf("the ledger went from %d to %d items", before, after)
 		}
 	})
 }

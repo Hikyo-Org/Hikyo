@@ -116,7 +116,7 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			}
 			add.rule.ID = id
 			// Narrowing a rule takes access away, which an incident never holds.
-			if !slices.ContainsFunc(revoked, add.rule.Within) {
+			if !slices.ContainsFunc(revoked, func(old domain.Rule) bool { return narrows(old, add.rule) }) {
 				if err := refuseRuleUnderIncident(ctx, az, add.caller, add.rule); err != nil {
 					return err
 				}

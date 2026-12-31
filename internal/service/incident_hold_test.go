@@ -1,0 +1,72 @@
+package service
+
+import (
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+)
+
+// narrows lets a rule replacement past an open incident, so a wrong true would be
+// new access (#1835).
+func TestNarrows(t *testing.T) {
+	rule := func(changes ...func(*domain.Rule)) domain.Rule {
+		r := domain.Rule{Principal: "usr_a", Capability: domain.CapEdit, Org: "org_a", Where: domain.Where{
+			Projects: []domain.ProjectID{"p1", "p2"}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll, Keys: map[domain.ProjectID][]domain.RuleKeyItem{}}}
+		for _, change := range changes {
+			change(&r)
+		}
+		return r
+	}
+	envs := func(mode domain.AxisMode, names ...string) func(*domain.Rule) {
+		return func(r *domain.Rule) { r.Where.EnvMode, r.Where.EnvNames = mode, names }
+	}
+	keys := func(mode domain.AxisMode, items ...domain.RuleKeyItem) func(*domain.Rule) {
+		return func(r *domain.Rule) {
+			r.Where.KeyMode = mode
+			projects := r.Where.Projects
+			if r.Where.AllProjects {
+				projects = []domain.ProjectID{domain.AnyProject}
+			}
+			for _, p := range projects {
+				r.Where.Keys[p] = items
+			}
+		}
+	}
+	folder := func(f string) domain.RuleKeyItem { return domain.RuleKeyItem{Folder: f, IsFolder: true} }
+	key := func(id string) domain.RuleKeyItem { return domain.RuleKeyItem{KeyID: id} }
+	all := func(r *domain.Rule) { r.Where.AllProjects, r.Where.Projects = true, nil }
+	one := func(r *domain.Rule) { r.Where.Projects = []domain.ProjectID{"p1"} }
+	for name, c := range map[string]struct {
+		next, old domain.Rule
+		want      bool
+	}{
+		"the same rule":                         {rule(), rule(), true},
+		"one of two projects":                   {rule(one), rule(), true},
+		"a second project":                      {rule(), rule(one), false},
+		"a project of all projects":             {rule(one), rule(all), true},
+		"all projects":                          {rule(all), rule(), false},
+		"all projects in fewer environments":    {rule(all, envs(domain.AxisOnly, "dev")), rule(all), true},
+		"one environment of three":              {rule(envs(domain.AxisOnly, "dev")), rule(envs(domain.AxisOnly, "dev", "test", "prod")), true},
+		"another environment":                   {rule(envs(domain.AxisOnly, "prod")), rule(envs(domain.AxisOnly, "dev")), false},
+		"all environments":                      {rule(), rule(envs(domain.AxisOnly, "dev")), false},
+		"only dev, from all but prod":           {rule(envs(domain.AxisOnly, "dev")), rule(envs(domain.AxisAll, "prod")), true},
+		"only prod, from all but prod":          {rule(envs(domain.AxisOnly, "prod")), rule(envs(domain.AxisAll, "prod")), false},
+		"one exception less":                    {rule(), rule(envs(domain.AxisAll, "prod")), false},
+		"a wider folder exception":              {rule(keys(domain.AxisAll, folder("db"))), rule(keys(domain.AxisAll, folder("db/admin"))), true},
+		"a smaller folder exception":            {rule(keys(domain.AxisAll, folder("db/admin"))), rule(keys(domain.AxisAll, folder("db"))), false},
+		"a folder inside an exception":          {rule(keys(domain.AxisOnly, folder("db/admin"))), rule(keys(domain.AxisAll, folder("db"))), false},
+		"a project without the old exception":   {rule(one), rule(all, keys(domain.AxisAll, folder("db"))), false},
+		"a project with the old exception":      {rule(one, keys(domain.AxisAll, folder("db"))), rule(all, keys(domain.AxisAll, folder("db"))), true},
+		"one key of two":                        {rule(one, keys(domain.AxisOnly, key("k1"))), rule(one, keys(domain.AxisOnly, key("k1"), key("k2"))), true},
+		"another key":                           {rule(one, keys(domain.AxisOnly, key("k3"))), rule(one, keys(domain.AxisOnly, key("k1"))), false},
+		"a key that may be in an excepted part": {rule(one, keys(domain.AxisOnly, key("k1"))), rule(one, keys(domain.AxisAll, folder("db"))), false},
+		"another capability":                    {rule(func(r *domain.Rule) { r.Capability = domain.CapPin }), rule(), false},
+		"another person":                        {rule(func(r *domain.Rule) { r.Principal = "usr_b" }), rule(), false},
+		"another org":                           {rule(func(r *domain.Rule) { r.Org = "org_b" }), rule(), false},
+		"no project":                            {rule(func(r *domain.Rule) { r.Where.Projects = nil }), rule(), false},
+	} {
+		if got := narrows(c.old, c.next); got != c.want {
+			t.Errorf("%s: narrows = %v, want %v", name, got, c.want)
+		}
+	}
+}

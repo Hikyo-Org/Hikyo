@@ -16,14 +16,17 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
 - A sign-up is refused before the budget, next to the policy check.
 - The restore drill sets `Identities.drill`, because the scratch copy of an old
   release has no incidents table.
-- `domain.Rule.Within` decides whether a replaced rule is a narrowing. It answers
+- `narrows` decides whether a replaced rule only takes access away. It answers
   false when it cannot tell.
+- `setReplacementsApart` lists a responder's machine credential as
+  `consumer.adopt`, so that no resume revokes it. It trusts only what the server
+  recorded: maker, time, and a `credential-reset` grant from before the opening.
 - `Incidents.relist` runs before a resume spends its proof. It reuses the
   enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
   make without a responder must not be added there, or a suspected account could
   hold off its own containment.
-- No migration, no new operation and no new API field. The grant, template and
-  email invitation routes now declare the 409 they answer. Accepting an invitation
+- No migration, no new operation and no new API field. The grant, template,
+  email invitation and machine reveal routes now declare the 409 they answer. Accepting an invitation
   and signing up keep their uniform refusal and record the cause `incident-hold`.
 
 ## Coverage

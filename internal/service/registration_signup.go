@@ -336,7 +336,7 @@ type landed struct {
 // with the authority as subject.
 func (g *federatedSignup) land(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, policy authz.RegistrationPolicy, target domain.PrincipalID, now time.Time) (landed, error) {
 	authority := authz.Identity{Principal: policy.AuthorityPrincipalID}
-	grants := &Grants{DB: g.auth.DB, Now: func() time.Time { return now }, originKind: domain.OriginRegistration}
+	grants := &Grants{DB: g.auth.DB, Now: func() time.Time { return now }, originKind: domain.OriginRegistration, maker: authz.Identity{Principal: target}}
 	switch LandingKind(policy.Landing) {
 	case LandingNone:
 		// A zero-grant account (the retired provisioning's semantics).

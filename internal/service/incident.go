@@ -451,6 +451,11 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		if err != nil {
 			return err
 		}
+		if !created {
+			if err := setReplacementsApart(ctx, az, inc, found); err != nil {
+				return err
+			}
+		}
 		added, err := addFound(ctx, az, inc, found, now)
 		if err != nil {
 			return err
@@ -804,8 +809,9 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 // rest. A scope that is gone, an account that is contained and one whose owning org
 // moved have nothing to list here. A source this caller may not read is left as the
 // ledger has it. People given access since the opening are left out, with their
-// linked identities: only a responder can have added them, for instance as the clean
-// manager a containment waits for, and containing them would undo that.
+// linked identities: a responder or the host's recovery command added them, for
+// instance as the clean manager a containment waits for, and containing them would
+// undo that.
 func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered, later *collector, err error) {
 	covered, later = &collector{}, &collector{}
 	now := s.now()
@@ -827,8 +833,10 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered
 		if err != nil {
 			return err
 		}
-		found, err = s.collect(ctx, r, az, access, now)
-		return err
+		if found, err = s.collect(ctx, r, az, access, now); err != nil {
+			return err
+		}
+		return setReplacementsApart(ctx, az, inc, found)
 	})
 	if err != nil || found == nil {
 		return covered, later, err
@@ -845,7 +853,7 @@ func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered
 		switch {
 		case c.unread:
 		case inc.ScopeKind == domain.IncidentScopeOrg && (c.kind == domain.ObjectKindAccount || c.kind == domain.ObjectKindExternalIdentity):
-		case heldKinds[c.kind]:
+		case heldKinds[c.kind] && c.owner != domain.OwnerConsumerAdoption:
 			covered.cands = append(covered.cands, c)
 		default:
 			later.cands = append(later.cands, c)

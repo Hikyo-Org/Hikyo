@@ -57,6 +57,10 @@ type incidentCandidate struct {
 	reason                 domain.ItemReason
 	// unread marks a source the caller may not read, not an object.
 	unread bool
+	// maker and made are who issued a machine credential and when, as the server
+	// recorded them.
+	maker domain.PrincipalID
+	made  time.Time
 }
 
 // tenantRead is one existing tenant reader to run after the proofless step. The
@@ -794,6 +798,7 @@ scan:
 			}
 			listed++
 			c.add(domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, cred.ID, scope, ok)
+			c.cands[len(c.cands)-1].maker, c.cands[len(c.cands)-1].made = cred.CreatedBy, cred.CreatedAt
 		}
 	}
 

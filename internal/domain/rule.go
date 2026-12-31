@@ -543,39 +543,3 @@ func CheckMachineRule(c PrincipalClass, r Rule) MachineRuleFault {
 		return MachineRuleDepth
 	}
 }
-
-// Within reports whether o already gives everything r gives, now and for projects
-// and environments added later, so that putting r in o's place only narrows. It
-// compares the selectors, not what they reach today, and answers false whenever it
-// cannot tell: two rules that together cover r do not count.
-func (r Rule) Within(o Rule) bool {
-	w, v := r.Where, o.Where
-	if r.Principal != o.Principal || r.Capability != o.Capability || r.Org != o.Org || w.AllProjects && !v.AllProjects {
-		return false
-	}
-	projects := w.Projects
-	if w.AllProjects {
-		projects = []ProjectID{AnyProject}
-	}
-	for _, p := range projects {
-		if !w.AllProjects && !v.Names(p) || !itemsWithin(w.KeyMode, w.KeysIn(p), v.KeyMode, v.KeysIn(p)) {
-			return false
-		}
-	}
-	return len(projects) > 0 && itemsWithin(w.EnvMode, w.EnvNames, v.EnvMode, v.EnvNames)
-}
-
-// itemsWithin compares one axis: `only` items are what is reached, `all` items are
-// what is excepted.
-func itemsWithin[T comparable](mode AxisMode, items []T, outerMode AxisMode, outer []T) bool {
-	in := func(list []T) func(T) bool { return func(x T) bool { return slices.Contains(list, x) } }
-	switch {
-	case mode == AxisAll && outerMode == AxisAll: // at least the same exceptions
-		return !slices.ContainsFunc(outer, func(x T) bool { return !in(items)(x) })
-	case mode == AxisOnly && outerMode == AxisOnly: // no more than the same items
-		return !slices.ContainsFunc(items, func(x T) bool { return !in(outer)(x) })
-	case mode == AxisOnly && outerMode == AxisAll: // unnarrowed, or nothing can be said of nested folders
-		return len(outer) == 0
-	}
-	return false
-}

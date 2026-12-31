@@ -561,7 +561,7 @@ func (s *EmailInvitations) Accept(ctx context.Context, actor Actor, token string
 			ref = &emailInvitationRefusal{cause: "consumed", step: "accept", invitation: row.ID, org: row.OrgID}
 			return domain.ErrNotFound
 		}
-		grants := &Grants{DB: s.DB, Now: func() time.Time { return now }, invitee: identity.Principal}
+		grants := &Grants{DB: s.DB, Now: func() time.Time { return now }, invitee: identity.Principal, maker: identity}
 		results, err := grants.applyTemplate(ctx, r, az, p, inviter, domain.Template(row.Template), identity.Principal, scope, domain.LevelOrg)
 		if errors.Is(err, ErrIncidentHold) {
 			// The invited person is not told that the organisation has an incident.
