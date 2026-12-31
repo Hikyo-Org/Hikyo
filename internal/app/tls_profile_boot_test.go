@@ -79,6 +79,9 @@ func (f strictBootFixture) requireHybridOnly(t *testing.T, srv *Server) {
 	if resp.TLS.Version != tls.VersionTLS13 || resp.TLS.CurveID != tls.X25519MLKEM768 {
 		t.Fatalf("negotiated %x %v", resp.TLS.Version, resp.TLS.CurveID)
 	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("hybrid peer got status %d", resp.StatusCode)
+	}
 }
 
 // adoptStrict boots a node with the bootstrap pair and strict, adopts the running

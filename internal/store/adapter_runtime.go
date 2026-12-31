@@ -789,6 +789,13 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 				return err
 			}
 		}
+		// A floor that is there already takes no row lock. The nodes share that row, and
+		// they can get here at the same time when the shared write lock is skipped.
+		if completion.ProtocolFloor.Origin != "" {
+			if err := tx.adapterRuntimeQueries().adapterWorkerRaiseWebhookProtocolFloor(ctx, completion.ProtocolFloor); err != nil {
+				return err
+			}
+		}
 
 		rows, err = tx.adapterRuntimeQueries().adapterWorkerFinishReleaseLease(ctx, j.job.TargetID, j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.ID, effectID)
 		if err != nil {
@@ -805,6 +812,15 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 		j.mu.Unlock()
 	}
 	return err
+}
+
+// WebhookProtocolFloors reads the lowest protocol version of every encrypted webhook origin
+// that has one. Boot and each prepared change of the managed owner or node settings read it, and it
+// addresses no tenant.
+func (r *AdapterRuntime) WebhookProtocolFloors(ctx context.Context) ([]adapter.ProtocolFloor, error) {
+	return dbReadResult(ctx, r.db, func(db adapterDB) ([]adapter.ProtocolFloor, error) {
+		return db.adapterRuntimeQueries().webhookProtocolFloors(ctx)
+	})
 }
 
 func (j *adapterJournal) Refuse(ctx context.Context, effect adapter.Effect) error {

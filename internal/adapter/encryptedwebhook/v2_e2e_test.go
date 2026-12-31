@@ -751,7 +751,8 @@ func TestV2TransitionAndRollbackAgainstOneReceiver(t *testing.T) {
 
 	// 4. Sender rollback: the registry returns to the protocol 1 entry (same
 	// generation, same key). The retained v1 route resumes; the v2 route fails
-	// closed.
+	// closed. Steps 4 and 5 show what the module and the receiver do. A server
+	// refuses to start with that registry, because step 3 delivered with protocol 2.
 	requests = len(h.paths())
 	if _, err := syncAs(v1Entry, v2Entry, "tgt_v2", "stage", 2, map[string]string{"V2_ONLY": "y"}, j2, false); !errors.Is(err, adapter.ErrDestinationID) || len(h.paths()) != requests {
 		t.Fatalf("v2-bound route under the v1 entry = %v", err)

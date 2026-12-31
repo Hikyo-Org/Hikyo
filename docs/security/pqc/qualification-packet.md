@@ -220,8 +220,9 @@ candidate, do (C-07).
 
 Child-registered limits that #1135 or an owner must carry: R-01 to R-17
 (release; R-13 freshness "#1135 verifies": not verifiable, no clock exists),
-R-1128-A (classical write path while v1 is served) and R-1128-B (no webhook
-rollback floor), with owners #1128 and #1135 for closure; #1133 G1 (response and
+R-1128-A (classical write path while v1 is served) and R-1128-B (webhook rollback
+floor: none on this candidate; since 2026-12-31 it starts with the first confirmed
+delivery), with owners #1128 and #1135 for closure; #1133 G1 (response and
 list size: `cert list` past about 355 ML-DSA rows fails), G2 (gate off is not a
 rollback), G3, G4, G5, G6 ("#1135 verifies": NOTRUN); #1131 G-1 to G-4.
 
@@ -266,7 +267,7 @@ fleet, a real hop or a real artifact is NOTRUN everywhere.
 | --- | --- | --- | --- |
 | Backups: hybrid recipients | Configure X25519 recipients again; keep every identity that wrote a retained archive | Legacy archives open with the new reader (child); hybrid drill (L1) | Old binary against a hybrid archive was run against pre-change code once by the child, not by me; reader floor not enforced by preflight; automatic upgrade of a frozen source cannot recover |
 | TLS strict | Publish and apply `compat`. **Format floor:** runtimeconfig migration 6 writes `HIKYO_TLS_PROFILE=compat` into a new desired revision; from reading the source an older binary refuses it, which was not run, so binary rollback is a backup restore | Refusal of unknown values; recovery baseline keeps strict (child) | A real old binary against migration 6 data; migration 6 with two real release identities; E-21 repair boot below strict; CLI older than the closed-set decoder silently drops `tls_profile` |
-| Webhook v2 | Restore the v1 registry entry and remove `signing_key_file_mldsa65` | Sender rollback and receiver skew with the reference receiver (child, L1) | **No floor exists** (R-1128-B): an administrator can restore v1, which is a downgrade of the property; receiver rollback only to a v2-capable build |
+| Webhook v2 | Restore the v1 registry entry, and remove `signing_key_file_mldsa65` when no other target uses protocol 2 or 3 | Sender rollback and receiver skew with the reference receiver (child, L1) | **No floor on this candidate** (R-1128-B): an administrator can restore v1, which is a downgrade of the property. Since 2026-12-31 that is refused after the first confirmed v2 delivery to the origin; receiver rollback only to a v2-capable build |
 | Transit ML-DSA | **Migration 00083 (#1172, not in what merged in the round; merges with #1172) is roll-forward only and moves the floor for every instance that upgrades**, whether or not an `mldsa65` key exists; downgrade means restoring a pre-83 archive | Migration rebuilds and keeps CHECKs on both engines (child); L1 | Whether a release binary older than this change refuses an 83 database is NOTRUN (`migrate.Check` has no production caller); restore-hold with an ML-DSA key NOTRUN |
 | PKI ML-DSA | Never delete an ML-DSA issuer, CRL or key to roll back; turning `MLDSAEnabled` off is not a rollback (G2) | Retirement and CRL continuity on both engines at service level (L1) | Older Hikyo build against a database holding an ML-DSA issuer; real archive restore with an ML-DSA issuer; real process restart (G6) |
 | Rollout strict | Floor in the journal Secret `trust.json` blocks rollback; the only way back is clearing it, an owner break-glass act that resurrects whatever you reinstall; rolling the controller image back after a strict command fails closed | Floor, stale-enrollment and takeover tests (child, fake API) | Real cluster; old binary against new data (modelled); a restore of the journal Secret restores an older floor |
@@ -334,8 +335,10 @@ Unreachable today, stated plainly: PKI has ML-DSA below the API only, and Transi
 has it only at the candidate, because #1172 did not merge; strict TLS reaches no external hop; release verifiers are called by no
 shipping path; hybrid vault generation, a backup strict profile and a PQ
 webhook key generator in the product binary do not exist. (The key generator was
-added after this packet, on 2026-12-31: `hikyo adapter webhook`, #1128. Since 2026-12-05,
-also after this packet, pairing v2 requests require strict without a setting, #1130.)
+added after this packet, on 2026-12-31: `hikyo adapter webhook`, #1128. Since the
+same day a floor stops an administrator from restoring the webhook v1 entry, see
+R-1128-B above. Since 2026-12-05, also after this packet, pairing v2 requests
+require strict without a setting, #1130.)
 
 ## Release and blocked
 
