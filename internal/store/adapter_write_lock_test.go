@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 )
@@ -60,6 +61,41 @@ func TestAdapterWriteWaitsFitTheSettlementWindow(t *testing.T) {
 	t.Parallel()
 	if waits, window := adapterWriteTurnWait+adapterWriteLockWait, adapter.LeaseTime-adapter.AttemptTimeout; waits >= window {
 		t.Fatalf("a write can wait %s for its turn, but a result has only %s to be recorded", waits, window)
+	}
+}
+
+// Another node holds the lock, a write of this node hangs, and the transaction fails to
+// serialize three times: its result is still recorded within the settlement window.
+func TestAdapterWriteReplaysShareTheirWaits(t *testing.T) {
+	t.Parallel()
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	stuck, err := pgx.Connect(t.Context(), cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stuck.Close(context.Background()) })
+	if _, err := stuck.Exec(t.Context(), `SELECT pg_advisory_lock($1::int, 0)`, adapterWriteLock); err != nil {
+		t.Fatal(err)
+	}
+	runtime := NewAdapterRuntime(db, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), adapter.LeaseTime-adapter.AttemptTimeout)
+	defer cancel()
+	tries := 0
+	if err := runtime.transaction(ctx, func(adapterDBTX) error {
+		if tries++; tries == 1 {
+			// The next write of this node gets the turn after this try, and hangs.
+			go func() { runtime.writing <- struct{}{} }()
+		}
+		if tries <= len(postgresRetryBackoff) {
+			return &pgconn.PgError{Code: "40001"}
+		}
+		return nil
+	}); err != nil || tries != len(postgresRetryBackoff)+1 {
+		t.Fatalf("after %d tries: %v", tries, err)
 	}
 }
 

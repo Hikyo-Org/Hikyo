@@ -285,8 +285,10 @@ const (
 // the lock when audit writes no longer conflict across orgs (hosted-service ADR,
 // decision 10).
 func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) error) error {
+	// All tries share the two waits: a replay must not use up the time to record a result.
+	waitUntil := time.Now().Add(adapterWriteTurnWait + adapterWriteLockWait)
 	return retryPostgresSerialization(ctx, func() error {
-		turn := time.NewTimer(adapterWriteTurnWait)
+		turn := time.NewTimer(min(adapterWriteTurnWait, time.Until(waitUntil)))
 		defer turn.Stop()
 		select {
 		case r.writing <- struct{}{}:
@@ -299,7 +301,7 @@ func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) e
 		if r.db.Engine() != EnginePostgres || time.Now().Before(r.skipLockUntil) {
 			return dbTransaction(ctx, r.db, fn)
 		}
-		lockCtx, cancel := context.WithTimeout(ctx, adapterWriteLockWait)
+		lockCtx, cancel := context.WithTimeout(ctx, min(adapterWriteLockWait, time.Until(waitUntil)))
 		tx, err := r.db.BeginPostgresSerialized(lockCtx, adapterWriteLock, 0)
 		waitedOut := lockCtx.Err() != nil && ctx.Err() == nil
 		cancel()
