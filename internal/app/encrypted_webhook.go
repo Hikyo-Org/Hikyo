@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
@@ -53,6 +54,22 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 		out[endpoint.Origin()] = endpoint
 	}
 	return out, nil
+}
+
+// checkWebhookProtocolFloors refuses a registry that goes back to an older protocol than
+// the one an origin has already confirmed a delivery with (R-1128-B). The registry is read
+// at start, so after boot this can only refuse a replica that missed a change of it.
+func checkWebhookProtocolFloors(endpoints encryptedWebhookEndpoints, floors []adapter.ProtocolFloor) error {
+	var refused []string
+	for _, floor := range floors {
+		if endpoint := endpoints[floor.Origin]; endpoint != nil && endpoint.Protocol() < floor.Protocol {
+			refused = append(refused, fmt.Sprintf("%s (protocol %d, needs at least %d)", endpoint.ID(), endpoint.Protocol(), floor.Protocol))
+		}
+	}
+	if len(refused) > 0 {
+		return fmt.Errorf("encrypted webhook: a target that has delivered with a newer protocol cannot go back to an older one: raise the protocol of targets %s", strings.Join(refused, ", "))
+	}
+	return nil
 }
 
 // checkProtocol1Webhooks applies the protocol 1 deprecation (DEC-25) to an

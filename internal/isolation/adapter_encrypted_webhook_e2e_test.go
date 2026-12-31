@@ -347,6 +347,19 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 		t.Fatalf("target destination %d, want the protocol 2 derivation %d", target.DestinationID, want)
 	}
 
+	// The probe of the new target does not close the way back; the first confirmed
+	// delivery does (R-1128-B).
+	floor := func(want int64) {
+		t.Helper()
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COALESCE(MAX(protocol),0) FROM encrypted_webhook_protocol_floors WHERE origin='%s'`, recv.origin)); got != want {
+			t.Fatalf("protocol floor = %d, want %d", got, want)
+		}
+	}
+	if recv.requests() == 0 {
+		t.Fatal("the new target was not probed")
+	}
+	floor(0)
+
 	publisher := service.LocalPrincipal(custodian)
 	values := &service.Values{DB: db, Keyring: kr}
 	revisions := &service.Revisions{DB: db, Keyring: kr}
@@ -434,6 +447,7 @@ func runEncryptedWebhookProtocolTwo(t *testing.T, db *store.DB) {
 	publish(swPlain1)
 	drain(worker)
 	converged(1, "first publish")
+	floor(2)
 	if value() != swPlain1 {
 		t.Fatalf("receiver decrypted %q, want %q", value(), swPlain1)
 	}

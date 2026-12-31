@@ -153,6 +153,16 @@ DELETE FROM adapter_ledger WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.
 -- name: AdapterWorkerFinishUpdate :execrows
 UPDATE adapter_ledger SET state=CASE WHEN state='released' THEN 'released' ELSE sqlc.arg(state) END,missing=sqlc.arg(missing),updated_at=sqlc.arg(now) WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND target_id=sqlc.arg(target_id) AND surface=sqlc.arg(surface) AND normalized_name=sqlc.arg(normalized_name) AND NOT (state='released' AND sqlc.arg(missing));
 
+-- hikyo:reason The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant.
+-- hikyo:instance-scoped
+-- name: AdapterWorkerRaiseWebhookProtocolFloor :exec
+INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) SELECT sqlc.arg(origin)::text,sqlc.arg(protocol)::bigint WHERE NOT EXISTS (SELECT 1 FROM encrypted_webhook_protocol_floors f WHERE f.origin=sqlc.arg(origin) AND f.protocol>=sqlc.arg(protocol)) ON CONFLICT (origin) DO UPDATE SET protocol=excluded.protocol WHERE encrypted_webhook_protocol_floors.protocol<excluded.protocol;
+
+-- hikyo:reason Boot reads every floor to check the operator registry before any request exists; it addresses no tenant.
+-- hikyo:instance-scoped
+-- name: WebhookProtocolFloors :many
+SELECT origin,protocol FROM encrypted_webhook_protocol_floors ORDER BY origin;
+
 -- name: AdapterWorkerFinishReleaseLease :execrows
 UPDATE adapter_targets SET provider_lease_job_id=NULL,provider_lease_effect_id=NULL,provider_lease_expires_at=NULL WHERE id=sqlc.arg(target_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND provider_lease_job_id=sqlc.arg(job_id) AND provider_lease_effect_id=sqlc.arg(effect_i_d);
 

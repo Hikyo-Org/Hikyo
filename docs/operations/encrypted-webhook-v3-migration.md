@@ -88,10 +88,17 @@ the protocol 2 guide first, in the same maintenance.
 
 ## Rollback
 
-Restore the previous registry entry (protocol, fingerprint, no `psk_file`), set
-`allow_earlier_protocols` on the receiver, and restart both. This removes the
-pre-shared key hedge, and spec 11.8 step 5 applies to re-bound routes. Hikyo
-never makes this change by itself.
+You can go back only until the first confirmed protocol 3 delivery to that origin,
+for any target or namespace. A successful `hikyo adapter test` does not count as a
+delivery. To go back, restore the previous registry entry (protocol, fingerprint,
+no `psk_file`), set `allow_earlier_protocols` on the receiver, and restart both.
+This removes the pre-shared key hedge, and spec 11.8 step 5 applies to re-bound
+routes. Hikyo never makes this change by itself.
+
+After the first confirmed protocol 3 delivery there is no way back: Hikyo refuses
+to start with a protocol 1 or 2 entry for that origin, and names the target. If the
+pre-shared key is lost, create a new one and give it to both sides
+([rotation](#rotating-the-pre-shared-key)); do not go back to protocol 2.
 
 ## Protocol 1 retirement
 
@@ -112,4 +119,5 @@ never makes this change by itself.
 | Boot refuses on the key file's mode | `chmod 600` the file |
 | Boot refuses on the fingerprint | The registry still carries the protocol 1 or 2 fingerprint |
 | Deliveries stay unknown after the switch | The receiver holds another key, retired this one, or does not serve protocol 3 yet. Hikyo keeps retrying as protocol 3 |
+| `cannot go back to an older one` | The entry has an older protocol than the one that origin already delivered with: put the newer entry back |
 | `a new installation refuses it` | A protocol 1 target on a new installation: configure protocol 2 or 3 |

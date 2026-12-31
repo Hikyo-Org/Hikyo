@@ -260,9 +260,22 @@ func manifest(value string) []adapter.ManifestEntry {
 }
 
 func (h *harness) sync(j *fakeJournal, revision int64, entries []adapter.ManifestEntry, teardown bool) (adapter.SyncResult, error) {
-	return h.module.Sync(h.t.Context(), adapter.SyncRequest{
+	h.t.Helper()
+	before := len(j.completions)
+	result, err := h.module.Sync(h.t.Context(), adapter.SyncRequest{
 		Target: h.target(), Manifest: entries, Ledger: j.ledger(), Teardown: teardown, Source: source(revision),
 	}, j)
+	// Only a confirmed delivery closes the way back to an older protocol (R-1128-B).
+	for _, c := range j.completions[before:] {
+		var want adapter.ProtocolFloor
+		if protocol := h.module.Endpoint.Protocol(); c.Outcome == adapter.OutcomeSuccess && protocol > 1 {
+			want = adapter.ProtocolFloor{Origin: h.origin, Protocol: protocol}
+		}
+		if c.ProtocolFloor != want {
+			h.t.Errorf("a %s completion has the floor %+v, want %+v", c.Outcome, c.ProtocolFloor, want)
+		}
+	}
+	return result, err
 }
 
 // assertNoPlaintext scans every observable boundary: request URLs, headers,

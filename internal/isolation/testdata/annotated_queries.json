@@ -71,6 +71,13 @@
   },
   {
     "engine": "postgres",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "7c220d841540892f1c4cf36cd80180d29e58233e1183ee4b047983ba61ad0515",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "AdmissionSerializedLock",
     "annotation": "instance-scoped",
     "hash": "33d6f9da36ab8ff5ddb218f33499145cebf3167b5c01f567053ba5c29bba593e",
@@ -4351,6 +4358,13 @@
   },
   {
     "engine": "postgres",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "6cf468fc74e34ade0746aea105f2ac9bb56671947cf9e7ba8bd7198e7b82d114",
+    "reason": "Boot reads every floor to check the operator registry before any request exists; it addresses no tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "WorkloadPinState",
     "annotation": "authn-resolution",
     "hash": "d4f2496c0094b063c110558adc1f66c63441085d56f0895dfb2fa77596f7af07"
@@ -4442,6 +4456,13 @@
     "annotation": "instance-scoped",
     "hash": "76baa8ac40d10daa01f759b73de2b84402fec409a02777041670f2e5ccc8142e",
     "reason": "Closed adapter effect preparation extends only the leased job identified by its globally unique id and current running owner after obtaining the scoped target provider fence in this transaction; a zero-row match rolls back preparation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "d065d059dccca96423af994f13f9b682bc53d7b38af6bca40f8382f95007f981",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
   },
   {
     "engine": "sqlite",
@@ -8638,6 +8659,13 @@
     "annotation": "authn-resolution",
     "hash": "7b6d92e9eb77d9610d1a35969e8f114629abac226ec957e7962acbfaf6a19ce3",
     "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+  },
+  {
+    "engine": "sqlite",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "6cf468fc74e34ade0746aea105f2ac9bb56671947cf9e7ba8bd7198e7b82d114",
+    "reason": "Boot reads every floor to check the operator registry before any request exists; it addresses no tenant."
   },
   {
     "engine": "sqlite",

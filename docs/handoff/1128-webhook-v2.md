@@ -140,7 +140,9 @@ unwrap), `go test -bench V2SealOpen`, three runs, loaded host. amd64 NOTRUN.
 - **R-1128-B (no rollback floor):** the registry is an operator file; an administrator can restore
   the v1 entry and retained targets resume classical delivery. DEC-11's floor does not exist for
   this surface, and the migration policy forbids rollback by stripping PQ verification. Owning
-  tickets: #1128, #1135. "Never downgrades" is true for errors only.
+  tickets: #1128, #1135. "Never downgrades" is true for errors only. **Changed on 2026-12-31:** the
+  first confirmed delivery now closes the way back; see spec 11.7 and 11.10 for the rule and its
+  limits. The sender rollback below holds only until then.
 - **Recipient ownership is not proven by the probe** (see acceptance).
 - **Reference tool is not production software:** plaintext state file, whole-file rewrite (now
   fsynced), unbounded idempotency map; documented in the guide.

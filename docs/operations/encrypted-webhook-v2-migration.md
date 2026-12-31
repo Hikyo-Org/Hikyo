@@ -27,9 +27,11 @@ see the [protocol 3 guide](encrypted-webhook-v3-migration.md).
 A protocol 1 target is byte-compatible and keeps working until you move it. A
 protocol 2 target never sends a protocol 1 request **after an error**: a
 receiver that cannot read protocol 2 leaves the effect unknown and retried.
-That is the only downgrade ruled out. An administrator can still restore the
-protocol 1 registry entry, after which retained targets deliver classically
-again (see the limits below).
+
+**The move is one-way after the first success.** Until Hikyo has a confirmed
+protocol 2 delivery to that origin, you can restore the protocol 1 entry. After
+it, Hikyo refuses to start with a protocol 1 entry for that origin (see
+[Rollback](#6-rollback)).
 
 ## Read this first: the reference tool is not production software
 
@@ -66,8 +68,10 @@ point production traffic at the example.
   protocol 2 write answer `stale_revision` and leaves the forged value stored,
   and a forged future idempotency key makes the genuine delivery answer
   `already_applied` without a write, which the sender records as success.
-- There is no rollback floor for this surface: restoring the protocol 1
-  registry entry returns retained targets to classical delivery (R-1128-B).
+- The way back to protocol 1 closes only with the first confirmed protocol 2
+  delivery. Until then, restoring the protocol 1 registry entry returns retained
+  targets to classical delivery. The spec lists what this block does not cover,
+  such as an older backup or another origin for the same receiver (R-1128-B).
 - The age file key is 16 bytes (category 1 floor).
 - Values delivered under protocol 1 before the move are exposed to a recording
   adversary; rotate long-lived ones after the target is on protocol 2.
@@ -92,6 +96,11 @@ point production traffic at the example.
 - **A conflict is recorded per revision.** After the receiver operator releases
   names, publish a new revision; the same revision replays the recorded
   conflict.
+
+- **Give every replica the new registry.** With more than one Hikyo node, update
+  the registry and restart all of them. After the first confirmed protocol 2
+  delivery, a node that still runs with the old registry cannot prepare a change
+  of the managed configuration, so such a change fails with `preparation_failed`.
 
 ## Steps
 
@@ -197,6 +206,10 @@ responder holds the hybrid identity; confirm that with the receiver operator.
 
 ### 5. Verify with a real push to a non-production namespace
 
+**This step closes the way back.** The first confirmed push to this origin, also
+to a test namespace, blocks the protocol 1 entry for the whole origin. If you want
+to keep the way back while you test, use a test receiver with its own origin.
+
 Use a test namespace you own. Confirm the receiver log shows only
 `/hikyo/v2/sync` for the new target, a stripped or altered message is refused
 with no acknowledgement, and a replay is answered `already_applied`. Expect a
@@ -204,22 +217,29 @@ manual resync to re-deliver the same values (new generation, new keys).
 
 ### 6. Rollback
 
-- **Sender:** restore the protocol 1 entry (its fingerprint and unchanged
-  generation) and remove `signing_key_file_mldsa65`. Targets still bound under
+- **Sender, before the first confirmed protocol 2 delivery to the origin:**
+  restore the protocol 1 entry (its fingerprint and unchanged generation) and
+  remove `signing_key_file_mldsa65`. A successful `hikyo adapter test` does not
+  close this way back. Targets still bound under
   protocol 1 and not pruned resume, unless their names were released and a
   protocol 2 route took the namespace (then they conflict, as below). Protocol 2
   routes fail closed. A route you
   pruned does not come back: a re-bound protocol 1 route conflicts with names
   the protocol 2 route now owns until the receiver operator releases them, and
   you then publish a new revision.
+- **Sender, after it:** there is no way back. Hikyo refuses to start and names the
+  target: `a target that has delivered with a newer protocol cannot go back to an
+  older one`. Put the protocol 2 entry back. If delivery fails, repair the receiver or
+  the keys; a receiver key rotation is a new generation of protocol 2 (step 7).
+  Removing the entry and adding it again does not reopen the way back.
 - **Receiver:** only to a build that still reads protocol 2. Rolling it back to
   protocol 1 leaves protocol 2 targets unconverged; they do not downgrade.
 - Do not re-enable a retired key pair by restoring its files: the receiver
   refuses a pair after its `not_after`, and a changed fingerprint fails closed
   on the sender.
-- Rolling the registry back is an administrator action that removes PQ
-  verification for those targets. This surface has no floor that prevents it
-  (R-1128-B); record the decision.
+- Rolling the registry back before the first confirmed delivery is an
+  administrator action that removes PQ verification for those targets; record the
+  decision.
 
 ### 7. Key overlap and retirement
 

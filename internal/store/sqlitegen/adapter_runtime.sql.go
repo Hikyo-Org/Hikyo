@@ -2582,6 +2582,22 @@ func (q *Queries) AdapterWorkerRaiseDriftAttentionQuery(ctx context.Context, arg
 	return result.RowsAffected()
 }
 
+const adapterWorkerRaiseWebhookProtocolFloor = `-- name: AdapterWorkerRaiseWebhookProtocolFloor :exec
+INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) SELECT ?1,?2 WHERE NOT EXISTS (SELECT 1 FROM encrypted_webhook_protocol_floors f WHERE f.origin=?1 AND f.protocol>=?2) ON CONFLICT (origin) DO UPDATE SET protocol=excluded.protocol WHERE encrypted_webhook_protocol_floors.protocol<excluded.protocol
+`
+
+type AdapterWorkerRaiseWebhookProtocolFloorParams struct {
+	Origin   string
+	Protocol int64
+}
+
+// hikyo:reason The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant.
+// hikyo:instance-scoped
+func (q *Queries) AdapterWorkerRaiseWebhookProtocolFloor(ctx context.Context, arg AdapterWorkerRaiseWebhookProtocolFloorParams) error {
+	_, err := q.db.ExecContext(ctx, adapterWorkerRaiseWebhookProtocolFloor, arg.Origin, arg.Protocol)
+	return err
+}
+
 const adapterWorkerRecordJobOutcome = `-- name: AdapterWorkerRecordJobOutcome :execrows
 UPDATE adapter_targets SET sync_status=?1,converged_revision=CASE WHEN CAST(?2 AS BIGINT)>0 THEN ?3 ELSE converged_revision END,failure_names=?4,warnings=?5,last_attempted_revision=CASE WHEN CAST(?6 AS BIGINT)>0 THEN ?7 ELSE last_attempted_revision END,last_attempted_at=?8,last_error_class=?9,drift_attention=CASE WHEN CAST(?10 AS INTEGER)=0 THEN 0 WHEN CAST(?10 AS INTEGER)=1 THEN 1 ELSE drift_attention END,active_job_id=CASE WHEN CAST(?11 AS INTEGER)=1 THEN active_job_id ELSE NULL END WHERE id=?12 AND org_id=?13 AND project_id=?14 AND environment_id=?15 AND generation=?16 AND provider_lease_job_id IS NULL
 `
@@ -3166,4 +3182,33 @@ func (q *Queries) AdapterWorkerTryEnqueueUpdate(ctx context.Context, arg Adapter
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const webhookProtocolFloors = `-- name: WebhookProtocolFloors :many
+SELECT origin,protocol FROM encrypted_webhook_protocol_floors ORDER BY origin
+`
+
+// hikyo:reason Boot reads every floor to check the operator registry before any request exists; it addresses no tenant.
+// hikyo:instance-scoped
+func (q *Queries) WebhookProtocolFloors(ctx context.Context) ([]EncryptedWebhookProtocolFloor, error) {
+	rows, err := q.db.QueryContext(ctx, webhookProtocolFloors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EncryptedWebhookProtocolFloor
+	for rows.Next() {
+		var i EncryptedWebhookProtocolFloor
+		if err := rows.Scan(&i.Origin, &i.Protocol); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

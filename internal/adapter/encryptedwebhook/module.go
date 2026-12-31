@@ -301,7 +301,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			return result, err
 		}
 		completion, outErr := upsertCompletion(sent.ack, sent.err, state, record.Missing, row)
-		if finishErr := journal.Finish(ctx, effect, completion); finishErr != nil {
+		if finishErr := m.finish(ctx, journal, effect, completion); finishErr != nil {
 			return result, finishErr
 		}
 		if outErr != nil {
@@ -339,7 +339,7 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 			return result, err
 		}
 		completion, outErr := pruneCompletion(sent.ack, sent.err, row)
-		if finishErr := journal.Finish(ctx, effect, completion); finishErr != nil {
+		if finishErr := m.finish(ctx, journal, effect, completion); finishErr != nil {
 			return result, finishErr
 		}
 		if outErr != nil {
@@ -349,6 +349,15 @@ func (m *Module) Sync(ctx context.Context, req adapter.SyncRequest, journal adap
 		result.Changes = append(result.Changes, change)
 	}
 	return result, nil
+}
+
+// finish records the outcome of a POST. A confirmed delivery also raises the protocol
+// floor of the origin (docs/spec/encrypted-webhook.md, R-1128-B). A probe never gets here.
+func (m *Module) finish(ctx context.Context, journal adapter.Journal, effect adapter.Effect, completion adapter.Completion) error {
+	if completion.Outcome == adapter.OutcomeSuccess && m.Endpoint.protocol > 1 {
+		completion.ProtocolFloor = adapter.ProtocolFloor{Origin: m.Endpoint.origin, Protocol: m.Endpoint.protocol}
+	}
+	return journal.Finish(ctx, effect, completion)
 }
 
 // sent is the result of one POST: a verified ack or the delivery error.
