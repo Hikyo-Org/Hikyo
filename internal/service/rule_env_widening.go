@@ -299,15 +299,11 @@ func (c envChange) gateMachines(ctx context.Context, r store.Repos, az *authz.Tx
 			}
 			envsRead = true
 		}
-		grants, err := az.GrantsOf(ctx, principal)
+		grants, held, err := az.StoredMachineAuthority(ctx, principal, class, c.scope)
 		if err != nil {
 			return err
 		}
-		held, err := az.MachineRulesOf(ctx, principal, class)
-		if err != nil {
-			return err
-		}
-		// The machine's rules as the chokepoint reads them are bound to the
+		// The machine's rules as stored are bound to the
 		// environments the transaction sees, after the write: re-bind them to
 		// both sides explicitly.
 		before, rebound := make([]domain.Rule, len(held)), make([]domain.Rule, len(held))

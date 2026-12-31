@@ -482,16 +482,12 @@ func (s *Grants) checkMachineWidening(
 }
 
 // machineAuthority is the grant set ReachableFrom takes for a machine
-// principal in one project: its grants plus its rules as authz.RuleGrants
-// projects them. Reach over grants alone would miss a rule-held `read`, and
+// principal in one project: its stored grants plus its stored rules as
+// authz.RuleGrants projects them. Reach over grants alone would miss a rule-held `read`, and
 // a gate diffing it would undercount the delta.
 func machineAuthority(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID, class domain.PrincipalClass,
 	project domain.Scope, envs []domain.EnvID) ([]domain.Grant, error) {
-	grants, err := az.GrantsOf(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	rules, err := az.MachineRulesOf(ctx, p, class)
+	grants, rules, err := az.StoredMachineAuthority(ctx, p, class, project)
 	if err != nil {
 		return nil, err
 	}
