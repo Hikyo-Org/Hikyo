@@ -131,8 +131,8 @@ reconciles each principal with `hikyo restore reconcile --principal ID`.
 
 CLI strict needs a provisioned trust bundle with `tls_profile`; a CLI older than
 the closed-set trust-store decoder silently reads it as `compat`. Since 2026-12-31,
-not at this candidate, a `HikyoInstance` selects strict for the operator with
-`spec.tlsProfile`; without the field it stays `compat`. Strict gives
+not at this candidate, the Kubernetes operator has its own setting, which needs an
+upgraded operator and CRD: see the [operator page](../site/src/content/docs/docs/kubernetes-operator.mdx#tls-profile-of-the-connection). Strict gives
 confidentiality only; authentication stays classical (E-20). No external hop
 (adapters, federation, mail, database, update, pairing) is reached.
 
