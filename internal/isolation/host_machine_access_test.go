@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/testutil/reflectx"
 )
 
 // The host's emergency view lists one account's machine access and, only when
@@ -97,7 +97,7 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 				{ID: "rot_host_mine_b", State: store.RotationStateActive, Scope: domain.Scope{Org: "org_b", Project: "prj_b1", Env: "env_b1"}},
 			},
 		}
-		if !reflect.DeepEqual(listed, want) {
+		if !reflectx.Equal(listed, want) {
 			t.Fatalf("listing = %+v\nwant      %+v", listed, want)
 		}
 		counts := map[string]any{"service_accounts": 1.0, "machine_credentials": 1.0, "developer_credentials": 1.0, "rotations": 2.0, "rotations_halted": 0.0, "halt": false, "partial": false}

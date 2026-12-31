@@ -1,6 +1,6 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
-> **Declared amendment (Decided by the owner, 2026-12-30; [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313); operative together with the weakening [tenant-isolation amendment](./tenant-isolation.md), not before 2027-01-13 16:00 UTC):** the host gets an emergency command that lists one account's machine access and halts its scheduled rotations. It does not contain the account; see the [amendment below](#amendment-the-hosts-emergency-machine-access-command-2313).
+> **Declared amendment (Decided by the owner, 2026-12-30; [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; an independent adversarial review stays required, and it ran, with the same provider; the owner removed the mandatory cross-model review for this repository on 2026-10-29, and no review by another provider ran; operative together with the weakening [tenant-isolation amendment](./tenant-isolation.md), not before 2027-01-13 16:00 UTC):** the host gets an emergency command that lists one account's machine access and halts its scheduled rotations. It does not contain the account; see the [amendment below](#amendment-the-hosts-emergency-machine-access-command-2313).
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
@@ -443,7 +443,7 @@ listing was partial. So a run that fails after
 halting has still recorded what it halted, and says so. A refused run records
 nothing. The halt runs first, a page at a time, so a large account
 cannot prevent it; the listing says when it is partial. A rotation a restore holds
-is reported as not halted. A halt does not undo a run already past publishing, and
+is reported as not halted, unless it was halted before. A halt does not undo a run already past publishing, and
 deployment adapters running under the account are not covered. A halted rotation is resumed
 only by an explicit, ordinarily authorized resume.
 
