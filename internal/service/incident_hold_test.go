@@ -91,20 +91,19 @@ func TestSetReplacementsApartReturnsACopy(t *testing.T) {
 	}
 }
 
-// A member whose rotations were not all read may be somebody a responder added since
-// the opening, so an org incident keeps that marker without the name.
-func TestSplitListingOfAnOrgIncident(t *testing.T) {
+// An org incident leaves people and their linked identities out of a repeated listing;
+// an account incident lists what the account gained.
+func TestSplitListing(t *testing.T) {
 	scope := domain.Scope{Org: "org_a"}
 	found := newCollector(0)
 	found.add(domain.OwnerAccountContain, domain.ObjectKindAccount, "usr_new", scope, true)
 	found.noRevokeOwner(domain.OwnerExternalIdentity, domain.ObjectKindExternalIdentity, "eid_new", scope)
 	found.truncated(domain.OwnerExternalIdentity, "usr_new", scope)
-	found.truncated(domain.OwnerRotationHalt, "usr_new", scope)
-	covered, later := splitListing(authz.Incident{ScopeKind: domain.IncidentScopeOrg, ScopeID: "org_a", OrgID: "org_a"}, found)
-	if len(covered.cands) != 0 || len(later.cands) != 1 || later.cands[0].owner != domain.OwnerRotationHalt || later.cands[0].id != "org_a" {
-		t.Fatalf("covered %+v, later %+v; want one rotation marker under the org's id", covered.cands, later.cands)
-	}
-	if stops := closeStops(covered, later); len(stops) != 1 {
-		t.Fatalf("what stops a close = %+v, want the marker", stops)
+	found.truncated(domain.OwnerRotationHalt, "org_a", scope)
+	for kind, want := range map[domain.IncidentScopeKind]int{domain.IncidentScopeOrg: 1, domain.IncidentScopeAccount: 4} {
+		covered, later := splitListing(authz.Incident{ScopeKind: kind, ScopeID: "org_a", OrgID: "org_a"}, found)
+		if len(covered.cands) != 0 || len(later.cands) != want || later.cands[want-1].owner != domain.OwnerRotationHalt {
+			t.Errorf("%s incident: covered %+v, later %+v; want %d later, the marker last", kind, covered.cands, later.cands, want)
+		}
 	}
 }

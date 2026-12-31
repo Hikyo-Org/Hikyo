@@ -7,7 +7,7 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 When an account, an organisation, a project or a deployment adapter may be
 compromised, an **incident** records what that scope leaves behind and tracks
 each piece until it is dealt with. Opening an incident lists the work, as items,
-and [holds new access and credentials](#what-is-held-while-an-incident-is-open)
+and, except for an adapter, [holds new access and credentials](#what-is-held-while-an-incident-is-open)
 in that scope. It ends nothing that exists. Resuming it does the work, after you confirm the
 listed items and prove your account again. The full procedure, including the
 manual steps the incident does not cover, is the
@@ -198,8 +198,8 @@ revoke it by hand; the next resume by someone who may revoke credentials there
 then marks the item done.
 
 When its maker loses `credential-reset`, is contained or becomes the subject of an
-account incident, the next resume or close lists the credential as an item to
-revoke. That also holds if somebody attested it before, and if the maker was
+account incident, the next resume or close stops and lists the credential as an
+item to revoke. That also holds if somebody attested it before, and if the maker was
 released since. A credential that is listed to revoke stays so.
 
 A responder whom another incident contained and released again can make
@@ -214,7 +214,8 @@ Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
 person cannot hold off their own containment by signing in again and again.
 
-The second listing has limits. Only these new objects stop a resume:
+The second listing has limits. These are the new objects it finds that stop a
+resume:
 
 - an account incident: developer credentials;
 - an organisation incident: developer credentials, SCIM credentials and
@@ -238,8 +239,9 @@ Resume skips two kinds of open item and counts them as skipped:
 
 - An `enumeration_truncated` item marks a source that held more objects than
   the incident lists. Those objects are not in the ledger, so the incident is
-  incomplete. Handle them by hand with the runbook, then close with
-  `--with-residuals`.
+  incomplete. If the item is about a person's linked identities, attest it, then
+  attest each identity that this adds. Handle other objects by hand with the
+  runbook, then close with `--with-residuals`.
 - An item that no owner function acts on.
 
 A resume can halt a rotation whose recorded person the incident selects, with
@@ -257,7 +259,8 @@ Hikyo, such as an upstream credential revoked at its provider or a consumer that
 adopted a new value. It is a statement, not a confirmation, and it records who
 made it. Only an item whose outcome Hikyo cannot observe can be attested: the
 item list shows `yes` under `ATTESTABLE`, and the web offers **Attest** only there. Any
-other item, including a blocked item and an enumeration marker, is refused with
+other item, including a blocked item and an enumeration marker that is not about
+linked identities, is refused with
 a conflict; have its owner resolve it or resume it. The account an incident was
 opened on cannot attest that incident's items. With `-o json`, `attest` prints
 `{"incident": …, "item": …, "outcome": "attested"}`.
@@ -291,12 +294,11 @@ hikyo incident close INCIDENT [--with-residuals]
 Closing first lists the scope again, like resuming. The incident stays open, also
 with `--with-residuals`, when a credential, invitation or lease that the incident
 lists appeared, a responder's replacement included, when the maker of a
-replacement is no longer a trusted responder, or when there are now more objects
-of one kind than the incident can list. What was found is added to the incident.
-Check the new items, resume or attest them, and close again. Closing again with
-`--with-residuals` leaves them as they are. An item that says a source was too long
-to list can be neither resumed nor attested: check those objects by hand and close
-with `--with-residuals`. Other new objects, such as a session,
+replacement is no longer a trusted responder, or when a source turns out to be too
+long to list and the incident does not say so yet. What was found is added to the
+incident. Check the new items, resume or attest them, and close again. Closing
+again with `--with-residuals` leaves them as they are. For a source that is too
+long, see [the items a resume skips](#resume). Other new objects, such as a session,
 are not added and do not stop the close.
 
 An incident with open items closes only with `--with-residuals`, which records

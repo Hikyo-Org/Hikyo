@@ -523,14 +523,14 @@ not exist: run `hikyo account factor step-up` and retry.
   conflict. The next resume revokes it. A replacement machine credential or federation
   binding made by someone who was a responder before the incident opened, and still is, is
   listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
-  its maker stops being one, or came under suspicion since, the next resume or close lists it to
+  its maker stops being one, or came under suspicion since, the next resume or close stops and lists it to
   revoke, also after a release. A responder whom another incident contained and released makes
   replacements after that incident is closed: earlier ones are listed to revoke. Other new objects, such as a session, join it without stopping
   the resume and wait for the next one. Close lists the scope again too. The incident stays open
   when it finds such a credential, invitation or lease (a responder's replacement included), a
   replacement whose maker no longer
-  qualifies, or more objects of one kind than the incident can list; a close neither adds other
-  new objects nor stops for them. Make replacements of SCIM credentials, developer credentials,
+  qualifies, or a source too long to list that the incident does not name yet. Check what it
+  added and close again. A close neither adds other new objects nor stops for them. Make replacements of SCIM credentials, developer credentials,
   invitations and leases after closing the incident. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
@@ -538,7 +538,7 @@ not exist: run `hikyo account factor step-up` and retry.
   step-up is tracked in #1590.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
-  that held more objects than the ledger lists: resume skips it, it cannot be attested,
+  that held more objects than the ledger lists: resume skips it, it cannot be attested unless it is about a person's linked identities,
   and the objects past it are not in the ledger, so the enumeration is incomplete. List
   and contain them by hand with sections 3 and 4, then close with `--with-residuals`,
   which records the marker as a residual. An open item no owner function acts on is
@@ -549,7 +549,7 @@ not exist: run `hikyo account factor step-up` and retry.
   consumer's adoption, an external identity, or an item whose reason is
   `upstream_not_observable`. The item list marks these `yes` under `ATTESTABLE`, and the web offers
   Attest only on them. The server refuses any other item with a conflict, including a
-  blocked item, an enumeration marker, and work Hikyo observes itself, such as a
+  blocked item, an enumeration marker that is not about linked identities, and work Hikyo observes itself, such as a
   session, a developer credential, an account containment or a rotation halt: have the
   item's owner resolve it, or another authorized operator resume it. The account the
   incident was opened on cannot attest its own items.

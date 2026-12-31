@@ -207,8 +207,10 @@ function Ledger({ id }: { id: string }) {
   const actions = useIncidentActions(id);
   const [releasing, setReleasing] = useState<IncidentItem | null>(null);
   const [attesting, setAttesting] = useState<IncidentItem | null>(null);
-  const [closing, setClosing] = useState(false);
-  const feedback = useFeedback((error) => incidentFailureText(error, closing ? 'close' : releasing === null ? 'resume' : 'release'));
+  // How the operator chose to close. A refused close can add items, and the same dialog
+  // must not turn into one that accepts them.
+  const [closing, setClosing] = useState<'clean' | 'residuals' | null>(null);
+  const feedback = useFeedback((error) => incidentFailureText(error, closing !== null ? 'close' : releasing === null ? 'resume' : 'release'));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
   const [proof, setProof] = useSensitiveState('');
@@ -240,7 +242,7 @@ function Ledger({ id }: { id: string }) {
           >
             {actions.resume.isPending ? 'Resuming…' : 'Resume open items'}
           </Button>
-          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(true); }}>
+          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(open.length === 0 ? 'clean' : 'residuals'); }}>
             {open.length === 0 ? 'Close incident' : 'Close with residuals'}
           </Button>
         </div>
@@ -370,22 +372,21 @@ function Ledger({ id }: { id: string }) {
           <p>An attestation is your statement. The owner function did not confirm it, and the ledger names you as the one who stated it.</p>
         </ConsequencesDialog>
       )}
-      {!closing ? null : (
+      {closing === null ? null : (
         <ConsequencesDialog
-          title={open.length === 0 ? 'Close this incident?' : 'Close with residuals?'}
-          confirmLabel={open.length === 0 ? 'Close incident' : 'Close with residuals'}
+          title={closing === 'clean' ? 'Close this incident?' : 'Close with residuals?'}
+          confirmLabel={closing === 'clean' ? 'Close incident' : 'Close with residuals'}
           busyLabel="Closing…"
           busy={actions.close.isPending}
           failure={feedback.failure}
-          onCancel={() => { setClosing(false); feedback.clear(); }}
-          onConfirm={() => actions.close.mutate(open.length > 0, {
-            onSuccess: () => { setClosing(false); feedback.ok('Incident closed.'); },
-            // The refused close may have added items, so the operator starts from the new list.
-            onError: (error) => { setClosing(false); feedback.report(error); },
+          onCancel={() => { setClosing(null); feedback.clear(); }}
+          onConfirm={() => actions.close.mutate(closing === 'residuals', {
+            onSuccess: () => { setClosing(null); feedback.ok('Incident closed.'); },
+            onError: feedback.report,
           })}
         >
-          {open.length === 0
-            ? <p>Every item is resolved. Closing ends the ledger.</p>
+          {closing === 'clean'
+            ? <p>{open.length === 0 ? 'Every item is resolved. Closing ends the ledger.' : `The incident has open items now (${open.length}). Cancel and check them first.`}</p>
             : <p>{open.length} items are still open. They stay listed as residuals and the incident is recorded as closed with residuals.</p>}
         </ConsequencesDialog>
       )}

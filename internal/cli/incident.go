@@ -14,7 +14,8 @@ import (
 )
 
 // Incident containment (#1039). `incident open` enumerates what a scope leaves
-// behind, as items, and holds new access there; `items` shows each one with its outcome, the owner's
+// behind, as items, and holds new access there
+// (except for an adapter); `items` shows each one with its outcome, the owner's
 // refusal apart from work not yet run, and a rotation's live state; `resume`
 // does the work, running the open items, after you confirm the listed items with
 // --yes and prove your account again; `release` lifts one contained account the

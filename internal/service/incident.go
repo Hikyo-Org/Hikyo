@@ -861,21 +861,41 @@ func (s *Incidents) listAgain(ctx context.Context, r store.Repos, az *authz.TxAu
 	if err != nil {
 		return nil, err
 	}
+	if inc.ScopeKind == domain.IncidentScopeOrg {
+		if err := withoutNewNames(ctx, az, inc, found); err != nil {
+			return nil, err
+		}
+	}
 	return setReplacementsApart(ctx, az, inc, found)
+}
+
+// withoutNewNames puts the org's id on each marker that says one member's rotations
+// were not all read, unless the ledger already names that member: the member may be
+// somebody added since the opening.
+func withoutNewNames(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, found *collector) error {
+	for i, c := range found.cands {
+		if c.kind != domain.ObjectKindEnumeration || c.owner != domain.OwnerRotationHalt {
+			continue
+		}
+		named, err := az.IncidentLists(ctx, inc.ID, c.owner, c.kind, c.id)
+		if err != nil {
+			return err
+		}
+		if !named {
+			found.cands[i].id = inc.ScopeID
+		}
+	}
+	return nil
 }
 
 // splitListing sorts a repeated listing into what stops a resume and the rest. In an
 // org incident it leaves out people and their linked identities, which a release lists
-// itself. A marker that one member's rotations were not all read is kept under the
-// org's id, because the member may be somebody added since the opening.
+// itself.
 func splitListing(inc authz.Incident, found *collector) (covered, later *collector) {
 	covered, later = &collector{}, &collector{}
 	covered.census, later.census = found.census, found.census
 	for _, c := range found.cands {
 		org := inc.ScopeKind == domain.IncidentScopeOrg
-		if org && c.kind == domain.ObjectKindEnumeration && c.owner == domain.OwnerRotationHalt {
-			c.id = inc.ScopeID
-		}
 		switch {
 		case c.unread:
 		case org && (c.kind == domain.ObjectKindAccount || c.owner == domain.OwnerExternalIdentity):

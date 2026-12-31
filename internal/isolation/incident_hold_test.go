@@ -851,6 +851,11 @@ func TestIncidentReplacementMaker(t *testing.T) {
 		execRaw(t, db, `UPDATE incident_items SET incident_id = '`+elsewhere+`' WHERE id = 'itm_maker'`)
 		check("contained by another org's open incident", false)
 		closed(elsewhere, ts)
+		mine := mint(incResponder) // the subject of an account incident makes nothing after it opens
+		everywhere := openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "")
+		list()
+		verdict("the maker is under an account incident that no org owns", mine, false)
+		closed(everywhere, ts)
 
 		execRaw(t, db, `UPDATE incidents SET opened_at = `+ts+` WHERE id = '`+id+`'`)
 		check("became a responder at the moment of the opening", false)
@@ -963,6 +968,57 @@ func TestIncidentCloseStopsForACutListingOnly(t *testing.T) {
 	})
 }
 
+// When only one member's rotations were not all read, the ledger has a marker for that
+// member and none for the org. Nothing new then stops a close. After a complete opening
+// the same cut does, and names nobody.
+func TestIncidentCloseWhenOnlyOneMemberWasCut(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		w.realOwners()
+		// Everybody is a member the incident selects, the last one listed included.
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) SELECT 'acc_cut_' || id, id, 'cut-' || id, 'Member', `+ts+` FROM principals WHERE kind = 'human' AND id NOT IN (SELECT principal_id FROM accounts)`)
+		markers := func(id string) (member, org int) {
+			for key := range w.itemMap(t, incResponder, id) {
+				switch {
+				case key == "rotation.halt|enumeration|org_a" || key == "account.contain|enumeration|org_a":
+					org++
+				case strings.HasPrefix(key, "rotation.halt|enumeration|"):
+					member++
+				}
+			}
+			return member, org
+		}
+		cuts := 0
+		for budget := 50; budget < 85; budget++ {
+			w.svc.MaxLookups = budget
+			id := w.openOrg(t, incResponder)
+			member, org := markers(id)
+			if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); err != nil {
+				t.Fatalf("budget %d: closing with nothing new: %v", budget, err)
+			}
+			if member == 0 || org != 0 {
+				continue
+			}
+			cuts++
+			w.svc.MaxLookups = 0
+			id = w.openOrg(t, incResponder)
+			w.svc.MaxLookups = budget
+			if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("budget %d: closing over a new cut = %v, want a refusal", budget, err)
+			}
+			if member, org := markers(id); member != 0 || org != 1 {
+				t.Fatalf("budget %d: %d markers of a member and %d of the org, want only one of the org", budget, member, org)
+			}
+			if _, err := w.svc.Close(t.Context(), w.as(incResponder), id, true); err != nil {
+				t.Fatalf("budget %d: closing again: %v", budget, err)
+			}
+		}
+		if cuts == 0 {
+			t.Fatal("no budget cut only one member; the fixture no longer reaches this case")
+		}
+	})
+}
+
 // A federation binding is a replacement like a machine credential.
 func TestIncidentReplacementFederationBinding(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
@@ -986,7 +1042,8 @@ func TestIncidentReplacementFederationBinding(t *testing.T) {
 }
 
 // A listing that is cut names the people it did not reach. Somebody a responder added
-// since the opening is not among them, and does not hold the incident open.
+// since the opening is not among them. The opening was cut too here, so the ledger
+// already has the org's markers and the close goes through.
 func TestIncidentCloseLeavesAPersonAddedByAResponderWhenTheListingIsCut(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)

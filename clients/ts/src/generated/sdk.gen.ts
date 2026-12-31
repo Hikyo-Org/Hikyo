@@ -2999,14 +2999,15 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
  *
- * It first lists the incident's scope again. When a credential, invitation
- * or lease that an incident on this scope lists appeared since the last
- * listing, that joins the ledger and the call is a `409` that runs nothing and
- * spends no proof. Other new objects join the ledger and wait for the next
- * resume, except people and linked identities in an org incident. So does a replacement machine credential, if its maker was a
- * responder before the incident opened, still is, and was not contained, or
- * the subject of an account incident, in an incident that was open when the
- * credential was made or later.
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease to revoke that the ledger does not list as such yet,
+ * that joins the ledger and the call is a `409` that runs nothing and spends
+ * no proof. Other new objects join the ledger and wait for the next resume; in
+ * an org incident, new people and linked identities are left out. A replacement
+ * machine credential also joins and waits, if its maker was a responder before
+ * the incident opened, still is, and was not contained, or the subject of an
+ * account incident, in an incident that was open when the credential was made
+ * or later.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
@@ -3059,12 +3060,13 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * incident can no longer release it. A principal another open incident also
  * recorded as contained is handed to that incident, still contained.
  *
- * It first lists the incident's scope again. When a credential, invitation or
- * lease that an incident on this scope lists appeared (a responder's
- * replacement included), a replacement's maker is no longer a trusted responder, or a source grew past the number the ledger
- * lists, that joins the ledger and the call is a `409` that leaves the incident
- * open, also with residuals accepted. Other new objects neither join the ledger
- * nor stop the call.
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease that the ledger does not list yet (a responder's
+ * replacement included), a replacement whose maker is no longer a trusted
+ * responder, or a source too long to list that the ledger does not name yet,
+ * that joins the ledger and the call is a `409` that leaves the incident open,
+ * also with residuals accepted. Close again after checking it. Other new
+ * objects neither join the ledger nor stop the call.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({

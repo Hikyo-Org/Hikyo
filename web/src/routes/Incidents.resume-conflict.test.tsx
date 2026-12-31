@@ -114,9 +114,9 @@ it.each([
   } finally { await view.unmount(); }
 });
 
-// The server adds what appeared and refuses the close. The dialog the operator
-// confirmed is gone, so the same click cannot accept an item they have not seen.
-it('leaves the close dialog when the refused close added an item', async () => {
+// The server adds what appeared and refuses the close. The dialog keeps the choice it
+// was opened with, so the same click cannot accept an item as a residual.
+it('does not turn a refused close into one that accepts residuals', async () => {
   let open: IncidentItem[] = [{ ...item('itm_done'), outcome: 'done' }];
   const closes: unknown[] = [];
   mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
@@ -142,7 +142,12 @@ it('leaves the close dialog when the refused close added an item', async () => {
     });
     expect(closes).toEqual([{ with_residuals: false }]);
     expect(document.body.textContent).toContain('1 new item(s) appeared');
-    expect(document.body.textContent).not.toContain('Close with residuals?');
-    expect(button(view.container, 'Close with residuals').disabled).toBe(false);
+    expect(document.body.textContent).toContain('The incident has open items now (1). Cancel and check them first.');
+    await act(async () => button(dialog, 'Close incident').click());
+    await settleTask();
+    expect(closes).toEqual([{ with_residuals: false }, { with_residuals: false }]);
+    await act(async () => button(dialog, 'Cancel').click());
+    await act(async () => button(view.container, 'Close with residuals').click());
+    expect(document.body.textContent).toContain('2 items are still open');
   } finally { await view.unmount(); }
 });

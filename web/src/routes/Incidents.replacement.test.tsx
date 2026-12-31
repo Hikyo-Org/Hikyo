@@ -27,14 +27,15 @@ it.each([['open', true], ['closed_with_residuals', false]] as const)('on an inci
   };
   mocks.parsed.mockImplementation(async (operation: object) => {
     if (operation === getIncidentOp) return incident;
-    if (operation === listIncidentItemsOp) return { items: [replacement, upstream] };
+    if (operation === listIncidentItemsOp) return { items: [replacement, upstream, { ...replacement, id: 'itm_ses', owner_function: 'session.revoke', object_kind: 'session', object_id: 'ses_1', attestable: false }] };
     throw new Error('unexpected operation');
   });
   const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
   try {
     await settleTask();
     expect(view.container.textContent).toContain('Made by a responder, to be confirmed');
-    expect(view.container.textContent?.split('Attest it if you know it, or revoke it by hand.')).toHaveLength(advised ? 2 : 1);
+    const advice = [...view.container.querySelectorAll('tr')].filter((row) => row.textContent?.includes('Attest it if you know it, or revoke it by hand.'));
+    expect(advice.map((row) => row.textContent?.includes('mcr_new'))).toEqual(advised ? [true] : []);
     const attest = [...view.container.querySelectorAll('button')].filter((b) => b.textContent?.startsWith('Attest '));
     expect(attest).toHaveLength(advised ? 2 : 0);
   } finally { await view.unmount(); }
