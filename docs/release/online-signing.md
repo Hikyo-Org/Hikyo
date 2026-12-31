@@ -448,6 +448,8 @@ cannot sign, and it cannot change a release.
 If `publish` cannot confirm the tags, look at the error above its last message and at the
 `release-oci-tags` run of the release:
 
+- **The error comes from Go, not from `release OCI`:** this computer could not build the check,
+  for example because it could not download a Go module. Solve that, then repeat `publish`.
 - **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
   and do not delete the tag before you know who wrote it.
 - **The run is not finished:** wait for it, then repeat `publish`. That changes nothing that is

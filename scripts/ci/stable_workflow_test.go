@@ -196,16 +196,20 @@ type publicationWorkflow struct {
 
 // The build pushes the image and the chart by digest, so a failed build can be repeated and
 // nobody can pull a version before its release exists. This pins the one job that may write
-// packages and its steps after the registry login; it does not read the scripts they call.
+// packages and the names of its steps after the registry login. It checks their commands only
+// against a list of known words, and does not read the scripts they call.
 func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 	build, _ := decodeWorkflow[publicationWorkflow](t, "release.yml")
+	if build.Permissions["packages"] == "write" {
+		t.Fatal("the workflow may not give every job permission to write packages")
+	}
 	for name, job := range build.Jobs {
 		if name != "build-signed-draft" && job.Permissions["packages"] == "write" {
 			t.Fatalf("job %s may write packages, only the draft build may", name)
 		}
 	}
 	job := build.Jobs["build-signed-draft"]
-	if build.Permissions["packages"] == "write" || !build.Defaults.IsZero() || !job.Defaults.IsZero() || job.If != "" || job.ContinueOnError {
+	if !build.Defaults.IsZero() || !job.Defaults.IsZero() || job.If != "" || job.ContinueOnError {
 		t.Fatalf("the draft build must always run, always count and use the default shell: %+v", job)
 	}
 	login, guard, image, chart, pushes := -1, -1, -1, -1, 0
@@ -220,7 +224,7 @@ func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 		} else if strings.HasPrefix(step.Uses, "docker/login-action@") {
 			login = i
 		}
-		for _, forbidden := range []string{"helm push", "buildx", "imagetools", "docker build", "docker push", "docker tag", "cosign copy", "publish-tags"} {
+		for _, forbidden := range []string{"helm push", "buildx", "imagetools", "docker build", "docker push", "docker tag", "docker image", "docker manifest", "skopeo", "crane", "cosign copy", "publish-tags"} {
 			if strings.Contains(step.Run, forbidden) {
 				t.Fatalf("step %d of the draft build can create a version tag: %s", i, forbidden)
 			}
