@@ -110,9 +110,9 @@ Every resource mutation has exactly one row here; sync applies desired state, ne
 | User create (new identity) | resource + account + identity link created | origins from current group memberships × mapping rows | one transaction with the identity uniqueness constraint |
 | User create (identity exists) | resource created, account attached | same | response byte-shape identical to fresh create |
 | User update (attributes) | resource updated | none | subject change refused by name (write-once) |
-| `active: true → false` | resource kept, inactive | release all this binding's origins for the user, and end all access given by hand in this org | sessions preserved; withdrawn org authority immediately unusable |
+| `active: true → false` | resource kept, inactive | release all this binding's origins for the user, and end all access given by hand in this org (exceptions in §5.3) | sessions preserved; withdrawn org authority immediately unusable |
 | `active: false → true` | resource active | **recreate origins from current group memberships × mapping rows** | reactivation is desired-state, deterministic |
-| User DELETE | resource + directory entry removed; member references removed from all groups | release all this binding's origins for the user, and end all access given by hand in this org | sessions preserved; withdrawn org authority immediately unusable; account + identity links survive |
+| User DELETE | resource + directory entry removed; member references removed from all groups | release all this binding's origins for the user, and end all access given by hand in this org (exceptions in §5.3) | sessions preserved; withdrawn org authority immediately unusable; account + identity links survive |
 | User re-create after DELETE | fresh resource, fresh SCIM id | as user create | stale member references cannot exist (removed at DELETE) |
 | Group create | group resource | origins for members × existing mapping rows for that group (normally none — mapping rows reference the id minted here) | |
 | Group membership add/remove | membership updated | create/release origins for exactly the affected users × that group's mapping rows | |

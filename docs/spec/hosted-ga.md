@@ -742,7 +742,7 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | L10: free limits are the registration defaults | LT9, SA8† | The numbers exist, and signup refuses to open without them |
 | RB2: concurrent writers conflict and retry | LT8† | They queue |
 | SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. An agent drafted this. The part about `active:false` is overtaken by the next row |
-| SS20 as corrected†, SY16†: grants given by hand survive `active:false` and `DELETE` | Owner, 2026-12-31 ([#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)) | Both end all access in that org. The account and access in other orgs stay, except where `DELETE` removes the account itself |
+| SS20 as corrected†, SY16†: grants given by hand survive `active:false` and `DELETE` | Owner, 2026-12-31 ([#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)) | Both end the person's access in that org, given by hand or by that binding, with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3. The account and access in other orgs stay, except where `DELETE` removes the account itself |
 | BR9: first action on a hostile release | MV14 | Stop, revoke, change credentials, then abort, finalize, redeploy or ship a recovery release |
 | BR1, BR6: a clean release computes the exposure report | MV15 | Only once the hostile release can no longer commit |
 | BR2, OL17: the control plane holds contacts | MB9†, SY5† | The region holds them |

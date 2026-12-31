@@ -264,8 +264,8 @@ Every mark carries text, per [PRODUCT.md](../../PRODUCT.md).
 
 1. **Access ends.** Removing the principal ends sessions and credentials atomically. SCIM deprovisioning
    ends the person's access in the organization, given by hand or by that binding, a manually created
-   rule included, and keeps sessions, with the exceptions in
-   [scim-provisioning.md](./scim-provisioning.md), section 5.3.
+   rule included, with the exceptions in [scim-provisioning.md](./scim-provisioning.md), section 5.3.
+   It keeps sessions.
 2. **Values are suspended, then deleted.** Delivery checks access live, so it stops as soon as access is lost. A
    retention sweep records when it first sees access missing, clears that record if they return, and deletes the value after 14 days.
    The window stops an identity provider mistake from wiping a team's values. An administrator can delete sooner, and the owner can
