@@ -546,12 +546,15 @@ not help. Go on as a manual installation too. As root on the new host:
    - Put the three evidence files in `/srv/restore-evidence`, and give them to the
      service: `chown -R hikyo:hikyo /srv/restore-evidence`. The commands write them with
      mode 0600, so the server cannot read a copy that root owns.
+   - Add both settings of its step 3 to `/etc/hikyo/hikyo.env`, with
+     `HIKYO_UPGRADE_BACKUP=/srv/restore/<archive>`. That is the archive that this export
+     wrote, not the one that you restored, which is in the same directory.
    - Start the server with `systemctl enable --now hikyo.service`.
    - Give `admin reset-credential` the option `--output-file /srv/restore/new-password`:
      it finds no terminal to show the authority on.
 
-   Remove `/srv/restore` when your administrator can sign in and the server starts
-   without the two evidence settings. The backup identity does not stay on the server.
+   Remove `/srv/restore` and `/srv/restore-evidence` when your administrator can sign in
+   and the server starts without these two settings. The backup identity does not stay on the server.
 
 This host stays on the manual procedure: `sudo hikyo upgrade` and the automatic
 security updates refuse it, because your operator key is not in a vault on the host.
