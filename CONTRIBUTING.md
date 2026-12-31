@@ -384,9 +384,11 @@ clears the lock. golangci-lint runs likewise queue on its own machine-wide lock
 (`--allow-serial-runners`) instead of failing. The SPA build is not needed: a
 placeholder stands in for `internal/webui/dist`.
 
-Once golangci-lint or the Go tests pass, the hook records it for that commit and
-merge base (`hikyo-go-passes` in the git directory, the newest 50), and another
-push of the same commit skips them. Delete the file to run them again.
+Once golangci-lint or the Go tests pass, the hook records it for that commit,
+merge base, Go toolchain and settings, and `HIKYO_*` variables, and another push of
+the same commit skips them. The newest 50 passes are kept in
+`$(git rev-parse --git-common-dir)/hikyo-go-passes`, which all worktrees share.
+Delete that file to run the checks again.
 
 Git connects to the remote before it runs the hook, so over SSH a long hook can
 outlive the idle connection ("Connection to github.com closed by remote host.")

@@ -4,8 +4,9 @@
 # and one that changes Go inputs runs the golangci-lint ratchet.
 # The signature check, the suite and the ratchet are stubs in a throwaway repository.
 set -eu
-# The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT HIKYO_TEST_POSTGRES_DSN HIKYO_PREPUSH_REVIEW
+# The hook reads these; a developer's exported values must not leak in.
+# shellcheck disable=SC2046 # a list of variable names
+unset GOFLAGS $(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p')
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -691,30 +692,68 @@ expect_runs 1 2
 : >"$logs/sig-fail"
 expect_refused 'unsigned commit' gt
 rm "$logs/sig-fail"
+: >"$logs/review-lint-fail"
+expect_refused 'em-dash' gt
+rm "$logs/review-lint-fail"
 # Tests that skipped PostgreSQL say nothing about a run with it.
 (HIKYO_TEST_POSTGRES_DSN=postgres://fixture.invalid && export HIKYO_TEST_POSTGRES_DSN && push gt) || fail 'push with a DSN was refused'
-expect_runs 1 3
-(HIKYO_TEST_GITLAB_URL=https://fixture.invalid && export HIKYO_TEST_GITLAB_URL && push gt) || fail 'push with a provider URL was refused'
-expect_runs 1 4
+# The lint shares the key, so it runs again too.
+expect_runs 2 3
+push_with() { # NAME=VALUE...: push gt with these variables
+	drop_passes
+	oid=$(git rev-parse gt)
+	printf 'refs/heads/gt %s refs/heads/gt %s\n' "$oid" "$zero" | env "$@" sh .githooks/pre-push origin url >"$out" 2>&1 || fail "push with $* was refused"
+}
+# The value counts, not only the name, and so does any other HIKYO_ variable.
+push_with HIKYO_TEST_POSTGRES_DSN=postgres://other.invalid
+expect_runs 3 4
+push_with HIKYO_DYNAMIC_PG_REQUIRED=1
+expect_runs 4 5
+push_with HIKYO_DYNAMIC_PG_REQUIRED=1 HIKYO_PREPUSH_GOTEST_WAIT=60
+expect_runs 4 5
+# A byte that is not UTF-8 elsewhere in the environment hides no variable.
+push_with LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "AAA=$(printf 'caf\351')" HIKYO_DYNAMIC_PG_REQUIRED=2
+expect_runs 5 6
+push_with GOFLAGS=-race
+expect_runs 6 7
+! grep -F fixture.invalid "$gitdir/hikyo-go-passes" >/dev/null || fail 'a DSN was stored with the pass'
+# Without a readable Go setup the checks run every time and nothing is recorded.
+mkdir "$root/nogo"
+printf '#!/bin/sh\nexit 1\n' >"$root/nogo/go"
+chmod +x "$root/nogo/go"
+push_with "PATH=$root/nogo:$PATH"
+grep -F 'could not be recorded' "$out" >/dev/null || fail 'a pass without a readable Go setup gave no warning'
+push_with "PATH=$root/nogo:$PATH"
+expect_runs 8 9
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
-expect_runs 2 5
+expect_runs 9 10
 git update-ref refs/remotes/hikyo-upstream/main gt
 expect_ok gt2
-expect_runs 3 6
+expect_runs 10 11
 git update-ref refs/remotes/hikyo-upstream/main "$base"
 # An opt-out records nothing.
 git switch -q -c gt3 gt
 commit_change internal/x.go
 (HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
-expect_runs 3 6
+expect_runs 10 11
 expect_ok gt3
-expect_runs 4 7
+expect_runs 11 12
 # A pass that cannot be recorded does not refuse the push.
 rm -f "$gitdir/hikyo-go-passes"
 mkdir "$gitdir/hikyo-go-passes"
 expect_ok gt3
+grep -F 'could not be recorded' "$out" >/dev/null || fail 'an unwritable pass file gave no warning'
 rm -rf "$gitdir/hikyo-go-passes"
+# A failed lint is not recorded either.
+git switch -q -c gt-bad gt
+echo BAD >>internal/x.go
+git add internal/x.go
+git commit -q -m 'bad'
+lint_before=$(count golangci)
+expect_refused 'stub: new issue' gt-bad
+expect_refused 'stub: new issue' gt-bad
+expect_count golangci $((lint_before + 2))
 keep_passes=
 git switch -q gt
 

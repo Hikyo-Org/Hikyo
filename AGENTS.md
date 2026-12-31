@@ -146,7 +146,7 @@ but it is not a substitute for this signature.
   widely depended-on change takes about 25 minutes. PostgreSQL tests need
   `HIKYO_TEST_POSTGRES_DSN`. For WIP pushes only, set
   `HIKYO_PREPUSH_GOTEST=skip`; CI still runs the suites. A golangci-lint or Go
-  test pass is recorded per commit and merge base, so if the connection drops
+  test pass is recorded per commit, merge base and local Go and `HIKYO_*` settings, so if the connection drops
   during the hook, push the same commit again: it skips what passed.
 - For `web/` changes, also run the affected flow specs before requesting review and
   list them in the PR Evidence:

@@ -81,6 +81,7 @@ has_pass() { # FILE KEY
 	[ -f "$1" ] && grep -Fx -- "$2" "$1" >/dev/null
 }
 record_pass() { # FILE KEY
+	[ ! -d "$1" ] || return 1 # mv would move the new file into it
 	{
 		grep -Fvx -- "$2" "$1" 2>/dev/null || :
 		printf '%s\n' "$2"
@@ -88,20 +89,42 @@ record_pass() { # FILE KEY
 	mv "$1.$$" "$1" || return 1
 }
 
-# Run a Go check unless it has passed for exactly this commit and merge base.
+# One hash of the local state a Go check's result depends on besides the commit:
+# the Go toolchain and build settings, the HIKYO_* variables (they enable tests that
+# otherwise skip, or require them) and this checkout's check scripts, which run when
+# the commit has none. A hash, so that no DSN is stored.
+# shortcut: other variables a test may read (AWS_*, DOCKER_HOST) are not in it; add
+# them here when a skipped test depends on one.
+go_state() {
+	settings=$(cd / && go env GOVERSION GOTOOLCHAIN GOFLAGS GOOS GOARCH CGO_ENABLED GOEXPERIMENT) || return 1
+	# LC_ALL=C: macOS sed stops at bytes that are not UTF-8.
+	names=$(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p') || return 1
+	{
+		printf '%s\n' "$settings"
+		for name in $(printf '%s\n' "$names" | LC_ALL=C sort -u); do
+			case "$name" in HIKYO_PREPUSH_*) continue ;; esac
+			eval "printf '%s=%s\n' \"\$name\" \"\${$name-}\""
+		done
+		cat "$repo_root/scripts/ci/golangci-lint-new.sh" "$repo_root/scripts/ci/go-affected-test.sh" 2>/dev/null || :
+	} | git hash-object --stdin
+}
+
+# Run a Go check unless it has passed for exactly this commit, merge base and
+# local state. A state that cannot be read never reuses or records a pass.
 # Git opens the connection before this hook, so a remote can drop it during a
 # long run; the next push of the same commit then goes straight through.
 once_per_commit() { # NAME COMMIT MERGE_BASE COMMAND...
-	pass_key="$1 $2 $3"
+	state=$(go_state) || state=
+	pass_key="$1 $2 $3 $state"
 	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
 	pass_file=$pass_file/hikyo-go-passes
-	if has_pass "$pass_file" "$pass_key"; then
+	if [ -n "$state" ] && has_pass "$pass_file" "$pass_key"; then
 		printf 'pre-push: %s already passed for %s\n' "$1" "$2" >&2
 		return 0
 	fi
 	shift 3
 	"$@" || return 1
-	record_pass "$pass_file" "$pass_key" ||
+	{ [ -n "$state" ] && record_pass "$pass_file" "$pass_key"; } ||
 		printf 'pre-push: WARNING: %s passed but could not be recorded; the next push repeats it\n' "$pass_key" >&2
 }
 
@@ -497,10 +520,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOTEST:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the affected Go tests for %s; CI still runs the full suites\n' "$local_ref" >&2
 		else
-			# HIKYO_TEST_* variables (a PostgreSQL DSN, a provider URL) enable tests that
-			# otherwise skip, so a pass counts only for the same set of them.
-			enabled=$(env | sed -n 's/^\(HIKYO_TEST_[A-Z0-9_]*\)=..*/ \1/p' | sort | tr -d '\n')
-			once_per_commit "affected Go tests$enabled" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
+			once_per_commit "affected Go tests" "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
 		fi
 	fi
 
