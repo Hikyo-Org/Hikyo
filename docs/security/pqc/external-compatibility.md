@@ -350,8 +350,8 @@ adapters, federation, mail, SAML metadata, PostgreSQL, update, pairing and SDK h
 - Owner: Marc Went. The nearest related work is #1127's hop table (E-08).
 - Recheck trigger: the owner decides to extend DEC-06 scope, or a route gains a
   peer-evidence row showing it can negotiate the strict group.
-- Residual risk: every external route except pairing v2 (fact 4) stays at compat;
-  strict neither protects nor refuses any of them; operators name an exception by `Xnn` and `E-nn`, not
+- Residual risk: every external route stays at compat, except the requests of
+  pairing v2 (fact 4); strict neither protects nor refuses any other route; operators name an exception by `Xnn` and `E-nn`, not
   by a runtime control. Unrelated routes are unaffected by
   `HIKYO_TLS_PROFILE=strict`, and so are the unsafe ones.
 - Claim limit: no external route may be called strict, hybrid-enforced or
