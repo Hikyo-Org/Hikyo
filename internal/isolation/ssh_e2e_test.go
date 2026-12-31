@@ -427,7 +427,7 @@ func finishSSHLifecycle(t *testing.T, db *store.DB, node *sshHarness, admin serv
 	if _, err := node.svc.ListProfiles(ctx, admin, env); err != nil {
 		t.Fatalf("workload profile list: %v", err)
 	}
-	if _, err := node.svc.ListCertificates(ctx, admin, env); err != nil {
+	if _, err := node.svc.ListCertificates(ctx, admin, env, "", 500); err != nil {
 		t.Fatalf("certificate list: %v", err)
 	}
 	if err := node.svc.DeleteCA(ctx, admin, env, caID); !errors.Is(err, service.ErrSSHCAHasProfiles) {

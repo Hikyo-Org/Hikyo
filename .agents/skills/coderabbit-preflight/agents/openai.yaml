@@ -1,0 +1,3 @@
+interface:
+  display_name: "CodeRabbit Preflight"
+  short_description: "Score a branch the way CodeRabbit will, before pushing it"

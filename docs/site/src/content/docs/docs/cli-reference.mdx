@@ -27,6 +27,16 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+`logout`, `whoami`, `account establish-credential`, `account recovery begin`,
+`account recovery-codes regenerate`, the `account factor` commands `enrol-totp`,
+`confirm-totp` and `step-up`, and the `context` commands `create`, `list`, `show` and
+`delete` refuse surplus arguments with exit `2`. In 1.1.0 and older they ignored them:
+`context delete NAME --instance REF` deleted only the trust entry.
+
+`lease show`, `renew`, `revoke` and `settle`, `dynamic-provider show` and `delete`, and
+`revision show` take one object and refuse a second one with exit `2`. In 1.1.0 and
+older they acted on the first and ignored the rest, so `lease revoke A B` left `B` live.
+
 A command printed in a hint or a refusal is quoted for a POSIX shell, or on
 Windows for `cmd.exe` and PowerShell. Where those two would read a value
 differently, Windows prints `TYPE-THE-VALUE` instead: type that value yourself.
@@ -445,6 +455,14 @@ not spell out.
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).
+- **Deleting an environment.** `env delete` requires `--confirm <env-name>` when
+  the environment holds a value, an unpublished draft, publication history or a
+  member's personal value, and also when the credential cannot read enough to
+  tell. A machine credential cannot read values, so it always needs `--confirm`.
+  A caller who cannot read the environment confirms with its id instead. For
+  anyone else an empty environment is deleted without it. Personal values are
+  counted only for a caller with `manage-members` on the project, and the check
+  runs just before the delete, not inside it.
 - **Who can.** `access who-can --env E --permission C [--key K]` asks the server
   which people and machines hold one permission in one environment. It needs
   `manage-members` on the project and a human session. See
@@ -658,8 +676,9 @@ hikyo definitions apply --plan ID [--file PATH] [--allow-delete] [--confirm-wide
 ```
 
 `scaffold` is a pure offline transform: it reads only the named `.env`, contacts
-no server, and emits an additive bundle every key of which is `config` with a
-`TODO: classify` marker. `export --project P` selects the project to
+no server, and emits an additive bundle every key of which is `secret` with a
+`TODO: classify` description. `plan` refuses to create a key that still carries
+that marker, so set each classification and remove it. `export --project P` selects the project to
 export. `apply --commit`, `--ref` and `--actor` attach source commit, ref and
 automation-actor labels to the apply. An apply that reclassifies keys from
 `config` to `secret` names them on stderr with the advisory to rotate their

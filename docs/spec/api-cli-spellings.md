@@ -685,6 +685,10 @@ capability for one person; every verb is human-session only and needs
   2026-11-27) confirms a delete that gives principals access through rules
   that excepted the environment's name. Wire: it is sent as the
   `confirm_widening` query parameter of the DELETE.
+- `env delete <env> --confirm <env-name>` (#1805, owner decision 2026-12-30) is
+  required when the environment holds values or history, or when the caller
+  cannot read enough to tell. It is checked by the CLI and is not sent to the
+  server.
 
 ## Local repository and CI secret scanning ([secret-scanning.md](../adr/secret-scanning.md) and [api-cli-surface.md](../adr/api-cli-surface.md) amendments 2026-09-26, [#153](https://github.com/Hikyo-Org/Hikyo/issues/153))
 
