@@ -23,9 +23,9 @@ func dynamicProviderTable(list apigen.DynamicProviderList) Table {
 	return Table{
 		// No credential column: the admin credential is write-only and never
 		// read back.
-		Columns: []string{"ID", "KIND", "ORIGIN", "GRANT ROLE", "CREDENTIAL", "STATE"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "KIND", "ORIGIN", "GRANT ROLE", "CREDENTIAL", "STATE"}, KeepBackslashes: []string{"ORIGIN"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 

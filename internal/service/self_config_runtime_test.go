@@ -119,8 +119,9 @@ func selfConfigReauthenticate(t *testing.T, s *SelfConfig, sessionID string, tar
 		t.Fatal(err)
 	}
 	now := time.Now()
+	// The proof is a second old, so a small backward clock step cannot date it in the future.
 	err = tx.Write(t.Context(), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		return az.OpenReauthWindow(ctx, authz.NewReauthWindow{ID: id, SessionID: sessionID, EnvironmentID: intent.environmentID, CeremonyID: "test-ceremony", FactorClass: "totp", SingleDecision: true, AuthenticatedAt: now, WindowExpiresAt: now.Add(time.Minute), HardExpiresAt: now.Add(time.Minute), CredentialEpoch: 1, CreatedAt: now, BoundPurpose: string(binding.purpose), BoundOperation: string(binding.operation), BoundKeySet: binding.keySet, BoundEnvironmentSet: binding.environmentSet})
+		return az.OpenReauthWindow(ctx, authz.NewReauthWindow{ID: id, SessionID: sessionID, EnvironmentID: intent.environmentID, CeremonyID: "test-ceremony", FactorClass: "totp", SingleDecision: true, AuthenticatedAt: now.Add(-time.Second), WindowExpiresAt: now.Add(time.Minute), HardExpiresAt: now.Add(time.Minute), CredentialEpoch: 1, CreatedAt: now, BoundPurpose: string(binding.purpose), BoundOperation: string(binding.operation), BoundKeySet: binding.keySet, BoundEnvironmentSet: binding.environmentSet})
 	})
 	if err != nil {
 		t.Fatal(err)

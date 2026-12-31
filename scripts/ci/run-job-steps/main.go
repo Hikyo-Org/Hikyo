@@ -15,8 +15,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -109,6 +111,10 @@ func execute(steps []step) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	// Steps lead their own process group, so a terminal's Ctrl-C reaches only this
+	// process; it stops the step.
+	interrupted, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	pathFile := filepath.Join(dir, "github_path")
 	path := os.Getenv("PATH")
 	for i, s := range steps {
@@ -120,7 +126,7 @@ func execute(steps []step) error {
 			return err
 		}
 		fmt.Printf("::group::%s\n", s.Name)
-		ctx, cancel := context.Background(), context.CancelFunc(func() {})
+		ctx, cancel := interrupted, context.CancelFunc(func() {})
 		if s.Timeout > 0 {
 			ctx, cancel = context.WithTimeout(ctx, time.Duration(s.Timeout)*stepTimeoutUnit)
 		}
@@ -131,6 +137,7 @@ func execute(steps []step) error {
 		if s.Shell == "bash" {
 			cmd = exec.CommandContext(ctx, "bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", source, "step")
 		}
+		stopWithChildren(cmd)
 		cmd.WaitDelay = time.Second
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		cmd.Env = append(os.Environ(), "PATH="+path, "GITHUB_PATH="+pathFile, "RUN_JOB_STEP_SCRIPT="+script)
@@ -141,6 +148,9 @@ func execute(steps []step) error {
 		timedOut := ctx.Err() != nil
 		cancel()
 		fmt.Println("::endgroup::")
+		if interrupted.Err() != nil {
+			return fmt.Errorf("step %q was interrupted", s.Name)
+		}
 		if timedOut {
 			return fmt.Errorf("step %q exceeded its timeout-minutes: %d", s.Name, s.Timeout)
 		}
