@@ -289,8 +289,23 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 	return state, root, values
 }
 
-func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
-	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "restored", "restored-suspended", "retiring-only"} {
+// Each scenario migrates two databases, and the CI race planner cannot divide one
+// top-level test over its shards, so the scenarios are spread over three (#2417).
+func TestManagedConfigurationMigrationAddsSettingsBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "restored", "restored-suspended")
+}
+
+func TestManagedConfigurationMigrationKeepsValuesBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile")
+}
+
+func TestManagedConfigurationMigrationRefusalsBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "retiring-only")
+}
+
+func testManagedConfigurationMigration(t *testing.T, scenarios ...string) {
+	t.Helper()
+	for _, scenario := range scenarios {
 		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {

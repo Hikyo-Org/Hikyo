@@ -97,10 +97,10 @@ func runAccessInvitation(ctx context.Context, ios IO, args []string) error {
 		}
 		// Uniform on purpose: the answer is the same whether or not the
 		// address belongs to an account, so the wording never says it matched.
-		fmt.Fprintf(ios.Stderr,
+		_, _ = fmt.Fprintf(ios.Stderr,
 			"invitation %s recorded for %s as %s at %s, valid until %s.\n"+
 				"If that address belongs to an account with a verified email on this instance, the person receives the invitation by email.\n",
-			out.Id, out.Email, templateLabel(out.Template), scope.label, out.ExpiresAt.UTC().Format(time.RFC3339))
+			out.Id, cleanName(out.Email), templateLabel(out.Template), scope.label, out.ExpiresAt.UTC().Format(time.RFC3339))
 		return nil
 
 	case "list":
@@ -210,7 +210,7 @@ func runAccessInvitationAccept(ctx context.Context, ios IO, args []string) error
 	}
 	warning := "Accepting may sign you out on every device and end your developer credentials."
 	summary := fmt.Sprintf("Organisation: %s\nTemplate: %s\nExpires: %s\n%s",
-		preview.OrgName, templateLabel(preview.Template), preview.ExpiresAt.UTC().Format(time.RFC3339), warning)
+		cleanName(preview.OrgName), templateLabel(preview.Template), preview.ExpiresAt.UTC().Format(time.RFC3339), warning)
 	if !yes {
 		// Standard input carries the token, so the answer comes from the
 		// controlling terminal; with none, --yes is the only way through.

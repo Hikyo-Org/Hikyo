@@ -64,12 +64,16 @@ func runEnvParam(ctx context.Context, ios IO, args []string) error {
 	if err := target.client.Do(ctx, http.MethodGet, path, nil, &declarations); err != nil {
 		return err
 	}
+	return Render(ios.Stdout, f, parameterTable(declarations))
+}
+
+func parameterTable(declarations map[string]string) Table {
 	names := slices.Sorted(maps.Keys(declarations))
 	rows := make([][]string, 0, len(names))
 	for _, name := range names {
 		rows = append(rows, []string{name, declarations[name]})
 	}
-	return Render(ios.Stdout, f, Table{Columns: []string{"NAME", "PATTERN"}, Rows: rows, JSON: declarations})
+	return Table{Columns: []string{"NAME", "PATTERN"}, Rows: rows, JSON: declarations, Verbatim: []string{"PATTERN"}}
 }
 
 func parameterFlag(values map[string]string) func(string) error {

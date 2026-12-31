@@ -363,7 +363,18 @@ hikyo adapter target list --adapter ADAPTER
 hikyo adapter target show|remove TARGET
 hikyo adapter plan|sync|test --target TARGET
 hikyo adapter adopt --target TARGET [--artifact ARTIFACT] NAME...
+hikyo adapter webhook keygen --dir DIR
+hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+hikyo adapter webhook psk-keygen --dir DIR
+hikyo adapter webhook pubkey --pem FILE
+hikyo adapter webhook fingerprint --protocol 2|3 --origin URL --recipient KEY --ack-key KEY --ack-key-mldsa65 KEY [--generation N]
 ```
+
+The `adapter webhook` commands make the keys of an
+[encrypted webhook receiver](/docs/deployment-adapters/#encrypted-webhook-receivers)
+and of the instance that sends to it. They run locally, without a server or a
+sign-in. Private keys go to new files with mode `0600`, and only public keys, key
+ids and fingerprints are printed.
 
 AWS static authentication uses the complete one-line JSON access descriptor as
 protected credential input, with no `--aws-*` flags. Set `mode` to `static` and
@@ -602,6 +613,35 @@ hikyo file-target list|show|create|update|delete ...
 hikyo file-sync render --config FILE [--token-file PATH]
 hikyo file-sync doctor --config FILE [-o table|json]
 ```
+
+## Control characters in output
+
+Tables, server error messages, the `target:` line and the names in sign-in,
+invitation, project, adapter, rename and import messages show control
+characters, invisible formatting characters and line separators as escapes such
+as `\x1b` or `\u200d`; the joiner inside an emoji stays. A line break in a table
+cell shows as a space, or as `\x0a` in an `id (name)` label, a folder name in a
+rule or a quoted `ORIGINS` name.
+
+In names (in tables, on the `target:` line, in `id (name)` labels and in those
+sign-in to import messages) a tab or line break that shows is written `\x09` or
+`\x0a`, and typed backslashes before `x`, `u`, `U` or a shown character are
+doubled, so a typed escape reads differently from a shown one. A message that
+puts a name in quotes writes tabs and line breaks as `\t` and `\n`, doubles every
+backslash and shows the joiner as an escape; in the `ORIGINS` column the quoted
+name doubles every backslash and keeps the joiner inside an emoji. Table columns
+that hold a value you would copy (claim values, subjects, audiences, principals
+of SSH certificates, certificate names, issuer and endpoint URLs, identity
+provider entity IDs), a file location or a server message keep their
+backslashes. A file location with a character that cannot print is shown quoted
+as a whole.
+
+Stored values, parameter patterns and import file paths in tables get these
+escapes only on a terminal; tabs and line breaks in them still act as table
+layout. Where a command has `-o json`, that gives the exact value. Revealed
+values get none of these escapes, also on a terminal: a secret from
+`values get --reveal`, and the values in `values list`, `diff` or `export` with
+`--reveal` (export formats use their own quoting).
 
 ## Exit codes
 
