@@ -40,9 +40,10 @@ import (
 //	    plain manage-identities. NO disclosure gate, because incident
 //	    response must never be gated on disclosure rights.
 //
-// "Disclosure" is two capabilities, never one: `reveal` over newly reachable
-// CURRENT plaintext and `reveal-history` over newly reachable HISTORICAL
-// plaintext, computed independently. Auth.RequireDisclosureAuthority is the
+// "Disclosure" is never one capability: `reveal` over newly reachable CURRENT
+// plaintext, `reveal-history` over newly reachable HISTORICAL plaintext, and in
+// the widening row `read` over newly reachable config values (#1630), computed
+// independently. Auth.RequireDisclosureAuthority is the
 // single implementation both rows call.
 
 // DefaultCredentialLifetime is the per-credential default when a mint names

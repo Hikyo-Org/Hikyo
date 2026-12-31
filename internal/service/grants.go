@@ -554,10 +554,22 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 	// who does not administer this project's identities cannot re-scope its
 	// credentials by granting.
 	if !holds(actorGrants, domain.CapManageIdentities, project) {
-		return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority,
-			domain.CapManageIdentities, renderScope(project))
+		return disclosureRefusal(domain.CapManageIdentities, project)
 	}
 	return auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, project, delta.config, delta.current, delta.historical, now)
+}
+
+// disclosureRefusal names the capability the caller lacks. The environment stays
+// out of the wire detail: the caller may not be able to list it.
+func disclosureRefusal(capability domain.Capability, at domain.Scope) error {
+	where := "every environment where the machine reaches them"
+	if capability == domain.CapManageIdentities {
+		where = "the project"
+	}
+	return &detailErr{
+		detail: fmt.Sprintf("this gives a machine access to values, so you need your own %s grant on %s (a grant, not an access rule)", capability, where),
+		err:    fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, capability, renderScope(at)),
+	}
 }
 
 // RequireDisclosureAuthority is the shared conjunct of the MINT row and the
@@ -569,8 +581,9 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 // and the two callers — the credential mint and the grant surface's widening
 // gate — must not be able to disagree about what the conjunct means.
 //
-// config is the environments where only config values become reachable; its
-// disclosure capability is `read` (#1630). Only the widening gate passes it.
+// config is the environments whose config values become reachable; its
+// disclosure capability is `read` (#1630). An environment can be in it and in a
+// secret set too. Only the widening gate passes it.
 //
 // The two secret environment sets stay separate all the way down. Accepting
 // `reveal` over an environment where only HISTORICAL plaintext became
@@ -581,8 +594,8 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 // disclosure conjunct ranged over, and over nothing when that set is empty.
 // That is not a loophole: the ADR gates "every operation that creates,
 // replaces, or expands a working path from a machine credential to
-// plaintext", and an operation reaching no plaintext creates no such path —
-// the same reason its `reveal` conjunct is vacuous there. Machines never
+// plaintext". A widening that reaches nothing new creates no such path, and a
+// mint asks for secret plaintext only, by decision (#1630). Machines never
 // reauthenticate; the human performing the act does.
 func (s *Auth) RequireDisclosureAuthority(
 	ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity,
@@ -592,19 +605,19 @@ func (s *Auth) RequireDisclosureAuthority(
 	for _, env := range config {
 		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
 		if !holds(actorGrants, domain.CapRead, at) {
-			return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, domain.CapRead, renderScope(at))
+			return disclosureRefusal(domain.CapRead, at)
 		}
 	}
 	for _, env := range current {
 		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
 		if !holds(actorGrants, domain.CapReveal, at) {
-			return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, domain.CapReveal, renderScope(at))
+			return disclosureRefusal(domain.CapReveal, at)
 		}
 	}
 	for _, env := range historical {
 		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
 		if !holds(actorGrants, domain.CapRevealHistory, at) {
-			return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, domain.CapRevealHistory, renderScope(at))
+			return disclosureRefusal(domain.CapRevealHistory, at)
 		}
 	}
 	for _, env := range union(config, union(current, historical)) {

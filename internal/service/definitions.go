@@ -54,7 +54,7 @@ type Definitions struct {
 	// Auth is the reauthentication seam an environment rename, create or delete
 	// consumes when it gives a machine a newly readable environment through its
 	// rules, config values included (#1447, #1630). Nil refuses only such a
-	// plan, loudly; a machine gain of `edit` alone needs the widening
+	// plan, loudly; a machine gain without `read` needs the widening
 	// confirmation but no reauthentication.
 	Auth *Auth
 	Now  func() time.Time

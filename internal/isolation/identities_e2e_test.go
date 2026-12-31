@@ -2,13 +2,12 @@ package isolation
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1124,8 +1123,6 @@ func sessionWithWindows(t *testing.T, db *store.DB, p domain.PrincipalID, envs .
 	return namedSessionWithWindows(t, db, p, "ses_"+string(p), envs...)
 }
 
-var windowedSessions atomic.Int64
-
 // windowedActor is a signed-in administrator with a live window over every
 // environment: what giving a machine `read` now needs (#1630). A host-local
 // actor cannot have one. It is its own principal, so fixture setup never adds
@@ -1145,7 +1142,8 @@ func windowedActor(t *testing.T, db *store.DB) service.Actor {
 	for _, id := range strings.Fields(queryStrings(t, db, "SELECT id || ' ' FROM environments ORDER BY id")) {
 		envs = append(envs, domain.EnvID(id))
 	}
-	sessionID := fmt.Sprintf("ses_win%d_%s", windowedSessions.Add(1), p)
+	// Random: a fixture database can outlive this process.
+	sessionID := "ses_win_" + strings.ToLower(rand.Text())
 	token := namedSessionWithWindows(t, db, p, sessionID)
 	// Single-decision windows hold whatever window an environment is set to.
 	for _, env := range envs {

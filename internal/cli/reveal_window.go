@@ -74,7 +74,7 @@ type disclosure struct {
 	window func(ctx context.Context, env string) (apigen.RevealWindow, error)
 	// authorized means the server already checked the caller's own disclosure
 	// authority and asked only for the window (a machine widening names
-	// reveal or reveal-history by what it reaches), so can_reveal, which is
+	// read, reveal or reveal-history by what it reaches), so can_reveal, which is
 	// the current-plaintext question only, must not veto the ceremony. That
 	// refusal also proves a live window there does not satisfy the operation,
 	// so the window's liveness does not skip the ceremony either.
