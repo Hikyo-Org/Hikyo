@@ -135,7 +135,7 @@ describe('runOIDCCeremony', () => {
       }),
     );
 
-    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Add an authenticator app');
+    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Use a passkey or an authenticator code instead');
     expect(popup.close).toHaveBeenCalledOnce();
   });
 });

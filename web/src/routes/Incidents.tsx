@@ -219,11 +219,13 @@ function Ledger({ id }: { id: string }) {
   // With no password and no authenticator, a fresh sign-in at the OIDC provider
   // is the resume proof (#1590). Release still needs one of the two.
   const oidcProvider = useSessionOIDCProvider();
-  const inventory = useTotpStatus().data;
+  const factors = useTotpStatus();
+  const inventory = factors.data;
   const needsSignIn = inventory?.has_password === false && !inventory.confirmed && !inventory.has_passkey && inventory.can_reauth_oidc;
   const signInProvider = !isAppMode() && needsSignIn ? oidcProvider : null;
-  // What the dialog cannot ask for yet, or never here: no proof field is shown then.
-  const proofBlocked = inventory === undefined || (needsSignIn && !isAppMode() && oidcProvider === null)
+  // What the dialog cannot ask for yet, or never here: no proof field is shown then. A failed
+  // read shows the field: an account may have a proof, and the server decides.
+  const proofBlocked = factors.isPending || (needsSignIn && !isAppMode() && oidcProvider === null)
     ? 'Checking how your account confirms this. If this does not finish, reload the page.'
     : needsSignIn && isAppMode()
       ? 'Your account confirms this with a new sign-in at your identity provider. The desktop app cannot do that: open this incident in a browser.'

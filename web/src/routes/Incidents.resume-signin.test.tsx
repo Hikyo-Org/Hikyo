@@ -162,9 +162,17 @@ it('sends such an account from the desktop app to a browser', async () => {
   }
 });
 
+it('keeps the proof field when the factor read failed', async () => {
+  const d = await dialog(() => { throw new ApiError(500, 'internal'); });
+  try {
+    expect(d.proof()).not.toBeNull();
+  } finally {
+    await d.view.unmount();
+  }
+});
+
 it.each([
   ['the factor read is pending', () => new Promise(() => {}), idp],
-  ['the factor read failed', () => { throw new ApiError(500, 'internal'); }, idp],
   ['the provider is not known yet', () => signIn, null],
 ])('asks for nothing while %s', async (_label, status, provider) => {
   const d = await dialog(status);

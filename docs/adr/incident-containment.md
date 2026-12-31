@@ -1,6 +1,6 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
-> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](../governance-notices.md) closes, every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
+> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8224800108), [corrected on 2026-12-31](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8240855183), closes (not before 2027-01-14 04:00 UTC), every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
 
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
@@ -574,7 +574,10 @@ proof credential cannot resume and must hand the incident over.
 - **Who.** An account with no password, no confirmed authenticator and no
   passkey, in a session signed in through an OIDC provider that has an assurance policy. A
   passkey is not a resume proof, so a responder whose only local credential is a
-  passkey still hands the incident over.
+  passkey still hands the incident over. The sign-in does not count as the
+  instance-admin step-up: where the instance requires that, an instance administrator
+  without a stepped-up session cannot use any instance-scope grant, also not for an
+  org incident.
 - **Proof.** A new sign-in at that provider, started for the one incident
   (`prompt=login`, `max_age=0`). The callback refuses it unless `auth_time` is
   present and at most five minutes old, the identity is the account's own and the
@@ -584,23 +587,36 @@ proof credential cannot resume and must hand the incident over.
   incident, which ends five minutes after `auth_time` at the latest. Resume spends it in the transaction that
   compares `items_digest`; a conflict spends nothing. A second resume needs a new
   sign-in.
-- **Audit.** The sign-in's events carry the incident the sign-in was started
-  for as their correlation. It is what the caller named, not a checked link.
+- **Audit.** The events of a completed sign-in carry the incident it was started
+  for as their correlation. It is what the caller named, in the form of an incident
+  ID, not a checked link. A refused sign-in is recorded without it.
 - **Not accepted.** SAML, plain OAuth 2.0, a sign-in made for an environment or
   for another incident. Release keeps its password or authenticator proof. The
   CLI cannot run the sign-in; such a responder resumes in the web app.
-- **Why.** A federated-only responder could not contain and had to find another
-  responder.
+- **Why.** A federated-only responder could open an incident but not contain. They had
+  to find another responder, or first set a password or enrol an authenticator after
+  verifying at the provider, which an instance administrator under the instance-admin
+  step-up cannot do.
 - **What gets weaker.** Resume was proved by a secret Hikyo itself checks. For
   these accounts it now rests on the identity provider: whoever controls the
-  provider, or can sign in there as the responder, can resume an open incident
-  from that responder's session. An identity provider that reports a false
-  `auth_time` defeats the freshness check. Resume only runs containment already
-  listed in the ledger.
+  provider, or can sign in there as the responder, can resume an open incident. The
+  responder's session comes from that same provider, and opening an incident needs no
+  proof, so the same person can open an incident on whatever their grants reach and
+  then resume it, with the provider as the only proof. For an org that contains the
+  members the responder may contain; for a project it ends its service-account
+  credentials, developer delegations and leases and pauses its delivery targets, where
+  the responder holds those capabilities. The responder's own account and an org's last
+  manager are never contained, but their delegations and rotations, and in an account
+  incident their sessions, can still be ended. Release still needs a password or an
+  authenticator, and brings back no session or credential. An identity provider that reports a false
+  `auth_time` defeats the freshness check. Resume runs only what the ledger lists,
+  and cannot be undone.
 - **Review.** #1039 is open. Author `claude-sonnet-5-6`. An independent review
   by `claude-opus-5-6`, same provider with fresh context, classified the
-  amendment as weakening. No cross-model review was done: it did not run and is
-  not CLEAN. The [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
+  amendment as weakening. The owner removed the mandatory cross-model review for this
+  repository on 2026-10-29. An independent adversarial review stays required, and it
+  ran, with the same provider. No review by another provider ran. The
+  [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
   says nothing about incident resume and does not change.
 
 ### Slice 5: release and restore (O4 A)
