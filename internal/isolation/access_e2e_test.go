@@ -493,6 +493,11 @@ func runAccessLifecycle(t *testing.T, db *store.DB) {
 		t.Fatalf("emergency without a reason = %v, want invalid", err)
 	}
 	version := queryInt(t, db, "SELECT version FROM access_policies WHERE id = '"+created.ID+"'")
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+	if _, err := h.access.EmergencyAccess(ctx, h.session(reader, true), h.scope, emergency); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("emergency access under an open incident = %v, want ErrIncidentHold", err)
+	}
+	closeIncidentRows(t, db)
 	bypass, err := h.access.EmergencyAccess(ctx, h.session(reader, true), h.scope, emergency)
 	if err != nil {
 		t.Fatalf("emergency access: %v", err)

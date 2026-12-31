@@ -218,6 +218,36 @@ func (r *Resolver) ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID,
 	return out, nil
 }
 
+// OpenIncidentsCovering returns the open incidents whose area covers new access
+// or a new credential at scope: the org, the project (any project of the org for
+// an org-wide write, any org for an instance-wide one), and the accounts of
+// maker and holder.
+func (r *Resolver) OpenIncidentsCovering(ctx context.Context, scope domain.Scope, maker, holder domain.PrincipalID) ([]Incident, error) {
+	var out []Incident
+	if r.sq != nil {
+		rows, err := r.sq.OpenIncidentsCovering(ctx, sqlitegen.OpenIncidentsCoveringParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), Maker: string(maker), Holder: string(holder)})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			inc, err := sqliteIncident(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, inc)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.OpenIncidentsCovering(ctx, pggen.OpenIncidentsCoveringParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), Maker: string(maker), Holder: string(holder)})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, pgIncident(row))
+	}
+	return out, nil
+}
+
 // CloseIncident compare-and-sets an open incident to a closed status. It reports
 // false when the version moved or the incident is no longer open.
 func (r *Resolver) CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error) {

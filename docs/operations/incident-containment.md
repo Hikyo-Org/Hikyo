@@ -301,7 +301,9 @@ human access.
 
 ### 4.4 SCIM
 
-Fence the provisioner first. A still-authorized provisioner can regrant.
+Fence the provisioner first. While an incident is open on the organisation or project, a
+push that would give access there is refused. Without one, a still-authorized
+provisioner can regrant.
 
 ```sh
 hikyo scim credential revoke BINDING CREDENTIAL
@@ -482,6 +484,11 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account` answers "not found" both for an unknown
   account and when you lack credential-reset where the account holds access: its
   organisation, or the instance when it spans several.
+- From opening until closing, only an incident responder can add access or credentials in
+  the incident's area. The
+  [user page](https://hikyo.app/docs/incident-containment/#what-is-held-while-an-incident-is-open)
+  lists what is held and what is not. A workload that asks for a new lease or certificate
+  there is refused, so plan that interruption before you open an organisation incident.
 - A `delivered_plaintext` item is out of scope: nothing recalls a value already
   delivered. Rotate it. List the keys of every environment in scope
   (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
@@ -500,7 +507,9 @@ not exist: run `hikyo account factor step-up` and retry.
   is refused with a conflict and spends nothing: list again and confirm the new set. Nothing
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
-  replaces the list with the current one and asks you to confirm again. An account that has
+  replaces the list with the current one and asks you to confirm again. The server also
+  lists the scope again before it runs anything. If something appeared since the last
+  listing, it joins the incident and the call stops with the same conflict. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
   the incident to another responder who has a password or an authenticator; federated

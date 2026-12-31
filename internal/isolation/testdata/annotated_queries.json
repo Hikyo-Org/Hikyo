@@ -2957,6 +2957,13 @@
   },
   {
     "engine": "postgres",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "a5103bf2a80e12732c21f35d1dbf506beb75fa698667b0bb2b5ba7accac5fa4c",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. An account incident is matched only when the instance or the written org owns it, so no other org's incident shows."
+  },
+  {
+    "engine": "postgres",
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
@@ -7258,6 +7265,13 @@
     "name": "NextSelfConfigRolloutSequence",
     "annotation": "instance-scoped",
     "hash": "142b9b25c38d010c00fd479d5d7e745140a8bb81c872e40eb2f1c7c7e50c1065"
+  },
+  {
+    "engine": "sqlite",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "a5103bf2a80e12732c21f35d1dbf506beb75fa698667b0bb2b5ba7accac5fa4c",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. An account incident is matched only when the instance or the written org owns it, so no other org's incident shows."
   },
   {
     "engine": "sqlite",

@@ -1,0 +1,69 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+)
+
+// ErrIncidentHold refuses new access or a new credential in an area with an open
+// incident, unless an incident responder makes it (#1835).
+var ErrIncidentHold = fmt.Errorf("%w: service: an open incident holds new access and credentials in this area", domain.ErrConflict)
+
+// refuseUnderIncident is the hold every writer of access or a credential asks
+// before it writes: maker is who makes it, holder who gets it, scope where it
+// applies. A responder is whoever may work the incident. Someone whose own
+// account is the incident's subject is not one for it: that account may be the
+// attacker's.
+func refuseUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker, holder domain.PrincipalID, scope domain.Scope) error {
+	incidents, err := az.OpenIncidentsCovering(ctx, scope, maker, holder)
+	if err != nil {
+		return err
+	}
+	for _, inc := range incidents {
+		responder := false
+		if inc.ScopeKind != domain.IncidentScopeAccount || inc.ScopeID != string(maker) {
+			if responder, err = mayRespond(ctx, az, maker, inc.OrgID); err != nil {
+				return err
+			}
+		}
+		if !responder {
+			return &detailErr{err: ErrIncidentHold, detail: "an incident is open for this area; until it is closed, only an incident responder can add access or credentials here"}
+		}
+	}
+	return nil
+}
+
+// mayRespond reports whether p holds the authority that opens and resumes an
+// incident of org, or of the instance when no org owns it. It records nothing.
+func mayRespond(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID, org domain.OrgID) (bool, error) {
+	op, scope := authz.OpIncidentInstance, domain.Scope{}
+	if org != "" {
+		op, scope = authz.OpIncidentOrg, domain.Scope{Org: org}
+	}
+	holds, err := az.RegistrationAuthorityHolds(ctx, p, op, scope)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return holds, err
+}
+
+// refuseRuleUnderIncident asks the hold about every project a new rule covers.
+func refuseRuleUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker domain.PrincipalID, rule domain.Rule) error {
+	scopes := []domain.Scope{{Org: rule.Org}} // all projects: the whole org
+	if !rule.Where.AllProjects {
+		scopes = scopes[:0]
+		for _, project := range rule.Where.Projects {
+			scopes = append(scopes, domain.Scope{Org: rule.Org, Project: project})
+		}
+	}
+	for _, scope := range scopes {
+		if err := refuseUnderIncident(ctx, az, maker, rule.Principal, scope); err != nil {
+			return err
+		}
+	}
+	return nil
+}

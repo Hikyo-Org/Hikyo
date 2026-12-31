@@ -140,7 +140,8 @@ pending row that is unexpired, carries the current credential epoch and is
 bound to the session's own account. Email is never compared at acceptance.
 Every other case (unknown token, another account, no matched account, expired,
 superseded epoch, revoked, already accepted, an organisation that no longer
-exists, an inviter who no longer holds the authority) is one uniform `404`.
+exists, an inviter who no longer holds the authority, an open incident that
+holds new access there) is one uniform `404`.
 Refusal causes are recorded on the instance trail only and leave the row as it
 was.
 

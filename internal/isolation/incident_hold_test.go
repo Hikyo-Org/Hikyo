@@ -1,0 +1,421 @@
+package isolation
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/oidctest"
+	"github.com/Hikyo-Org/hikyo/internal/service"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+)
+
+// The incident hold (#1835): while an incident is open, only an incident
+// responder adds access or credentials in its area.
+
+// openIncidentRow opens an incident without its enumeration. org is empty for an
+// incident no org owns.
+func openIncidentRow(t *testing.T, db *store.DB, kind domain.IncidentScopeKind, scopeID, org string) {
+	t.Helper()
+	execRaw(t, db, `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_`+string(kind)+`_`+scopeID+`_`+org+`', '`+string(kind)+`', '`+scopeID+`', '`+org+`', 'usr_x', `+ts+`)`)
+}
+
+func closeIncidentRows(t *testing.T, db *store.DB) {
+	t.Helper()
+	execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts)
+}
+
+// makeResponder gives p the authority that opens org A's incidents.
+func makeResponder(t *testing.T, db *store.DB, p domain.PrincipalID) {
+	t.Helper()
+	execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_resp_`+string(p)+`', '`+string(p)+`', 'credential-reset', 'org_a', `+ts+`)`)
+	seedOrigins(t, db)
+}
+
+// heldThenAllowed asks one writer three times: a bystander is held while the
+// incident is open, a responder is not, and closing it frees the bystander.
+func heldThenAllowed(t *testing.T, db *store.DB, maker domain.PrincipalID, write func() error) {
+	t.Helper()
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+	if err := write(); !errors.Is(err, service.ErrIncidentHold) || !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("under an open incident = %v, want ErrIncidentHold", err)
+	}
+	closeIncidentRows(t, db)
+	if err := write(); err != nil {
+		t.Fatalf("after the incident closed: %v", err)
+	}
+	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+	if err := write(); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("under an open org incident = %v, want ErrIncidentHold", err)
+	}
+	makeResponder(t, db, maker)
+	if err := write(); err != nil {
+		t.Fatalf("made by a responder: %v", err)
+	}
+}
+
+func TestIncidentHoldsGrants(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		caps := []domain.Capability{domain.CapPin, domain.CapEdit, domain.CapReveal}
+		next := 0
+		heldThenAllowed(t, db, orgAdmin, func() error {
+			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: reader, Capability: caps[next], Scope: prjScope()})
+			if err == nil {
+				next++
+			}
+			return err
+		})
+	})
+}
+
+func TestIncidentHoldArea(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		grant := func(c domain.Capability, scope domain.Scope) error {
+			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: reader, Capability: c, Scope: scope})
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		for name, scope := range map[string]domain.Scope{"environment": envScope(envA1), "whole org": orgAScope} {
+			if err := grant(domain.CapEdit, scope); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("a grant on the %s covering the project = %v, want ErrIncidentHold", name, err)
+			}
+		}
+		if err := grant(domain.CapEdit, domain.Scope{Org: orgA, Project: prjA2}); err != nil {
+			t.Errorf("a grant in another project: %v", err)
+		}
+		// Access that exists already is no new access.
+		if err := grant(domain.CapRead, orgAScope); err != nil {
+			t.Errorf("repeating a held grant: %v", err)
+		}
+		// Taking access away is never held.
+		if err := grantSvc(db).Revoke(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: reader, Capability: domain.CapEdit, Scope: domain.Scope{Org: orgA, Project: prjA2}}); err != nil {
+			t.Errorf("revoking: %v", err)
+		}
+		// The host-local recovery command stays available.
+		if _, err := grantSvc(db).BreakGlassGrant(t.Context(), service.GrantSpec{Target: grantee, Capability: domain.CapManageMembers, Scope: orgAScope}); err != nil {
+			t.Errorf("break-glass: %v", err)
+		}
+	})
+}
+
+// An account incident follows the person. It binds a responder too when the
+// incident is about their own account, and never shows in an org that neither
+// owns it nor shares it with the instance.
+func TestIncidentHoldOnAnAccount(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		grant := func(actor, target domain.PrincipalID, c domain.Capability, scope domain.Scope) error {
+			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(actor), service.GrantSpec{Target: target, Capability: c, Scope: scope})
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(reader), "org_a")
+		if err := grant(orgAdmin, reader, domain.CapEdit, prjScope()); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a grant to the account = %v, want ErrIncidentHold", err)
+		}
+		if err := grant(orgAdmin, grantee, domain.CapEdit, prjScope()); err != nil {
+			t.Fatalf("a grant to somebody else: %v", err)
+		}
+		makeResponder(t, db, orgAdmin)
+		if err := grant(orgAdmin, reader, domain.CapEdit, prjScope()); err != nil {
+			t.Fatalf("a responder's grant to the account: %v", err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(orgAdmin), "org_a")
+		if err := grant(orgAdmin, grantee, domain.CapPin, prjScope()); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a responder whose own account is the subject = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(grantee), "org_b")
+		if err := grant(orgAdmin, grantee, domain.CapPin, prjScope()); err != nil {
+			t.Fatalf("another org's account incident showed here: %v", err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(grantee), "")
+		if err := grant(orgAdmin, grantee, domain.CapReveal, prjScope()); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("an instance incident on the account, by an org's responder = %v, want ErrIncidentHold", err)
+		}
+	})
+}
+
+func TestIncidentHoldsRules(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		rules := &service.Rules{DB: db}
+		where := func(all bool, projects ...domain.ProjectID) domain.Where {
+			return domain.Where{AllProjects: all, Projects: projects, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}
+		}
+		create := func(w domain.Where) error {
+			spec := service.RuleSpec{Target: grantee, Capability: domain.CapRead, Org: orgA, Where: w}
+			if w.AllProjects {
+				spec.ClaimedProjects = []domain.ProjectID{prjA1, prjA2}
+			}
+			_, err := rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), spec)
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		for name, w := range map[string]domain.Where{"the project": where(false, prjA1), "one of two projects": where(false, prjA2, prjA1), "all projects": where(true)} {
+			if err := create(w); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("a rule on %s = %v, want ErrIncidentHold", name, err)
+			}
+		}
+		if err := create(where(false, prjA2)); err != nil {
+			t.Errorf("a rule on another project: %v", err)
+		}
+	})
+}
+
+func TestIncidentHoldsMachineCredentials(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newFedRig(t, db)
+		admin := service.LocalPrincipal(identAdmin)
+		sa, err := r.ident.CreateServiceAccount(t.Context(), admin, prjScope(), "held", domain.ClassWorkload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		heldThenAllowed(t, db, identAdmin, func() error {
+			_, err := r.ident.MintCredential(t.Context(), admin, prjScope(), sa.ID, service.MintRequest{})
+			return err
+		})
+	})
+}
+
+func TestIncidentHoldsFederationBindings(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newFedRig(t, db)
+		shape := oidctest.GitHubActionsShape("acme/app", 4242, 77, "refs/heads/main", "push")
+		r.configureIssuer(t, domain.IssuerGitHubActions, []string{shape.DefaultAudience})
+		admin := service.LocalPrincipal(identAdmin)
+		sa, err := r.ident.CreateServiceAccount(t.Context(), admin, prjScope(), "held-fed", domain.ClassWorkload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		bind := func() error {
+			_, err := r.fed.CreateBinding(t.Context(), admin, prjScope(), sa.ID, service.BindingRequest{
+				Issuer: r.idp.Issuer(), Subject: shape.Subject, Audience: hikyoAudience, RequiredClaims: pinsOf(t, shape),
+			})
+			return err
+		}
+		if err := bind(); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a federation binding = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		if err := bind(); err != nil {
+			t.Fatalf("after the incident closed: %v", err)
+		}
+	})
+}
+
+func TestIncidentHoldsDeveloperCredentials(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := ceremonyFixture(t, db, "held-developer")
+		openIncidentRow(t, db, domain.IncidentScopeAccount, string(f.admin.boot.PrincipalID), "org_a")
+		_, err := (&service.DeveloperCredentials{DB: db, Auth: f.admin.auth}).Mint(t.Context(), service.Bearer(f.admin.token), envScope(envA1),
+			service.MintDeveloperCredentialRequest{Lifetime: time.Hour, ConsentCurrentAndFuture: true})
+		if !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a developer credential = %v, want ErrIncidentHold", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'identity.developer_credential_mint_refused' AND payload LIKE '%"cause":"incident-hold"%'`); n != 1 {
+			t.Fatalf("recorded refusals = %d, want 1", n)
+		}
+		closeIncidentRows(t, db)
+		mintDeveloper(t, db, &f, time.Hour, false)
+	})
+}
+
+func TestIncidentHoldsLeases(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f, _ := fakeRenewalFixture(t, db)
+		mint := func() error {
+			_, err := f.svc.MintLease(t.Context(), f.actor, f.scope, service.MintLeaseRequest{ProviderID: f.lease.Lease.ProviderID, MaxTTLSeconds: 3600})
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		if err := mint(); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a new lease = %v, want ErrIncidentHold", err)
+		}
+		// A lease in use can still be renewed: the hold is no outage switch.
+		if _, err := f.svc.RenewLease(t.Context(), f.actor, f.scope, f.lease.Lease.ID, 3600); err != nil {
+			t.Fatalf("renewing a lease: %v", err)
+		}
+		closeIncidentRows(t, db)
+		if err := mint(); err != nil {
+			t.Fatalf("after the incident closed: %v", err)
+		}
+	})
+}
+
+func TestIncidentHoldsPKICertificates(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		svc := pkiSvc(t, db, &pkiClock{now: time.Now().UTC().Truncate(time.Second)})
+		op := service.LocalPrincipal(root)
+		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "parent", CommonName: "Parent", TTL: 365 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "intermediate", Name: "issuing", CommonName: "Child", ParentName: "parent", TTL: 48 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		pkiGrant(t, db, "g_hold_pki", alice, domain.CapIssueCertificate, envA1)
+		if _, err := svc.CreateProfile(ctx, op, "web", pkiWebPolicy()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.BindProfile(ctx, op, "web", string(orgA), string(prjA1), string(envA1)); err != nil {
+			t.Fatal(err)
+		}
+		heldThenAllowed(t, db, alice, func() error {
+			csr, _ := pkiCSR(t)
+			_, err := svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", CSRPEM: csr, DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour})
+			return err
+		})
+	})
+}
+
+func TestIncidentHoldsAccessVotes(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(t.Context(), h.session(prjAdmin, true), h.proj, h.policy(nil, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		id := h.request("reveal")
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		if _, err := h.access.Vote(t.Context(), h.session(custodian, false), h.scope, id, "approve"); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("an approval = %v, want ErrIncidentHold", err)
+		}
+		if h.state(id) != string(store.AccessStateOpen) || h.liveRows(id) != 0 {
+			t.Fatalf("a held approval left state %s and %d rows", h.state(id), h.liveRows(id))
+		}
+		closeIncidentRows(t, db)
+		h.approve(id)
+		if h.liveRows(id) != 1 {
+			t.Fatal("the request could not be approved after the incident closed")
+		}
+	})
+}
+
+func TestIncidentHoldsSCIM(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		s := scimSvc(db)
+		ctx := t.Context()
+		binding, token := newSCIMBinding(t, db, "hold")
+		wire := service.SCIMCredentialActor(token, binding)
+		user, err := s.CreateUser(ctx, wire, orgA, binding, service.DesiredUser{Active: true, UserName: "hold@example.test", ExternalID: "hold", SubjectRaw: "hold"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		group, err := s.CreateGroup(ctx, wire, orgA, binding, service.DesiredGroup{DisplayName: "Held"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, service.SCIMMappingSpec{GroupID: group.ID, Template: domain.TemplateViewer, ProjectID: string(prjA1)}); err != nil {
+			t.Fatal(err)
+		}
+		principal := principalOf(t, db, accountOf(t, db, user.ID))
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		join := func() error {
+			_, err := s.ReplaceGroup(ctx, wire, orgA, binding, group.ID, service.DesiredGroup{DisplayName: "Held", Members: []string{user.ID}})
+			return err
+		}
+		if err := join(); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a push that gives access = %v, want ErrIncidentHold", err)
+		}
+		if _, err := s.MintCredential(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, false, ""); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a provisioning credential = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		if err := join(); err != nil {
+			t.Fatal(err)
+		}
+		if !held(t, db, principal, domain.CapRead, prjScope()) {
+			t.Fatal("the push gave no access after the incident closed")
+		}
+		// Taking access away works during an incident.
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		off := false
+		if _, err := s.PatchUser(ctx, wire, orgA, binding, user.ID, []service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
+			t.Fatalf("deactivating during an incident: %v", err)
+		}
+		if held(t, db, principal, domain.CapRead, prjScope()) {
+			t.Fatal("deactivation left the access")
+		}
+	})
+}
+
+func TestIncidentHoldsEmailInvitations(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		rig := newEmailInvitationRig(t, db, true)
+		guest := rig.account("usr_guest", "guest@example.test")
+		if _, err := rig.send(orgAdmin, "guest@example.test"); err != nil {
+			t.Fatal(err)
+		}
+		token := rig.token(0)
+		// Even a responder's invitation is held at acceptance: the guest makes the access.
+		makeResponder(t, db, orgAdmin)
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		session := service.Bearer(mintStrongSession(t, db, guest))
+		if _, err := rig.svc.Accept(t.Context(), session, token); !errors.Is(err, domain.ErrNotFound) || errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("acceptance during an incident = %v, want the uniform not found", err)
+		}
+		if rig.refusals("incident-hold") != 1 || rig.rows() != 1 || rig.grantsOf(guest) != 0 {
+			t.Fatalf("refusals %d, invitations %d, grants %d; want 1, 1 and 0", rig.refusals("incident-hold"), rig.rows(), rig.grantsOf(guest))
+		}
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_orgadmin'`)
+		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_orgadmin'`)
+		if _, err := rig.send(orgAdmin, "other@example.test"); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a new invitation = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		if _, err := rig.svc.Accept(t.Context(), session, token); err != nil {
+			t.Fatalf("the invitation after the incident closed: %v", err)
+		}
+	})
+}
+
+// ---- the list is checked again before the incident continues ---------------
+
+func TestIncidentResumeStopsWhenSomethingNewAppeared(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		id := w.openAccount(t, incResponder).Incident.ID
+		owner := newFakeOwner()
+		w.withOwner(owner)
+		insertDeveloperCredential(t, db, "devc_new", "devp_new", string(incTarget), "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); !errors.Is(err, domain.ErrConflict) {
+			t.Fatalf("resume over a new credential = %v, want a conflict", err)
+		}
+		if owner.actions != 0 || w.events(t, "incident.item_intent", id) != 0 {
+			t.Fatalf("the stopped resume ran %d items", owner.actions)
+		}
+		const key = "developer_credential.revoke|developer_credential|devc_new"
+		if got := w.itemMap(t, incResponder, id)[key]; got != "pending/" {
+			t.Fatalf("the new credential's item = %q, want pending", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'incident.opened' AND correlation_id = '`+id+`' AND payload LIKE '%"added":1%'`); n != 1 {
+			t.Fatalf("events naming one added item = %d, want 1", n)
+		}
+
+		if _, err := w.svc.Resume(t.Context(), w.as(incResponder), id, "", nil); err != nil {
+			t.Fatalf("resume of the list that now names it: %v", err)
+		}
+		if got := w.itemMap(t, incResponder, id)[key]; got != "done/" {
+			t.Fatalf("the new credential's item = %q, want done", got)
+		}
+	})
+}
+
+// A responder who may not read one source still resumes: the ledger keeps what
+// it has there and gains no marker.
+func TestIncidentResumeByAResponderWhoReadsLess(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		w := newIncidentWorld(t, db)
+		v, err := w.svc.Open(t.Context(), w.as(incResponder), service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: domain.Scope{Org: orgA, Project: prjA1}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(w.itemMap(t, incResponder, v.Incident.ID))
+		if _, err := w.svc.Resume(t.Context(), w.as(incLimited), v.Incident.ID, "", nil); err != nil {
+			t.Fatalf("resume by the limited responder: %v", err)
+		}
+		if after := len(w.itemMap(t, incResponder, v.Incident.ID)); after != before {
+			t.Fatalf("the ledger went from %d to %d items", before, after)
+		}
+	})
+}

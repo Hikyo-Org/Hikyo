@@ -2994,6 +2994,10 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
  *
+ * It first lists the incident's scope again. When something appeared since
+ * the last listing, that joins the ledger and the call is a `409` that runs
+ * nothing and spends no proof.
+ *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
  * spent by this one call. A caller who cannot see the incident gets the same

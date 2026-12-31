@@ -22,6 +22,9 @@ criteria:
   - id: AC5
     text: "A deleted org or project mid-flight does not keep leases or adapter targets running (#1714)."
     mode: todo
+  - id: AC7
+    text: "While an incident is open, only an incident responder adds access or credentials in its area; `resume` stops, spending nothing, when something new appeared."
+    mode: todo
   - id: AC6
     text: "Where safe automatic repair is impossible, Hikyo refuses and prints steps."
     mode: todo

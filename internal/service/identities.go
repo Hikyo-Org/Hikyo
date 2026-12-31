@@ -451,6 +451,9 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		if err != nil {
 			return err
 		}
+		if err := refuseUnderIncident(ctx, az, caller.Principal, sa.PrincipalID, scope); err != nil {
+			return err
+		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialHikyoToken,
 			Verifier: verifier, PrefixHint: hint, Lifetime: lifetime, ExpiresAt: expires,

@@ -961,7 +961,7 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		}); err != nil {
 			return err
 		}
-		if err := writeAccessGrantRows(ctx, az, caller.Principal, scope, id, caps, now, expires); err != nil {
+		if err := writeAccessGrantRows(ctx, az, caller.Principal, caller.Principal, scope, id, caps, now, expires); err != nil {
 			return err
 		}
 		ev, err := domainEvent(ctx, audit.EventAccessBypassed, caller.Principal,
@@ -1346,7 +1346,7 @@ func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p a
 		return fmt.Errorf("%w: the request was resolved concurrently", domain.ErrConflict)
 	}
 	holder := domain.PrincipalID(req.RequesterPrincipalID)
-	if err := writeAccessGrantRows(ctx, az, holder, scope, req.ID, req.Capabilities, now, expires); err != nil {
+	if err := writeAccessGrantRows(ctx, az, approver, holder, scope, req.ID, req.Capabilities, now, expires); err != nil {
 		return err
 	}
 	ev, err := domainEvent(ctx, audit.EventAccessGranted, approver,
@@ -1363,8 +1363,11 @@ func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p a
 // writeAccessGrantRows adds one environment grant per capability, all sharing
 // the request and absolute expiry. It returns the first ID-generation or grant
 // write error; the caller owns rollback of any rows already written.
-func writeAccessGrantRows(ctx context.Context, az *authz.TxAuthorizer, holder domain.PrincipalID, scope domain.Scope,
+func writeAccessGrantRows(ctx context.Context, az *authz.TxAuthorizer, maker, holder domain.PrincipalID, scope domain.Scope,
 	requestID string, caps []string, now, expires time.Time) error {
+	if err := refuseUnderIncident(ctx, az, maker, holder, scope); err != nil {
+		return err
+	}
 	for _, c := range caps {
 		id, err := newID("xgrt")
 		if err != nil {

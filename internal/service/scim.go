@@ -621,7 +621,7 @@ func (s *SCIM) applyMappings(
 			// A binding controls only this org's grants. It must not retire
 			// an instance-wide login or pending proof when policy moves here.
 			// Every authorized operation reads current grants in its transaction.
-			out, err := writeGrantRowState(ctx, az, spec, origin, now)
+			out, err := writeGrantRowState(ctx, az, spec, origin, c.actor, now)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -833,8 +833,11 @@ func (s *SCIM) reconcileStaleness(
 // mechanics; what is SCIM's own is the token TYPE and the binding it names.
 func (s *SCIM) mintCredential(
 	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
-	b store.SCIMBinding, indefinite bool, now time.Time,
+	b store.SCIMBinding, maker domain.PrincipalID, indefinite bool, now time.Time,
 ) (string, store.NewSCIMCredential, error) {
+	if err := refuseUnderIncident(ctx, az, maker, domain.PrincipalID(b.ConnectionPrincipalID), domain.Scope{Org: domain.OrgID(b.OrgID)}); err != nil {
+		return "", store.NewSCIMCredential{}, err
+	}
 	if indefinite && !s.AllowIndefinite {
 		return "", store.NewSCIMCredential{}, ErrSCIMIndefiniteRefused
 	}

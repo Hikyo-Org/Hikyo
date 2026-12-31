@@ -244,6 +244,7 @@
   "OAuth2TransactionByState": "func(ctx context.Context, stateVerifier []byte) (OAuth2Transaction, error)",
   "OIDCTransactionByState": "func(ctx context.Context, stateVerifier []byte) (OIDCTransaction, error)",
   "OpenIncident": "func(ctx context.Context, n NewIncident) (Incident, bool, error)",
+  "OpenIncidentsCovering": "func(ctx context.Context, scope domain.Scope, maker domain.PrincipalID, holder domain.PrincipalID) ([]Incident, error)",
   "OpenIncidentsHolding": "func(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error)",
   "ReopenCleanupAbandonedItem": "func(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error)",
   "OpenReauthWindow": "func(ctx context.Context, w NewReauthWindow) error",

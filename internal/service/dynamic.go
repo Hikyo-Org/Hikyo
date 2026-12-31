@@ -514,6 +514,9 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 		if err != nil {
 			return err
 		}
+		if err := refuseUnderIncident(ctx, az, caller.Principal, caller.Principal, scope); err != nil {
+			return err
+		}
 		if _, err := r.Dynamic().CreateLease(ctx, proof, store.DynamicLeaseCreate{
 			ID: leaseID, ProviderID: req.ProviderID,
 			PrincipalID: string(caller.Principal), PrincipalClass: principalClass,

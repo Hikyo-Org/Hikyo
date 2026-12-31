@@ -115,6 +115,9 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 				return err
 			}
 			add.rule.ID = id
+			if err := refuseRuleUnderIncident(ctx, az, add.caller.Principal, add.rule); err != nil {
+				return err
+			}
 			if err := az.CreateRule(ctx, add.rule, add.caller.Principal, now, func() (string, error) { return newID("rli") }); err != nil {
 				return err
 			}

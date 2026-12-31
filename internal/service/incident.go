@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -450,39 +452,12 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		if err != nil {
 			return err
 		}
-		added := 0
-		for _, c := range found.cands {
-			itemID, err := newID("itm")
-			if err != nil {
-				return err
-			}
-			ok, err := az.AddIncidentItem(ctx, authz.NewIncidentItem{
-				ID: itemID, IncidentID: inc.ID, OwnerFunction: c.owner, ObjectKind: c.kind, ObjectID: c.id,
-				Scope: c.scope, Outcome: c.outcome, Reason: c.reason, At: now,
-			})
-			if err != nil {
-				return err
-			}
-			if ok {
-				added++
-			}
-		}
-		counts, err := az.IncidentItemCounts(ctx, inc.ID)
+		added, err := addFound(ctx, az, inc, found, now)
 		if err != nil {
 			return err
 		}
-		payload := countsPayload(counts)
-		payload["scope_kind"], payload["scope_id"] = string(inc.ScopeKind), inc.ScopeID
-		if inc.OrgID != "" {
-			payload["org"] = string(inc.OrgID)
-		}
-		payload["reopened"], payload["added"] = !created, added
-		payload["grants"], payload["rules"] = found.census.Grants, found.census.Rules
-		e, err := incidentEvent(ctx, audit.EventIncidentOpened, access.caller.Principal, inc.ID, audit.OutcomeSuccess, payload)
+		counts, err := recordOpened(ctx, az, access.caller, inc, found, !created, added)
 		if err != nil {
-			return err
-		}
-		if err := az.RecordAuthEvent(ctx, e); err != nil {
 			return err
 		}
 		refused, err := az.IncidentRefusedCount(ctx, inc.ID)
@@ -493,6 +468,49 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		return nil
 	})
 	return out, err
+}
+
+// addFound writes the enumerated objects the ledger does not hold yet.
+func addFound(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, found *collector, now time.Time) (int, error) {
+	added := 0
+	for _, c := range found.cands {
+		itemID, err := newID("itm")
+		if err != nil {
+			return 0, err
+		}
+		ok, err := az.AddIncidentItem(ctx, authz.NewIncidentItem{
+			ID: itemID, IncidentID: inc.ID, OwnerFunction: c.owner, ObjectKind: c.kind, ObjectID: c.id,
+			Scope: c.scope, Outcome: c.outcome, Reason: c.reason, At: now,
+		})
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			added++
+		}
+	}
+	return added, nil
+}
+
+// recordOpened writes incident.opened for one enumeration and returns the
+// ledger's counts after it.
+func recordOpened(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, found *collector, reopened bool, added int) (map[domain.ItemOutcome]int64, error) {
+	counts, err := az.IncidentItemCounts(ctx, inc.ID)
+	if err != nil {
+		return nil, err
+	}
+	payload := countsPayload(counts)
+	payload["scope_kind"], payload["scope_id"] = string(inc.ScopeKind), inc.ScopeID
+	if inc.OrgID != "" {
+		payload["org"] = string(inc.OrgID)
+	}
+	payload["reopened"], payload["added"] = reopened, added
+	payload["grants"], payload["rules"] = found.census.Grants, found.census.Rules
+	e, err := incidentEvent(ctx, audit.EventIncidentOpened, caller.Principal, inc.ID, audit.OutcomeSuccess, payload)
+	if err != nil {
+		return nil, err
+	}
+	return counts, az.RecordAuthEvent(ctx, e)
 }
 
 // sameOwnership reports whether two authorizations of one target agree on who
@@ -715,6 +733,10 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 // set is read and compared in the transaction that spends the proof. The call
 // then runs only the items of that snapshot, so an item reopened or added later
 // never runs unseen. A nil digest is for in-process callers with no operator.
+//
+// Before anything runs, the scope is listed again. When something appeared since
+// the last listing it joins the ledger and the call is a conflict that spends no
+// proof, so the operator sees it before the incident continues.
 func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, confirmed *string) (ResumeResult, error) {
 	var res ResumeResult
 	// Resume performs the containment the ledger enumerated, so it needs a fresh
@@ -722,6 +744,16 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 	evidence, err := s.incidentProof(ctx, actor, id, proof)
 	if err != nil {
 		return res, err
+	}
+	added, err := s.relist(ctx, actor, id)
+	if err != nil {
+		return res, err
+	}
+	if added > 0 {
+		return res, &detailErr{
+			err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
+			detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing was run. List the open items again and confirm them", added),
+		}
 	}
 	var ids []string
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
@@ -757,6 +789,84 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		}
 	}
 	return res, nil
+}
+
+// relist enumerates an open incident's scope again, as opening it again does, and
+// returns how many objects it added to the ledger. A scope that is gone and an
+// account that is contained have nothing new to list. A source this caller may
+// not read is left as the ledger has it.
+func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (int, error) {
+	now := s.now()
+	var found *collector
+	var inc authz.Incident
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		found = nil
+		caller, open, err := s.incidentByID(ctx, az, actor, id, now)
+		if err != nil {
+			return err
+		}
+		if inc = open; inc.Status != domain.IncidentOpen {
+			return nil // Resume's own transaction refuses a closed incident
+		}
+		access, err := accessOfIncident(ctx, az, caller, inc)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		found, err = s.collect(ctx, r, az, access, now)
+		return err
+	})
+	if err != nil || found == nil {
+		return 0, err
+	}
+	err = s.readTenantSources(ctx, actor, found)
+	if inc.ScopeKind == domain.IncidentScopeAdapter && errors.Is(err, domain.ErrNotFound) {
+		return 0, nil // the adapter was deleted
+	}
+	if err != nil {
+		return 0, err
+	}
+	found.cands = slices.DeleteFunc(found.cands, func(c incidentCandidate) bool { return c.unread })
+	added := 0
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
+		if err != nil || inc.Status != domain.IncidentOpen {
+			return err
+		}
+		if added, err = addFound(ctx, az, inc, found, now); err != nil || added == 0 {
+			return err
+		}
+		_, err = recordOpened(ctx, az, caller, inc, found, true, added)
+		return err
+	})
+	return added, err
+}
+
+// accessOfIncident rebuilds what opening inc authorized, for a caller already
+// authorized for it. domain.ErrNotFound means the scope is gone or, for an
+// account, contained.
+func accessOfIncident(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident) (incidentAccess, error) {
+	out := incidentAccess{caller: caller, kind: inc.ScopeKind, scopeID: inc.ScopeID, org: inc.OrgID}
+	var err error
+	if inc.ScopeKind == domain.IncidentScopeAccount {
+		if out.account, err = az.AccountByPrincipal(ctx, domain.PrincipalID(inc.ScopeID)); err != nil {
+			return out, err
+		}
+		out.footprint, err = az.PrincipalFootprintOrgs(ctx, domain.PrincipalID(inc.ScopeID))
+		return out, err
+	}
+	project := ""
+	switch inc.ScopeKind {
+	case domain.IncidentScopeProject:
+		project = inc.ScopeID
+	case domain.IncidentScopeAdapter:
+		project, out.adapterID, _ = strings.Cut(inc.ScopeID, "/")
+	}
+	out.scope = domain.Scope{Org: inc.OrgID, Project: domain.ProjectID(project)}
+	_, err = az.ResolveChain(ctx, out.scope)
+	return out, err
 }
 
 // openItemIDs reads the ids of every open item of the incident, page by page.

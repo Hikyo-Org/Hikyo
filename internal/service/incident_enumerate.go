@@ -55,6 +55,8 @@ type incidentCandidate struct {
 	owner, kind, id, scope string
 	outcome                domain.ItemOutcome
 	reason                 domain.ItemReason
+	// unread marks a source the caller may not read, not an object.
+	unread bool
 }
 
 // tenantRead is one existing tenant reader to run after the proofless step. The
@@ -187,7 +189,7 @@ func (c *collector) outOfScope(id string, scope domain.Scope) {
 
 // blockedSource records a whole source the caller may not read.
 func (c *collector) blockedSource(owner, kind, id string, scope domain.Scope) {
-	c.put(incidentCandidate{owner: owner, kind: kind, id: id, scope: renderScope(scope), outcome: domain.ItemBlocked, reason: domain.ReasonNeedsAnotherOperator})
+	c.put(incidentCandidate{owner: owner, kind: kind, id: id, scope: renderScope(scope), outcome: domain.ItemBlocked, reason: domain.ReasonNeedsAnotherOperator, unread: true})
 }
 
 // noRevokeOwner records an object Hikyo holds and cannot remove administratively

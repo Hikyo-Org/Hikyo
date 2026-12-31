@@ -6,6 +6,8 @@
 
 > **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
 
+> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; no cross-provider review ran and none is claimed CLEAN; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume lists the scope again first and stops when something new appeared. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
+
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
 > and it authorizes no implementation, release or production change. The amendments it
@@ -666,6 +668,43 @@ after the release, with nothing on the rotation to show the incident.
   `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
   The CLI verb is dynamic-class (like resume) and needs a human session, and prompts for the proof
   only after `--yes`.
+
+## Amendment: an open incident holds new access and credentials (#1835)
+
+**Hold.** From opening until closing, a write that gives access or issues a credential in the
+incident's area is refused with a conflict, unless its maker is a responder: someone who holds
+`credential-reset` where the incident is authorized (O2). The check runs in the write's own
+transaction, after its own authorization, and records nothing. It adds no capability and no
+state: the open incident row is the state, and an existing index serves the read.
+
+- **Area.** An org incident covers the org. A project incident covers the project, and an
+  org-wide or instance-wide write, because that reaches the project. An account incident covers
+  what the account receives and what it makes, in the org that owns the incident, or everywhere
+  when no org does; an incident of another org is never visible here. An adapter incident holds
+  nothing, because Hikyo issues no access or credential for one adapter.
+- **Maker.** Whoever performs the write. For an accepted invitation and a sign-up that is the
+  person who gets the access, not the inviter or the policy's authority. A SCIM connection is
+  never a responder. The subject of an account incident is never a responder for it: the account
+  may be the attacker's.
+- **Held.** Grants from every source (by hand, template, SCIM, sign-up, invitation), access rules,
+  temporary access, email invitations, machine credentials and federation bindings, developer
+  credentials, SCIM credentials, database leases, SSH and PKI certificates.
+- **Not held.** Every act that takes authority away; access and credentials that already exist;
+  renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in
+  and a person's own password and factors, which containment covers; credentials Hikyo holds for
+  another system; instance connections; and the host-local `hikyo admin grant`, which is how an org
+  without a member manager recovers (O3).
+- **Cost.** A workload that asks for a new lease or certificate in the area is refused until the
+  incident closes, and a SCIM push that would give access is refused whole. Only a person with
+  `credential-reset` opens an incident, so an attacker cannot trigger this by tripping a rule.
+
+**List again before continuing.** After the proof is checked and before it is spent, resume
+enumerates the scope as opening it again does. Objects the ledger lacks are added, with the same
+`incident.opened` event as a repeated open, and the call is a conflict: no item runs and no proof
+is spent. The operator lists again and confirms. A scope that no longer resolves and an account
+that is contained have nothing new to list. A source the caller may not read is left as the ledger
+has it, and adds no `blocked` marker. Grants and rules stay census (O4 A), so a responder's new
+grant does not stop a resume.
 
 ## Not decided here
 

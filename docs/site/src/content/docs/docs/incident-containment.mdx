@@ -70,6 +70,47 @@ that are missing, to the same incident.
 In the web app, **Incidents** in the organisation section opens an incident
 and shows its ledger, with the same resume, attest and close actions.
 
+## What is held while an incident is open
+
+From the moment you open an incident until you close it, only an incident
+responder can add access or credentials in its area. A responder is someone who
+may work that incident. Anyone else gets a conflict that says an incident is open
+for the area. Nothing is queued: repeat the action after the incident closes, or
+ask a responder.
+
+| Incident on | What it covers |
+| --- | --- |
+| An organisation | Everything in the organisation |
+| A project | The project and its environments, and anything given on the whole organisation, because that reaches the project too |
+| An account | What the person is given, and what they make themselves, in the organisation that owns the incident. An incident that no organisation owns covers them everywhere |
+| An adapter | Nothing: Hikyo issues no access or credential for a single adapter |
+
+Someone whose own account is the subject of an account incident is held even if
+they are a responder.
+
+Held are:
+
+- grants, role templates, access rules, approved or emergency temporary access,
+  and access that a SCIM push, a sign-up or an accepted invitation would give;
+- new email invitations;
+- new machine credentials and federation bindings, developer credentials, SCIM
+  credentials, database leases, SSH certificates and PKI certificates.
+
+Not held are:
+
+- taking access away, revoking credentials and deactivating users;
+- credentials and access that exist already, and renewing a database lease or a
+  PKI certificate;
+- signing in, and changing a password or a factor;
+- adapter and dynamic provider credentials, which Hikyo holds for another system;
+- `hikyo admin grant` on the server host, the recovery path for an organisation
+  without a member manager.
+
+A workload that asks for a **new** database lease or certificate while an
+incident covers its project is refused until the incident closes. A SCIM push
+that would give access is refused as a whole and can be repeated by the identity
+provider later; one that only takes access away goes through.
+
 ## Read the ledger
 
 ```sh
@@ -123,6 +164,13 @@ operator opens, adds or settles items in between, even keeping the same number,
 the server refuses the call with a conflict and spends nothing. List the items
 again, check them, and resume again. In the web dialog, a conflict replaces the
 list with the current items and asks you to confirm again.
+
+Before it runs anything, the server also lists the scope again. When something
+appeared since the last listing, such as a credential a responder minted, it is
+added to the incident and the call stops with a conflict: nothing runs and no
+code is spent. List the items, check the new ones and resume again. A source you
+may not read is not checked again. An account that is already contained is not
+listed again either: nothing new can appear on it.
 
 Resume skips two kinds of open item and counts them as skipped:
 

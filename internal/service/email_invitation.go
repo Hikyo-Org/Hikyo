@@ -218,6 +218,9 @@ func (s *EmailInvitations) Send(ctx context.Context, actor Actor, spec EmailInvi
 			return err
 		}
 		expires := now.Add(EmailInvitationLifetime)
+		if err := refuseUnderIncident(ctx, az, caller.Principal, "", scope); err != nil {
+			return err
+		}
 		id, err := az.UpsertOrgEmailInvitation(ctx, authz.EmailInvitation{
 			ID: candidateID, OrgID: spec.Org, Email: email, Template: string(spec.Template),
 			InviterPrincipalID: caller.Principal, AccountID: account.ID,
@@ -560,6 +563,11 @@ func (s *EmailInvitations) Accept(ctx context.Context, actor Actor, token string
 		}
 		grants := &Grants{DB: s.DB, Now: func() time.Time { return now }, invitee: identity.Principal}
 		results, err := grants.applyTemplate(ctx, r, az, p, inviter, domain.Template(row.Template), identity.Principal, scope, domain.LevelOrg)
+		if errors.Is(err, ErrIncidentHold) {
+			// The invited person is not told that the organisation has an incident.
+			ref = &emailInvitationRefusal{cause: "incident-hold", step: "accept", invitation: row.ID, org: row.OrgID}
+			return domain.ErrNotFound
+		}
 		if err != nil {
 			return err
 		}

@@ -455,6 +455,67 @@ func (q *Queries) ListOpenIncidentsOfOrg(ctx context.Context, arg ListOpenIncide
 	return items, nil
 }
 
+const openIncidentsCovering = `-- name: OpenIncidentsCovering :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND (
+    (incidents.scope_kind = 'org' AND (CAST(?1 AS TEXT) = '' OR incidents.org_id = ?1))
+    OR (incidents.scope_kind = 'project' AND (CAST(?1 AS TEXT) = '' OR (incidents.org_id = ?1
+        AND (CAST(?2 AS TEXT) = '' OR incidents.scope_id = ?2))))
+    OR (incidents.scope_kind = 'account' AND incidents.org_id IN ('', ?1)
+        AND incidents.scope_id IN (?3, ?4))
+)
+ORDER BY incidents.id
+`
+
+type OpenIncidentsCoveringParams struct {
+	OrgID     string
+	ProjectID string
+	Maker     string
+	Holder    string
+}
+
+// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. An account incident is matched only when the instance or the written org owns it, so no other org's incident shows.
+// hikyo:authn-resolution
+func (q *Queries) OpenIncidentsCovering(ctx context.Context, arg OpenIncidentsCoveringParams) ([]Incident, error) {
+	rows, err := q.db.QueryContext(ctx, openIncidentsCovering,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.Maker,
+		arg.Holder,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Incident
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.OrgID,
+			&i.Status,
+			&i.OpenedBy,
+			&i.OpenedAt,
+			&i.ClosedBy,
+			&i.ClosedAt,
+			&i.RowVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
 UPDATE incident_items SET id = CASE WHEN outcome = 'attested' THEN CAST(?1 AS TEXT) ELSE substr(id, 1, 28) || substr(CAST(?1 AS TEXT), 29) END, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = ?2
 WHERE incident_id = ?3 AND owner_function = 'cleanup.abandoned' AND object_kind = ?4 AND object_id = ?5

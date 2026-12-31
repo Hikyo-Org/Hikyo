@@ -1015,6 +1015,10 @@ func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Inciden
 	return a.r.OpenIncident(ctx, n)
 }
 
+func (a *TxAuthorizer) OpenIncidentsCovering(ctx context.Context, scope domain.Scope, maker, holder domain.PrincipalID) ([]Incident, error) {
+	return a.r.OpenIncidentsCovering(ctx, scope, maker, holder)
+}
+
 func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
 	return a.r.OpenIncidentsHolding(ctx, org, objectKind, objectID)
 }

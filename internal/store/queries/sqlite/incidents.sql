@@ -29,6 +29,20 @@ WHERE incidents.status = 'open' AND incidents.id > sqlc.arg(after_id)
 ORDER BY incidents.id
 LIMIT sqlc.arg(row_limit);
 
+-- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. An account incident is matched only when the instance or the written org owns it, so no other org's incident shows.
+-- hikyo:authn-resolution
+-- name: OpenIncidentsCovering :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND (
+    (incidents.scope_kind = 'org' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR incidents.org_id = sqlc.arg(org_id)))
+    OR (incidents.scope_kind = 'project' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR (incidents.org_id = sqlc.arg(org_id)
+        AND (CAST(sqlc.arg(project_id) AS TEXT) = '' OR incidents.scope_id = sqlc.arg(project_id)))))
+    OR (incidents.scope_kind = 'account' AND incidents.org_id IN ('', sqlc.arg(org_id))
+        AND incidents.scope_id IN (sqlc.arg(maker), sqlc.arg(holder)))
+)
+ORDER BY incidents.id;
+
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution
 -- name: GetOpenIncidentForScope :one
