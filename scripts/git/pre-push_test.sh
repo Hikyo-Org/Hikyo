@@ -5,7 +5,7 @@
 # The signature check, the suite and the ratchet are stubs in a throwaway repository.
 set -eu
 # The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT
+unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT HIKYO_PREPUSH_REVIEW
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -35,7 +35,7 @@ cd "$repo"
 git config user.name 'Fixture Author'
 git config user.email 'fixture@example.com'
 git config commit.gpgsign false
-mkdir -p .githooks scripts/ci docs/site/scripts web clients/ts internal
+mkdir -p .githooks scripts/ci scripts/git docs/site/scripts web clients/ts internal
 cp "$hook" .githooks/pre-push
 # The stubs record each call, and take their switches, in $logs outside the repository.
 logs=$root/logs
@@ -116,7 +116,20 @@ cat >scripts/ci/go-affected-test.sh <<STUB
 echo "\$1 \$(git rev-parse HEAD) \$(pwd -P)" >>"$logs/gotest.log"
 [ ! -f "$logs/gotest-fail" ] || exit "\$(cat "$logs/gotest-fail")"
 STUB
-chmod +x .githooks/pre-push scripts/ci/*.sh
+# The text-rule stub records its arguments and fails when review-lint-fail exists.
+# The score stub does the same with review-score-fail; its real script has its
+# own cases at the end.
+cat >scripts/ci/review-lint.sh <<STUB
+#!/bin/sh
+echo "\$*" >>"$logs/review-lint.log"
+[ ! -f "$logs/review-lint-fail" ] || { echo 'stub: em-dash' >&2; exit 1; }
+STUB
+cat >scripts/git/review-score.sh <<STUB
+#!/bin/sh
+echo "\$*" >>"$logs/review-score.log"
+[ ! -f "$logs/review-score-fail" ] || { echo 'stub: no score' >&2; exit 1; }
+STUB
+chmod +x .githooks/pre-push scripts/ci/*.sh scripts/git/*.sh
 echo 26.0.0 >.nvmrc
 echo one >web/a.txt
 echo one >clients/ts/b.txt
@@ -765,4 +778,89 @@ done
 expect_ok fe-new
 expect_count suite $((before + interrupted + 1))
 
-printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite leaves no process behind; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
+# Text rules and the review score: both run on the pushed range, before the slow
+# checks, and only the score can be skipped.
+git switch -q -c review "$base"
+commit_change internal/x.go
+rm -f "$logs/review-lint.log" "$logs/review-score.log"
+before=$(count golangci)
+expect_ok review
+oid=$(git rev-parse review)
+[ "$(cat "$logs/review-lint.log")" = "$base $oid" ] || fail 'review-lint was not given the merge base and the pushed commit'
+[ "$(cat "$logs/review-score.log")" = "check $base $oid" ] || fail 'the score check was not given the merge base and the pushed commit'
+expect_count golangci $((before + 1))
+: >"$logs/review-score-fail"
+expect_refused 'coderabbit-preflight skill' review
+expect_count golangci $((before + 1))
+(HIKYO_PREPUSH_REVIEW=skip && export HIKYO_PREPUSH_REVIEW && push review) || fail 'review skip push was refused'
+grep -F 'skipping the review score' "$out" >/dev/null || fail 'review skip warning missing'
+if (HIKYO_PREPUSH_REVIEW=1 && export HIKYO_PREPUSH_REVIEW && push review); then fail 'invalid HIKYO_PREPUSH_REVIEW accepted'; fi
+grep -F 'HIKYO_PREPUSH_REVIEW must be unset or "skip"' "$out" >/dev/null || fail 'invalid review value message missing'
+: >"$logs/review-lint-fail"
+if (HIKYO_PREPUSH_REVIEW=skip && export HIKYO_PREPUSH_REVIEW && push review); then fail 'review skip bypassed review-lint'; fi
+grep -F 'review-lint refused' "$out" >/dev/null || fail 'review-lint refusal missing'
+expect_count golangci $((before + 2))
+rm "$logs/review-lint-fail" "$logs/review-score-fail"
+
+# The real score script: any edit to the change needs a new score, while a reworded
+# commit and a rebase that leaves the lines around it alone keep it.
+score=$(dirname "$hook")/../scripts/git/review-score.sh
+scored() { "$score" check "$1" HEAD >"$out" 2>&1; }
+git switch -q -c long "$base"
+numbers() { awk 'BEGIN { for (i = 1; i <= 40; i++) print i }'; }
+numbers >long.txt
+git add long.txt
+git commit -q -m long
+git switch -q -c scored
+# \351 is not UTF-8: macOS awk refuses it in a UTF-8 locale.
+numbers | awk '{ print } $1 == 20 { print "guard" }' >long.txt
+printf 'caf\351\n' >latin.txt
+git add latin.txt
+git commit -q -am scored
+if scored long; then fail 'an unreviewed branch passed'; fi
+grep -F 'no recorded review score' "$out" >/dev/null || fail 'missing score message'
+"$score" record long HEAD 0 0 1 >"$out" 2>&1 || fail 'one trivial (9/10) was refused'
+scored long || fail 'a recorded 9/10 did not pass'
+git commit -q --amend -m reworded
+scored long || fail 'rewording a commit lost the score'
+git switch -q -c moved long
+{ echo 0; numbers; } >long.txt
+echo two >unrelated.txt
+git add -A
+git commit -q -m moved
+git cherry-pick scored >/dev/null 2>&1 || fail 'the clean rebase of the fixture conflicted'
+scored moved~1 || fail 'a clean rebase lost the score'
+git branch rebased-base moved~1
+# The same line somewhere else in the file is a different change.
+{ echo 0; numbers | awk '{ print } $1 == 22 { print "guard" }'; } >long.txt
+git commit -q -am 'guard after the work'
+if scored rebased-base; then fail 'a moved line kept its score'; fi
+git switch -q -c edited moved~1
+echo '   ' >>long.txt
+git commit -q -am whitespace
+if scored rebased-base; then fail 'an edited diff kept its score'; fi
+git branch -f moved rebased-base
+for counts in '0 1 0' '1 0 0' '0 0 2'; do
+	# shellcheck disable=SC2086 # three separate counts
+	if "$score" record moved HEAD $counts >"$out" 2>&1; then fail "counts $counts were accepted"; fi
+	if scored moved; then fail "a score below 9 passed ($counts)"; fi
+done
+grep -F 'a recorded score of 8/10' "$out" >/dev/null || fail 'low score message missing'
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail '10/10 was refused'
+scored moved || fail 'the newest score did not decide'
+if "$score" record moved HEAD 0 0 -1 >"$out" 2>&1; then fail 'a negative count was accepted'; fi
+if "$score" check absent HEAD >"$out" 2>&1; then fail 'an unknown base passed'; fi
+printf 'x\0y' >blob.bin
+git add blob.bin
+git commit -q -m binary
+if scored moved; then fail 'a new binary file kept the old score'; fi
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail 'binary diff was not recorded'
+printf 'x\0z' >blob.bin
+git commit -q -am 'binary edit'
+if scored moved; then fail 'a changed binary file kept its score'; fi
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail 'the binary edit was not recorded'
+chmod +x blob.bin
+git commit -q -am 'mode change'
+if scored moved; then fail 'a changed file mode kept the score'; fi
+
+printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite leaves no process behind; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit; the text rules and the review score run before the slow checks\n'

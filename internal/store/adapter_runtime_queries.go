@@ -34,6 +34,7 @@ type adapterRuntimeQueries interface {
 	adapterWorkerTryEnqueueUpdate(ctx context.Context, generation int64, state string, jobID string, targetID string, chainOrg string, chainProject string, chainEnv string, expectedGeneration int64, at time.Time) (int64, error)
 	adapterWorkerClaimDueSelectQuery(ctx context.Context, now time.Time) (adapterWorkerClaimDueSelectQueryRow, error)
 	adapterWorkerClaimDueUpdate(ctx context.Context, attempt int64, worker string, leaseUntil time.Time, jobID string) (int64, error)
+	adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error)
 	adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error)
 	adapterWorkerCloseIndeterminateEffectsUpdate(ctx context.Context, outcomeAuditID string, at time.Time, effectID string, chainOrg string, chainProject string, chainEnv string, targetID string) (int64, error)
 	adapterWorkerCloseIndeterminateEffectsRelease(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, effectID string) (int64, error)
@@ -379,7 +380,7 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerTryEnqueueUpdate(ctx context.C
 	return q.queries.AdapterWorkerTryEnqueueUpdate(ctx, sqlitegen.AdapterWorkerTryEnqueueUpdateParams{Generation: generation, State: state, JobID: sql.NullString{String: jobID, Valid: true}, TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, ExpectedGeneration: expectedGeneration, At: runtimeSQLiteStamp(at)})
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueSelectQuery(ctx context.Context, now time.Time) (adapterWorkerClaimDueSelectQueryRow, error) {
-	value, err := q.queries.AdapterWorkerClaimDueSelectQuery(ctx, fixedStamp(now))
+	value, err := q.queries.AdapterWorkerClaimDueSelectQuery(ctx, runtimeSQLiteStamp(now))
 	if err != nil {
 		return adapterWorkerClaimDueSelectQueryRow{}, err
 	}
@@ -387,6 +388,9 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueSelectQuery(ctx contex
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueUpdate(ctx context.Context, attempt int64, worker string, leaseUntil time.Time, jobID string) (int64, error) {
 	return q.queries.AdapterWorkerClaimDueUpdate(ctx, sqlitegen.AdapterWorkerClaimDueUpdateParams{Attempt: attempt, Worker: sql.NullString{String: worker, Valid: true}, LeaseUntil: runtimeSQLiteStamp(leaseUntil), JobID: jobID})
+}
+func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error) {
+	return q.queries.AdapterWorkerClaimDueStampTarget(ctx, sqlitegen.AdapterWorkerClaimDueStampTargetParams{At: runtimeSQLiteStamp(at), TargetID: job.TargetID, ChainOrg: job.OrgID, ChainProject: job.ProjectID, ChainEnv: job.EnvironmentID})
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error) {
 	value, err := q.queries.AdapterWorkerCloseIndeterminateEffectsQuery(ctx, sqlitegen.AdapterWorkerCloseIndeterminateEffectsQueryParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, At: runtimeSQLiteStamp(at)})
@@ -740,6 +744,9 @@ func (q pgAdapterRuntimeQueries) adapterWorkerClaimDueUpdate(ctx context.Context
 		return 0, err
 	}
 	return q.queries.AdapterWorkerClaimDueUpdate(ctx, pggen.AdapterWorkerClaimDueUpdateParams{Attempt: checkedAttempt, Worker: pgtype.Text{String: worker, Valid: true}, LeaseUntil: pgRequiredTime(leaseUntil), JobID: jobID})
+}
+func (q pgAdapterRuntimeQueries) adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error) {
+	return q.queries.AdapterWorkerClaimDueStampTarget(ctx, pggen.AdapterWorkerClaimDueStampTargetParams{At: pgRequiredTime(at), TargetID: job.TargetID, ChainOrg: job.OrgID, ChainProject: job.ProjectID, ChainEnv: job.EnvironmentID})
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error) {
 	value, err := q.queries.AdapterWorkerCloseIndeterminateEffectsQuery(ctx, pggen.AdapterWorkerCloseIndeterminateEffectsQueryParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, At: pgRequiredTime(at)})

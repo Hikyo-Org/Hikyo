@@ -15,15 +15,30 @@ list_files() {
 		git ls-files -z --cached --others --exclude-standard -- '*.go'
 	fi
 }
+candidates=()
 while IFS= read -r -d '' path; do
 	# An unstaged deletion remains in the index, but has no imports to check.
 	[[ -f "$path" ]] || continue
-	# Generated imports belong to their pinned generator. For example,
-	# controller-gen intentionally omits the metav1 alias goimports adds.
-	if ! grep -q '^// Code generated .*DO NOT EDIT' "$path"; then
+	candidates+=("$path")
+done < <(list_files "$@")
+if ((${#candidates[@]} == 0)); then exit 0; fi
+
+# Generated imports belong to their pinned generator. For example,
+# controller-gen intentionally omits the metav1 alias goimports adds.
+# One grep lists them, in the order given. A file it cannot read is not listed,
+# so goimports still gets it and fails.
+generated=()
+while IFS= read -r -d '' path; do
+	generated+=("$path")
+done < <(printf '%s\0' "${candidates[@]}" | xargs -0 grep -l --null -e '^// Code generated .*DO NOT EDIT' --)
+next=0
+for path in "${candidates[@]}"; do
+	if [[ "$path" == "${generated[next]:-}" ]]; then
+		next=$((next + 1))
+	else
 		files+=("$path")
 	fi
-done < <(list_files "$@")
+done
 
 if ((${#files[@]} == 0)); then exit 0; fi
 unformatted=$(go run "$goimports" -l "${files[@]}")

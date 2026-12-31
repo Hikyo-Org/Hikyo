@@ -56,7 +56,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 	// owner's copy that was put back without it is still safe to read.
 	unlocked := errors.Is(err, os.ErrNotExist) && owner != os.Geteuid()
 	if err != nil && !unlocked {
-		return fail(err)
+		return fail(fmt.Errorf("lock the installation state directory in HIKYO_UPGRADE_STATE_DIR: %w", err))
 	}
 	if !unlocked {
 		f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")

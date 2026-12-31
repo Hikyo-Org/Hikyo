@@ -137,7 +137,8 @@ reasons within the syntax; Hikyo treats unknown ones as a rejection.
 canonical origin, canonical age recipient, canonical acknowledgement key text,
 generation. Changing the host, port, recipient key, acknowledgement key, or
 generation changes the fingerprint and therefore requires re-confirmation.
-`hikyo-receiver-example fingerprint` prints it.
+`hikyo-receiver-example fingerprint` prints it; `hikyo adapter webhook
+fingerprint` prints the one of protocols 2 and 3.
 
 The ledger's destination id for a target is derived from the fingerprint and
 namespace. When the fingerprint changes, every target bound under the old one
@@ -667,7 +668,7 @@ SHA-256 of the **version 3** request body), `mac` (base64 of 32 bytes).
   version 3 target never emits another version's request.
 - The key is a file reference only. It never appears in a log, error, audit
   record, response or argument vector; only `psk_id` is public.
-- Generate it once (`hikyo-receiver-example psk-keygen`) and move it between the
+- Generate it once (`hikyo adapter webhook psk-keygen`) and move it between the
   receiver operator and the instance administrator over a confidential channel.
 - **Rotation:** the receiver accepts two keys, exactly one of them carrying a
   `not_after` at most 30 days ahead when the receiver starts. Add the new key to

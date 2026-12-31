@@ -17,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/console"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/multicall"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 )
@@ -205,7 +206,8 @@ func TestUnattendedHostCommandsResolveBeforeDispatch(t *testing.T) {
 		dispatched  bool
 	}{
 		{"admin refused before dispatch", "admin", []string{"create"}, false},
-		{"backup refused before dispatch", "backup", []string{"keygen"}, false},
+		{"backup refused before dispatch", "backup", []string{"export"}, false},
+		{"keygen needs no installation", "backup", []string{"keygen"}, true},
 		{"restore refused before dispatch", "restore", []string{"status"}, false},
 		{"escrow needs no admitted release", "escrow", []string{"verify"}, true},
 		{"help needs no admitted release", "admin", []string{"create", "--help"}, true},
@@ -220,6 +222,35 @@ func TestUnattendedHostCommandsResolveBeforeDispatch(t *testing.T) {
 				t.Fatalf("dispatched=%v code=%d, want dispatched=%v", called, code, test.dispatched)
 			}
 		})
+	}
+}
+
+// A custody host has no server: these two run without its configuration, and also
+// past a setting that every other verb refuses.
+func TestCustodyHostBackupVerbsNeedNoServerConfiguration(t *testing.T) {
+	if _, err := os.Lstat(hostupgrade.ConfigPath); err == nil {
+		t.Skip("this host has a managed deployment, which root runs these verbs through")
+	}
+	for trust, database := range map[string]string{"": "", "not-a-mode": "sqlite:" + filepath.Join(t.TempDir(), "unused.db")} {
+		t.Setenv("HIKYO_DB", database)
+		t.Setenv("HIKYO_RELEASE_TRUST", trust)
+		for verb, want := range map[string]bool{"keygen": true, "rewrap": true, "export": false, "custody-export": false, "upgrade-export": false, "upgrade-drill": false} {
+			called := false
+			runOperator(t.Context(), "backup", []string{verb}, func(context.Context, *config.Config, *slog.Logger, []string, io.Writer, *disclose.TerminalSession, error) error {
+				called = true
+				return nil
+			})
+			if called != want {
+				t.Errorf("release trust %q: %s dispatched = %t, want %t", trust, verb, called, want)
+			}
+		}
+	}
+	identity := filepath.Join(t.TempDir(), "identity")
+	if code := runOperator(t.Context(), "backup", []string{"keygen", "--output-file", identity}, app.RunBackup); code != 0 {
+		t.Fatalf("keygen without a server: exit %d", code)
+	}
+	if raw, err := os.ReadFile(identity); err != nil || !strings.HasPrefix(string(raw), "AGE-SECRET-KEY-1") {
+		t.Fatalf("keygen wrote no identity: %v", err)
 	}
 }
 

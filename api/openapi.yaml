@@ -19643,7 +19643,15 @@ components:
           type: [integer, "null"]
           format: int64
           description: The revision the most recent attempt loaded, successful or not.
-        last_attempted_at: {type: [string, "null"], format: date-time}
+        last_attempted_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When the most recent attempt for this target started or, for most
+            outcomes, had its result recorded. A route move that stops for
+            attention also sets it on each of its targets that is still
+            moving. Until a result is recorded, `last_attempted_revision` and
+            `last_error_class` can still be from an earlier attempt.
         last_error_class:
           type: string
           enum: ["", auth, network, conflict, provider_limit, provider_ambiguous, refused]

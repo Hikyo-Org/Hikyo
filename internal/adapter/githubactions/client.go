@@ -212,22 +212,28 @@ func acquireCredentialState(credential string, now func() time.Time) (*credentia
 	}
 }
 
+// Wait returns when the caller may send its change. It waits outside the lock, so that a
+// caller behind others still ends with its own context.
 func (p *serialPacer) Wait(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	now := p.now()
-	if wait := p.next.Sub(now); wait > 0 {
+	for {
+		p.mu.Lock()
+		now := p.now()
+		wait := p.next.Sub(now)
+		if wait <= 0 {
+			p.next = now.Add(time.Second)
+		}
+		p.mu.Unlock()
+		if wait <= 0 {
+			return nil
+		}
 		timer := time.NewTimer(wait)
-		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
 		}
-		now = p.now()
 	}
-	p.next = now.Add(time.Second)
-	return nil
 }
 
 type Client struct {

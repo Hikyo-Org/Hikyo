@@ -554,7 +554,9 @@ independent attestation key and root escrow, wrapped with a secret derived from
 rewrapped the next time `sudo hikyo upgrade` runs from a terminal; it asks for
 the passphrase once more and never again. This explicitly chosen local custody
 model does not provide an off-host recovery copy. Preserve the encrypted vault
-together with the root key through your recovery process. The server cannot reach
+together with the root key through your recovery process. It does not bring a lost
+host back: that needs
+[other copies](/docs/backup-and-restore/#what-to-keep-besides-the-archives) too. The server cannot reach
 this root-only vault, so `hikyo rotate-root-key` does not re-encrypt it: after a
 root rotation `sudo hikyo upgrade` reports that custody did not open under the
 root key in use. Keep the retired root key until a host re-encryption procedure is
@@ -1044,7 +1046,10 @@ floor, so a binary pinning another root can replace the stored list but not this
 floor, and this root then refuses until it fetches a list at or above its floor.
 
 Before it stops the service, `hikyo upgrade` also reads the service's own list and floor in
-the service folder, and refuses if the service's check would refuse after the stop. Root's own
+the service folder, and refuses if the service's check would refuse after the stop. It reads
+both under the service's lock, so it waits while the service is saving. If the lock stays held
+or cannot be opened it refuses and changes nothing else. After a held lock, run the command
+again when the service's check has finished. Root's own
 files that a pre-release build left there are handled first:
 
 - Native security maintenance, the root timer that runs `hikyo upgrade --maintenance-source`,

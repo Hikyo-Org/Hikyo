@@ -31,8 +31,8 @@
     "engine": "postgres",
     "name": "AdapterWorkerClaimDueSelectQuery",
     "annotation": "instance-scoped",
-    "hash": "c73c1f34871323a86eaf9181639d78cc84e4d7fa559a6a78c5f7fd0188e1fbe5",
-    "reason": "Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
+    "hash": "907f6eb990b94c7906d2dc3319c6f51335f2750a13766d1bd1988f4f36b27032",
+    "reason": "Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
   },
   {
     "engine": "postgres",
@@ -4405,8 +4405,8 @@
     "engine": "sqlite",
     "name": "AdapterWorkerClaimDueSelectQuery",
     "annotation": "instance-scoped",
-    "hash": "2c5087c7125059939c77b820f678dbf96b40e910e5382bb7fbb4d11a5b5a5bec",
-    "reason": "Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
+    "hash": "325359fa15068b089c779fe3708592d6b9c7cff4aa987b2b53184c804dea2d77",
+    "reason": "Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
   },
   {
     "engine": "sqlite",

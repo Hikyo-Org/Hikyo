@@ -120,6 +120,10 @@ keep stop depending on X25519, and destroy classical copies wherever retention
 allows (E-10). Do not rewrap a passphrase-only archive unless its passphrase is
 weak or exposed: moving it to hybrid recipients gives up Tier B survival.
 
+The first two commands need no server. A release up to and including 1.2.0 asks for
+`HIKYO_DB` there: put `HIKYO_DB=sqlite:unused.db` in front of each of these two only. The
+drill records its result in the live instance, so run it with the server's own settings.
+
 ```sh
 hikyo backup keygen --hybrid --output-file /secure-custody/hikyo-backup-identity-pq
 hikyo backup rewrap --from ARCHIVE --identity-file OLD_IDENTITY_FILE \
