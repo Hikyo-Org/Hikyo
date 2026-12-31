@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { GrantPartialFailure } from '../api/access.ts';
 import { ApiError } from '../api/client.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { GrantModal } from './Members.tsx';
@@ -48,4 +49,57 @@ it('keeps Cancel and draft controls disabled throughout reauthentication and nev
   await settleTask();
   expect(mocks.create).toHaveBeenCalledOnce();
   expect(done).not.toHaveBeenCalled();
+});
+
+it('asks for a passkey for each capability of a machine grant that needs its own', async () => {
+  const refusal = new ApiError(409, 'reauth_required',
+    'reauthenticate over the environments this operation makes reachable, then retry (env_a)');
+  mocks.passkey.mockResolvedValue(undefined);
+  mocks.create
+    .mockRejectedValueOnce(new GrantPartialFailure([{ capability: 'read', outcome: 'created' }], 'reveal', 2, refusal))
+    .mockResolvedValueOnce([{ capability: 'reveal', outcome: 'created' }]);
+  const done = vi.fn();
+  const { container, unmount } = await renderForm(<GrantModal orgName="Acme" options={[option]}
+    draft={{ ...draft, capabilities: ['read', 'reveal'] }}
+    effectiveScope={option.value} stage="grant" projects={[]} topologyReady topologyPending={false} topologyError={false}
+    known={['mch_a']} principalName={(id) => id} onDraft={vi.fn()} onStage={vi.fn()} onDone={done} projectContext={false} />);
+  const confirm = [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Grant'));
+  if (confirm === undefined) throw new Error('No grant confirmation.');
+  await act(async () => confirm.click());
+  await settleTask();
+  expect(mocks.passkey).toHaveBeenCalledTimes(2);
+  expect(mocks.create.mock.calls.map(([input]) => input.capabilities)).toEqual([['read', 'reveal'], ['read', 'reveal'], ['reveal']]);
+  expect(done).toHaveBeenCalledOnce();
+  await unmount();
+});
+
+it('says that a dismissed passkey prompt made no grant', async () => {
+  mocks.passkey.mockRejectedValue(new DOMException('dismissed', 'NotAllowedError'));
+  const { container, unmount } = await renderForm(<GrantModal orgName="Acme" options={[option]} draft={draft}
+    effectiveScope={option.value} stage="grant" projects={[]} topologyReady topologyPending={false} topologyError={false}
+    known={['mch_a']} principalName={(id) => id} onDraft={vi.fn()} onStage={vi.fn()} onDone={vi.fn()} projectContext={false} />);
+  const confirm = [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Grant'));
+  if (confirm === undefined) throw new Error('No grant confirmation.');
+  await act(async () => confirm.click());
+  await settleTask();
+  expect(container.textContent).toContain('The passkey prompt was dismissed or timed out. This grant was not made.');
+  expect(mocks.create).toHaveBeenCalledOnce();
+  await unmount();
+});
+
+it('stops when the server names the same environment again', async () => {
+  mocks.passkey.mockResolvedValue(undefined);
+  mocks.create.mockRejectedValue(new ApiError(409, 'reauth_required',
+    'reauthenticate over the environments this operation makes reachable, then retry (env_a)'));
+  const { container, unmount } = await renderForm(<GrantModal orgName="Acme" options={[option]} draft={draft}
+    effectiveScope={option.value} stage="grant" projects={[]} topologyReady topologyPending={false} topologyError={false}
+    known={['mch_a']} principalName={(id) => id} onDraft={vi.fn()} onStage={vi.fn()} onDone={vi.fn()} projectContext={false} />);
+  const confirm = [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Grant'));
+  if (confirm === undefined) throw new Error('No grant confirmation.');
+  await act(async () => confirm.click());
+  await settleTask();
+  expect(mocks.passkey).toHaveBeenCalledOnce();
+  expect(mocks.create).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain('was not accepted for this grant');
+  await unmount();
 });

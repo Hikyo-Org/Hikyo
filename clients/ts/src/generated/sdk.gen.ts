@@ -1643,6 +1643,12 @@ export const listProjectGrants = <ThrowOnError extends boolean = false>(options:
  * grantor currently holds at or above the target scope, so a stolen
  * project-admin account is exactly the authority it was given and not
  * automatic compromise of the project's secrets.
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
  *
  */
 export const createProjectGrant = <ThrowOnError extends boolean = false>(options: Options<CreateProjectGrantData, ThrowOnError>): RequestResult<CreateProjectGrantResponses, CreateProjectGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateProjectGrantResponses, CreateProjectGrantErrors, ThrowOnError>({
@@ -1700,6 +1706,14 @@ export const resolveAccess = <ThrowOnError extends boolean = false>(options: Opt
 
 /**
  * Apply a role template at project scope.
+ *
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
+ *
  */
 export const applyProjectTemplate = <ThrowOnError extends boolean = false>(options: Options<ApplyProjectTemplateData, ThrowOnError>): RequestResult<ApplyProjectTemplateResponses, ApplyProjectTemplateErrors, ThrowOnError> => (options.client ?? client).post<ApplyProjectTemplateResponses, ApplyProjectTemplateErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1729,6 +1743,12 @@ export const revokeEnvGrant = <ThrowOnError extends boolean = false>(options: Op
  * `grant.list-env` — "who can reach this environment" must include the
  * org- and project-scoped grants that reach it, which an environment-only
  * listing would silently omit; list at org or project scope instead.
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
  *
  */
 export const createEnvGrant = <ThrowOnError extends boolean = false>(options: Options<CreateEnvGrantData, ThrowOnError>): RequestResult<CreateEnvGrantResponses, CreateEnvGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateEnvGrantResponses, CreateEnvGrantErrors, ThrowOnError>({
@@ -1743,6 +1763,14 @@ export const createEnvGrant = <ThrowOnError extends boolean = false>(options: Op
 
 /**
  * Apply a role template on one environment.
+ *
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
+ *
  */
 export const applyEnvTemplate = <ThrowOnError extends boolean = false>(options: Options<ApplyEnvTemplateData, ThrowOnError>): RequestResult<ApplyEnvTemplateResponses, ApplyEnvTemplateErrors, ThrowOnError> => (options.client ?? client).post<ApplyEnvTemplateResponses, ApplyEnvTemplateErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1839,6 +1867,15 @@ export const getDefinitionsPlan = <ThrowOnError extends boolean = false>(options
 
 /**
  * Atomically apply a pinned definitions plan.
+ *
+ * A plan whose environment or folder changes give principals access
+ * through their rules is refused with 409 until `confirm_widening` names
+ * exactly those principals. When a machine newly reaches an environment's
+ * values, the caller also needs `manage-identities` on the project, their
+ * own `read` there and a live reauthentication window over it; a 409 names
+ * the environment. An environment that the plan creates cannot be
+ * reauthenticated over, so that plan is always refused.
+ *
  */
 export const applyDefinitionsPlan = <ThrowOnError extends boolean = false>(options: Options<ApplyDefinitionsPlanData, ThrowOnError>): RequestResult<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError> => (options.client ?? client).post<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

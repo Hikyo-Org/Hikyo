@@ -524,7 +524,7 @@ export async function seedTenant(
     zGrantResult,
     { principal: workload.principal_id, capability: 'read' },
   );
-  // A binding whose service account reaches no plaintext: `read` delivers
+  // A binding whose service account reaches no secret plaintext: `read` delivers
   // configuration and secret presence, so the mint formula's disclosure
   // conjunct is vacuous and no reauthentication is required here.
   await call(

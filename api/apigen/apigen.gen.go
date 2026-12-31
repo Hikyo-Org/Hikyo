@@ -72968,6 +72968,20 @@ func (response CreateEnvGrant404JSONResponse) VisitCreateEnvGrantResponse(w http
 	return err
 }
 
+type CreateEnvGrant409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateEnvGrant409JSONResponse) VisitCreateEnvGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateEnvGrant429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response CreateEnvGrant429JSONResponse) VisitCreateEnvGrantResponse(w http.ResponseWriter) error {
@@ -73089,6 +73103,20 @@ func (response ApplyEnvTemplate404JSONResponse) VisitApplyEnvTemplateResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyEnvTemplate409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ApplyEnvTemplate409JSONResponse) VisitApplyEnvTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -84351,6 +84379,20 @@ func (response CreateProjectGrant404JSONResponse) VisitCreateProjectGrantRespons
 	return err
 }
 
+type CreateProjectGrant409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateProjectGrant409JSONResponse) VisitCreateProjectGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateProjectGrant429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response CreateProjectGrant429JSONResponse) VisitCreateProjectGrantResponse(w http.ResponseWriter) error {
@@ -84471,6 +84513,20 @@ func (response ApplyProjectTemplate404JSONResponse) VisitApplyProjectTemplateRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyProjectTemplate409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ApplyProjectTemplate409JSONResponse) VisitApplyProjectTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

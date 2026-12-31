@@ -1004,6 +1004,7 @@ export function MachineAccessPage() {
           account={currentAccount(dialog.account)}
           scope={scopeFor(dialog.account)}
           ruleReads={ruleReadsFor(dialog.account)}
+          rulesUnread={rulesUnavailable !== null}
           machineReveal={machineReveal}
           mayGrantReporting={
             reportGrant !== undefined &&

@@ -49,7 +49,6 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   seed = readStorySeed();
   home = newCliHome();
   admin = await storyAccount(setupOnce, browser, 'ci01-admin', 'org-admin', true);
-  const granter = await storyAccount(setupOnce, browser, 'ci01-grant', 'org-admin', true);
   // Its own persona: opening a reveal window replaces the session it signs in with.
   const revealAdmin = await storyAccount(setupOnce, browser, 'ci01-reveal', 'org-admin', true);
   // The CI job's one-time trust provisioning, without a terminal: the story harness's own bundle.
@@ -65,6 +64,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     await publishSecret(admin, target, SECRET_NAME, CANARY);
     const api = apiAs(admin);
     const account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
+    const granter = await storyAccount(setupOnce, browser, 'ci01-grant', 'org-admin', true);
     await grantMachineRead(granter, target.path, target.env, account.principal_id);
     const mint = async () => {
       const minted = await api('POST', `${target.path}/service-accounts/${account.id}/credentials`, zMinted, {});
@@ -105,7 +105,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     await underWindow('POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'read' });
     const openMinted = await underWindow('POST', `${open.path}/service-accounts/${openAccount.id}/credentials`, zMinted, {});
     await underWindow('PUT', `${open.path}/machine-reveal`, zAny, { enabled: true });
-    await fixtureApiCall(window.session_token, 'POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'reveal' });
+    await underWindow('POST', `${open.path}/environments/${open.env}/grants`, zAny, { principal: openAccount.principal_id, capability: 'reveal' });
     const openToken = secretFile(openMinted.value);
     const revealedPath = join(dirname(openToken), 'revealed.json');
     const revealArgs = ['values', 'export', '--format', 'json', '--instance', 'stories', '--org', open.org, '--project', open.project, '--env', open.env, '--token-file', openToken, '--reveal'];

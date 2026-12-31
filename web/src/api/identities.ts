@@ -395,7 +395,7 @@ export type GrantOriginRef = { readonly kind: string; readonly subject: string }
 export type MachineEnvScope = {
   readonly id: string;
   readonly name: string;
-  /** `read` delivers configuration and secret PRESENCE, never plaintext. */
+  /** `read` delivers configuration values and secret PRESENCE, never secret plaintext. */
   readonly read: boolean;
   /** `reveal` is the standing decryption capability, the ◆ in the prototype. */
   readonly reveal: boolean;
@@ -483,7 +483,7 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
 
 /**
  * grantWideningReach is the mint's conjunct for a GRANT: the environments the
- * account would newly decrypt, not the whole post-state.
+ * account would newly read or decrypt, not the whole post-state.
  *
  * The difference is the ADR's, not a nuance: a mint adds no grants, so its
  * formula ranges over everything the account already reaches; a grant adds one,

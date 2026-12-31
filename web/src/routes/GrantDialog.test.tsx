@@ -99,6 +99,58 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   await unmount();
 });
 
+const KEY = {
+  id: 'key_123e4567-e89b-12d3-a456-426614174050', org_id: 'org_123e4567-e89b-12d3-a456-426614174000', project_id: 'prj_123e4567-e89b-12d3-a456-426614174001',
+  name: 'LOG_LEVEL', folder_path: '', classification: 'config', description: '', deprecated: false, deprecation_note: '',
+  declaration: { rule: { type: 'string' } }, presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } }, group_id: '', created_at: '2026-08-01T00:00:00Z',
+};
+
+// `read` through an access rule: known, not read yet, and gone since the page read it.
+it.each([
+  { name: 'refused twice', ruleReads: true, rulesUnread: false, refuse: 2, order: ['grant', 'reauth', 'grant'], failure: 'reauthenticate over the environments', text: 'asks for no manage-identities' },
+  { name: 'dismissed', ruleReads: true, rulesUnread: false, refuse: 1, dismiss: true, order: ['grant', 'reauth'], failure: 'dismissed or timed out. This grant was not made.', text: 'asks for no manage-identities' },
+  { name: 'known', ruleReads: true, rulesUnread: false, refuse: 0, order: ['grant'], text: 'An access rule already gives this read' },
+  { name: 'unread and there', ruleReads: false, rulesUnread: true, refuse: 0, order: ['grant'], text: 'The access rules have not been read' },
+  { name: 'unread and missing', ruleReads: false, rulesUnread: true, refuse: 1, order: ['grant', 'reauth', 'grant'], text: 'The access rules have not been read' },
+  { name: 'gone', ruleReads: true, rulesUnread: false, refuse: 1, order: ['grant', 'reauth', 'grant'], text: 'asks for no manage-identities' },
+])('lets the server decide on a read that a rule may give ($name)', async ({ ruleReads, rulesUnread, refuse, dismiss, order: want, failure, text }) => {
+  const environment = 'env_123e4567-e89b-12d3-a456-426614174010';
+  const order: string[] = [];
+  let refusals = refuse;
+  passkey.mockImplementation(async () => {
+    order.push('reauth');
+    if (dismiss) throw new DOMException('dismissed', 'NotAllowedError');
+  });
+  vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => {
+    const request = input instanceof Request ? input : new Request(input);
+    if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/grants')) {
+      order.push('grant');
+      if (refusals-- > 0) return Promise.resolve(jsonResponse({ error: { code: 'conflict', message: 'conflict', detail: `reauthenticate over the environments this operation makes reachable, then retry (${environment})` } }, 409));
+      return Promise.resolve(jsonResponse({ grant_id: 'grt_123e4567-e89b-12d3-a456-426614174030', capability: 'read', outcome: 'created' }));
+    }
+    return Promise.resolve(jsonResponse({ items: [KEY], count: 1, schema_revision: 1 }));
+  }));
+  document.cookie = '__Host-hikyo-csrf=token';
+  const onGranted = vi.fn();
+  const { container, unmount } = await renderForm(<GrantDialog
+    project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
+    scope={[{ id: environment, name: 'production', read: false, reveal: false, revealHistory: false, report: false, origins: [] }]}
+    ruleReads={ruleReads ? [environment] : []} rulesUnread={rulesUnread}
+    machineReveal={false} mayGrantReporting={false} liveCredentials={1} onClose={vi.fn()} onGranted={onGranted}
+  />);
+  await settleTask();
+  expect(container.textContent).toContain(text);
+  const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Grant read');
+  if (button === undefined) throw new Error('no submit button');
+  await act(async () => button.click());
+  await settleTask();
+  await settleTask();
+  expect(order).toEqual(want);
+  expect(onGranted).toHaveBeenCalledTimes(failure === undefined ? 1 : 0);
+  if (failure !== undefined) expect(container.textContent).toContain(failure);
+  await unmount();
+});
+
 describe('GrantDialog while a grant is in flight', () => {
   // A report-only grant can take the last grantable option. The grant
   // listing refetch lands before the submission settles, and the dialog must
