@@ -18,8 +18,9 @@
 # derives v3 statements that also move them to TRUST's root. sign and reauthorize use the recovery private key KEY and must run on
 # the offline signing machine; they never print or copy it. reauthorize writes a
 # new trust tree and leaves TRUST untouched. stable-policy.json is deliberately
-# never re-signed: a statement binds the stable policy digest, so a policy that
-# listed the statements would change that digest (see
+# never re-signed: a statement binds the stable policy digest for a workflow-signed
+# release (the root.json digest for a legacy-signed one), so a policy that listed the
+# statements would change that digest (see
 # docs/operations/recovery-bridge-ceremony.md).
 set -eu
 

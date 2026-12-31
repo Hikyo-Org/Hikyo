@@ -430,10 +430,11 @@ var supplyChainConsumedData = map[string]string{
 	"install/gitops":   "install/gitops/argo-cd.yaml",
 	"install/testdata": "install/testdata/stable-workflow-v1.1.0/metadata.json",
 	"install/testdata/stable-workflow-v1.1.0": "install/testdata/stable-workflow-v1.1.0/metadata.json",
-	"release/trust":                       "release/trust/root.json",
-	"scripts/ci/managed-config-upgrade":   "scripts/ci/managed-config-upgrade/requirements.txt",
-	"scripts/ops/audit-collector":         "scripts/ops/audit-collector/rehearsal.Dockerfile",
-	"scripts/ops/audit-collector/systemd": "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
+	"internal/releasetrust/testdata":          "internal/releasetrust/testdata/stable-v1.1.0/release-manifest.json",
+	"release/trust":                           "release/trust/root.json",
+	"scripts/ci/managed-config-upgrade":       "scripts/ci/managed-config-upgrade/requirements.txt",
+	"scripts/ops/audit-collector":             "scripts/ops/audit-collector/rehearsal.Dockerfile",
+	"scripts/ops/audit-collector/systemd":     "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
 }
 
 // supplyChainWithAllData returns d with every data file under each directory input as consumed, not

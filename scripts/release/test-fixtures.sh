@@ -626,3 +626,5 @@ expect_reject 'revoked primary on formerly valid release' 'primary key is revoke
 	--metadata-signature "$trust_dir/metadata.sigstore.json" --bundle "$fixture_dir/bundle-v2" \
 	--state "$state" --latest >/dev/null
 printf 'release fixture: distinct revocation preserves unrevoked current key\n'
+
+"$script_dir/verify-recovery-bridge_test.sh"
