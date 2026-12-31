@@ -50,7 +50,7 @@ func restoredRefusal(state upgrade.State, directory string) error {
 	if state.Pending.Phase == upgrade.RestoreRequired && !state.Pending.Invalidated {
 		return fmt.Errorf("%w: the proof of this restored database failed. Stop this container, put an empty database in its place, and run hikyo restore run and hikyo restore prove again with %s", upgradegate.ErrRestoreRequired, image)
 	}
-	return fmt.Errorf("%w: this database was restored from a backup, or its operator key was rotated. After a restore, stop this container, run hikyo restore prove with %s, then start that image. After a rotation, keep this database, go on as a manual installation, and make new evidence: see section 6 of the guide Backup and restore", upgradegate.ErrRestoreRequired, image)
+	return fmt.Errorf("%w: this database was restored from a backup, or its operator key was rotated. After a restore, stop this container, run hikyo restore prove with %s, then start that image. After a rotation, keep this database and go on as a manual installation: see \"Restore an unattended container\" in the guide Backup and restore", upgradegate.ErrRestoreRequired, image)
 }
 
 // errRestoredProofFailed is the end of a restored database: the gate recorded it.
@@ -152,7 +152,7 @@ func proveRestore(ctx context.Context, cfg *config.Config, stderr io.Writer, mod
 	// Before the backup: the gate would refuse the vault's key only after it.
 	err = withBackupOperatorCustody(ctx, cfg, func(custody *upgradegate.OperatorCustody) error { return custody.Check(state) })
 	if errors.Is(err, upgradegate.ErrOperatorKeyDiffers) {
-		return fmt.Errorf("the operator key was rotated to one that is not in this container's vault, so the container cannot sign; go on as a manual installation, see section 6 of the guide Backup and restore: %w", err)
+		return fmt.Errorf("the operator key was rotated to one that is not in this container's vault, so the container cannot sign; go on as a manual installation, see \"Restore an unattended container\" in the guide Backup and restore: %w", err)
 	}
 	if err != nil {
 		return err
@@ -175,7 +175,7 @@ func proveRestore(ctx context.Context, cfg *config.Config, stderr io.Writer, mod
 	defer vault.Close()
 	err = upgradegate.CheckRestoredConfiguration(ctx, database, root, unattendedPolicyCheck(cfg, vault.Recipient()))
 	if errors.Is(err, ErrHybridPolicyClassicalCustody) {
-		return fmt.Errorf("a container cannot prove a restore under a hybrid backup policy; restore it as a manual installation, see \"With unattended container upgrades\" in the guide Backup and restore: %w", err)
+		return fmt.Errorf("a container cannot prove a restore under a hybrid backup policy; restore it as a manual installation, see \"Restore an unattended container\" in the guide Backup and restore: %w", err)
 	}
 	if err != nil {
 		return err

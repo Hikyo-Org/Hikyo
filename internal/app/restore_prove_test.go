@@ -254,15 +254,14 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		return found
 	}
 	untouched := records()
-	if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || !strings.Contains(err.Error(), waiting) || !strings.Contains(err.Error(), "After a rotation, keep this database") {
-		t.Fatalf("start on the restored database without a proof: %v", err)
+	refusal := start(live)
+	if !errors.Is(refusal, upgradegate.ErrRestoreRequired) || !strings.Contains(refusal.Error(), waiting) || !strings.Contains(refusal.Error(), "After a rotation, keep this database") {
+		t.Fatalf("start on the restored database without a proof: %v", refusal)
 	}
-	if untouched[0] != "" {
-		// The maintenance page is prepared beside the refusal. Neither journal fits the
-		// restored database, so the second line, that error, shows that it was tried.
-		if err := start(live); !errors.Is(err, upgradegate.ErrRestoreRequired) || strings.Count(err.Error(), "\n") != 1 {
-			t.Fatalf("start on the restored database with a maintenance page: %v", err)
-		}
+	// The maintenance page is prepared beside the refusal. No journal here fits the
+	// restored database, so the second line, that error, shows that it was tried.
+	if untouched[0] != "" && strings.Count(refusal.Error(), "\n") != 1 {
+		t.Fatalf("start with a journal did not prepare the maintenance page: %v", refusal)
 	}
 	// Without evidence the gate refuses, and the restored database stays usable.
 	unproved := live
@@ -287,7 +286,7 @@ func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable 
 		}
 		cfg.ManagedInputs["HIKYO_BACKUP_RECIPIENTS"], cfg.BackupDir = hybrid, t.TempDir()
 	}, "prove")
-	if !errors.Is(err, ErrHybridPolicyClassicalCustody) || !strings.Contains(err.Error(), "restore it as a manual installation") || !slices.Equal(attemptCopies(t, directory), copies) || records() != untouched {
+	if !errors.Is(err, ErrHybridPolicyClassicalCustody) || !strings.Contains(err.Error(), `restore it as a manual installation, see "Restore an unattended container"`) || !slices.Equal(attemptCopies(t, directory), copies) || records() != untouched {
 		t.Fatalf("a classical proof under a hybrid backup policy: %v", err)
 	}
 	rotated := filepath.Join(t.TempDir(), "rotated.pub")
