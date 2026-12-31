@@ -281,28 +281,15 @@ func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal 
 // Delegations are read by the account that made them, not through its orgs: an
 // instance grant reaches every org, and removed grants leave the rows behind.
 func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID, now time.Time, out *MachineAccess) error {
-	epoch, err := az.CredentialEpoch(ctx)
+	// One row more than fits tells whether the listing is partial.
+	live, err := az.LiveDeveloperCredentialsByAuthority(ctx, principal, hostMachineAccessRows+1, now)
 	if err != nil {
 		return err
 	}
-	// A grant change advances the generation, which kills older delegations
-	// without revoking them.
-	generation, err := az.PrincipalGeneration(ctx, principal)
-	if err != nil {
-		return err
+	if len(live) > hostMachineAccessRows {
+		out.Partial, live = true, live[:hostMachineAccessRows]
 	}
-	all, err := az.DeveloperCredentials(ctx, principal, domain.Scope{})
-	if err != nil {
-		return err
-	}
-	for _, c := range all {
-		if c.AuthorityGeneration != generation || !c.Live(now, epoch) {
-			continue
-		}
-		if len(out.DeveloperCredentials) == hostMachineAccessRows {
-			out.Partial = true
-			return nil
-		}
+	for _, c := range live {
 		out.DeveloperCredentials = append(out.DeveloperCredentials, HostDeveloperCredential{ID: c.ID, Scope: c.Scope, ExpiresAt: c.ExpiresAt})
 	}
 	return nil

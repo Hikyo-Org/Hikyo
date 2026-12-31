@@ -214,6 +214,7 @@
   "ListSAMLProviders": "func(ctx context.Context) ([]SAMLProvider, error)",
   "LiveAccessGrants": "func(ctx context.Context, p domain.PrincipalID, now time.Time) ([]AccessGrant, error)",
   "LiveDeveloperCredentialInOrg": "func(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, id string, now time.Time) (DeveloperCredential, error)",
+  "LiveDeveloperCredentialsByAuthority": "func(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error)",
   "LiveDeveloperCredentialsInOrg": "func(ctx context.Context, org domain.OrgID, authority domain.PrincipalID, afterID string, limit int, now time.Time) ([]DeveloperCredential, error)",
   "LiveMachineCredentialCount": "func(ctx context.Context, serviceAccountID string, epoch int64, now time.Time) (int64, error)",
   "LiveMachineCredentialCounts": "func(ctx context.Context, scope domain.Scope, epoch int64, now time.Time) (map[string]int64, error)",

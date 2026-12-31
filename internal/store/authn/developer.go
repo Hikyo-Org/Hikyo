@@ -264,6 +264,54 @@ func (r *Resolver) LiveDeveloperCredentialsInOrg(ctx context.Context, org domain
 	return out, nil
 }
 
+// LiveDeveloperCredentialsByAuthority reads at most limit live delegations of one
+// person (not revoked, not expired, current epoch and authority generation), in
+// every org.
+func (r *Resolver) LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error) {
+	if authority == "" || limit < 1 {
+		return nil, domain.ErrInvalid
+	}
+	epoch, err := r.CredentialEpoch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	generation, err := r.PrincipalGeneration(ctx, authority)
+	if err != nil {
+		return nil, err
+	}
+	out := []DeveloperCredential{}
+	if r.sq != nil {
+		rows, err := r.sq.ListLiveDeveloperCredentialsByAuthority(ctx, sqlitegen.ListLiveDeveloperCredentialsByAuthorityParams{
+			Authority: string(authority), Generation: generation, Now: encodeTime(now), Epoch: epoch, RowLimit: int64(limit),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			c, err := sqliteDeveloper(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, c)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListLiveDeveloperCredentialsByAuthority(ctx, pggen.ListLiveDeveloperCredentialsByAuthorityParams{
+		Authority: string(authority), Generation: generation, Now: pgTimestamp(now), Epoch: epoch, RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		c, err := pgDeveloper(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
 // LiveDeveloperCredentialInOrg reads one live delegation of the org by id (and,
 // when given, authority), so the cost does not depend on how many the org holds.
 // An absent or no longer live one is ErrNotFound.

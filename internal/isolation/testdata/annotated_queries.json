@@ -2256,7 +2256,7 @@
     "name": "ListDeveloperCredentialsByAuthority",
     "annotation": "authn-resolution",
     "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
-    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered."
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
   },
   {
     "engine": "postgres",
@@ -2403,6 +2403,13 @@
     "name": "ListLiveAccessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "a1557956194216f4fc26414cce95d01057224afd2881a88aa6894b2368a3b72d"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListLiveDeveloperCredentialsByAuthority",
+    "annotation": "authn-resolution",
+    "hash": "38f316cb71d745f9f2ffeac75ad05b71064afb2ae6f9fd0c818833891aac077e",
+    "reason": "The host machine-access command reads one authority's live delegation metadata under break-glass host authority; no bearer can be recovered and the read is bounded."
   },
   {
     "engine": "postgres",
@@ -6567,7 +6574,7 @@
     "name": "ListDeveloperCredentialsByAuthority",
     "annotation": "authn-resolution",
     "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
-    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation, and the host machine-access command reads it under break-glass host authority; no bearer can be recovered."
+    "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
   },
   {
     "engine": "sqlite",
@@ -6714,6 +6721,13 @@
     "name": "ListLiveAccessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "6b0d1b21a62296e3b665f599c14596743563c9dfc639b40011682eb4f21ce18d"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListLiveDeveloperCredentialsByAuthority",
+    "annotation": "authn-resolution",
+    "hash": "38f316cb71d745f9f2ffeac75ad05b71064afb2ae6f9fd0c818833891aac077e",
+    "reason": "The host machine-access command reads one authority's live delegation metadata under break-glass host authority; no bearer can be recovered and the read is bounded."
   },
   {
     "engine": "sqlite",

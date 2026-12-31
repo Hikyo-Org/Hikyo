@@ -190,6 +190,18 @@ func TestBreakGlassMachineAccess(t *testing.T) {
 		if n := events("incident.host_rotations_halted", "audit_instance_events") - pages; n != 2 {
 			t.Fatalf("page records = %d, want one per page", n)
 		}
+		// Live delegations are capped too, and dead ones do not use up the room.
+		for i := range 1_000 {
+			id := fmt.Sprintf("devc_bulk_%04d", i)
+			insertDeveloperCredential(t, db, id, "devp_"+id, string(incResponder), "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+		}
+		if many, err := auth.BreakGlassMachineAccess(ctx, incResponder, false); err != nil || len(many.DeveloperCredentials) != 1_000 || !many.Partial {
+			t.Fatalf("1001 live delegations = %d partial %v, %v", len(many.DeveloperCredentials), many.Partial, err)
+		}
+		execRaw(t, db, `UPDATE developer_credentials SET revoked_at = `+ts+` WHERE id = 'devc_other'`)
+		if many, err := auth.BreakGlassMachineAccess(ctx, incResponder, false); err != nil || len(many.DeveloperCredentials) != 1_000 || many.Partial {
+			t.Fatalf("1000 live delegations = %d partial %v, %v", len(many.DeveloperCredentials), many.Partial, err)
+		}
 		// A listing that fails after the halt still says and records what was
 		// halted.
 		seedRotation(t, db, "rot_after_fail", "org_a", "prj_a1", "env_a1", incLimited)
