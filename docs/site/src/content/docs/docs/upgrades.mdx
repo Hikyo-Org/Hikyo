@@ -8,7 +8,7 @@ Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
 To upgrade the stable release 1.0.0 or 1.1.0, follow
-[Upgrade to 1.2.0](/docs/upgrade-to-1-2/).
+[Upgrade to 1.2.0](/docs/upgrade-to-1-2/), once that release is published.
 
 ## Helm chart operator default upgrade notes
 
@@ -50,6 +50,11 @@ These apply only to PostgreSQL. The upgrade adds row-level security to
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
 stable and nightly installations keep verifying their release, including
 unattended starts, image swaps and rollbacks.
+
+What this section says about 1.2.0 holds once it is on the
+[releases page](https://github.com/Hikyo-Org/Hikyo/releases). Until then it is the plan, and
+stable installations have no upgrade route to a release signed after the move. They keep
+running meanwhile.
 
 - Nightlies published after this change are signed under a new nightly policy.
   An installed nightly from before it has no upgrade route to them, in-app or
