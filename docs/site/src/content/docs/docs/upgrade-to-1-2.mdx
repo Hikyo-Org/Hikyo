@@ -415,4 +415,8 @@ for every command. Two kinds of backup need a later release than 1.2.0:
 - one of 1.0.0 that was made while a published configuration revision was not applied, or
   while an Apply was under way.
 
+A backup with an organization but without a project, or without a person who may manage machine
+identities in a project, cannot pass the test restore of 1.2.0. Make them while the old release
+runs, and then make a new backup.
+
 A PostgreSQL backup needs a PostgreSQL 18 server to restore into.

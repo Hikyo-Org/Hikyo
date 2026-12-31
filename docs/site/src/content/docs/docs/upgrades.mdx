@@ -621,10 +621,10 @@ secret.
    ```
 
 3. Then choose one:
-   - **Upgrade again:** run `sudo hikyo upgrade`. The proof of the backup from the failed
-     try is valid for 24 hours. After that the command stops with `upgrade attestation
-     binding or validity refused`. So if more than 24 hours passed, first move the file of
-     that try aside. The command then makes and proves a new backup, and takes the newest
+   - **Upgrade again:** run `sudo hikyo upgrade`. The failed try made and proved a backup
+     before its database change. That proof is valid for 24 hours. After that the command
+     stops with `upgrade attestation binding or validity refused`. If the failed try started
+     more than 24 hours ago, first move its file aside. The command then makes and proves a new backup, and takes the newest
      nightly:
 
      ```sh
