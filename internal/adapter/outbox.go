@@ -133,6 +133,13 @@ type Worker struct {
 	Wait   func(context.Context, time.Duration) error
 }
 
+func (w *Worker) logger() *slog.Logger {
+	if w.Log != nil {
+		return w.Log
+	}
+	return slog.Default()
+}
+
 func (w *Worker) wait(ctx context.Context, delay time.Duration) error {
 	if w.Wait != nil {
 		return w.Wait(ctx, delay)
@@ -284,6 +291,8 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 		// A refusal by shape never succeeds on a later try.
 		var input InputError
 		if errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrConflict) || errors.Is(err, ErrAckForged) || errors.Is(err, ErrOperatorReview) || errors.As(err, &input) {
+			// The move shows only a class, so the operator needs the cause, as for a test.
+			w.logger().Warn("adapter move stopped", "target_id", job.TargetID, "job_id", job.ID, "cause", err)
 			return w.Store.Fail(ctx, job, 0, w.now(), err)
 		}
 		due := retryDue(w.now(), job.Attempt, w.Jitter, err)
@@ -351,11 +360,7 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 	}
 	due := retryDue(w.now(), job.Attempt, w.Jitter, err)
 	if !job.CreatedAt.IsZero() && w.now().Sub(job.CreatedAt) > time.Hour {
-		log := w.Log
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Error("adapter target has failed for more than one hour", "target_id", job.TargetID, "job_id", job.ID)
+		w.logger().Error("adapter target has failed for more than one hour", "target_id", job.TargetID, "job_id", job.ID)
 	}
 	failures := append(append([]Change{}, result.Failed...), result.Conflicts...)
 	return w.Store.Retry(ctx, job, due, revision, failures, result.Warnings, err)
@@ -369,10 +374,7 @@ func (w *Worker) Run(ctx context.Context) {
 	if poll <= 0 || poll >= RetryFloor {
 		poll = time.Second
 	}
-	log := w.Log
-	if log == nil {
-		log = slog.Default()
-	}
+	log := w.logger()
 	running := 0
 	finished := make(chan struct{}, NodeAttempts)
 	defer func() {

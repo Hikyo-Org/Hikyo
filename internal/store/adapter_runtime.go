@@ -983,7 +983,7 @@ func (r *AdapterRuntime) Activate(ctx context.Context, job adapter.Job, connecti
 			return err
 		}
 		if inserted == 0 {
-			return ErrConflict
+			return fmt.Errorf("%w: every key of the pending route was deleted", adapter.ErrConflict)
 		}
 		convergeID := newAdapterID("job")
 		generation := job.Generation + 1
@@ -1100,7 +1100,7 @@ func (r *AdapterRuntime) activateOriginRouteMove(ctx context.Context, tx adapter
 			return err
 		}
 		if inserted == 0 {
-			return ErrConflict
+			return fmt.Errorf("%w: every key of the pending route was deleted", adapter.ErrConflict)
 		}
 		convergeID := newAdapterID("job")
 		generation := target.Generation + 1
@@ -1217,8 +1217,9 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 			payload, _ := json.Marshal(map[string][]string{"orphaned": {}}, jsonwire.Stable)
 			return insertAdapterJobAudit(ctx, tx, job, "adapter.scrub", "success", finished, payload)
 		}
-		var input adapter.InputError
-		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized) || errors.As(terminalErr, &input)) {
+		// The worker decides which failures are final. Each leaves the move open to a
+		// replacement or a cancel; without that its targets could never move again.
+		if job.Kind == adapter.Activate && state == "failed" {
 
 			rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
 			if err != nil {

@@ -1,8 +1,11 @@
 package isolation
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,6 +32,9 @@ func (shapeModule) TestConnection(ctx context.Context, r adapter.ConnectionReque
 	}
 	if err := r.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
+	}
+	if r.Destination.Name == "forged" {
+		return adapter.Connection{}, adapter.ErrAckForged
 	}
 	return adapter.Connection{Version: "shape", DestinationID: 42}, nil
 }
@@ -110,17 +116,29 @@ func runAdapterMoveRefusesImpossibleDestination(t *testing.T, db *store.DB) {
 	execRaw(t, db, `UPDATE adapter_route_move_targets SET destination_name='impossible' WHERE move_id='`+moveID+`'`)
 	runtime := generatedAdapterRuntime(db)
 	at := time.Now().UTC().Add(time.Second)
-	worker := &adapter.Worker{Store: runtime, ID: "shape", Loader: kvLoader{runtime: runtime, keyring: keyring, build: build}, Now: func() time.Time { return at }}
-	if worked, err := worker.RunOnce(ctx); !worked || err != nil {
-		t.Fatalf("activation: worked=%v err=%v", worked, err)
+	var log bytes.Buffer
+	worker := &adapter.Worker{Log: slog.New(slog.NewTextHandler(&log, nil)), Store: runtime, ID: "shape", Loader: kvLoader{runtime: runtime, keyring: keyring, build: build}, Now: func() time.Time { return at }}
+	stopsForAttention := func(cause string) {
+		t.Helper()
+		log.Reset()
+		for !strings.Contains(log.String(), "adapter move stopped") {
+			at = at.Add(time.Minute)
+			if worked, err := worker.RunOnce(ctx); !worked || err != nil {
+				t.Fatalf("activation: worked=%v err=%v", worked, err)
+			}
+		}
+		if !strings.Contains(log.String(), cause) {
+			t.Fatalf("the operator reads %q, want the cause %q", log.String(), cause)
+		}
+		stored, err := svc.Move(ctx, actor, scope, moveID)
+		if err != nil || stored.State != "attention_required" {
+			t.Fatalf("move = %s, %v, want attention_required", stored.State, err)
+		}
+		if got := queryInt(t, db, `SELECT COUNT(*) FROM adapter_outbox WHERE route_move_id='`+moveID+`' AND state IN ('queued','running')`); got != 0 {
+			t.Fatalf("activation retries: %d jobs still pending", got)
+		}
 	}
-	stored, err := svc.Move(ctx, actor, scope, moveID)
-	if err != nil || stored.State != "attention_required" {
-		t.Fatalf("move = %s, %v, want attention_required", stored.State, err)
-	}
-	if got := queryInt(t, db, `SELECT COUNT(*) FROM adapter_outbox WHERE route_move_id='`+moveID+`' AND state IN ('queued','running')`); got != 0 {
-		t.Fatalf("activation retries: %d jobs still pending", got)
-	}
+	stopsForAttention("fixture: impossible destination")
 
 	input.DestinationName = "impossible"
 	replace := service.UpdateAdapterTargetRequest{TargetID: target.ID, Target: input, Flags: &service.AdapterTargetFlagPatch{}}
@@ -131,8 +149,28 @@ func runAdapterMoveRefusesImpossibleDestination(t *testing.T, db *store.DB) {
 	if got := state(); got != before {
 		t.Fatalf("refused replacement changed the move: %q, was %q", got, before)
 	}
-	replace.Target.DestinationName = "repaired"
-	if _, err := svc.ResumeTargetMove(ctx, actor, scope, moveID, replace); err != nil {
-		t.Fatalf("repaired replacement: %v", err)
+	// A receiver whose answer fails verification stops the move in the same way.
+	for _, name := range []string{"forged", "repaired"} {
+		replace.Target.DestinationName = name
+		if _, err := svc.ResumeTargetMove(ctx, actor, scope, moveID, replace); err != nil {
+			t.Fatalf("%s replacement: %v", name, err)
+		}
+		if name == "forged" {
+			stopsForAttention(adapter.ErrAckForged.Error())
+		}
 	}
+	// So does a move whose keys were all deleted while it was open: no retry helps.
+	const keysGone = "every key of the pending route was deleted"
+	execRaw(t, db, `DELETE FROM adapter_route_move_keys WHERE move_id='`+moveID+`'`)
+	stopsForAttention(keysGone)
+	if _, err := svc.CancelMove(ctx, actor, scope, moveID); err != nil {
+		t.Fatal(err)
+	}
+	origin, err := svc.MoveOrigin(ctx, actor, scope, target.AdapterID, "https://next.example", []byte("token"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moveID = origin.MoveID
+	execRaw(t, db, `DELETE FROM adapter_route_move_keys WHERE move_id='`+moveID+`'`)
+	stopsForAttention(keysGone)
 }
