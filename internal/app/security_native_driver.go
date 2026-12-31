@@ -147,6 +147,8 @@ type nativeSecurityObservation struct {
 	Installation nativeSecurityInstallation
 	State        upgrade.State
 	BinarySHA256 releaseidentity.Digest
+	// SourceBundle proved the source. It can be one in the download cache.
+	SourceBundle string
 }
 
 type nativeSecurityPreparation struct {
@@ -156,10 +158,11 @@ type nativeSecurityPreparation struct {
 }
 
 type nativeSecurityDriver struct {
-	configuration  string
-	out            io.Writer
-	load           func(context.Context) (nativeSecurityInstallation, error)
-	prepareRelease func(context.Context, releaseidentity.Identity, string) (preparedSecurityRelease, error)
+	configuration string
+	out           io.Writer
+	load          func(context.Context) (nativeSecurityInstallation, error)
+	// prepareRelease keeps the retained bundle in the download cache that it prepares in.
+	prepareRelease func(ctx context.Context, identity releaseidentity.Identity, directory, retain string) (preparedSecurityRelease, error)
 	verifySource   func(context.Context, nativeSecurityInstallation, upgrade.State) (preparedSecurityRelease, error)
 	runUpgrade     func(context.Context, releaseidentity.Identity, string, nativeSecurityAuthorization, io.Writer) error
 	executeHandoff func(context.Context, *AutomaticHandoff, io.Writer) error
@@ -181,7 +184,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 	if _, err := hostupgrade.New(c); err != nil {
 		return nil, err
 	}
-	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory, retain string) (preparedSecurityRelease, error) {
 		host, err := hostupgrade.New(c)
 		if err != nil {
 			return preparedSecurityRelease{}, err
@@ -193,7 +196,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 		if err != nil {
 			return preparedSecurityRelease{}, err
 		}
-		return prepareSecurityRelease(ctx, identity, directory, trust)
+		return prepareSecurityRelease(ctx, identity, directory, trust, retain)
 	}
 	if out == nil {
 		out = io.Discard
@@ -316,7 +319,7 @@ func (d *nativeSecurityDriver) observe(ctx context.Context) (nativeSecurityObser
 	if err != nil || !current.Equal(state) {
 		return result, errors.Join(err, errors.New("native source changed during identity and readiness observation"))
 	}
-	return nativeSecurityObservation{Observation: observed, Installation: installation, State: state, BinarySHA256: source.Target.BinarySHA256}, nil
+	return nativeSecurityObservation{Observation: observed, Installation: installation, State: state, BinarySHA256: source.Target.BinarySHA256, SourceBundle: source.Target.BundleDirectory}, nil
 }
 
 func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurityInstallation, state upgrade.State) (preparedSecurityRelease, error) {
@@ -487,7 +490,8 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 	}
 	// Share the privileged host coordinator's verified cache. Staging is real
 	// before the stop, without downloading a second copy during target handoff.
-	prepared, err := d.prepareRelease(ctx, target.Identity, downloadCache(before.Installation.Host.Config().StateDirectory))
+	// What proved the source there must survive a preparation that fails.
+	prepared, err := d.prepareRelease(ctx, target.Identity, downloadCache(before.Installation.Host.Config().StateDirectory), before.SourceBundle)
 	if err != nil {
 		return result, err
 	}

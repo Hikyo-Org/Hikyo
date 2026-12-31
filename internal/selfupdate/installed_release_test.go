@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
@@ -204,5 +205,127 @@ func TestInstalledReleaseIsProvenAfterATargetBroughtANewerTrustList(t *testing.T
 	f.publish()
 	if proven, err := installer.VerifyInstalledRelease(t.Context(), installed, releaseidentity.SnapshotFloor{}); err == nil || !strings.Contains(err.Error(), "stable manifest absent from current release authorization") {
 		t.Fatalf("a withdrawn release was proven: %+v %v", proven, err)
+	}
+}
+
+// nextRun is the installer of a new run of the host command, which retains nothing yet.
+func (f installedUnderPinnedRoot) nextRun() *Installer {
+	run := newInstaller(f.installer.client, f.installer.executablePath)
+	run.config = f.installer.config
+	run.config.TransientBundles = true
+	return run
+}
+
+// fail ends a run that recorded the current list and assembled its route, and returns the route.
+func (f installedUnderPinnedRoot) fail(t *testing.T, run *Installer, clean func(*Installer)) string {
+	t.Helper()
+	f.prepareTarget(t)
+	route, err := run.AssembleReleaseRoute(t.Context(), f.installed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clean(run)
+	return route
+}
+
+// A run that failed after it assembled its route leaves the only proof of the installed
+// release under the newer list. The next run cleans the cache three times, and may have
+// nothing better at any of them.
+func TestARetryWithoutANetworkKeepsTheProofOfTheInstalledRelease(t *testing.T) {
+	for name, prune := range map[string]func(*Installer, context.Context, releaseidentity.Identity) error{
+		"no operation": func(i *Installer, ctx context.Context, installed releaseidentity.Identity) error {
+			return i.PruneNightlyCache(ctx, installed)
+		},
+		"unfinished operation": func(i *Installer, ctx context.Context, _ releaseidentity.Identity) error {
+			return i.PruneNightlyScratch(ctx)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newInstalledUnderPinnedRoot(t)
+			clean := func(run *Installer) {
+				t.Helper()
+				run.RetainProof(t.Context(), f.installed.Identity)
+				if err := prune(run, t.Context(), f.installed.Identity); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run := f.nextRun()
+			clean(run)
+			f.fx.SecondRelease(t)
+			route := f.fail(t, run, clean)
+
+			clear(f.responses) // from here any request fails the test
+			state := releasetrust.PQFloorPath(filepath.Join(f.installer.config.StateDir, "release-trust.json"))
+			before, err := os.Stat(state)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run = f.nextRun()
+			clean(run)
+			if err := run.pruneOtherBundles(t.Context(), "bundle of the prepared target"); err != nil {
+				t.Fatal(err)
+			}
+			clean(run)
+			// The search must also succeed on a full disk.
+			if after, err := os.Stat(state); err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+				t.Fatalf("a cleanup wrote the trust state: %v", err)
+			}
+			proven, err := f.nextRun().VerifyInstalledRelease(t.Context(), f.installed, releaseidentity.SnapshotFloor{})
+			if err != nil || proven.BundleDirectory != route {
+				t.Fatalf("proof %+v %v, want the route %s", proven, err, route)
+			}
+		})
+	}
+}
+
+// Each failed run replaces the proof that an earlier one left, and an update that completes
+// leaves none.
+func TestFailedRunsKeepOneProofOfTheInstalledRelease(t *testing.T) {
+	f := newInstalledUnderPinnedRoot(t)
+	installed := f.installed.Identity
+	clean := func(run *Installer) {
+		t.Helper()
+		run.RetainProof(t.Context(), installed)
+		if err := run.PruneNightlyCache(t.Context(), installed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bundles := func() string {
+		t.Helper()
+		kept, err := filepath.Glob(filepath.Join(f.installer.config.StateDir, "bundle-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(kept, "\n")
+	}
+	size := 0
+	for i := range 3 {
+		run := f.nextRun()
+		clean(run)
+		f.fx.Reissue(t, f.fx.Metadata.Sequence+1)
+		if route := f.fail(t, run, clean); bundles() != route {
+			t.Fatalf("run %d kept\n%s\nwant\n%s", i, bundles(), route)
+		}
+		entries, err := os.ReadDir(f.installer.config.StateDir)
+		if err != nil || i > 0 && len(entries) != size {
+			t.Fatalf("the cache grew from %d to %d entries: %v", size, len(entries), err)
+		}
+		size = len(entries)
+	}
+
+	run := f.nextRun()
+	clean(run)
+	run.RetainProof(t.Context(), releaseidentity.Identity{})
+	if err := run.PruneNightlyCache(t.Context(), installed); err != nil || bundles() != "" {
+		t.Fatalf("a completed update kept %q, %v", bundles(), err)
+	}
+
+	// Without a pinned root no list is refused, so a kept bundle would only take space.
+	f.fx.Reissue(t, f.fx.Metadata.Sequence+1)
+	run = f.nextRun()
+	f.fail(t, run, clean)
+	run.config.ReleaseTrust = releasetrust.ReleaseTrustSettings{}
+	if clean(run); bundles() != "" {
+		t.Fatalf("a run without a pinned root kept %q", bundles())
 	}
 }
