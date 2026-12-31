@@ -328,26 +328,31 @@ hierarchy:
   hikyo org create --name <name>
   hikyo org rename <org> --name <new-name>
   hikyo org delete <org>
-  hikyo org retention get|set --org <org> [--max-age 2160h --last-revisions 10 | --unlimited]
+  hikyo org retention get|set --org <org> [--max-age 2160h --last-revisions 10 | --unlimited] [-o table|json]
   hikyo project list|show|create|rename|delete      --org selects the organisation
+      [-o table|json]
   hikyo project create --name <name>
   hikyo project rename <project> --name <new-name>
   hikyo project delete <project> --confirm <project-name>   irreversible: shreds the key
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
-  hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
+      [-o table|json]
+  hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit] [-o table|json]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project
-  hikyo env param list --env <env>
-  hikyo env param add --env <env> --name <NAME> --pattern <RE2>
-  hikyo env param delete --env <env> --name <NAME>
+      [-o table|json]
+  hikyo env param list --env <env> [-o table|json]
+  hikyo env param add --env <env> --name <NAME> --pattern <RE2> [-o table|json]
+  hikyo env param delete --env <env> --name <NAME> [-o table|json]
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
+  hikyo env delete <env> [--confirm <env-name>]   its name, unless it is known to be empty
       env create, rename and delete take [--confirm-widening <principal>]...:
       the principals the change gives access through their access rules
   hikyo env reorder <env,env,...>                     the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
+      [-o table|json]
   hikyo folder create --path <path>
   hikyo folder rename <folder> --path <new-path>
-  hikyo key list|show|create|rename|declare|reclassify|update|set-group|delete
+  hikyo key list|show|create|rename|declare|reclassify|update|set-group|delete [-o table|json]
   hikyo key create --name <NAME> --classification secret|config --declaration <json>
       [--required-in all|none|<ids>] [--forbidden-in all|none|<ids>] [--group G]
       [--personal-required-in none|<ids>]
@@ -357,7 +362,7 @@ hierarchy:
   hikyo key declare <key> --declaration <json> [--required-in all|none|<ids>]
       [--forbidden-in all|none|<ids>] [--personal-required-in none|<ids>]
   hikyo key reclassify <key> --classification secret|config    the ceremony, never update
-  hikyo key group list|show|create|rename|delete
+  hikyo key group list|show|create|rename|delete [-o table|json]
   hikyo key group create --name <name>
   hikyo key group rename <group> --name <new-name>
 
@@ -366,7 +371,7 @@ hierarchy:
   prior refusal printed, once you have reviewed them.
 
 values:                                            --env selects the environment
-  hikyo values list [--reveal] [--output-file PATH | --dangerously-print]
+  hikyo values list [--reveal] [--output-file PATH | --dangerously-print] [-o table|json]
   hikyo values get <KEY> [--reveal] [--output-file PATH | --dangerously-print | --clipboard]
                                                  also shows your pending draft, if any
   hikyo values set <KEY> (--stdin | --value-file PATH)   stages; publish commits
@@ -377,8 +382,10 @@ values:                                            --env selects the environment
   hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
+      [-o table|json]
   hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
       [--overwrite KEY,KEY]
+      [-o table|json]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values discard --versions <id,id>           drop your own drafts before they publish
   hikyo values publish --versions <id,id>           selective; closes over key groups
@@ -391,6 +398,7 @@ values:                                            --env selects the environment
 import:                                            authors artifacts, then stops
   hikyo import --from <k8s|sops|vault|infisical> --project <p> --environment <e>
       --file <path> [--env <slug>] [--out-dir <dir>]
+      [--context <name>] [--instance <ref>] [--org <org>] [--auth human]
   hikyo import --from k8s --live --namespace <ns> [--name <secret>] [--kube-context <ctx>]
       --project <p> --environment <e> [--out-dir <dir>]
   hikyo import --from vault --live --mount <mount> [--path <prefix>] [--kv-version <1|2>]
@@ -430,31 +438,52 @@ secret scanning:                                   local only: nothing is sent t
 
 revisions:                                         --env selects the environment
   hikyo revision list [--limit N] [--before N]      lineage only, never values; one page per call
+      [-o table|json]
   hikyo revision show [<N>|latest]                  carries the change token
+      [-o table|json]
   hikyo revision rollback <N> [--key KEY]           stage a restore as ordinary drafts
+      [-o table|json]
   hikyo pin create --workload ID --revision N       create, re-pin, or renew
       [--expires-at RFC3339] [--override-schema]    default expiry 180 days; override pins past a schema failure
+      [-o table|json]
   hikyo pin list                                    show pins and expired status
+      [-o table|json]
   hikyo pin release <workload-principal>            release a durable pin
+      [-o table|json]
   hikyo approval policy list                        list change-approval policies
+      [-o table|json]
   hikyo approval policy create --min-approvals N    bind an approval policy to a project or env
       [--covers ENV] [--ttl SECONDS] [--allow-self-approval] [--disabled]
       [--approver principal:<id>|group:<groupId>:<bindingId>]... [--bypasser <id>]...
+      [-o table|json]
   hikyo approval policy update <policy>             replace an approval policy's fields and members
       (same flags as create)
+      [-o table|json]
   hikyo approval policy delete <policy>             delete an approval policy
+      [-o table|json]
   hikyo approval request list                       the environment's change-approval requests
+      [-o table|json]
   hikyo approval request approve <request>          approve a change-approval request
+      [-o table|json]
   hikyo approval request reject <request>           reject a change-approval request
+      [-o table|json]
   hikyo approval request merge <request>            merge an approved request via the publish path
-  hikyo approval request bypass <request> --reason R emergency-bypass a request's quorum
+      [-o table|json]
+  hikyo approval request bypass <request> --reason R emergency-bypass a request's quorum [-o table|json]
   hikyo rotate-token-key --yes                      new token key; one full fetch, no restart wave
+      [-o table|json]
   hikyo rotate-scanning-key --yes                   new scanning key; every dismissal is dropped
+      [-o table|json]
   hikyo rotate-dek --instance-scope --yes           new instance DEK version (old stays readable)
+      [-o table|json]
   hikyo rotate-dek --org O --project P --yes         new project DEK version; follow with reencrypt
+      [-o table|json]
   hikyo rotate-master-key --yes                     new master; re-wrap every tier-3 key
+      [-o table|json]
   hikyo rotate-root-key --prepare|--verify|--finalize --yes  crash-safe root rotation, one phase per run
+      [-o table|json]
   hikyo reencrypt --org O --project P                complete a project rotate-dek; --instance-scope for instance
+      [-o table|json]
     --instance <ref> selects the server; --instance-scope selects its DEK, never --env.
 
 adapters:
@@ -512,13 +541,24 @@ adapters:
       [--prefix <prefix>] --keys <id,...> [--names <NAME,...>]
       [--include <glob,...>] [--exclude <glob,...>] [--classification secret|config]
       [--create-environment]
-  hikyo adapter target list --adapter <adapter>
-  hikyo adapter target show <target> [--format detail|workflow]
+      [--mount <mount>] [--path <prefix>] [-o table|json]
+  hikyo adapter target list --adapter <adapter> [-o table|json]
+  hikyo adapter target show <target> [--format detail|workflow] [-o table|json]
   hikyo adapter target pause <target>                stop pushes; ledger and remote names kept
+      [-o table|json]
   hikyo adapter target resume <target>               queue one catch-up converge
-  hikyo adapter target remove <target> [--keep-remote]
+      [-o table|json]
+  hikyo adapter target remove <target> [--keep-remote] [-o table|json]
   hikyo adapter adopt --target <target> [--artifact <id>] <NAME>...
-  hikyo adapter plan|sync|test --target <target>     sync is the idempotent resync
+  hikyo adapter plan|sync|test --target <target> [-o table|json]     sync is the idempotent resync
+  hikyo adapter webhook keygen --dir DIR             make the keys of an encrypted-webhook receiver
+  hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+                                                 make the signing keys of this instance
+  hikyo adapter webhook psk-keygen --dir DIR         make the pre-shared key of a protocol 3 target
+  hikyo adapter webhook pubkey --pem FILE            print the public key and key ids of a signing key
+  hikyo adapter webhook fingerprint --protocol 2|3 --origin <https-origin> --recipient <recipient_key>
+      --ack-key <ack_key> --ack-key-mldsa65 <ack_key_mldsa65> [--generation N]
+                                                 print the fingerprint the instance admin confirms
   hikyo file-target list [-o table|json]
   hikyo file-target create --env E --name <name> --sa <service-account> [--keys <id,...>]
       [--names <name,...>] [--include <glob,...>] [--exclude <glob,...>] [--classification secret|config]
@@ -771,21 +811,24 @@ instance configuration:
       (--metadata-file <xml> | --metadata-url <url>) [--display-name NAME]
       [--assurance-context URI]... [--confirm-fingerprint FP]... [--confirm-endpoint URL]...
       [--allow-email-nameid] [--force-sign-requests]
+      [-o table|json]
   hikyo instance-config provider list|show|update|disable|remove
+      [-o table|json]                             list, show and remove only
   hikyo instance-config provider update <name> [--kind oidc|saml] [--display-name NAME]
       [--assurance-context URI]... | [--clear-assurance-policy]
-      [--allow-email-nameid BOOL] [--force-sign-requests BOOL] [--enabled BOOL]
+      [--allow-email-nameid=BOOL] [--force-sign-requests=BOOL] [--enabled=BOOL]
       [--lifecycle-profile clerk|none] [--lifecycle-secret-file <path>] [--client-secret-file <path>]
       (OIDC takes --display-name, --enabled and the lifecycle flags; secrets come from a file or a prompt)
   hikyo instance-config provider disable <name> [--kind oidc|saml]
   hikyo instance-config provider refresh-metadata <name> [--metadata-file <xml>]
       [--confirm-fingerprint FP]... [--confirm-endpoint URL]...
   hikyo instance-config oauth2-provider create --slug <slug> --profile github --origin https://github.com
+      [--enabled=true|false] [-o table|json]
     --display-name <name> --client-id <id> --client-secret-file <path>
-  hikyo instance-config oauth2-provider list|show|update|delete [<slug>]
+  hikyo instance-config oauth2-provider list|show|update|delete [<slug>] [-o table|json]
 
-  hikyo instance-config saml-sp-key list|rotate
-  hikyo instance-config saml-sp-key retire|compromise-retire <fingerprint>
+  hikyo instance-config saml-sp-key list|rotate [-o table|json]
+  hikyo instance-config saml-sp-key retire|compromise-retire <fingerprint> [-o table|json]
 
 access:
   hikyo access grant list [--org O] [--project P] [--instance-scope] [-o table|json]
@@ -824,7 +867,7 @@ access:
   hikyo access request emergency --env E --capability C --reason R [--duration D]
   hikyo project-settings get --env E [-o table|json]
   hikyo project-settings set --env E [--protected true|false] [--reauth-window-seconds N|inherit]
-  hikyo project-settings machine-reveal get|set --enabled true|false
+  hikyo project-settings machine-reveal get|set --enabled true|false [-o table|json]
 
 developer credentials:
   hikyo dev session --env E [--ttl 8h] [--personal] [-o table|json]
@@ -900,6 +943,7 @@ oidc federation:
   hikyo sa binding create --sa <id> --issuer <url> --subject <sub>
       --audience <aud> --claim name=value [--claim ...]
       [--lifetime 720h | --indefinite] [--replaces <credential-id>]
+      [-o table|json]
 
   a binding names ONE service account by byte-exact (issuer, subject). No
   wildcards, no namespace patterns, no prefixes: a pattern rule would hand a
@@ -929,13 +973,18 @@ scim provisioning (org scope; the identity provider's own wire is not a CLI surf
       [--subject-source ATTR]                      default externalId; userName is refused
       [--nameid-format URI] [--nameid-qualifier Q] [--nameid-qualifier-present]
       [--nameid-sp-qualifier Q] [--nameid-sp-qualifier-present]   SAML only
-  hikyo scim binding list|show|delete [<binding>]
+      [-o table|json]
+  hikyo scim binding list|show|delete [<binding>] [-o table|json]
   hikyo scim mapping add <binding> --group <idp-group-id> --template <name> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping update <binding> --group <idp-group-id> --template <name> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping remove <binding> --group <idp-group-id> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping list <binding> [-o table|json]
   hikyo scim credential mint <binding> [--output-file PATH | --dangerously-print] [--indefinite]
-  hikyo scim credential list|show|revoke <binding> [<credential-id>]
+      [-o table|json]
+  hikyo scim credential list|show|revoke <binding> [<credential-id>] [-o table|json]
   hikyo scim user list <binding> [-o table|json]
   hikyo scim group list <binding> [-o table|json]
 multi-instance:
@@ -945,13 +994,15 @@ multi-instance:
   hikyo remote remove <name>                       interactive: type the name back to confirm
   hikyo remote-credential create --label <peer> [--lifetime 720h | --indefinite]
       [--output-file PATH | --dangerously-print]
-  hikyo remote-credential list|show|revoke [--id <connection-id>]
-  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print]
-  hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH]
+      [-o table|json]
+  hikyo remote-credential list|show|revoke [--id <connection-id>] [-o table|json]
+  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print] [-o table|json]
+  hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH] [-o table|json]
   hikyo remote-invite create --label <peer>
       [--lifetime 10m] [--credential-lifetime 720h] [--output-file PATH | --dangerously-print]
+      [-o table|json]
   hikyo remote-invite list [-o table|json]
-  hikyo remote-invite revoke --id <invitation-id>
+  hikyo remote-invite revoke --id <invitation-id> [-o table|json]
 
   a remote's URL and pinned key are IMMUTABLE: re-pointing is remove + add,
   which re-runs the fingerprint confirmation. 'remote remove' destroys the
@@ -1529,6 +1580,9 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("logout"); err != nil {
+		return err
+	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
@@ -1562,6 +1616,9 @@ func runWhoami(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("whoami"); err != nil {
+		return err
+	}
 	f, err := ParseFormat(format)
 	if err != nil {
 		return err
@@ -1575,7 +1632,7 @@ func runWhoami(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	return Render(ios.Stdout, f, Table{
-		Columns: []string{"PRINCIPAL", "KIND", "ARTIFACT", "METHOD", "FACTORS", "IDLE EXPIRY"},
+		Columns: []string{"PRINCIPAL", "KIND", "ARTIFACT", "METHOD", "FACTORS", "IDLE EXPIRY"}, KeepBackslashes: []string{"PRINCIPAL"},
 		Rows: [][]string{{
 			idWithName(who.Principal.Id, who.Principal.DisplayName), string(who.Principal.Kind), who.Session.Artifact,
 			who.Session.Assurance.Method, strings.Join(who.Session.Assurance.Factors, ","),
@@ -1702,6 +1759,9 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("account establish-credential"); err != nil {
+		return err
+	}
 	target := flags.Instance
 	if target == "" {
 		target = ios.Env.Getenv("HIKYO_INSTANCE")
@@ -1810,6 +1870,9 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("account factor enrol-totp"); err != nil {
+		return err
+	}
 	deliver := disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout}
 	sink, err := ios.prepareDisclosure(deliver)
 	if err != nil {
@@ -1849,6 +1912,9 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("account factor confirm-totp"); err != nil {
+		return err
+	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
@@ -1877,6 +1943,9 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 func runFactorStepUp(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("account factor step-up", ios, args, nil)
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account factor step-up"); err != nil {
 		return err
 	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
@@ -1915,6 +1984,9 @@ func runRecoveryCodes(ctx context.Context, ios IO, args []string) (returnErr err
 		fs.BoolVar(&dangerous, "dangerously-print", false, "print the codes to stdout")
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account recovery-codes regenerate"); err != nil {
 		return err
 	}
 	deliver := disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout}
@@ -1973,6 +2045,9 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		fs.BoolVar(&dangerous, "dangerously-print", false, "print the authority to stdout")
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account recovery begin"); err != nil {
 		return err
 	}
 	if as == "" {
@@ -2084,10 +2159,10 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err := validateTLSModeFlag(fs, *tlsMode); err != nil {
 			return err
 		}
-		name := first(positional)
-		if name == "" || *instance == "" {
+		if len(positional) != 1 || *instance == "" {
 			return failf(ExitUsage, "usage: hikyo context create <name> --instance <url|ref>")
 		}
+		name := positional[0]
 		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode, *tlsProfile, *caFile)
 		if err != nil {
 			return err
@@ -2100,8 +2175,12 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		fs := flag.NewFlagSet("context list", flag.ContinueOnError)
 		fs.SetOutput(ios.Stderr)
 		format := fs.String("o", "table", "output format")
-		if _, err := parseInterspersed(fs, rest); err != nil {
+		positional, err := parseInterspersed(fs, rest)
+		if err != nil {
 			return err
+		}
+		if len(positional) != 0 {
+			return failf(ExitUsage, "usage: hikyo context list [-o table|json]")
 		}
 		f, err := ParseFormat(*format)
 		if err != nil {
@@ -2137,10 +2216,10 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err != nil {
 			return err
 		}
-		name := first(positional)
-		if name == "" {
+		if len(positional) != 1 {
 			return failf(ExitUsage, "usage: hikyo context show <name>")
 		}
+		name := positional[0]
 		all, err := st.Contexts()
 		if err != nil {
 			return err
@@ -2175,7 +2254,7 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err != nil {
 			return err
 		}
-		if *instance != "" {
+		if *instance != "" && len(positional) == 0 {
 			// Settings first: a damaged settings.json then refuses before any
 			// state changes, instead of leaving the entry gone and the file stale.
 			if err := st.ForgetInstanceSettings(*instance); err != nil {
@@ -2183,11 +2262,10 @@ func runContext(_ context.Context, ios IO, args []string) error {
 			}
 			return st.Trust().Delete(*instance)
 		}
-		name := first(positional)
-		if name == "" {
+		if len(positional) != 1 || *instance != "" {
 			return failf(ExitUsage, "usage: hikyo context delete <name> | --instance <ref>")
 		}
-		return st.DeleteContext(name)
+		return st.DeleteContext(positional[0])
 
 	default:
 		return failf(ExitUsage, "unknown context verb %q: use create, list, show, delete or export-trust", sub)

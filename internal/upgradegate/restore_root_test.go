@@ -22,7 +22,7 @@ func restoreRootBinary(t *testing.T, pinned releasetrust.PinnedTrust, claim []by
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "restore.test")
 	const pkg = "github.com/Hikyo-Org/hikyo/internal/buildcompat."
-	flags := "-X " + pkg + "encodedTrustRoot=" + base64.StdEncoding.EncodeToString(pinned.Root) +
+	flags := "-w -X " + pkg + "encodedTrustRoot=" + base64.StdEncoding.EncodeToString(pinned.Root) +
 		" -X " + pkg + "encodedRecoveryPublicKey=" + base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey) +
 		" -X " + pkg + "encodedDeclaration=" + base64.StdEncoding.EncodeToString(claim) +
 		" -X " + pkg + "declarationSHA256=" + string(releaseidentity.Hash(claim))

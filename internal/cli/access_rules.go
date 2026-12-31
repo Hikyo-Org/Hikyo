@@ -451,7 +451,7 @@ func ruleTable(list apigen.RuleList) Table {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
 			case it.Folder != nil:
-				keyItems = append(keyItems, qualify(it.Project, "folder:"+displaySafe(*it.Folder)))
+				keyItems = append(keyItems, qualify(it.Project, "folder:"+cleanName(*it.Folder)))
 			case it.Key != nil:
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}
@@ -465,7 +465,7 @@ func ruleTable(list apigen.RuleList) Table {
 			envText, ruleAxisText(w.Keys.Mode, keyItems),
 		})
 	}
-	return Table{Columns: ruleColumns, Rows: rows, JSON: list}
+	return Table{Columns: ruleColumns, KeepBackslashes: []string{"PRINCIPAL", "KEYS"}, Rows: rows, JSON: list}
 }
 
 func ruleAxisText(mode apigen.RuleAxisMode, items []string) string {

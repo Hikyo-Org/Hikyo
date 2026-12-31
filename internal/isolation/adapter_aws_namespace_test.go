@@ -10,7 +10,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/awssm"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type absentAWSNamespaceAPI struct {
@@ -118,8 +117,7 @@ func TestAWSPhysicalNamespaceCrossKindConcurrentReservations(t *testing.T) {
 				successes++
 				continue
 			}
-			var pgErr *pgconn.PgError
-			if !errors.Is(err, adapter.ErrOperatorReview) && !(errors.As(err, &pgErr) && pgErr.Code == "40001") {
+			if !errors.Is(err, adapter.ErrOperatorReview) {
 				t.Fatalf("concurrent cross-kind result = %v", err)
 			}
 		}

@@ -6,7 +6,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 - **Source** is the ticket that set the gate. "ADR" is the hosted-service ADR as proposed in the [amendments](./hosted-ga-amendments.md), not as it stands today. "New" marks a gate that the ADR does not have yet.
 - **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too. The owner's [answers of 2026-12-22](./hosted-ga.md#34-answered-by-the-owner-on-2026-12-22) are worked in. A gate that rests on one of them keeps its dagger, because its details are still under delegation. The exception is SY1, which is confirmed as a whole.
-- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to. GL178 was added after them, in section 1a, and GL179 was added with the allowed networks decision of the same day. Eight gates for leaked tokens have no number yet. They stand in [section 7 of that proposal](./leaked-token-intake-proposal.md#7-proposed-amendment-text) and get one when the amendment lands.
+- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to. GL178 was added after them, in section 1a, and GL179 was added with the allowed networks decision of the same day. GL180 was added with the fair share of adapter sync capacity ([#2217](https://github.com/Hikyo-Org/Hikyo/issues/2217)). Eight gates for leaked tokens have no number yet. They stand in [section 7 of that proposal](./leaked-token-intake-proposal.md#7-proposed-amendment-text) and get one when the amendment lands.
 - **Blocks** names the first [milestone](./hosted-ga.md#5-what-each-milestone-needs) that cannot be reached without the gate: M2 is the first outside org, free beta included. M3 is the first paying customer. M4 is general availability. The ADR blocks "paying customers" (M3). The tickets seldom name a milestone. Where they do not, this list assigns one, as part of SY15†.
 - A gate that only a test can clear must pass before the code it covers ships in a release, whatever its milestone.
 
@@ -228,6 +228,7 @@ Gate 9 covers the cryptography. Keeping one org away from another also rests on 
 | GL132 | On-call has at least 5 days before junk orgs fill the free half, with the exempt security actions counted. The cap on fresh orgs is set from that | [AS][r2058]†, SY12†, new | Test on the configured numbers | M2, for public signup |
 | GL133 | Bytes per audit row and per order row are measured on the final schema, and the sizes are computed again | [AS][r2058]†, [LT19][r1620]†, new | Test | M2 |
 | GL134 | An import runs during the load mix | SY11†, new | Drill | M4 |
+| GL180 | When every adapter sync of one org is slow, another org's sync still starts promptly, on one node and on three. With several slow orgs at once, no org waits behind another's whole backlog. At most one sync per target and four per org run, on both engines | [#2217](https://github.com/Hikyo-Org/Hikyo/issues/2217), ADR decision 10, new | Test | M4 |
 
 ## 10. Import
 

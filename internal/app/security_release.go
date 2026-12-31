@@ -200,16 +200,16 @@ func maintenanceReleaseTrust(ctx context.Context, c SecurityMaintenanceConfigura
 
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.
 // Existing independently pinned release authority authenticates every byte.
-func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
+func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings, retain ...string) (preparedSecurityRelease, error) {
 	if identity.Validate() != nil {
 		return preparedSecurityRelease{}, errors.New("security maintenance requires an exact release identity")
 	}
-	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory, trust)
+	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory, trust, retain...)
 }
 
 // prepareSecurityReleaseVersion derives the exact identity from the signed
 // release itself when expected is nil, as publishers do when authoring a target.
-func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
+func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings, retain ...string) (preparedSecurityRelease, error) {
 	var result preparedSecurityRelease
 	pinned, err := buildcompat.ProductionTrust()
 	if err != nil {
@@ -218,6 +218,9 @@ func prepareSecurityReleaseVersion(ctx context.Context, version string, expected
 	installer, err := newSecurityImageInstaller(directory, pinned, trust)
 	if err != nil {
 		return result, err
+	}
+	for _, bundle := range retain {
+		installer.RetainBundle(bundle)
 	}
 	client, err := updatecheck.NewHTTPClient(60 * time.Second)
 	if err != nil {

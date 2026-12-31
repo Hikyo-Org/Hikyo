@@ -17,6 +17,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
+	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
 
@@ -27,6 +28,7 @@ type unattendedProcessHost struct {
 	cfg       *config.Config
 	root      []byte
 	directory string
+	target    selfupdate.PreparedNightly
 	options   UnattendedUpgradeOptions
 	candidate string
 	command   *exec.Cmd
@@ -110,7 +112,14 @@ func (h *unattendedProcessHost) ConfigureRuntime(_ context.Context, evidence hos
 	applyUnattendedEvidence(h.cfg, evidence)
 	return nil
 }
-func (h *unattendedProcessHost) Complete(context.Context) error                { return nil }
+
+// Complete records the image before the journal says "complete": the restore commands
+// go by that record, and nothing could correct it once the database is lost.
+func (h *unattendedProcessHost) Complete(context.Context) error {
+	image := h.target
+	image.BundleDirectory = h.cfg.Upgrade.BundleDirectory
+	return recordUnattendedImage(h.directory, image)
+}
 func (h *unattendedProcessHost) PrunePublic(hostupgrade.RuntimeEvidence) error { return nil }
 
 func (h *unattendedProcessHost) StartCandidate(ctx context.Context, digest string, final bool, timeout time.Duration) error {

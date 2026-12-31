@@ -182,7 +182,16 @@ func DrillUpgrade(ctx context.Context, request UpgradeDrillRequest) (UpgradeDril
 			}
 		} else {
 			if request.Principal == "" {
-				return errors.New("populated identity inventory requires an explicit scratch reconciliation principal and project")
+				refusal := errors.New("populated identity inventory requires an explicit scratch reconciliation principal and project")
+				if request.Scope != (domain.Scope{}) {
+					return refusal
+				}
+				// The one case without a principal to name; the automatic proof skips it too.
+				if err := recovery.CheckCredentialScope(ctx); !errors.Is(err, service.ErrNoCredentialScope) {
+					return errors.Join(refusal, err)
+				}
+				result.CredentialProof = "authoritatively-no-credential-scope"
+				return nil
 			}
 			if _, err := recovery.Reconcile(ctx, request.Principal); err != nil {
 				return fmt.Errorf("reconcile scratch principal: %w", err)

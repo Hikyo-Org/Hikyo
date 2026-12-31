@@ -8,14 +8,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // runInstanceConfig owns instance-scoped configuration verbs. SAML provider
@@ -208,8 +207,8 @@ func runProviderReadOrRemove(ctx context.Context, ios IO, sub string, args []str
 			rows = append(rows, []string{provider.Kind, provider.Slug, provider.DisplayName, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")})
 		}
 		return Render(ios.Stdout, f, Table{
-			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"},
-			Rows:    rows, JSON: providerSummaryList{Providers: providers},
+			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"WARNINGS"},
+			Rows: rows, JSON: providerSummaryList{Providers: providers},
 		})
 	}
 	provider, err := selectProvider(providers, flags.positional(), kind)
@@ -419,7 +418,7 @@ func runProviderRefresh(ctx context.Context, ios IO, args []string) error {
 func finishSAMLMutation(ios IO, format Format, result apigen.SamlProviderMutationResult) error {
 	if !result.Applied {
 		if err := Render(ios.Stdout, format, Table{
-			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"},
+			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"}, KeepBackslashes: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED"},
 			Rows: [][]string{{
 				strings.Join(result.Diff.EndpointsAdded, ","), strings.Join(result.Diff.EndpointsRemoved, ","),
 				strings.Join(result.Diff.CertsAddedFps, ","), strings.Join(result.Diff.CertsRemovedFps, ","),
@@ -495,9 +494,9 @@ func validateProviderKind(kind string) error {
 
 func renderSAMLProvider(ios IO, format Format, provider apigen.SamlProvider) error {
 	return Render(ios.Stdout, format, Table{
-		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"},
-		Rows:    [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
-		JSON:    provider,
+		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"ENTITY ID", "WARNINGS"},
+		Rows: [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
+		JSON: provider,
 	})
 }
 
@@ -549,29 +548,9 @@ func (v *stringList) Set(raw string) error {
 	return nil
 }
 
-// shellQuote makes a value safe to paste into a printed command, in a POSIX
-// shell or, on Windows, in cmd.exe and PowerShell. Endpoint strings are
-// controlled by the IdP metadata and therefore untrusted; Go's %q uses double
-// quotes, which would still expand `$()` in a POSIX shell.
-func shellQuote(value string) string { return quoteFor(runtime.GOOS, value) }
+func shellQuote(value string) string { return freetext.ShellQuote(value) }
 
-// manualValue stands for a value the reader has to type. It holds no shell
-// metacharacter: `<value>` would be a redirection in cmd.exe.
-const manualValue = "TYPE-THE-VALUE"
-
-// quoteFor is shellQuote for one platform. cmd.exe and PowerShell agree only
-// inside double quotes, and only on text neither of them expands or ends the
-// string at. Anything else becomes manualValue.
-func quoteFor(goos, value string) string {
-	if goos != "windows" {
-		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
-	}
-	if value == "" || strings.ContainsAny(value, "\"%!$`\u201c\u201d\u201e") || strings.HasSuffix(value, `\`) ||
-		strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return manualValue
-	}
-	return `"` + value + `"`
-}
+const manualValue = freetext.ManualValue
 
 type optionalString struct {
 	value string
