@@ -569,6 +569,15 @@ hikyo file-sync render --config FILE [--token-file PATH]
 hikyo file-sync doctor --config FILE [-o table|json]
 ```
 
+## Control characters in output
+
+Control characters in CLI output are shown in a clean form: control characters,
+invisible formatting characters and line separators are left out of table cells,
+of server error messages, and of the names that commands print in their messages.
+
+Stored values are printed exactly as stored, including in the value columns of
+tables and in parameter patterns. JSON output (`-o json`) is not changed.
+
 ## Exit codes
 
 | Code | Meaning | Typical response |

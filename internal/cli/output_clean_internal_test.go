@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+	"net/http"
 	"slices"
 	"testing"
 
@@ -31,5 +33,22 @@ func TestValueTablesMarkTheirStoredValueColumns(t *testing.T) {
 				t.Errorf("%s: no column %q", name, column)
 			}
 		}
+	}
+}
+
+// The text a person reads is cleaned; Error.Detail keeps what the server sent,
+// because commands match on it.
+func TestRefusalCleansMessageAndDetail(t *testing.T) {
+	err := refusalFromResponse(http.StatusBadRequest, http.Header{},
+		[]byte(`{"error":{"code":"bad_request","message":"no\u001b such\r key","detail":"name\u202e a\nb"}}`))
+	var refusal *Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("error = %v, want a refusal", err)
+	}
+	if want := "no such key (name ab)"; refusal.Error() != want {
+		t.Errorf("message = %q, want %q", refusal.Error(), want)
+	}
+	if want := "name\u202e a\nb"; refusal.Detail != want {
+		t.Errorf("detail = %q, want %q", refusal.Detail, want)
 	}
 }
