@@ -477,7 +477,7 @@ func (s *PKI) prepareIssuerKey(req PKIIssuerRequest, imported bool) (pkiKeyMater
 			return pkiKeyMaterial{}, pkiInvalid(err)
 		}
 	} else {
-		algorithm := pki.ECDSAP256
+		algorithm := pki.ECDSAP384
 		if req.KeyAlgorithm != "" {
 			algorithm, err = pki.ParseKeyAlgorithm(req.KeyAlgorithm)
 			if err != nil {

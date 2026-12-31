@@ -6,6 +6,8 @@
 
 > **Owner decision (2026-12-31):** DEC-05 is applied to the Kubernetes operator through an optional setting; see [owner decision of 2026-12-31](#owner-decision-of-2026-12-31).
 
+> **Owner decision (2026-12-31, NIST schedule):** generated private PKI and SSH keys no longer default to P-256 and Ed25519, and E-02 and E-16 get an end date; see [NIST transition schedule and classical defaults](#nist-transition-schedule-and-classical-defaults-2026-12-31).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) (the spec path to `docs/spec/encrypted-webhook.md`); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Status: Proposed. Not operative. Nothing here is locked or authorized.** The
@@ -277,6 +279,60 @@ reads this with the change that records it.
    there is no audit event and no dated diagnostic for this hop.
 2. **Host-authority recovery (#1127, E-21).** Lowering the listener profile from
    the server itself is recorded as `transport.tls_profile_downgraded`.
+
+## NIST transition schedule and classical defaults (2026-12-31)
+
+**Trigger.** On 2026-12-30 NIST replaced the transition dates of SP 800-131A and
+IR 8547 with a [status page](https://csrc.nist.gov/projects/crypto-transitions/timelines).
+The question came from a follow-up joint statement by United States agencies, which
+was not read directly (see the [handoff](../handoff/nist-schedule-2026-12-30.md#sources)).
+The dates here are NIST's:
+
+| Algorithms | Status |
+| --- | --- |
+| ECDSA, EdDSA and ECDH on curves below 384 bits, P-256 and Ed25519 included | Deprecated now. Disallowed after 2027-12-31, except to verify signatures and recompute keys for data already protected |
+| RSA of at least 2048 bits, and curves of 384 bits or more | Acceptable through 2028-12-31, then deprecated. Planned to be disallowed after 2032-12-31 |
+| ML-KEM, ML-DSA, SLH-DSA, AES, SHA-256 and stronger | Acceptable |
+
+A disallowed algorithm may stay one input of a hybrid key exchange, or one
+component of a dual signature, when another component is approved. DEC-01 and
+DEC-03 therefore stand. The page has no row for X25519; this register treats it
+like P-256. Hikyo makes no NIST or CNSA compliance claim.
+
+**Owner decision, 2026-12-31.** The owner chose option A of the assessment of
+that schedule. Cross-model review did not run and is not CLEAN.
+
+1. **Defaults.** A key Hikyo generates without a named algorithm is ECDSA P-384
+   for private PKI issuers and certificates, and RSA-3072 for SSH CAs and SSH
+   user keys. RSA-3072 is the only member of the closed SSH set without a 2027
+   end date: DEC-02 and DEC-03 rule out the ML-DSA composite OpenSSH has (F-04).
+   A certificate or SSH profile that does not allow the new default falls back to
+   the old one, because a certificate profile can only be narrowed; a
+   profile that allows neither still needs the algorithm named. A PKI issuer
+   rotation keeps the algorithm of the issuer's newest version unless the operator
+   names another. The web form for a generated certificate key always names one,
+   and starts on an allowed algorithm without a 2027 end date if there is one.
+   The web forms for new profiles start with the new default as the only allowed
+   algorithm. That list also limits supplied keys, so a profile saved with it
+   refuses a P-256 request or an Ed25519 public key. An SSH profile can add an
+   algorithm later; a certificate profile must list it before its first save.
+2. **Notice.** The CLI warns when a private PKI, SSH or Transit key it creates,
+   rotates or imports, a certificate it issues or renews, or a profile it saves
+   uses P-256 or Ed25519. The web shows a note when one is picked and when a
+   rotation or renewal keeps one, but not for a key or request the user supplies.
+   Neither looks at the CA key behind a certificate. Nothing is refused. The
+   `/api/v1` contract gains only descriptions of these defaults.
+3. **End dates.** E-02 and E-16 get 2027-12-31 as their latest end for P-256 and
+   Ed25519, in the [exception register](../security/pqc/migration.md#worst-case-reconciliation-2026-12-04).
+   Neither row becomes effective by this: DEC-10 still needs an exact peer and
+   version.
+
+Not decided here: ML-DSA recovery custody (#1132), moving the operator pin to
+ML-DSA (#1126), and enabling ML-DSA private certificates, which stay off under
+decision 6 of 2026-12-30 (#1133). Also open: whether the other rows that rest on
+X25519 or Ed25519 alone, such as the compat hops of E-08 (#1127) and the compat
+rollout enrollments of E-14 (#1131), get the same end date. Today E-08 names no end
+date, and E-14 lasts until re-enrollment.
 
 ## Proposed amendments to locked ADRs
 

@@ -9,7 +9,9 @@ Inventory IDs `Inn` are in [inventory](inventory.md); rollout is in
 
 Basis tags: **[src]** read from Go 1.27.3, age v1.3.2, `filippo.io/hpke` v0.4.0
 or Hikyo source at the pin; **[arith]** arithmetic on [src] values; **[NIST]**
-NIST IR 8547 (final, October 2026; PDF text extracted locally 2026-11-02);
+NIST IR 8547 (final, October 2026; PDF text extracted locally 2026-11-02), whose
+transition dates were
+[superseded on 2026-12-30](../../adr/post-quantum-migration.md#nist-transition-schedule-and-classical-defaults-2026-12-31);
 **[est]** estimate, not measured.
 
 ## Two claims, defined separately
@@ -34,7 +36,7 @@ a "PQ-ready" badge.
 | KEM strength | ML-KEM-768 (category 3, 192-bit classical strength); NIST recommends it as the default | [NIST] Table 5 |
 | Signature strength | ML-DSA-65 (category 3). ML-DSA-87 (category 5) is not selected: the DEC-02 (b) revisit was settled on 2026-12-04, and release roots and offline-signed manifests add SLH-DSA instead. ML-DSA-44 excluded: category 2, reduced to 1 if the random bit generator gives under 192 bits | [NIST] Table 3 |
 | Hybrid | Result at least as strong as the stronger part. NIST: hybrids are expected to be temporary and add complexity; a composite KEM can be FIPS 140-validated if one input is approved | [NIST] 3.2, 4.1.2 |
-| Obligations | The issue says NIST milestones are not a universal deadline for Hikyo deployments; this plan adds no 1.0 gate. NIST will deprecate quantum-vulnerable public-key algorithms after 2030 and disallow them after 2035 for its standards; federal high-value and high-impact systems have earlier dates under EO 14412 and OMB M-26-15 (key establishment 2030-12-31, signatures 2031-12-31) | [NIST] 1, 4.1 |
+| Obligations | The issue says NIST milestones are not a universal deadline for Hikyo deployments; this plan adds no 1.0 gate. NIST deprecates curves below 384 bits now and disallows them after 2027; it deprecates RSA and larger curves after 2028 and plans to disallow them after 2032 ([schedule of 2026-12-30](../../adr/post-quantum-migration.md#nist-transition-schedule-and-classical-defaults-2026-12-31), which replaced the 2030 and 2035 dates of IR 8547); federal high-value and high-impact systems have earlier dates under EO 14412 and OMB M-26-15 (key establishment 2030-12-31, signatures 2031-12-31) | [NIST] 1, 4.1 |
 | Validation | PQ algorithm use is not FIPS validation ([below](#pq-use-versus-fips-validation)) | Go `lib/fips140` |
 
 ## Candidate parameter sets
@@ -103,7 +105,7 @@ CPU, memory and concurrency budgets are DEC-17; no measurement exists (NOTRUN).
 | Errors | Closed classes: unsupported algorithm or version, malformed, over bound, wrong key or scope, invalid signature, missing required signature. Callers outside the authorized scope get one generic refusal; no secret, key or ciphertext bytes in errors, logs or audit; refuse before allocation or expensive work |
 | Libraries | Standard-library `crypto/mlkem`, `crypto/mldsa`, `crypto/tls`, `crypto/x509`; `filippo.io/age`. No hand-written lattice code. Toolchain and modules pinned |
 | Errata | FIPS 203 carries a NIST note (2025-11-17) and FIPS 204 a note (2026-07-31) that issues will be corrected in a future revision; errata sheets not read. Review at each Go minor release and NIST publication; a behavior change needs a new profile version |
-| Reopen triggers | Go or age release touching these packages; NIST change to FIPS 203/204/205 or IR 8547; published practical attack; a peer or library change in an exception row |
+| Reopen triggers | Go or age release touching these packages; NIST change to FIPS 203/204/205, IR 8547 or the [transition schedule](https://csrc.nist.gov/projects/crypto-transitions/timelines); published practical attack; a peer or library change in an exception row |
 
 ## Symmetric floor and assumptions
 

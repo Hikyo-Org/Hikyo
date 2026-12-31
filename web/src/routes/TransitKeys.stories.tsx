@@ -69,6 +69,10 @@ export const CreateKey: Story = { play: async ({ canvas }) => {
   await userEvent.click(canvas.getByRole('button', { name: 'Create key' }));
   await expect(await canvas.findByRole('dialog', { name: 'Create transit key' })).toBeVisible();
   await expect(canvas.getByRole('group', { name: 'Allowed operations' })).toBeVisible();
+  const algorithm = canvas.getByRole('combobox', { name: 'Algorithm' });
+  await expect(algorithm).not.toHaveAccessibleDescription();
+  await userEvent.selectOptions(algorithm, 'ed25519');
+  await expect(algorithm).toHaveAccessibleDescription('NIST deprecates ed25519 and disallows new signatures with it after 31 December 2027. Prefer mldsa65.');
 } };
 export const ReadRefused: Story = { parameters: { app: { responses: [environments, { url: keysPath, status: 403, body: { error: { code: 'forbidden', message: 'Forbidden' } } }] } }, play: async ({ canvas }) => {
   await expect(await canvas.findByText('Transit access was refused. Check your environment permissions, caller grant and second factor.')).toBeVisible();

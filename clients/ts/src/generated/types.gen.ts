@@ -237,6 +237,9 @@ export type PkiIssuerList = {
     issuers: Array<PkiIssuer>;
 };
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted.
+ */
 export type PkiIssuerCreateRequest = {
     mode: 'root' | 'intermediate' | 'import';
     name: PkiName;
@@ -254,6 +257,9 @@ export type PkiIssuerCreateRequest = {
     chain_pem?: string;
 };
 
+/**
+ * A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
+ */
 export type PkiIssuerRotateRequest = {
     key_algorithm?: 'ecdsa-p256' | 'ecdsa-p384' | 'rsa-3072' | 'rsa-4096' | 'mldsa65';
     ttl_seconds?: number;
@@ -403,6 +409,9 @@ export type CertificateList = {
     history_truncated?: boolean;
 };
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
+ */
 export type CertificateIssueRequest = {
     profile: PkiName;
     issuer?: PkiName;
@@ -1355,11 +1364,17 @@ export type SshcaList = {
     items: Array<Sshca>;
 };
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export type CreateSshcaRequest = {
     name: SshName;
     algorithm?: SshKeyAlgorithm;
 };
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export type RotateSshcaRequest = {
     algorithm?: SshKeyAlgorithm;
     /**
@@ -1462,6 +1477,9 @@ export type SshCertificateList = {
     history_truncated?: boolean;
 };
 
+/**
+ * A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
+ */
 export type IssueSshCertificateRequest = {
     profile_id: Id;
     /**
@@ -7713,6 +7731,9 @@ export type TransitHmacVerifyRequest = {
     mac: string;
 };
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export type CreateSshcaRequestWritable = {
     name: SshName;
     algorithm?: SshKeyAlgorithm;
@@ -7722,6 +7743,9 @@ export type CreateSshcaRequestWritable = {
     private_key?: string;
 };
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export type RotateSshcaRequestWritable = {
     algorithm?: SshKeyAlgorithm;
     /**

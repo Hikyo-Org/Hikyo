@@ -3,8 +3,9 @@ import { act } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { zTransitKey } from '@hikyo/zod';
 import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
-import { TransitCreateKey } from './TransitKeyManagement.tsx';
+import { TransitCreateKey, TransitKeyManagement } from './TransitKeyManagement.tsx';
 import { TransitKeys } from './TransitKeys.tsx';
 
 vi.mock('../app/AuthProvider.tsx', () => ({
@@ -164,5 +165,15 @@ it('offers ML-DSA-65 as a signing algorithm and creates the key with sign and ve
     await settleTask();
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toMatchObject({ name: 'pq-key', algorithm: 'mldsa65', custody: 'software', exportable: false, allowed_operations: ['sign', 'verify'] });
+  } finally { await view.unmount(); }
+});
+it.each([['ed25519', true], ['mldsa65', false]])('notes before a rotation that it keeps %s: %s', async (algorithm, noted) => {
+  const shown = { ...pqKey, name: 'app-key', algorithm };
+  const view = await renderForm(<TransitKeyManagement env={{ org, project, environment }} transitKey={zTransitKey.parse(shown)} canAct />);
+  try {
+    await act(async () => [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Rotate key')?.click());
+    const dialog = view.container.querySelector('dialog');
+    expect(dialog?.textContent).toContain('Appends a new version.');
+    expect(dialog?.textContent?.includes('Prefer a new mldsa65 key.')).toBe(noted);
   } finally { await view.unmount(); }
 });

@@ -440,7 +440,7 @@ incident containment:
   first (account factor step-up) and retry. Human session only.
 
 ssh certificates:
-  hikyo ssh-ca create <name> --env E [--algorithm ed25519|ecdsa-p256|rsa-3072]
+  hikyo ssh-ca create <name> --env E [--algorithm rsa-3072|ed25519|ecdsa-p256]
       [--stdin | --key-file PATH]
   hikyo ssh-ca list|show <ca> --env E [-o table|json]
   hikyo ssh-ca delete <ca> --env E

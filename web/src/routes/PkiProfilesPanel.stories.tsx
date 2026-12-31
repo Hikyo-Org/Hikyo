@@ -42,6 +42,31 @@ export const Narrowing: Story = {
     const panel = within(canvas.getByRole('complementary', { name: 'Narrow web-services' }));
     await expect(panel.getByRole('textbox', { name: 'Policy of web-services (JSON)' })).toBeVisible();
     await expect(panel.getByText(/Only a narrowing is accepted/)).toBeVisible();
+    // This profile lacks P-384 and can never gain it.
+    await expect(panel.getByRole('status')).toHaveTextContent(/Prefer ecdsa-p384 in a new profile\.$/);
+  },
+};
+
+// The note reads the parsed policy: an issuer that shares an algorithm's name
+// is not a key algorithm.
+export const RetiringAlgorithm: Story = {
+  parameters: { app: { responses: [{ url: '/api/v1/instance/pki/profiles', body: { profiles: [] } }] } },
+  play: async ({ canvas }) => {
+    await canvas.findByText(/No certificate profiles yet/);
+    await userEvent.click(canvas.getByRole('button', { name: 'Create a certificate profile' }));
+    const panel = within(canvas.getByRole('complementary', { name: 'Create a certificate profile' }));
+    const policy = panel.getByRole<HTMLTextAreaElement>('textbox', { name: 'Policy (JSON)' });
+    const template = policy.value;
+    await expect(template).toContain('"key_algorithms": ["ecdsa-p384"]');
+    await userEvent.clear(policy);
+    await userEvent.click(policy);
+    await userEvent.paste(template.replace(/"allowed_issuers": \[[^\]]*\]/, '"allowed_issuers": ["ed25519"]'));
+    await expect(policy.value).toContain('"allowed_issuers": ["ed25519"]');
+    await expect(panel.getByRole('status')).toBeEmptyDOMElement();
+    await userEvent.clear(policy);
+    await userEvent.click(policy);
+    await userEvent.paste(template.replace('ecdsa-p384', 'ecdsa-p256'));
+    await expect(panel.getByRole('status')).toHaveTextContent('NIST deprecates ecdsa-p256 and disallows new signatures with it after 31 December 2027. Prefer ecdsa-p384.');
   },
 };
 
@@ -98,5 +123,6 @@ export const InvalidPolicy: Story = {
     await userEvent.type(panel.getByRole('textbox', { name: 'Policy (JSON)' }), 'invalid JSON');
     await userEvent.click(panel.getByRole('button', { name: 'Create' }));
     await expect(await panel.findByRole('alert')).toHaveTextContent('not valid JSON');
+    await expect(panel.getByRole('status')).toBeEmptyDOMElement();
   },
 };

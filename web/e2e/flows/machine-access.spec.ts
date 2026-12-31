@@ -525,7 +525,7 @@ test.describe('machine access', () => {
     // The trust bundle is the TrustedUserCAKeys line hosts install.
     await caRow.getByRole('button', { name: 'Trust bundle' }).click();
     dialog = page.getByRole('dialog');
-    await expect(dialog.locator('.machine__token')).toContainText('ssh-ed25519 ');
+    await expect(dialog.locator('.machine__token')).toContainText('ssh-rsa ');
     await dialog.getByRole('button', { name: 'Done' }).click();
     await expect(dialog).toBeHidden();
 

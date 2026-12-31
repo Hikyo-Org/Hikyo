@@ -25,14 +25,19 @@ import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Input } from '../ui/Input.tsx';
 import { Radio } from '../ui/Radio.tsx';
+import { Select } from '../ui/Select.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
 import { TableScroll } from '../ui/TableScroll.tsx';
+import { RetiringHint } from './RetiringHint.tsx';
+import { retiringHint } from './retiringAlgorithm.ts';
 import { selectOption } from './selectOption.ts';
 
 type ProjectRef = { readonly org: string; readonly project: string };
 type EnvOption = { readonly id: string; readonly name: string };
 
 const KEY_ALGORITHMS = ['ecdsa-p256', 'ecdsa-p384', 'ed25519', 'rsa-2048', 'rsa-3072', 'rsa-4096'] as const;
+// The ones without a 2027 end date, best first.
+const PREFERRED = ['ecdsa-p384', 'rsa-3072', 'rsa-4096', 'rsa-2048'] as const;
 const REASONS: readonly RevocationReason[] = [
   'unspecified',
   'key-compromise',
@@ -157,7 +162,13 @@ export function CertificatesTab({
                           renew.mutate(
                             { environment: row.environmentId, certificate: c.id },
                             {
-                              onSuccess: (next) => setFeedback({ failure: null, done: `Renewed: the successor ${next.serial} carries the same key.` }),
+                              onSuccess: (next) => setFeedback({
+                                failure: null,
+                                done: [
+                                  `Renewed: the successor ${next.serial} carries the same key.`,
+                                  retiringHint([next.key_algorithm], 'a new certificate on ecdsa-p384, through a profile that allows it'),
+                                ].filter(Boolean).join(' '),
+                              }),
                               onError: (error) => setFeedback({ failure: certificateRefusalText(error, 'renew the certificate'), done: null }),
                             },
                           );
@@ -282,13 +293,12 @@ function IssueDialog({
 }) {
   const envId = useId();
   const profileId = useId();
-  const algorithmId = useId();
   const [environment, setEnvironment] = useState(environments[0]?.id ?? '');
   const profiles = useCertificateProfiles(project, environment);
   const [profile, setProfile] = useState('');
   const [method, setMethod] = useState<'csr' | 'generate'>('csr');
   const [csrPem, setCsrPem] = useState('');
-  const [algorithm, setAlgorithm] = useState<(typeof KEY_ALGORITHMS)[number]>('ecdsa-p256');
+  const [pickedAlgorithm, setPickedAlgorithm] = useState<(typeof KEY_ALGORITHMS)[number] | null>(null);
   const [dns, setDns] = useState('');
   const [ips, setIps] = useState('');
   const [uris, setUris] = useState('');
@@ -306,6 +316,12 @@ function IssueDialog({
   const transport = useTransport();
   const bound = profiles.data?.profiles ?? [];
   const chosenProfile = profile !== '' ? profile : (bound[0]?.name ?? '');
+  // Only what the chosen profile allows, so a pick made under another profile
+  // does not outlive it. The start is one without an end date, if there is one.
+  const allowed: readonly string[] = bound.find((p) => p.name === chosenProfile)?.policy.key_algorithms ?? KEY_ALGORITHMS;
+  const offered = KEY_ALGORITHMS.filter((a) => allowed.includes(a));
+  const preferred = PREFERRED.find((a) => offered.includes(a));
+  const algorithm = offered.find((a) => a === pickedAlgorithm) ?? preferred ?? offered[0] ?? 'ecdsa-p384';
   const disclosed = privateKey !== null;
 
   const dismiss = () => {
@@ -459,16 +475,18 @@ function IssueDialog({
               hint="Only its public key is used; the names come from the fields below."
             />
           ) : (
-            <div className="field">
-              <label htmlFor={algorithmId}>Key algorithm</label>
-              <select id={algorithmId} value={algorithm} onChange={(event) => setAlgorithm(selectOption(KEY_ALGORITHMS, event.target.value))}>
-                {KEY_ALGORITHMS.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Key algorithm"
+              value={algorithm}
+              hint={<RetiringHint chosen={[algorithm]} replacement={preferred ?? 'a profile that allows ecdsa-p384'} />}
+              onChange={(event) => setPickedAlgorithm(selectOption(KEY_ALGORITHMS, event.target.value))}
+            >
+              {offered.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </Select>
           )}
           <Textarea label="DNS names (one per line)" mono rows={3} value={dns} onChange={(event) => setDns(event.target.value)} />
           <Textarea label="IP addresses (one per line)" mono rows={2} value={ips} onChange={(event) => setIps(event.target.value)} />

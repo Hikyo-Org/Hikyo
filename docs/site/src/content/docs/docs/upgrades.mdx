@@ -435,6 +435,39 @@ now refuses a key the CA has used before; restore runbooks must rotate to a new
 key. See [Dynamic secrets](/docs/dynamic-secrets/) and
 [SSH certificates](/docs/ssh-certificates/).
 
+## Default key algorithms upgrade notes
+
+Keys that Hikyo generates without a named algorithm change with this upgrade.
+Existing keys, certificates and profiles do not.
+
+| Generated key | Before | After |
+| --- | --- | --- |
+| Private PKI issuer, on create | `ecdsa-p256` | `ecdsa-p384`. Rotating still keeps the algorithm of the newest version |
+| Private PKI certificate | `ecdsa-p256` | `ecdsa-p384`, or `ecdsa-p256` if the profile does not allow it |
+| SSH CA, on create and on rotate | `ed25519` | `rsa-3072` |
+| SSH user key | `ed25519` | `rsa-3072`, or `ed25519` if the profile does not allow it |
+
+If a profile allows neither the new default nor the old one, name the algorithm,
+as before. Also name it in scripts that depend on the old default.
+
+The web forms for new certificate and SSH profiles now start with only
+`ecdsa-p384` or `rsa-3072` allowed. That list also covers keys that users supply,
+so add `ecdsa-p256` or `ed25519` if they bring their own. Do that before you save a
+certificate profile: it cannot gain an algorithm later.
+
+Check hosts that restrict algorithms in `sshd_config`. Before you rotate an SSH
+CA, `CASignatureAlgorithms` must list `rsa-sha2-512`. Before users get RSA keys,
+`PubkeyAcceptedAlgorithms` must list `rsa-sha2-512-cert-v01@openssh.com`.
+
+NIST disallows new signatures with P-256 and Ed25519 after 31 December 2027. To
+move existing setups:
+
+- Private PKI: follow [Choosing a key algorithm](/docs/private-pki/#choosing-a-key-algorithm).
+- SSH: [rotate the CA](/docs/ssh-certificates/#rotate-a-ca), then allow RSA in each
+  profile with `hikyo ssh-profile update <profile-id> --env <environment> --key-algorithm rsa-3072 --key-algorithm ed25519`.
+  The flags replace the whole list. Leave out `ed25519` once no user brings an
+  Ed25519 key of their own.
+
 ## Credential revoke upgrade notes
 
 Revoking an adapter or dynamic provider credential is now refused with a conflict

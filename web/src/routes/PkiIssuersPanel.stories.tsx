@@ -42,7 +42,12 @@ export const FormsInPanel: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Create a certificate authority' }));
     const create = within(canvas.getByRole('complementary', { name: 'Create a certificate authority' }));
     await expect(create.getByLabelText('Common name')).toBeVisible();
+    const algorithm = create.getByRole('combobox', { name: 'Key algorithm' });
+    await expect(algorithm).toHaveValue('ecdsa-p384');
+    await userEvent.selectOptions(algorithm, 'ecdsa-p256');
+    await expect(algorithm).toHaveAccessibleDescription('NIST deprecates ecdsa-p256 and disallows new signatures with it after 31 December 2027. Prefer ecdsa-p384.');
     await userEvent.keyboard('{Escape}');
+    await userEvent.click(create.getByRole('button', { name: 'Discard' }));
     await expect(canvas.queryByRole('complementary')).toBeNull();
     await userEvent.click(canvas.getAllByRole('button', { name: 'Revoke (compromise)' })[0] as HTMLElement);
     const revoke = within(canvas.getByRole('complementary', { name: /^Revoke / }));

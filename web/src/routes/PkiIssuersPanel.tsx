@@ -19,10 +19,13 @@ import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Input } from '../ui/Input.tsx';
+import { Select } from '../ui/Select.tsx';
 import { Sep } from '../ui/Sep.tsx';
 import { SidePanel } from '../ui/SidePanel.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
 import { Panel, TypedNameConfirm } from './Sections.tsx';
+import { RetiringHint } from './RetiringHint.tsx';
+import { retiringHint } from './retiringAlgorithm.ts';
 import { selectOption } from './selectOption.ts';
 
 const secondFactor = (error: unknown) => error instanceof ApiError && error.status === 403;
@@ -212,9 +215,14 @@ function IssuerRow({
               rotate.mutate(issuer.name, {
                 onSuccess: (next) =>
                   onDone(
-                    next.state === 'pending'
-                      ? `Created ${next.name} v${String(Number(next.version))} pending: sign its CSR with the offline root and install it.`
-                      : `Rotated ${next.name}: v${String(Number(next.version))} is active and the previous version is retiring.`,
+                    [
+                      next.state === 'pending'
+                        ? `Created ${next.name} v${String(Number(next.version))} pending: sign its CSR with the offline root and install it.`
+                        : `Rotated ${next.name}: v${String(Number(next.version))} is active and the previous version is retiring.`,
+                      // A rotation here keeps the algorithm; only the CLI can change
+                      // it, and the server refuses that while a version is pending.
+                      retiringHint([next.key_algorithm], `ecdsa-p384: ${next.state === 'pending' ? 'revoke this version, then ' : ''}rotate with the CLI and --key-algorithm`),
+                    ].filter(Boolean).join(' '),
                   ),
                 onError: (error) => onFailure(error, `rotate ${issuer.name}`),
               });
@@ -433,14 +441,13 @@ function CreateIssuerForm({
 }) {
   const create = useCreatePkiIssuer();
   const modeId = useId();
-  const algorithmId = useId();
   const parentId = useId();
   const [draft, setDraft] = useState<IssuerDraft>({
     mode: 'intermediate',
     name: '',
     commonName: '',
     organization: '',
-    keyAlgorithm: 'ecdsa-p256',
+    keyAlgorithm: 'ecdsa-p384',
     ttlDays: 365,
     parent: OFFLINE,
     crlUrl: '',
@@ -467,16 +474,18 @@ function CreateIssuerForm({
       <Input label="Name" mono value={draft.name} placeholder="issuing" onChange={(event) => set('name', event.target.value)} hint="Lowercase letters, digits and hyphens. Profiles name issuers by this." />
       <Input label="Common name" value={draft.commonName} onChange={(event) => set('commonName', event.target.value)} />
       <Input label="Organization (optional)" value={draft.organization} onChange={(event) => set('organization', event.target.value)} />
-      <div className="field">
-        <label htmlFor={algorithmId}>Key algorithm</label>
-        <select id={algorithmId} value={draft.keyAlgorithm} onChange={(event) => set('keyAlgorithm', selectOption(ALGORITHMS, event.target.value))}>
-          {ALGORITHMS.map((algorithm) => (
-            <option key={algorithm} value={algorithm}>
-              {algorithm}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select
+        label="Key algorithm"
+        value={draft.keyAlgorithm}
+        hint={<RetiringHint chosen={[draft.keyAlgorithm]} replacement="ecdsa-p384" />}
+        onChange={(event) => set('keyAlgorithm', selectOption(ALGORITHMS, event.target.value))}
+      >
+        {ALGORITHMS.map((algorithm) => (
+          <option key={algorithm} value={algorithm}>
+            {algorithm}
+          </option>
+        ))}
+      </Select>
       <Input label="Lifetime (days)" inputMode="numeric" value={String(draft.ttlDays)} onChange={(event) => set('ttlDays', Number(event.target.value) || 0)} />
       {draft.mode === 'intermediate' ? (
         <div className="field">

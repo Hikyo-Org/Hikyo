@@ -439,6 +439,42 @@ func envScopeRequired(scope domain.Scope, what string) error {
 	return nil
 }
 
+// defaultLeafAlgorithm authorizes an issue request that names no key algorithm
+// and picks one: P-384, or P-256 when the profile does not admit P-384. NIST
+// disallows new P-256 signatures after 2027-12-31, but a profile can only be
+// narrowed, so one written before that must keep working. The issuing
+// transaction checks the profile again, and is the one to refuse a missing
+// one or one closed to machines. Both get the same algorithm here, so the time
+// a key takes does not tell them apart (docs/adr/pki.md D4).
+func (s *PKI) defaultLeafAlgorithm(ctx context.Context, actor Actor, scope domain.Scope, profileName string) (pki.KeyAlgorithm, error) {
+	algorithm := pki.ECDSAP384
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, proof, err := authorize(ctx, az, actor, authz.OpCertificateIssue, scope, s.now())
+		if err != nil {
+			return err
+		}
+		profile, err := r.PKI().BoundProfile(ctx, proof, profileName)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		policy, err := decodePKIPolicy(profile.Policy)
+		if err != nil {
+			return err
+		}
+		if domain.IsServiceAccountKind(caller.Class) && !policy.MachineIssuance {
+			return nil
+		}
+		if !slices.Contains(policy.KeyAlgorithms, pki.ECDSAP384) {
+			algorithm = pki.ECDSAP256
+		}
+		return nil
+	})
+	return algorithm, err
+}
+
 // IssueCertificate issues one leaf in an environment through a bound profile
 // (ADR D6), using exactly one of a CSR or a generated key. Names come from req,
 // not the CSR. A zero TTL uses the profile default. A generated private key
@@ -474,13 +510,16 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 	}
 	var generatedKey crypto.Signer
 	if req.GenerateKey {
-		algorithm := pki.ECDSAP256
+		var algorithm pki.KeyAlgorithm
 		if req.KeyAlgorithm != "" {
 			if algorithm, err = pki.ParseKeyAlgorithm(req.KeyAlgorithm); err != nil {
 				return CertificateIssueResult{}, pkiInvalid(err)
 			}
+			err = preflightAuthorize(ctx, s.DB, actor, authz.OpCertificateIssue, scope, s.now)
+		} else {
+			algorithm, err = s.defaultLeafAlgorithm(ctx, actor, scope, req.Profile)
 		}
-		if err := preflightAuthorize(ctx, s.DB, actor, authz.OpCertificateIssue, scope, s.now); err != nil {
+		if err != nil {
 			return CertificateIssueResult{}, err
 		}
 		if err := s.algorithmEnabled(algorithm); err != nil {

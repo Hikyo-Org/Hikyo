@@ -38,8 +38,10 @@ import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
+import { Select } from '../ui/Select.tsx';
 import { useMintLifecycle, type MintBoundaryFields } from './mintLifecycle.ts';
 import { duration } from '../app/duration.ts';
+import { RetiringHint } from './RetiringHint.tsx';
 import { selectOption } from './selectOption.ts';
 import { NamedId } from '../ui/NamedId.tsx';
 import { TableScroll } from '../ui/TableScroll.tsx';
@@ -479,7 +481,7 @@ function CADialog({
   const refresh = useRefreshSSH(env);
   const transport = useTransport();
   const [name, setName] = useState('');
-  const [algorithm, setAlgorithm] = useState<KeyAlgorithm>('ed25519');
+  const [algorithm, setAlgorithm] = useState<KeyAlgorithm>('rsa-3072');
   const [privateKey, setPrivateKey] = useState('');
   const [overlap, setOverlap] = useState('');
   const [busy, setBusy] = useState(false);
@@ -542,21 +544,19 @@ function CADialog({
             <input id="ssh-ca-overlap" className="mono" inputMode="numeric" value={overlap} onChange={(e) => setOverlap(e.target.value)} />
           </div>
         )}
-        <div className="field">
-          <label htmlFor="ssh-ca-algorithm">Key algorithm (generated key)</label>
-          <select
-            id="ssh-ca-algorithm"
-            value={algorithm}
-            disabled={importing}
-            onChange={(e) => setAlgorithm(selectOption(ALGORITHMS, e.target.value))}
-          >
-            {ALGORITHMS.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Select
+          label="Key algorithm (generated key)"
+          value={algorithm}
+          disabled={importing}
+          hint={<RetiringHint chosen={importing ? [] : [algorithm]} replacement="rsa-3072" />}
+          onChange={(e) => setAlgorithm(selectOption(ALGORITHMS, e.target.value))}
+        >
+          {ALGORITHMS.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </Select>
         <div className="field">
           <label htmlFor="ssh-ca-import">Import a private key instead (optional, unencrypted PEM)</label>
           <textarea
@@ -711,7 +711,7 @@ function ProfileDialog({
   const [extensions, setExtensions] = useState<readonly SSHProfile['extensions'][number][]>(
     profile?.extensions ?? ['permit-pty'],
   );
-  const [algorithms, setAlgorithms] = useState<readonly KeyAlgorithm[]>(profile?.key_algorithms ?? ['ed25519']);
+  const [algorithms, setAlgorithms] = useState<readonly KeyAlgorithm[]>(profile?.key_algorithms ?? ['rsa-3072']);
   const [defaultTtl, setDefaultTtl] = useState(String(profile?.default_ttl_seconds ?? 3600));
   const [maxTtl, setMaxTtl] = useState(String(profile?.max_ttl_seconds ?? 28800));
   const [enabled, setEnabled] = useState(profile?.enabled ?? true);
@@ -817,7 +817,7 @@ function ProfileDialog({
             />
           ))}
         </fieldset>
-        <fieldset>
+        <fieldset aria-describedby="ssh-profile-algorithms-hint">
           <legend>Allowed user key algorithms</legend>
           {ALGORITHMS.map((alg) => (
             <Checkbox
@@ -827,6 +827,7 @@ function ProfileDialog({
               onChange={(e) => setAlgorithms(toggle(algorithms, alg, e.target.checked))}
             />
           ))}
+          <p id="ssh-profile-algorithms-hint" className="field__hint"><RetiringHint chosen={algorithms} replacement="rsa-3072" /></p>
         </fieldset>
         <div className="field">
           <label htmlFor="ssh-profile-default-ttl">Default lifetime (seconds)</label>
@@ -945,7 +946,12 @@ function IssueDialog({
   const confirmation = useRef<HTMLInputElement>(null);
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? '');
   const [publicKey, setPublicKey] = useState('');
-  const [algorithm, setAlgorithm] = useState<KeyAlgorithm>('ed25519');
+  const [pickedAlgorithm, setPickedAlgorithm] = useState<KeyAlgorithm | null>(null);
+  // Only what the chosen profile allows, so a pick made under another profile
+  // does not outlive it. The default is the server's: rsa-3072, else ed25519.
+  const allowed = profiles.find((p) => p.id === profileId)?.key_algorithms ?? ALGORITHMS;
+  const offered = ALGORITHMS.filter((a) => allowed.includes(a));
+  const algorithm = [pickedAlgorithm, 'rsa-3072' as const, ...offered].find((a) => a !== null && offered.includes(a)) ?? 'rsa-3072';
   const [principals, setPrincipals] = useState('');
   const [ttl, setTtl] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -1085,16 +1091,18 @@ function IssueDialog({
               />
             </div>
             {publicKey.trim() === '' ? (
-              <div className="field">
-                <label htmlFor="ssh-issue-algorithm">Generated key algorithm</label>
-                <select id="ssh-issue-algorithm" value={algorithm} onChange={(e) => setAlgorithm(selectOption(ALGORITHMS, e.target.value))}>
-                  {ALGORITHMS.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                label="Generated key algorithm"
+                value={algorithm}
+                hint={<RetiringHint chosen={[algorithm]} replacement={offered.includes('rsa-3072') ? 'rsa-3072' : 'a profile that allows rsa-3072'} />}
+                onChange={(e) => setPickedAlgorithm(selectOption(ALGORITHMS, e.target.value))}
+              >
+                {offered.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </Select>
             ) : null}
           </fieldset>
           <p className="ceremony__scope">
