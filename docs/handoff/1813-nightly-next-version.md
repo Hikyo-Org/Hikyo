@@ -20,10 +20,11 @@ release.
   verifier say the same when they refuse it.
 - `releaseidentity.IsUpdate` replaces `CompareUpdateVersions`, which put every nightly above
   the stable release with its number. With the new numbers that is wrong: `1.1.1-nightly...`
-  gets its number before `1.1.1` is published. Update selection, the installer and the
-  maintenance coordinator use this rule in both directions. The bridge verifier uses it only
-  from nightly to stable: from stable to nightly it compares sequences, as before, and the
-  recovery key decides which bridge exists.
+  gets its number before `1.1.1` is published. `hikyo update`, the update status
+  and the maintenance coordinator use this rule in both directions. The bridge verifier uses it
+  only from nightly to stable: from stable to nightly it compares sequences, as before.
+  `hikyo upgrade` on a server picks the newest signed nightly, so in that direction the recovery
+  key decides, by signing a bridge or not.
 
 ## Limit
 

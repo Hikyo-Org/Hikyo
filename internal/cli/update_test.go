@@ -277,16 +277,18 @@ func TestUpdateCheckClearlyReportsCurrentVersion(t *testing.T) {
 }
 
 func TestUpdateCheckReportsAFailedWrite(t *testing.T) {
-	ios, _, stderr := updateIO(t, updateSourceFunc(func(context.Context) ([]updatecheck.Release, error) {
-		return []updatecheck.Release{{Version: "1.0.0"}}, nil
-	}))
-	reader, stdout := io.Pipe()
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
-	}
-	ios.Stdout = stdout
-	if code := Run(t.Context(), ios, []string{"update", "check"}); code == ExitOK || !strings.Contains(stderr.String(), io.ErrClosedPipe.Error()) {
-		t.Fatalf("check exit = %d: %s", code, stderr.String())
+	for _, published := range []string{"1.0.0", "1.0.1"} {
+		ios, _, stderr := updateIO(t, updateSourceFunc(func(context.Context) ([]updatecheck.Release, error) {
+			return []updatecheck.Release{{Version: published}}, nil
+		}))
+		reader, stdout := io.Pipe()
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
+		ios.Stdout = stdout
+		if code := Run(t.Context(), ios, []string{"update", "check"}); code == ExitOK || !strings.Contains(stderr.String(), io.ErrClosedPipe.Error()) {
+			t.Errorf("%s: check exit = %d: %s", published, code, stderr.String())
+		}
 	}
 }
 

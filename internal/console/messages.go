@@ -78,7 +78,7 @@ func UpdateCheckMessage(channel string) string {
 	return fmt.Sprintf("Checking for updates on %s...\n", channel)
 }
 
-// UpdateCurrentMessage renders a successful check with no newer release.
+// UpdateCurrentMessage renders a successful check with no release to move to.
 func UpdateCurrentMessage(info UpdateInfo) string {
 	message := fmt.Sprintf("Hikyo is up to date\n  Version  %s\n  Channel  %s\n", info.Current, info.Channel)
 	if info.HeldBack != "" {

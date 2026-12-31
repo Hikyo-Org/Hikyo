@@ -48,30 +48,31 @@ func TestApplyChecksTheVersionBeforeDownload(t *testing.T) {
 		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.1", true},
 		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.2", true},
 	} {
-		installed, version := transition.installed, transition.version
-		channel := updatecheck.ChannelStable
-		if strings.Contains(version, "-") {
-			channel = updatecheck.ChannelNightly
-		}
+		installed, version, prerelease := transition.installed, transition.version, strings.Contains(transition.version, "-")
 		reached := errors.New("reached the executable")
-		t.Run(installed+"/"+version, func(t *testing.T) {
-			installer := newInstaller(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
-				t.Fatal("the version check attempted a download")
-				return nil, nil
-			})}, func() (string, error) {
-				return "", reached
-			})
-			err := installer.Apply(t.Context(), updatecheck.Status{
-				Available: true, Channel: channel, Prerelease: strings.Contains(version, "-"),
-				CurrentVersion: installed, LatestVersion: version,
-			})
-			if errors.Is(err, reached) != transition.allowed {
-				t.Fatalf("Apply = %v; want allowed %t", err, transition.allowed)
+		for _, channel := range []updatecheck.Channel{updatecheck.ChannelStable, updatecheck.ChannelNightly} {
+			if prerelease && channel == updatecheck.ChannelStable {
+				continue
 			}
-			if !transition.allowed && !strings.Contains(err.Error(), "selected release "+version+" is not newer than the installed version "+installed+"; from a nightly, wait for a stable release with a higher number or stay on nightly") {
-				t.Fatalf("Apply = %v; want downgrade refusal", err)
-			}
-		})
+			t.Run(installed+"/"+version+"/"+string(channel), func(t *testing.T) {
+				installer := newInstaller(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					t.Fatal("the version check attempted a download")
+					return nil, nil
+				})}, func() (string, error) {
+					return "", reached
+				})
+				err := installer.Apply(t.Context(), updatecheck.Status{
+					Available: true, Channel: channel, Prerelease: prerelease,
+					CurrentVersion: installed, LatestVersion: version,
+				})
+				if errors.Is(err, reached) != transition.allowed {
+					t.Fatalf("Apply = %v; want allowed %t", err, transition.allowed)
+				}
+				if !transition.allowed && !strings.Contains(err.Error(), "selected release "+version+" is not newer than the installed version "+installed+"; from a nightly, wait for a stable release with a higher number or stay on nightly") {
+					t.Fatalf("Apply = %v; want downgrade refusal", err)
+				}
+			})
+		}
 	}
 }
 

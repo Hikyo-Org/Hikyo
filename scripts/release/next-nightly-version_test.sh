@@ -11,6 +11,8 @@ commit=176e6e67379d0675e6211f0491dc965cee4f1c5c
 	'1.0.1-nightly.20260824.42.g176e6e67' ]
 [ "$("$script" v1.0.9 20261231 7 "$commit")" = \
 	'1.0.10-nightly.20261231.7.g176e6e67' ]
+[ "$("$script" 1.0.100 20260824 42 "$commit")" = \
+	'1.0.101-nightly.20260824.42.g176e6e67' ]
 [ "$("$script" 2.14.3 20260824 1001 "$commit")" = \
 	'2.14.4-nightly.20260824.1001.g176e6e67' ]
 
@@ -23,7 +25,7 @@ expect_reject() {
 	fi
 }
 
-for version in 1.1.0-rc.1 1.1.0-rc.2 1.1.0+build.2 1.0. 1.0.010 1.0; do
+for version in 1.1.0-rc.1 1.1.0-rc.2 1.1.0+build.2 1.0. 1.0.010 01.0.0 1.0; do
 	expect_reject "base $version" "$version" 20260824 42 "$commit"
 	[ "$output" = "next nightly version: $version is not a stable SemVer version" ] || {
 		printf 'next nightly version fixture failed: %s: %s\n' "$version" "$output" >&2

@@ -74,7 +74,8 @@ func ParseChannel(raw string) (Channel, error) {
 }
 
 // Select returns the highest published release admitted by channel that the installed
-// version may move to. Without one it returns the highest release as not available.
+// version may move to. Without one it returns the highest release as not available, or
+// no release for channel off, a development build, or a channel without releases.
 func Select(current string, channel Channel, releases []Release) (Status, error) {
 	status := Status{Channel: channel, CurrentVersion: strings.TrimPrefix(current, "v")}
 	if channel == ChannelOff {
