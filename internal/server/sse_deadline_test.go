@@ -142,12 +142,15 @@ func TestHTTP2EventStreamSurvivesIdleHeartbeat(t *testing.T) {
 		}))
 		srv.EnableHTTP2 = true
 		srv.Config.WriteTimeout = ResponseWriteTimeout
-		client := srv.Client() // starts the server, which sets its URL
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, strings.Replace(srv.URL, "http://", "https://", 1), nil)
+		// A stream without the heartbeat fails here instead of running on forever.
+		ctx, cancel := context.WithTimeout(t.Context(), SSEHeartbeat+time.Second)
+		defer cancel()
+		// The test client sends every request to srv, whatever its host.
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := client.Do(req)
+		resp, err := srv.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
