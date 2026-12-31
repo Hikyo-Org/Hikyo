@@ -509,11 +509,14 @@ If the restore stops later on, look at the message first:
 3. Run the `restore run` command above, as the service user, with
    `--custody /srv/backup/hikyo-custody.json`.
 
-With `install/compose/server.yaml`, run each command with the function `in_container` from
-the [steps for containers](#containers-that-upgraded-themselves).
-
 Then [reconcile](#5-reconcile-identities) and do the
 [first start](#6-prove-the-restore-and-start-the-server).
+
+**With `install/compose/server.yaml`**, configure the server as in step 1, and then do
+steps 3, 4 and 6 of the [steps for containers](#containers-that-upgraded-themselves)
+instead of the rest. The container can use only the directories that they name. You have
+your own operator key, so skip the rotation in step 5, and sign with that key where step 6
+says your new one.
 
 ### Containers that upgraded themselves
 
