@@ -601,7 +601,8 @@ func readUnattendedImage(directory string) (selfupdate.PreparedNightly, error) {
 // target still names it.
 //
 // The database decides, not the record: an image from before this rule recorded
-// itself before it was admitted. Without this installation's own database the image
+// itself before it was admitted. Only an unfinished upgrade or restore leaves the
+// record in charge (installedImageStays). Without this installation's own database the image
 // cannot go on, so it stops before anything is recorded. Only the security
 // coordinator may be replacing that database, and its journal names the image that
 // it puts back.
