@@ -252,7 +252,12 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	defer resp.Body.Close()
 	c.warnClassicalTrust(resp)
 
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	limit := int64(8 << 20)
+	// A certificate page repeats each issuer chain per row (#2179), up to 500 rows.
+	if _, ok := out.(*apigen.CertificateList); ok {
+		limit = 64 << 20
+	}
+	payload, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return failf(ExitUnavailable, "reading the response: %v", err)
 	}
@@ -351,13 +356,13 @@ func refusalFromResponse(status int, header http.Header, payload []byte) error {
 		return failf(exitForStatus(status), "server returned %d", status)
 	}
 	code := body.Error.Code
-	message := body.Error.Message
+	message := cleanText(body.Error.Message)
 	if body.Error.Detail != nil && *body.Error.Detail != "" {
 		if code == apigen.ErrorCodeBadRequest && *body.Error.Detail == noProofCredentialDetail {
 			// A federated-only responder: no proof the CLI could ask for would help.
 			message = noProofCredentialText
 		} else {
-			message += " (" + *body.Error.Detail + ")"
+			message += " (" + cleanText(*body.Error.Detail) + ")"
 		}
 	}
 	// A Surface-2 secret-scanning refusal (#74) carries a typed findings array.

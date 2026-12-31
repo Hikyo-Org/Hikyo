@@ -29,6 +29,28 @@ hikyo folder list stray --instance unknown-ref -> 2 usage
 hikyo project create stray --name p --instance unknown-ref -> 2 usage
 hikyo env list stray --instance unknown-ref -> 2 usage
 hikyo org list stray --instance unknown-ref -> 2 usage
+hikyo logout stray --instance unknown-ref -> 2 usage
+hikyo whoami stray --instance unknown-ref -> 2 usage
+hikyo account establish-credential stray --instance unknown-ref -> 2 usage
+hikyo account factor enrol-totp stray --instance unknown-ref -> 2 usage
+hikyo account factor confirm-totp stray --instance unknown-ref -> 2 usage
+hikyo account factor step-up stray --instance unknown-ref -> 2 usage
+hikyo account recovery-codes regenerate stray --instance unknown-ref -> 2 usage
+hikyo account recovery begin stray --instance unknown-ref --as u -> 2 usage
+hikyo context list stray -> 2 usage
+hikyo context show name stray -> 2 usage
+hikyo context delete name stray -> 2 usage
+hikyo context create name stray --instance unknown-ref -> 2 usage
+hikyo lease list stray --instance unknown-ref -> 2 usage
+hikyo dynamic-provider create stray --instance unknown-ref -> 2 usage
+hikyo lease show one two --instance unknown-ref -> 2 usage
+hikyo lease renew one two --instance unknown-ref -> 2 usage
+hikyo lease revoke one two --instance unknown-ref -> 2 usage
+hikyo lease settle one two --instance unknown-ref -> 2 usage
+hikyo dynamic-provider show one two --instance unknown-ref -> 2 usage
+hikyo dynamic-provider delete one two --instance unknown-ref -> 2 usage
+hikyo revision show one two --instance unknown-ref -> 2 usage
+hikyo context delete name --instance unknown-ref -> 2 usage
 hikyo org warp -> 2 usage
 hikyo org create --instance unknown-ref -> 2 usage
 hikyo org rename org_x --instance unknown-ref -> 2 usage

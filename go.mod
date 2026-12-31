@@ -43,8 +43,8 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rivo/uniseg v0.4.7
-	github.com/russellhaering/gosaml2 v0.12.0
-	github.com/russellhaering/goxmldsig v1.6.1
+	github.com/russellhaering/gosaml2 v0.13.0
+	github.com/russellhaering/goxmldsig v1.6.2
 	github.com/russross/blackfriday/v2 v2.1.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/sassoftware/go-rpmutils v0.5.0

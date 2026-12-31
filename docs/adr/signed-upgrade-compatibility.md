@@ -137,10 +137,15 @@ verification tools; no new cryptographic verifier. Unsigned current nightlies
 cannot claim this profile. The gated server refuses an unsigned nightly upgrade
 of a populated database until a valid profile and bridge exist.
 
+> **Declared amendment, nightly numbering (decided by the owner, 2026-12-31, [#1813](https://github.com/Hikyo-Org/Hikyo/issues/1813); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It does not weaken this record. An independent adversarial review ran on 2026-12-31, in separate sessions, by the provider of the model that also wrote the change. The owner removed the mandatory cross-model review for this repository on 2026-10-29.
+>
+> A nightly now gets the next patch version after the latest stable release: after `1.1.0` it is `1.1.1-nightly...`. This replaces the choice of [#727](https://github.com/Hikyo-Org/Hikyo/pull/727), which kept the number of that stable release. Every SemVer tool now sorts a nightly after the stable release that it follows. The rule below does not change. Its effect on the new numbers: `1.1.1-nightly...` cannot transition to `1.1.1`, although SemVer sorts `1.1.1` higher, because the nightly can hold migrations that `1.1.1` lacks. In the other direction, the update check no longer offers `1.1.1-nightly...` to an installed `1.1.1`, because that nightly got its number before `1.1.1` was published. Signed routes from stable to nightly do not change: they still need a recovery-signed bridge, and its verifier compares sequences, not versions. Published nightlies keep their number.
+
 Nightly-to-stable transitions require a stable version strictly greater than the
-nightly's major/minor/patch base, even when the target release sequence is newer.
+nightly's major/minor/patch number, even when the target release sequence is newer.
 For example, `1.1.0-nightly...` cannot transition to `1.1.0`; `1.1.1` or higher
-is eligible only with the normal forward compatibility and bridge proofs.
+is eligible only with the normal forward compatibility and bridge proofs. In the same
+way, `1.1.1-nightly...` cannot transition to `1.1.1`, only to `1.1.2` or higher.
 
 Nightly never authorizes a stable edge or stable identity. Nightly application
 is explicit CLI only; no nightly WebUI apply. A trust-profile transition or exit
@@ -222,6 +227,15 @@ Loss of coordination, observation or proof leaves maintenance enabled.
 > - A standby is still refused. Previously the write-mode transaction failed there; now the check asks `pg_is_in_recovery()`.
 > - Limit: maintenance run by a binary from before this change does not wait for transactions of a newer runtime. New transactions are still refused, but ones already open can commit after it. Route checks refuse an older binary as an upgrade target. What remains is `hikyo upgrade operator rotate` from an old binary, and a signed nightly-to-stable bridge to a release built from older code. Both need the server stopped first.
 
+> **Database binding amendment (decided by the owner, 2026-12-30, [#2072](https://github.com/Hikyo-Org/Hikyo/issues/2072); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It adds a refusal and removes none, so it does not weaken this record. An independent adversarial review ran on 2026-12-30, in a separate session, by the model that also wrote the change (`claude-opus-5-6`). The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider.
+>
+> SQLite is unchanged: its admission already binds the path and the file.
+>
+> - On PostgreSQL, boot admission also records which database it checked: the database OID and the system identifier of the server (`pg_control_system()`). Every transaction of a running server compares both, in the statement that already reads the control row. Backup preparation and recovery compare the whole control row, without these two. A `CREATE DATABASE ... TEMPLATE` clone or a restored copy repeats the installation identity, the schema and the generation, but not these two, and is refused.
+> - The binding lives in the memory of the process and is never stored. Every start checks the database it finds in full and binds to that one, so an existing installation, a `TEMPLATE` clone and a database that `pg_upgrade` moved need a restart and nothing else. A `pg_dump` copy numbers its columns differently, so the start refuses it on its schema, as it did before. After `hikyo restore run` the start also needs new evidence, as before. There is no migration.
+> - Limit: a byte copy of a whole server (`pg_basebackup`, a disk snapshot) repeats both values. A promoted standby is such a copy and must keep working. Two running copies of one server are therefore not told apart by this check. The live source proof of a rollout still tells them apart, because it takes locks that only the same running server can see.
+> - The database role must be able to run `pg_control_system()`, which PostgreSQL grants to every role by default. A start without that right is refused, and the message names the function.
+
 The structural fence is one upgrade-control row. Each process is admitted with
 an exact release identity and generation at boot. Every domain transaction,
 including reads which can acquire a write path, holds a shared row lock and
@@ -242,6 +256,17 @@ runtime writers, and crashes after each phase and each migration commit.
 > **Declared amendment, derived from the owner's register decisions ([DEC-07, 11 and 14](./post-quantum-migration.md#decision-register)) and narrowed in review; not owner-locked (2026-11-02, [#1124](https://github.com/Hikyo-Org/Hikyo/issues/1124), decisions in the [post-quantum migration ADR](./post-quantum-migration.md#decision-register); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638) reopened; operative when the [#1126](https://github.com/Hikyo-Org/Hikyo/issues/1126) implementation merges; cross-provider review SKIPPED by explicit owner instruction, not CLEAN; independent adversarial review is recorded on the amendment PR):** receipts gain an algorithm-bearing recipient namespace as `backup-receipt/v2`, and `backup-receipt/v1` keeps its meaning. A receipt is an unsigned public marker, so provenance needs a signed binding. The operator P-256 attestation key is unchanged; #1132 may add a PQ signature alongside it. Unmet part, registered as E-19 in the migration policy: only upgrade exports emit a receipt today, so "every export path emits a receipt" is not met, receipts are unsigned, and `restore run` and `restore drill` do not accept one. Strict backups stay on HOLD until every export path emits a signed receipt that both accept. This amendment covers only this section; release identity and trust stay as locked.
 
 > **Note on the banner above (not owner-locked; added in review, 2026-11-04).** Relation to the text below: the description of `backup-receipt/v1` in this section stays correct for v1 and is superseded only within this section's receipt namespace. Release identity and trust, and every other section, are unchanged. Historical text below is preserved.
+
+> **Lost host amendment (decided by the owner, 2026-12-30, [#1791](https://github.com/Hikyo-Org/Hikyo/issues/1791); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It does not weaken this record. Until now the only way to restore on a new host was to put back a copy of the whole state directory, which nothing checked. An independent adversarial review ran on 2026-12-30, in a separate session, by the model that also wrote the change (`claude-opus-5-6`). The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider.
+>
+> - `hikyo backup custody-export` writes one file with the public part of the state directory: the operator pin with its epoch floor, the release trust that was seen, and the revoked bridges. A fixed list of names says what goes in. The root key, the backup identity, the operator signing key and the encrypted vault of an unattended installation never do.
+> - `hikyo restore run --custody FILE` puts that custody in a new state directory, after the archive has been authenticated and its release trust checked, and before any data is written. The archive names the installation, its restore epoch and its generation. A bundle of another installation is refused, and so is one with a lower epoch, or with the same epoch and a lower generation: an upgrade, a rotation, a restore, or the first start after one of these happened after it. That start raises the generation again, so the export refuses until the installation is healthy. The operator's own copy of the public key must match the pin in the bundle, so a bundle alone never says which operator key is valid.
+> - A bundle never replaces the state of an installation that exists: a state directory that holds anything but lock files or this same custody is refused.
+> - Every production `restore run` of an archive with an upgrade ledger, with or without a bundle, now compares the installation in the host's custody with the one in the archive before it writes. Until now that happened after the data had been published.
+> - Limit, age: nothing tells that a rotation, an upgrade or a revocation happened after both the bundle and the archive were made, or that a bridge was revoked between two upgrades. A restore sets the epoch to one more than the highest credential epoch in its archive, so after an older archive was restored the epoch can be lower than in an earlier bundle. Two restores of the same archive can also give the same epoch: a current bundle can then be refused for an archive of the abandoned history that has a higher generation. A copied state directory has the same limits. The guide therefore asks for a new bundle after every upgrade, restore and rotation, and for the old one to be destroyed.
+> - Limit, origin: the bundle is not signed. Someone who can write to it can take out revocations and trust floors, or raise its epoch. The operator key stays safe, because it is compared with the operator's own copy. The export and the restore print the SHA-256 and the content, and the guide asks to keep the file where nobody else can write.
+> - An unattended installation has its operator key only in the vault of the lost host. It is restored as a manual installation, and the existing local break-glass rotation puts the operator's own key in place.
+> - Afterwards the new host needs the same as any restored installation: fresh evidence signed with the operator key, and a confirmed Apply.
 
 ### Approved local custody for opted-in containers (2026-09-13)
 
@@ -280,6 +305,15 @@ same-engine scratch database. Execution, fencing compatibility and restart
 acceptance must be demonstrated before claiming support. The design
 does not relax the platform-automation acceptance gate or authorize HA rolling
 migrations. See [the design and acceptance criteria](../design/unattended-container-upgrades.md).
+
+> **Restore proof amendment (proposed 2026-12-30, decided by the owner 2026-12-31, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), reopened).** Until now the vault's attestation key signed only for an automatic upgrade, so after a restore an installation could not start as an unattended one.
+>
+> - One explicit command, `hikyo restore prove`, may also sign with that key: for a database of this installation that a restore left without valid evidence. It needs the same authority as the key itself, the runtime and the root key.
+> - It makes the same evidence as an upgrade: a new encrypted backup of the restored database, a scratch restore of it with the credential proof, and a signed attestation. The gate checks it as before.
+> - The server never signs for a restore. Without that command a restored database stays refused, unless the operator goes on as a manual installation and signs the evidence.
+> - A restore ends an upgrade that failed: the command removes its journal. The backup of that upgrade stays. A rollback by the security coordinator still blocks both commands.
+> - The attestation stays local operational evidence, as described above.
+> - An independent adversarial review ran on 2026-12-30, by the model that also wrote the change (`claude-opus-5-6`). It judged that this drops no check and does not weaken the record. The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. No review by another provider ran.
 
 ### Operator-approved local custody for nightly CLI upgrades (2026-09-06)
 

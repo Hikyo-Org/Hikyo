@@ -43,7 +43,9 @@ func supplyChainTokensAt(s string, base int) []supplyChainTok {
 
 var (
 	supplyChainCaseArm = regexp.MustCompile(`^\s*(\(?\s*[\w./*@?\[\]+:'"-]+(?:\s*\|\s*[\w./*@?\[\]+:'"-]+)*)\s*\)`)
-	supplyChainGoWord  = regexp.MustCompile(`\bgo\b|GO_BIN|bootstrap_go|\bfetch\b`)
+	// A Go tool with a subcommand that takes packages, in shell or as a Python argument list. A lone
+	// `go` is also a word grep looks for.
+	supplyChainGoWord  = regexp.MustCompile(`(?:\bgo|GO_BIN|bootstrap_go)[}"]*\s+(?:-C\s+\S+\s+)?(?:build|run|test|list|vet|install)\s|["']go["'],\s*["'](?:build|run|test|list|vet|install)["'],`)
 	supplyChainGrepPat = regexp.MustCompile(`\bgrep\s+(?:-[A-Za-z-]+\s+)*(?:-e\s+)?(?:'([^']*)'|"([^"]*)")`)
 	supplyChainEcho    = regexp.MustCompile(`^(?:printf|echo)\b[^|;&]*["'][^"']*`)
 )
@@ -96,7 +98,8 @@ func (r supplyChainRepo) supplyChainDirMention(line, token string, off int) stri
 	if m := regexp.MustCompile(`^require_(?:line|text)\s+\S+`).FindStringIndex(trimmed); m != nil && quotedText(m[1], len(trimmed)) {
 		return "a quoted expectation about a script's text"
 	}
-	if regexp.MustCompile(`^mkdir\b`).MatchString(trimmed) && inside(0, segEnd) {
+	// The first segment ends at a command substitution, which runs before mkdir does.
+	if regexp.MustCompile(`^mkdir\b`).MatchString(trimmed) && inside(0, supplyChainSegments(trimmed)[0][1]) {
 		return "mkdir: creates the directory, reads nothing"
 	}
 	for _, m := range regexp.MustCompile(`(?:\[|\btest)\s+(?:!\s+)?-[de]\s+["']?(`+q+`)["']?\s*(?:\]|&&|\|\||;)`).FindAllStringSubmatchIndex(line, -1) {
@@ -105,14 +108,14 @@ func (r supplyChainRepo) supplyChainDirMention(line, token string, off int) stri
 		}
 	}
 	for _, m := range regexp.MustCompile(`(?:\[\[?|\btest)[^\]]*((?:==|!=|=~|\s=\s)\s*["']?[^"'\]]*`+q+`)`).FindAllStringSubmatchIndex(line, -1) {
-		if off >= m[2] && off < m[3] {
+		if off >= m[2] && off < m[3] && len(supplyChainSegments(line[m[2]:m[3]])) == 1 {
 			return "a string compared with an argument or output: not a path read"
 		}
 	}
 	return ""
 }
 
-// goWordBefore reports a Go tool word in the command that holds offset off, before it.
+// goWordBefore reports a Go tool invocation in the command that holds offset off, before it.
 func goWordBefore(line string, off int) bool {
 	seg := line[:off]
 	if i := strings.LastIndexAny(seg, "|;&"); i >= 0 {
@@ -123,7 +126,7 @@ func goWordBefore(line string, off int) bool {
 
 // goDirMention reports a Go tool package argument (`go build ./cmd/x`): the directory is compiled
 // Go code, scoped by the classifier's Go domain (any .go file selects the test domain) rather than
-// listed, as supplyChainGoDomain already does for the packages the job tests. The Go word must
+// listed, as supplyChainGoDomain already does for the packages the job tests. The Go tool must
 // precede the argument in its own command.
 func (r supplyChainRepo) goDirMention(line, token, dir string, off int) bool {
 	if !goWordBefore(line, off) || !regexp.MustCompile(`(?:^|["'\s])\./`+regexp.QuoteMeta(strings.TrimPrefix(token, "./"))+`(?:["'\s);]|$)`).MatchString(line) {
@@ -250,7 +253,7 @@ func (r supplyChainRepo) dirNames(code, content string) (supplyChainDirNames, er
 	return out, nil
 }
 
-// goVarDirMention is goDirMention for `go run "$script_dir/tool"`: a Go tool word on the line and a
+// goVarDirMention is goDirMention for `go run "$script_dir/tool"`: a Go tool invocation on the line and a
 // directory of Go files.
 func (r supplyChainRepo) goVarDirMention(line, dir string, off int) bool {
 	if !goWordBefore(line, off) {

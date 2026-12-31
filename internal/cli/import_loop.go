@@ -63,7 +63,7 @@ func vaultImportLoop(result importer.Result, adapters apigen.AdapterList) (strin
 				continue
 			}
 			if pathsOverlap(sourcePath, strings.Trim(target.DestinationName, "/")) {
-				return "adapter " + string(a.Id) + " target " + string(target.Id) + " (" + target.DestinationOwner + "/" + target.DestinationName + ")", true, nil
+				return "adapter " + string(a.Id) + " target " + string(target.Id) + " (" + cleanName(target.DestinationOwner+"/"+target.DestinationName) + ")", true, nil
 			}
 		}
 	}

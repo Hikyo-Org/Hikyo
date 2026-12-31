@@ -18,17 +18,19 @@ each side, the `swh3-` fingerprint, and an HMAC on every acknowledgement.
 
 The
 [limits of the reference tool](encrypted-webhook-v2-migration.md#read-this-first-the-reference-tool-is-not-production-software)
-apply: `hikyo-receiver-example` is a test harness, not a production receiver.
+apply: `hikyo-receiver-example` is a test harness, not a production receiver. The
+key commands below are part of the released `hikyo` binary and need no server.
 
 ## Steps (receiver first)
 
 Start from a working protocol 2 setup; from protocol 1, complete steps 1 to 3 of
 the protocol 2 guide first, in the same maintenance.
 
-1. On the receiver host, create the key. Only its id is printed:
+1. On the receiver host, create the key as the user that runs the receiver, in a
+   directory that belongs to that user. Only its id is printed:
 
    ```sh
-   hikyo-receiver-example psk-keygen -dir /etc/hikyo-receiver
+   hikyo adapter webhook psk-keygen --dir /etc/hikyo-receiver
    ```
 
 2. Hand `psk.key` to the instance administrator over a confidential channel. A
@@ -48,12 +50,13 @@ the protocol 2 guide first, in the same maintenance.
 4. Compute the fingerprint and read it to the administrator out of band:
 
    ```sh
-   hikyo-receiver-example fingerprint -protocol 3 -origin https://recv.example \
-     -recipient age1pq1... -ack-key ed25519:... -ack-key-mldsa65 mldsa65:... -generation 1
+   hikyo adapter webhook fingerprint --protocol 3 --origin https://recv.example \
+     --recipient age1pq1... --ack-key ed25519:... --ack-key-mldsa65 mldsa65:... --generation 1
    ```
 
-5. On the instance, store the key with mode `0600` next to the registry, change
-   that target to `"protocol": 3`, add `"psk_file": "payments.psk"`, set the new
+5. On the instance, store the key with mode `0600` next to the registry, owned by
+   the user that runs the server (`hikyo` in the shipped unit). Change that target
+   to `"protocol": 3`, add `"psk_file": "payments.psk"`, set the new
    `confirmed_fingerprint`, and restart. The destination id changes, so re-bind
    the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4).
 6. When no sender uses an earlier protocol, remove `allow_earlier_protocols`
@@ -96,10 +99,9 @@ never makes this change by itself.
   activation, fails and names it.
 - An existing installation keeps working, logs a warning naming each protocol 1
   target at every activation, and shows the
-  `encrypted-webhook-protocol-1` diagnostic as a warning. From 2027-06-02 (no
-  later than 180 days after the first release with this rule, and moved to the
-  release date plus 180 days when it is cut; the same for every installation),
-  the diagnostic becomes an error and reads "degraded". Delivery is not cut off.
+  `encrypted-webhook-protocol-1` diagnostic as a warning. From 2027-06-02, the
+  same fixed date for every installation, the diagnostic becomes an error and
+  reads "degraded". Delivery is not cut off.
 - Secrets that already crossed protocol 1 are rotation targets (ADR DEC-22).
 
 ## Troubleshooting

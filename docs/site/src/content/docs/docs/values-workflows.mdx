@@ -172,7 +172,9 @@ several environments have drafts, a reader with `project-settings` sees it marke
 "needs approval", and publishing it
 together with other environments publishes those first and then sends one request
 per covered environment. Anyone else is refused with the covered environment
-named, as is a CLI or API publish that selects it alongside another. A request
+named; the sheet then marks it, so publishing again sends it on its own (a
+refusal names one environment at a time). A CLI or
+API publish that selects it alongside another is refused the same way. A request
 past its `--ttl` is listed as expired.
 
 Approve, reject and bypass each consume a reauthentication window bound to that
@@ -316,10 +318,16 @@ hikyo definitions scaffold --from .env --output-file definitions-bundle.json
 ```
 
 `scaffold` is offline. It contacts no server, reads only the file you give it,
-and emits an additive bundle in which every key is `config` with a
-`TODO: classify` marker. It cannot know which keys are secret, so it does not
-guess. A key with an empty value in the file is declared `allow_empty`, so that
-the empty value imports. Open the bundle, change each secret key's classification, then apply it:
+and emits an additive bundle in which every key is `secret` with a
+`TODO: classify` description. It cannot know which keys are safe to show, so it
+takes the protected class and names the values that look like credentials. A key
+with an empty value in the file is declared `allow_empty`, so that the empty
+value imports.
+
+Open the bundle and review every key: change `classification` to `config` for
+the settings that are not secret, and remove `TODO: classify` from the
+description. `plan` refuses to create a key that still carries it. Then apply
+the bundle:
 
 ```bash
 hikyo definitions plan --file definitions-bundle.json

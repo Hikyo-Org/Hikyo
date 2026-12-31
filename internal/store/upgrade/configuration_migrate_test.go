@@ -245,6 +245,10 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 	if scenario == "invalid-value" {
 		values["HIKYO_MCP_ENABLED"] = "invalid"
 	}
+	descriptions := map[string]string{}
+	for _, key := range runtimeconfig.Catalogue() {
+		descriptions[key.Name] = key.Description
+	}
 	for _, key := range migrationCatalogue(t).Catalogue {
 		if key.Name == "HIKYO_PAIRING_SPKI_PIN" && scenario == "old-pairing-catalogue" {
 			continue
@@ -258,7 +262,7 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 		if key.Name == "HIKYO_MCP_WRITE_ENABLED" && scenario != "missing-value" && scenario != "existing-true" && scenario != "existing-false" && scenario != "old-key-limit-catalogue" && scenario != "old-pairing-catalogue" && scenario != "existing-pairing-pin" && scenario != "old-tls-profile-catalogue" && scenario != "existing-strict-profile" {
 			continue
 		}
-		if _, err := s.conn.ExecContext(ctx, "INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) VALUES($1,'org','project',$1,'',$2,'',FALSE,'',$3,'none','none','2026-09-19T00:00:00Z')", key.Name, key.Classification, key.Declaration); err != nil {
+		if _, err := s.conn.ExecContext(ctx, "INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) VALUES($1,'org','project',$1,'',$2,$4,FALSE,'',$3,'none','none','2026-09-19T00:00:00Z')", key.Name, key.Classification, key.Declaration, descriptions[key.Name]); err != nil {
 			t.Fatal(err)
 		}
 		value, ok := values[key.Name]
@@ -285,8 +289,23 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 	return state, root, values
 }
 
-func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
-	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "restored", "restored-suspended", "retiring-only"} {
+// Each scenario migrates two databases, and the CI race planner cannot divide one
+// top-level test over its shards, so the scenarios are spread over three (#2417).
+func TestManagedConfigurationMigrationAddsSettingsBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "restored", "restored-suspended")
+}
+
+func TestManagedConfigurationMigrationKeepsValuesBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile")
+}
+
+func TestManagedConfigurationMigrationRefusalsBothDatabases(t *testing.T) {
+	testManagedConfigurationMigration(t, "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "retiring-only")
+}
+
+func testManagedConfigurationMigration(t *testing.T, scenarios ...string) {
+	t.Helper()
+	for _, scenario := range scenarios {
 		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {
@@ -631,9 +650,10 @@ func migrationStateCounts(t *testing.T, s *Session) []int64 {
 
 const (
 	publishAhead    = "INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org','project','env',2,27,'operator','2026-09-20T00:00:00Z')"
-	unfinishedApply = "INSERT INTO self_config_jobs(id,idempotency_key,principal_id,snapshot_id,revision,schema_version,expected_generation,generation,status,created_at,updated_at) VALUES('job','job','operator','snapshot',1,1,1,1,'partial','2026-09-20T00:00:00Z','2026-09-20T00:00:00Z')"
+	unfinishedApply = "INSERT INTO self_config_jobs(id,idempotency_key,principal_id,snapshot_id,revision,schema_version,expected_generation,generation,status,created_at,updated_at) VALUES('job','job','operator','snapshot',1,1,1,2,'preparing','2026-09-20T00:00:00Z','2026-09-20T00:00:00Z')"
 	suspend         = "UPDATE self_config_binding SET suspended=TRUE"
 	restore         = "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'"
+	targetCommitted = "INSERT INTO audit_tenant_events(id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,scope_class,org_id,outcome,origin,payload) VALUES($1,'self_config.target_committed',1,'2026-09-20T00:00:00Z',FALSE,'2026-09-20T00:00:00Z','system','org','org','success','system',$2)"
 )
 
 // The early check on the healthy source and the late one after the schema
@@ -655,13 +675,15 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 			{"unfinished Apply", []string{unfinishedApply}, unfinished},
 			{"suspended by its own server", []string{suspend}, suspended},
 			{"restored", []string{restore}, ""},
-			{"restored and unapplied", []string{restore, publishAhead}, awaiting},
+			{"restored and unapplied", []string{restore, publishAhead}, ""},
+			{"restored, Apply left open", []string{restore, unfinishedApply}, ""},
 			{"current version, unapplied", []string{publishAhead, "UPDATE self_config_binding SET migration_version=6"}, ""},
 		},
 		"existing-strict-profile": {
 			{"old version, nothing to add", []string{publishAhead}, ""},
 			{"old version, Apply left open", []string{unfinishedApply}, ""},
 			{"missing value only", []string{publishAhead, "UPDATE snapshot_entries SET snapshot_id='ahead' WHERE key_name='HIKYO_TLS_PROFILE'"}, awaiting},
+			{"restored, missing value only", []string{restore, publishAhead, "UPDATE snapshot_entries SET snapshot_id='ahead' WHERE key_name='HIKYO_TLS_PROFILE'"}, ""},
 		},
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -769,6 +791,307 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 	}
 }
 
+// An upgrade shows the descriptions of its own release, also when that release
+// adds no setting (#1562).
+func TestMigrationRefreshesStoredDescriptions(t *testing.T) {
+	both(t, func(t *testing.T, cfg Config) {
+		if err := WithLock(t.Context(), cfg, func(s *Session) error {
+			ctx := t.Context()
+			state, root, _ := seedConfigurationMigration(t, s, "existing-strict-profile")
+			for _, statement := range []string{
+				fmt.Sprintf("UPDATE self_config_binding SET migration_version=%d", runtimeconfig.MigrationVersion),
+				"UPDATE keys SET description='An older text.' WHERE name IN ('HIKYO_MAIL_PASSWORD','HIKYO_TLS_PROFILE')",
+				"INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) SELECT 'remote-key','remote','remote',name,'',classification,'Somebody else wrote this.',FALSE,'',declaration,'none','none',created_at FROM keys WHERE name='HIKYO_MAIL_PASSWORD'",
+			} {
+				if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+					return err
+				}
+			}
+			before := migrationStateCounts(t, s)
+			for range 2 { // A second run must change nothing.
+				if err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), func(context.Context, *CandidateConfiguration, map[string]string) error { return nil }); err != nil {
+					return err
+				}
+			}
+			before[7]++ // The schema revision, and nothing else.
+			if after := migrationStateCounts(t, s); !reflect.DeepEqual(before, after) {
+				t.Errorf("counts %v, want %v", after, before)
+			}
+			for _, key := range runtimeconfig.Catalogue() {
+				var stored string
+				if err := s.conn.QueryRowContext(ctx, "SELECT description FROM keys WHERE org_id='org' AND name=$1", key.Name).Scan(&stored); err != nil {
+					return err
+				}
+				if stored != key.Description {
+					t.Errorf("%s keeps %q", key.Name, stored)
+				}
+			}
+			var remote string
+			if err := s.conn.QueryRowContext(ctx, "SELECT description FROM keys WHERE org_id='remote'").Scan(&remote); err != nil {
+				return err
+			}
+			if remote != "Somebody else wrote this." {
+				t.Errorf("another project's key now says %q", remote)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// A backup can hold a published revision nobody applied, or an Apply that was
+// under way. Restored into a release that adds a setting, the applied
+// configuration goes on as the newest revision, and the pending one stays whole
+// in the history, where a restore can publish it again. An Apply that committed
+// its target made that the applied configuration (#2150).
+func TestRestoredConfigurationSetsThePendingRevisionAside(t *testing.T) {
+	for _, apply := range []string{"pending", "committed", "under repair", "ended by an earlier restore", "completed", "aborted, then recovered by hand"} {
+		t.Run(apply, func(t *testing.T) { restoredConfiguration(t, apply) })
+	}
+}
+
+func restoredConfiguration(t *testing.T, apply string) {
+	committed, open, previous := apply != "pending", 1, "snapshot"
+	const edited, cleared, added = "HIKYO_SECOND_FACTOR", "HIKYO_MAIL_PASSWORD", "HIKYO_PAIRING_SPKI_PIN"
+	both(t, func(t *testing.T, cfg Config) {
+		if err := WithLock(t.Context(), cfg, func(s *Session) error {
+			ctx := t.Context()
+			state, root, applied := seedConfigurationMigration(t, s, "old-tls-profile-catalogue")
+			exec := func(query string, args ...any) {
+				t.Helper()
+				if _, err := s.conn.ExecContext(ctx, query, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			keys, err := s.CandidateKeys(ctx, state)
+			if err != nil {
+				return err
+			}
+			sealed := func(use func(*crypto.ProjectSealer) error) {
+				t.Helper()
+				if err := crypto.WithExistingProjectSealer(ctx, keys, bytes.Clone(root), "org", "project", use); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pending := maps.Clone(applied)
+			pending[edited], pending[added] = "required", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+			delete(pending, cleared)
+			// What a publish writes: the changed live values under new ids, and a
+			// snapshot of all of them.
+			exec(publishAhead)
+			exec("DELETE FROM value_entries WHERE key_id IN ($1,$2)", edited, cleared)
+			exec("INSERT INTO secret_value_occurrences VALUES('value-'||$1,'org','project','env')", cleared)
+			sealed(func(sealer *crypto.ProjectSealer) error {
+				for key, value := range pending {
+					valueID, entryID := "value-"+key, "ahead-"+key
+					if key == edited || key == added {
+						valueID = "pending-" + key
+						cipher, err := sealer.SealValue(crypto.ValueAAD{OrgID: "org", ProjectID: "project", EnvID: "env", KeyID: key, RowID: valueID, FieldTag: "value"}, []byte(value))
+						if err != nil {
+							return err
+						}
+						exec("INSERT INTO value_entries VALUES($1,'org','project','env',$2,$3,'2026-09-20T00:00:00Z','operator')", valueID, key, cipher)
+					}
+					cipher, err := sealer.SealField(crypto.ProjectFieldAAD{OrgID: "org", ProjectID: "project", EnvironmentID: "env", SnapshotID: "ahead", KeyID: key, OwnerTable: "snapshot_entries", OwnerRowID: entryID, FieldTag: "snapshot_value"}, []byte(value))
+					if err != nil {
+						return err
+					}
+					exec("INSERT INTO snapshot_entries SELECT $1,'org','project','env','ahead',id,name,classification,$2,$3 FROM keys WHERE org_id='org' AND id=$4", entryID, cipher, valueID, key)
+				}
+				return nil
+			})
+			// What StartJob and CommitJob write.
+			job := strings.Replace(unfinishedApply, "'snapshot',1", "'ahead',2", 1)
+			if committed {
+				job = strings.Replace(job, "'preparing'", "'partial'", 1)
+				exec("UPDATE self_config_binding SET desired_snapshot_id='ahead',desired_revision=2,previous_snapshot_id='snapshot',generation=2")
+				exec("UPDATE self_config_retention SET snapshot_id='ahead' WHERE slot='desired'")
+				exec("INSERT INTO self_config_retention VALUES('previous','snapshot')")
+				applied = pending
+			}
+			exec(job)
+			// Only a commit writes this event.
+			if committed && apply != "aborted, then recovered by hand" {
+				exec(targetCommitted, "commit", `{"generation":2,"job_id":"job"}`)
+			}
+			exec("INSERT INTO self_config_retention VALUES('candidate','ahead')")
+			switch apply {
+			case "under repair":
+				exec("UPDATE self_config_jobs SET status='superseded'")
+				exec(strings.NewReplacer("'job','job'", "'repair','repair'", "'snapshot',1,1,1,2", "'ahead',2,1,2,3").Replace(unfinishedApply))
+			case "ended by an earlier restore":
+				exec("UPDATE self_config_jobs SET status='aborted',error_code='restored'")
+				open = 0
+			case "completed":
+				exec("UPDATE self_config_jobs SET status='applied'")
+				open, previous = 0, "ahead"
+			case "aborted, then recovered by hand":
+				exec("UPDATE self_config_jobs SET status='aborted',error_code='preparation_failed'")
+				open, previous = 0, "ahead"
+			}
+			exec(restore)
+
+			// held opens what a table holds: each key's value and value identity.
+			type held struct{ value, id string }
+			read := func(query string, open func(*crypto.ProjectSealer, string, string, string, []byte) ([]byte, error)) map[string]held {
+				t.Helper()
+				out := map[string]held{}
+				sealed(func(sealer *crypto.ProjectSealer) error {
+					rows, err := s.conn.QueryContext(ctx, query)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = rows.Close() }()
+					for rows.Next() {
+						var id, key, name, valueID string
+						var cipher []byte
+						if err := rows.Scan(&id, &key, &name, &valueID, &cipher); err != nil {
+							return err
+						}
+						plain, err := open(sealer, id, key, valueID, cipher)
+						if err != nil {
+							return fmt.Errorf("%s: %w", name, err)
+						}
+						out[name] = held{string(plain), valueID}
+					}
+					return rows.Err()
+				})
+				return out
+			}
+			live := func() map[string]held {
+				return read("SELECT v.id,v.key_id,k.name,v.id,v.ciphertext FROM value_entries v JOIN keys k ON k.id=v.key_id", func(sealer *crypto.ProjectSealer, id, key, _ string, cipher []byte) ([]byte, error) {
+					return sealer.OpenValue(crypto.ValueAAD{OrgID: "org", ProjectID: "project", EnvID: "env", KeyID: key, RowID: id, FieldTag: "value"}, cipher)
+				})
+			}
+			revision := func(number int) map[string]held {
+				var snapshot string
+				if err := s.conn.QueryRowContext(ctx, "SELECT id FROM snapshots WHERE environment_id='env' AND revision=$1", number).Scan(&snapshot); err != nil {
+					t.Fatalf("revision %d: %v", number, err)
+				}
+				return read("SELECT id,key_id,key_name,value_entry_id,ciphertext FROM snapshot_entries WHERE snapshot_id='"+snapshot+"'", func(sealer *crypto.ProjectSealer, id, key, _ string, cipher []byte) ([]byte, error) {
+					return sealer.OpenField(crypto.ProjectFieldAAD{OrgID: "org", ProjectID: "project", EnvironmentID: "env", SnapshotID: snapshot, KeyID: key, OwnerTable: "snapshot_entries", OwnerRowID: id, FieldTag: "snapshot_value"}, cipher)
+				})
+			}
+			source, ahead := revision(1), revision(2)
+			if !reflect.DeepEqual(live(), ahead) {
+				return errors.New("the fixture did not publish the pending revision")
+			}
+
+			check := func(_ context.Context, _ *CandidateConfiguration, values map[string]string) error {
+				for key, want := range applied {
+					if values[key] != want {
+						return fmt.Errorf("the candidate changed %s", key)
+					}
+				}
+				return nil
+			}
+			for range 2 { // A second run must add nothing.
+				if err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check); err != nil {
+					return err
+				}
+			}
+
+			migrated := revision(3)
+			want, history := maps.Clone(ahead), map[string]string{"HIKYO_TLS_PROFILE": "added"}
+			want["HIKYO_TLS_PROFILE"] = held{"compat", migrated["HIKYO_TLS_PROFILE"].id}
+			if !committed {
+				delete(want, added)
+				history[edited], history[cleared], history[added] = "edited", "added", "removed"
+				for _, key := range []string{edited, cleared} {
+					want[key] = held{source[key].value, migrated[key].id}
+					if id := migrated[key].id; id == source[key].id || id == ahead[key].id {
+						t.Errorf("%s reuses a value identity", key)
+					}
+				}
+				var secret int
+				if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM secret_value_occurrences WHERE value_entry_id=$1", migrated[cleared].id).Scan(&secret); err != nil {
+					return err
+				}
+				if secret != 1 {
+					t.Error("a secret value lost its mark")
+				}
+			}
+			if !reflect.DeepEqual(migrated, want) {
+				t.Error("the migrated revision is not the applied configuration plus the new setting")
+			}
+			if !reflect.DeepEqual(live(), migrated) {
+				t.Error("the live values are not those of the newest revision")
+			}
+			if !reflect.DeepEqual(revision(1), source) || !reflect.DeepEqual(revision(2), ahead) {
+				t.Error("the migration changed an earlier revision")
+			}
+			changes := map[string]string{}
+			rows, err := s.conn.QueryContext(ctx, "SELECT key_name,change FROM revision_key_changes WHERE environment_id='env' AND revision=3")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var name, change string
+				if err := rows.Scan(&name, &change); err != nil {
+					return err
+				}
+				changes[name] = change
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			if !maps.Equal(changes, history) {
+				t.Errorf("history of the migrated revision: %v, want %v", changes, history)
+			}
+			// The started server suspends the row and ends the Apply, never this step.
+			generation := 2
+			if committed {
+				generation = 3
+			}
+			var ok bool
+			if err := s.conn.QueryRowContext(ctx, `SELECT desired_revision=3 AND generation=$1 AND incarnation='stale'
+				AND previous_snapshot_id=$3 AND (SELECT snapshot_id FROM self_config_retention WHERE slot='previous')=$3
+				AND (SELECT snapshot_id FROM self_config_retention WHERE slot='desired')=desired_snapshot_id
+				AND (SELECT count(*) FROM snapshots WHERE environment_id='env')=3
+				AND (SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','partial'))=$2
+				AND (SELECT count(*) FROM audit_instance_events WHERE type='self_config.migrated')=1
+				AND (SELECT value_bytes FROM project_storage WHERE project_id='project')=(SELECT SUM(octet_length(ciphertext)) FROM value_entries)
+				FROM self_config_binding`, generation, open, previous).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				t.Error("the binding, the open Apply, the audit trail or the accounted storage is wrong")
+			}
+			// A second hop of the same route, as a later release with another
+			// setting would write it. No server started in between.
+			var first string
+			if err := s.conn.QueryRowContext(ctx, "SELECT desired_snapshot_id FROM self_config_binding").Scan(&first); err != nil {
+				return err
+			}
+			exec("DELETE FROM snapshot_entries WHERE snapshot_id=$1 AND key_name='HIKYO_TLS_PROFILE'", first)
+			exec("DELETE FROM value_entries WHERE key_id IN (SELECT id FROM keys WHERE name='HIKYO_TLS_PROFILE')")
+			exec("UPDATE self_config_binding SET migration_version=$1", runtimeconfig.MigrationVersion-1)
+			if err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check); err != nil {
+				return err
+			}
+			// An Apply that never completed keeps the last completed target.
+			// Otherwise the first hop's snapshot is it, as before.
+			want2 := first
+			if committed && previous == "snapshot" {
+				want2 = previous
+			}
+			if err := s.conn.QueryRowContext(ctx, `SELECT generation=$1 AND previous_snapshot_id=$2
+				AND (SELECT snapshot_id FROM self_config_retention WHERE slot='previous')=$2
+				FROM self_config_binding`, generation+1, want2).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				t.Error("the second hop lost the last completed target")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // addsConfiguration answers from names alone what the real plan answers from
 // decrypted values, for every setting a release added and every older version.
 func TestAddsConfigurationMatchesThePlan(t *testing.T) {
@@ -809,5 +1132,113 @@ func TestAddsConfigurationMatchesThePlan(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Which configurations count as unconverged, by the Apply jobs, the commit
+// events and the generations that migration hops produced. A generation above
+// the last commit that no hop produced is a host recovery.
+func TestConfigurationUnconvergedByJobsAndHops(t *testing.T) {
+	type job struct {
+		generation             int
+		snapshot, status, code string
+		committed              bool
+	}
+	// Jobs need an existing snapshot: "ahead" stands for any other target.
+	const desired, other = "snapshot", "ahead"
+	committed := func(generation int, snapshot, status, code string) job {
+		return job{generation, snapshot, status, code, true}
+	}
+	prepared := func(generation int, snapshot, status, code string) job {
+		return job{generation, snapshot, status, code, false}
+	}
+	superseded := committed(2, other, "superseded", "superseded")
+	for name, tt := range map[string]struct {
+		generation int
+		hops       []int
+		jobs       []job
+		want       bool
+	}{
+		"no job":                              {generation: 1},
+		"no job, two hops":                    {generation: 3, hops: []int{2, 3}},
+		"applied":                             {generation: 2, jobs: []job{committed(2, desired, "applied", "")}},
+		"applied, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "applied", "")}},
+		"partial":                             {generation: 2, jobs: []job{committed(2, desired, "partial", "")}, want: true},
+		"applying":                            {generation: 2, jobs: []job{committed(2, desired, "applying", "")}, want: true},
+		"partial, then two hops":              {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "partial", "")}, want: true},
+		"restored":                            {generation: 2, jobs: []job{committed(2, desired, "aborted", "restored")}, want: true},
+		"restored, then two hops":             {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "aborted", "restored")}, want: true},
+		"preparation failed":                  {generation: 1, jobs: []job{prepared(2, other, "aborted", "preparation_failed")}},
+		"preparing, never committed":          {generation: 1, jobs: []job{prepared(2, other, "preparing", "")}},
+		"preparing, then two hops":            {generation: 3, hops: []int{2, 3}, jobs: []job{prepared(2, other, "preparing", "")}},
+		"applied, restored prepare, two hops": {generation: 4, hops: []int{3, 4}, jobs: []job{committed(2, other, "applied", ""), prepared(3, other, "aborted", "restored")}},
+		"superseded under repair":             {generation: 3, jobs: []job{superseded, committed(3, desired, "partial", "")}, want: true},
+		"superseded, prepare restored, hops":  {generation: 4, hops: []int{3, 4}, jobs: []job{superseded, prepared(3, other, "aborted", "restored")}, want: true},
+		"superseded, then recovered":          {generation: 3, jobs: []job{superseded, prepared(3, other, "aborted", "recovered")}},
+		"superseded, recovered, then a hop":   {generation: 4, hops: []int{4}, jobs: []job{superseded, prepared(3, other, "aborted", "recovered")}},
+		"superseded, failed, then recovered":  {generation: 3, jobs: []job{superseded, prepared(3, other, "aborted", "preparation_failed")}},
+		"partial recovered":                   {generation: 3, jobs: []job{committed(2, other, "aborted", "recovered")}},
+		"recovered without an open job":       {generation: 3, jobs: []job{superseded}},
+		"recovered, then two hops":            {generation: 5, hops: []int{4, 5}, jobs: []job{superseded}},
+		// A repair that was only prepared holds the generation and snapshot that
+		// a later host recovery made current.
+		"prepared only":                           {generation: 2, jobs: []job{prepared(2, desired, "aborted", "restored")}},
+		"prepare restored, then recovered":        {generation: 3, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
+		"prepare restored, recovered, then a hop": {generation: 4, hops: []int{4}, jobs: []job{superseded, prepared(3, desired, "aborted", "restored")}},
+		"commit event pruned":                     {generation: 2, jobs: []job{prepared(2, desired, "partial", "")}, want: true},
+		"superseded, commit events pruned":        {generation: 3, hops: []int{3}, jobs: []job{prepared(2, other, "superseded", "superseded")}, want: true},
+		"aborted, commit event pruned":            {generation: 2, jobs: []job{prepared(2, other, "aborted", "restored")}},
+		"hop event pruned":                        {generation: 4, hops: []int{4}, jobs: []job{committed(2, other, "partial", "")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			both(t, func(t *testing.T, cfg Config) {
+				if err := WithLock(t.Context(), cfg, func(s *Session) error {
+					ctx := t.Context()
+					state, root, _ := seedConfigurationMigration(t, s, "old-tls-profile-catalogue")
+					exec := func(query string, args ...any) {
+						t.Helper()
+						if _, err := s.conn.ExecContext(ctx, query, args...); err != nil {
+							t.Fatal(err)
+						}
+					}
+					exec(publishAhead)
+					exec("UPDATE self_config_binding SET generation=$1", tt.generation)
+					for i, j := range tt.jobs {
+						id := fmt.Sprintf("job%d", i)
+						row := strings.NewReplacer("'job','job'", "'"+id+"','"+id+"'",
+							"'snapshot',1,1,1,2", fmt.Sprintf("'snapshot',1,1,%d,%d", j.generation-1, j.generation),
+							"'preparing'", "'"+j.status+"'").Replace(unfinishedApply)
+						exec(row)
+						exec("UPDATE self_config_jobs SET error_code=$1,snapshot_id=$2 WHERE id=$3", j.code, j.snapshot, id)
+						if j.committed {
+							exec(targetCommitted, "commit-"+id, fmt.Sprintf(`{"generation":%d,"job_id":"%s"}`, j.generation, id))
+						}
+					}
+					for _, generation := range tt.hops {
+						exec("INSERT INTO audit_instance_events(id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload) VALUES($1,'self_config.migrated',1,'2026-09-20T00:00:00Z',FALSE,'2026-09-20T00:00:00Z','system','success','system',$2)",
+							fmt.Sprintf("hop%d", generation), fmt.Sprintf(`{"generation":%d}`, generation))
+					}
+					keys, err := s.CandidateKeys(ctx, state)
+					if err != nil {
+						return err
+					}
+					defer clear(root)
+					projection, err := keys.Configuration(ctx)
+					if err != nil {
+						return err
+					}
+					binding, err := s.configurationBinding(ctx, state, projection)
+					if err != nil {
+						return err
+					}
+					if binding.unconverged != tt.want {
+						t.Errorf("unconverged = %v, want %v", binding.unconverged, tt.want)
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
 	}
 }

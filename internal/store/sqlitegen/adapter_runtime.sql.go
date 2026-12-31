@@ -752,11 +752,15 @@ SELECT j.id,j.org_id,j.project_id,j.environment_id,j.target_id,j.kind,COALESCE(j
              FROM adapter_outbox j
              JOIN adapter_targets t ON t.id=j.target_id AND t.org_id=j.org_id AND t.project_id=j.project_id AND t.environment_id=j.environment_id AND (t.paused_at IS NULL OR (j.kind='scrub' AND t.state='tombstoned'))
              JOIN adapters a ON a.id=t.adapter_id AND a.org_id=t.org_id AND a.project_id=t.project_id
+             LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM adapter_outbox x WHERE x.state='running' AND x.lease_expires_at>?1 GROUP BY x.org_id) busy ON busy.org_id=j.org_id
+             LEFT JOIN (SELECT s.org_id,MAX(s.last_attempted_at) AS last_at FROM adapter_targets s GROUP BY s.org_id) served ON served.org_id=j.org_id
              WHERE ((j.state='queued' AND j.next_attempt_at<=?1) OR (j.state='running' AND j.lease_expires_at<=?1))
-               AND (SELECT COUNT(*) FROM adapter_outbox x WHERE x.org_id=j.org_id AND x.state='running' AND x.lease_expires_at>?1) < 4
+               AND COALESCE(busy.running,0) < 4
                AND NOT EXISTS (SELECT 1 FROM adapter_outbox x WHERE x.target_id=j.target_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>?1)
+               AND (t.provider_lease_job_id IS NULL OR t.provider_lease_expires_at<=?1)
+               AND (a.provider<>'github-actions' OR NOT EXISTS (SELECT 1 FROM adapter_outbox x JOIN adapter_targets s ON s.id=x.target_id AND s.org_id=x.org_id AND s.project_id=x.project_id AND s.environment_id=x.environment_id WHERE s.adapter_id=a.id AND x.org_id=a.org_id AND x.project_id=a.project_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>?1))
                AND ((j.kind='converge' AND t.state='active' AND a.state='active' AND t.paused_at IS NULL) OR (j.kind='activate' AND t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL) OR (j.kind='scrub' AND (t.state='tombstoned' OR (t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL AND j.route_move_id IS NOT NULL))))
-             ORDER BY j.next_attempt_at,j.id LIMIT 1
+             ORDER BY COALESCE(busy.running,0),served.last_at,j.next_attempt_at,j.id LIMIT 1
 `
 
 type AdapterWorkerClaimDueSelectQueryRow struct {
@@ -773,9 +777,9 @@ type AdapterWorkerClaimDueSelectQueryRow struct {
 	CreatedAt            string
 }
 
-// hikyo:reason Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
+// hikyo:reason Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
 // hikyo:instance-scoped
-func (q *Queries) AdapterWorkerClaimDueSelectQuery(ctx context.Context, now string) (AdapterWorkerClaimDueSelectQueryRow, error) {
+func (q *Queries) AdapterWorkerClaimDueSelectQuery(ctx context.Context, now sql.NullString) (AdapterWorkerClaimDueSelectQueryRow, error) {
 	row := q.db.QueryRowContext(ctx, adapterWorkerClaimDueSelectQuery, now)
 	var i AdapterWorkerClaimDueSelectQueryRow
 	err := row.Scan(
@@ -792,6 +796,32 @@ func (q *Queries) AdapterWorkerClaimDueSelectQuery(ctx context.Context, now stri
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const adapterWorkerClaimDueStampTarget = `-- name: AdapterWorkerClaimDueStampTarget :execrows
+UPDATE adapter_targets SET last_attempted_at=?1 WHERE id=?2 AND org_id=?3 AND project_id=?4 AND environment_id=?5
+`
+
+type AdapterWorkerClaimDueStampTargetParams struct {
+	At           sql.NullString
+	TargetID     string
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+}
+
+func (q *Queries) AdapterWorkerClaimDueStampTarget(ctx context.Context, arg AdapterWorkerClaimDueStampTargetParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, adapterWorkerClaimDueStampTarget,
+		arg.At,
+		arg.TargetID,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const adapterWorkerClaimDueUpdate = `-- name: AdapterWorkerClaimDueUpdate :execrows

@@ -770,17 +770,9 @@ function MoveDetail({
     void queries.invalidateQueries({ queryKey: adaptersKey(refData) });
   }, [queries, refData, state]);
   const adapter = adapters.find((candidate) => candidate.id === data?.adapter_id);
-  // The ceremony spans the adapter's whole environment set, which the server
-  // takes from every non-tombstoned target INCLUDING the ones mid-move. The
-  // adapter record's target list may omit a moving target, so the move's own
-  // targets are unioned in: an empty set here would run no ceremony at all
-  // and the server would refuse the act.
-  const environments = [
-    ...new Set([
-      ...(adapter === undefined ? [] : environmentSet(adapter)),
-      ...(data?.targets.map((target) => target.environment_id) ?? []),
-    ]),
-  ];
+  // Cancel and resume ask consent for the move's own environments, and a
+  // window matches only that exact set.
+  const environments = [...new Set(data?.targets.map((target) => target.environment_id) ?? [])];
   const busy = resume.isPending || cancel.isPending;
   return (
     <SidePanel title="Route move" onClose={onClose}>

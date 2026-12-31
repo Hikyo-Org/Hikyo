@@ -39,7 +39,7 @@ function refusal(error: unknown): string {
   return statusText(error, {
     400: (e) => e.detail ?? 'The request is not valid.',
     401: auth,
-    403: auth,
+    403: (e) => e.detail ?? auth,
     404: 'Not found, or you may not see it.',
     409: (e) => e.detail ?? 'This request can no longer be acted on (it was resolved, invalidated, or its quorum is not met).',
   }, 'The action could not be completed.');
@@ -417,7 +417,7 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
                       request={request}
                       keys={keysOf(request.key_ids)}
                       own={request.requester === me}
-                      selfApproval={selfApprovalOf(request.policy_id)}
+                      selfApproval={request.self_approval_refused === true ? false : selfApprovalOf(request.policy_id)}
                       bypassReason={bypassReasons[request.id] ?? ''}
                       onBypassReasonChange={(value) =>
                         setBypassReasons((current) => ({ ...current, [request.id]: value }))

@@ -33,8 +33,8 @@ type Evidence struct {
 	Compatibility []byte
 }
 
-// Statement is one unsigned per-engine statement and the digest the catalog and
-// stable policy must list for it.
+// Statement is one unsigned per-engine statement and the digest the catalog must
+// list for it. The stable policy must not: that would change its own digest.
 type Statement struct {
 	Engine releaseidentity.Engine
 	Bytes  []byte

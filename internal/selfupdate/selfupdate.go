@@ -58,6 +58,8 @@ type Installer struct {
 	executablePath func() (string, error)
 	config         Config
 	stageNightlies bool
+	// retainedBundles are bundles that a start may still need. See RetainBundle.
+	retainedBundles []string
 	// Each upgrade run builds its own Installer. Within that run, trust
 	// metadata is fetched once from the rate-limited raw host and reverified
 	// on every use.
@@ -80,6 +82,15 @@ func NewInstaller(config Config) (*Installer, error) {
 
 func newInstaller(client *http.Client, executablePath func() (string, error)) *Installer {
 	return &Installer{client: client, executablePath: executablePath, stageNightlies: StagesNightlies()}
+}
+
+// RetainBundle keeps a bundle while bundles for another release are assembled or
+// the cache is cleaned: the one of the release that still runs the installation,
+// which starts from it again when the other one refuses to upgrade, the one that an
+// unfinished upgrade resumes from, and the one that just proved the installed release
+// to the security coordinator. RetainProof finds that one for the host command.
+func (i *Installer) RetainBundle(directory string) {
+	i.retainedBundles = append(i.retainedBundles, filepath.Base(directory))
 }
 
 // Apply replaces the resolved current executable with the selected release.
@@ -108,8 +119,8 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err e
 	if err != nil {
 		return fmt.Errorf("selfupdate: installed version is not SemVer: %w", err)
 	}
-	if releaseidentity.CompareUpdateVersions(selectedVersion, installed) <= 0 {
-		return errors.New("selfupdate: selected release is not newer than the installed version")
+	if !releaseidentity.IsUpdate(selectedVersion, installed) {
+		return fmt.Errorf("selfupdate: selected release %s is not newer than the installed version %s; from a nightly, wait for a stable release with a higher number or stay on nightly", status.LatestVersion, status.CurrentVersion)
 	}
 	// Refuse an unreplaceable executable before any download writes state.
 	target, mode, err := resolveExecutable(i.executablePath)

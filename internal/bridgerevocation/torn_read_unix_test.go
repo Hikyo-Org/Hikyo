@@ -265,9 +265,10 @@ func TestAFailedFloorWriteLeavesTheStoreUnchanged(t *testing.T) {
 	}
 }
 
-// The service raises its floor before it stores the list, so root's read of the service's
-// folder can fall between the two writes. That one read must not refuse: root reads again,
-// and only a torn pair that stays (a crash between the writes) is refused.
+// The service raises its floor before it stores the list. Without a lock file, which these
+// folders do not have, root's read can fall between the two writes. That one read must not
+// refuse: root reads again, and only a torn pair that stays (a crash between the writes) is
+// refused.
 func TestPeerReadsATornPairAgainBeforeItRefuses(t *testing.T) {
 	f := testfixture.New(t)
 	snapshot := f.Snapshot(t)

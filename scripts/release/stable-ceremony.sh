@@ -92,7 +92,8 @@ signed_pr() (
 	fi
 	"$script_dir/../git/install-hooks.sh"
 	"$script_dir/../ci/check-commit-signatures.sh" origin/main HEAD
-	git push origin "HEAD:refs/heads/$branch"
+	# The commit is made here, so nobody can have scored it; the PR is still reviewed.
+	HIKYO_PREPUSH_REVIEW=skip git push origin "HEAD:refs/heads/$branch"
 	commit=$(git rev-parse HEAD)
 	verified=$(gh api "repos/$repository/commits/$commit" --jq '.commit.verification.verified')
 	[ "$verified" = true ] || fail 'GitHub did not verify the pushed commit signature'
@@ -174,7 +175,7 @@ cd "$repo_root"
 desktop_gate() { # VERSION
 	channel=$("$script_dir/release-channel.sh" "v$1") || fail "cannot tell the release channel of v$1"
 	[ "$channel" = stable ] || return 0
-	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft: its image is already pushed, so it cannot be built again"
+	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft unless \"A failed tag build\" in the Online stable release guide says that the version is burned"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
 		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed ($advice); then retry"
 }

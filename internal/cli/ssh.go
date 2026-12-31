@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,7 +51,7 @@ func sshProfileTable(list apigen.SSHProfileList) Table {
 			(time.Duration(p.MaxTtlSeconds) * time.Second).String(), fmt.Sprint(len(p.Requesters)), state,
 		})
 	}
-	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, KeepBackslashes: []string{"PRINCIPALS"}, Rows: rows, JSON: list}
 }
 
 func sshCertificateTable(list apigen.SSHCertificateList) Table {
@@ -67,7 +68,7 @@ func sshCertificateTable(list apigen.SSHCertificateList) Table {
 	}
 	// No key column: a generated private key is disclosed once at issue and
 	// never stored or read back.
-	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, KeepBackslashes: []string{"PRINCIPALS", "REQUESTER"}, Rows: rows, JSON: list}
 }
 
 // readSSHPrivateKey reads a PEM private key from stdin or a file. It never
@@ -513,10 +514,24 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := flags.checkNoPositionals("ssh-cert list"); err != nil {
 			return err
 		}
-		var out apigen.SSHCertificateList
-		if err := target.client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.SSHCertificateList
+			if err := target.client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Items = append(out.Items, page.Items...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Items = latestByID(out.Items, func(c apigen.SSHCertificate) string { return c.Id })
+		slices.SortStableFunc(out.Items, func(a, b apigen.SSHCertificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, sshCertificateTable(out))
 	case "show", "revoke":
 		id, err := sshOnePositional(flags, "ssh-cert "+sub, "certificate id")

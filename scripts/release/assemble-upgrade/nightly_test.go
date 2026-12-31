@@ -77,7 +77,8 @@ func TestNightlyAssemblyAuthenticatesCompleteDownload(t *testing.T) {
 			// --dev or a test-only injected admission. All keys remain test-local.
 			binary := filepath.Join(dir, "hikyo")
 			claim := testfixture.JSON(t, declaration)
-			flags := "-X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(trust.Pinned.Root) +
+			// -w as in .goreleaser.yaml: debug data doubles the cost of the link.
+			flags := "-w -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(trust.Pinned.Root) +
 				" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedRecoveryPublicKey=" + base64.StdEncoding.EncodeToString(trust.Pinned.RecoveryPublicKey) +
 				" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedDeclaration=" + base64.StdEncoding.EncodeToString(claim) +
 				" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.declarationSHA256=" + string(releaseidentity.Hash(claim))

@@ -50,6 +50,58 @@ configuration bounds validated at create time; each hit is a named refusal
 | Overdue grace (a due rotation with no run counts as overdue after it) | 15 minutes | fixed |
 | Credential expiry horizon (a delivered credential counts as expiring inside it) | 6 hours | fixed |
 
+## Adapter sync capacity (#2217)
+
+Operative when the pull request implementing
+[#2217](https://github.com/Hikyo-Org/Hikyo/issues/2217) merges. One running sync
+per target and four per organization stay as in
+[ops-spec § 12](../adr/ops-spec.md). These values share the rest between
+organizations.
+
+| Entry | Value | Scope |
+| --- | --- | --- |
+| Syncs running at once on one node | 8, twice the four of one organization | fixed |
+| Which due sync starts next | the organization with the fewest running, then the one served longest ago, then the oldest due. On PostgreSQL, a target that another write holds is passed over until that write ends | fixed |
+| Running syncs of one GitHub adapter | 1, because its targets share a credential that allows one change per second | fixed |
+| Database writes of adapter syncs | one transaction at a time on the whole instance, except after the waits below; provider calls run beside it | fixed |
+| Wait for another write of the same node | 1 second, or less when a write is repeated: all its tries share 3 seconds for this wait and the next. Then this write runs beside it, so that a write that hangs cannot keep the result of another sync from being recorded | fixed |
+| Wait for the write of another node (PostgreSQL) | 2 seconds, the wait for a free connection included. Then this node writes without waiting for the others for one minute | fixed |
+
+When slow organizations hold every place, the next organization in line starts
+when a running attempt ends, at most 2 minutes and 5 seconds later. One further
+back waits for the turns ahead of it, but never for the whole backlog of another
+organization.
+
+A sync that a newer publish replaces no longer counts for its organization or its
+GitHub adapter. It ends at its next step and takes a place on the node until
+then: after the provider call it is in, which can be several requests for a
+listing, or within 5 seconds of a rate limit wait. The new sync waits for the
+replaced one only while a provider write of it is still open. Syncs that a
+restart cuts off count until their leases expire, at most 2 minutes and 5
+seconds.
+
+Two GitHub adapters with the same credential do run side by side, and share its
+limit on a node. Large ones can then reach the attempt deadline and need a retry.
+
+Writes run one at a time because two overlapping audited transactions can
+conflict on PostgreSQL. This was measured once on a Raspberry Pi 5 with
+PostgreSQL 18, three nodes, 40 due syncs of 6 values and a 50 ms provider delay.
+The version with one sync per node had 17 of the 40 finished after 20 seconds,
+because conflicts sent the others into the retry curve. This version finished
+all 40 on the first attempt in about 3 seconds.
+
+Fit on the Pi-4 floor: eight syncs of the largest environment (1 MiB rendered,
+10,000 keys) held 56 MiB of heap. Each sync uses at most one PostgreSQL
+connection at a time, so eight use at most 8 of the default 10, and their writes
+share one.
+
+The times below come from the same faster host, so expect longer ones on a Pi 4.
+Loading takes about two short reads for each key. While eight syncs did that
+without a pause, a read of another request took 0.8 ms at the median and 3 ms at
+the 99th percentile, against 0.2 and 0.6 ms without syncs. With 10,000 due syncs
+of 1,000 organizations, choosing the next one took up to 0.19 seconds on
+PostgreSQL and 0.1 seconds on SQLite. With none due it took about 1 ms or less.
+
 ## SAML (defaults fixed in [saml-sp.md](../adr/saml-sp.md); catalogued here as tunable entries)
 
 | Entry | Default | Scope |

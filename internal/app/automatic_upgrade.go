@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
@@ -224,24 +225,38 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if *securityRollback {
 		return runNativeSecurityRollback(ctx, host, c, *configuration, journalPath, previous, expected, *handoff)
 	}
+	prepareSource := func(ctx context.Context, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+		trust, err := hostReleaseTrust(host)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		installer.RetainProof(ctx, identity)
+		source, err := newAutomaticReleaseSource()
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		return prepareExactAutomaticRelease(ctx, source, installer, identity)
+	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			trust, err := hostReleaseTrust(host)
-			if err != nil {
-				return err
-			}
-			installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
-			if err != nil {
-				return err
-			}
-			source, err := newAutomaticReleaseSource()
-			if err != nil {
-				return err
-			}
-			_, err = prepareExactAutomaticRelease(ctx, source, installer, identity)
+			_, err := prepareSource(ctx, identity)
 			return err
 		}, out)
 	}
+	defer func() {
+		var next *AutomaticHandoff
+		if err == nil || sourceGuard != nil || errors.As(err, &next) {
+			return
+		}
+		// A configuration that cannot be read is in err already, and could not start the service.
+		if database, configErr := nativeDatabase(c, host.Environment()); configErr == nil {
+			err = offerInstalledRelease(ctx, host, automaticStore{database}, journalPath, prepareSource, confirm, out, err)
+		}
+	}()
 	if previous != nil && previous.Phase == "restore-required" {
 		if err := authorizeMutation(); err != nil {
 			return err
@@ -278,13 +293,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	// Reclaim abandoned work before the first download, while the operator
 	// lock is held. Recovery artifacts referenced by the journal stay public.
-	keep := automaticRetainedReleases(previous, sourceGuard)
 	diagnostics.Printf(ctx, 1, "Cleaning obsolete private download artifacts in %s", cache)
-	if previous != nil && previous.Phase != "complete" {
-		if err := installer.PruneNightlyScratch(ctx); err != nil {
-			return err
-		}
-	} else if err := installer.PruneNightlyCache(ctx, keep...); err != nil {
+	if err := reclaimDownloads(ctx, automaticStore{database}, installer, journalPath, previous, sourceGuard); err != nil {
 		return err
 	}
 	capacity, err := storagehealth.Read(c.StateDirectory)
@@ -302,21 +312,10 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 			}
 		}
 	}
-	// Failures can happen before a journal exists. Retire reproducible private
-	// cache work on ordinary errors too; preserve all public recovery material.
 	defer func() {
 		var next *AutomaticHandoff
 		if err != nil && !errors.As(err, &next) {
-			currentJournal, readErr := readAutomaticJournal(journalPath)
-			if readErr != nil || (currentJournal != nil && currentJournal.Phase != "complete") {
-				err = errors.Join(err, readErr, installer.PruneNightlyScratch(ctx))
-			} else {
-				if currentJournal != nil {
-					// A target started again completed its journal although the run failed.
-					keep = append(keep, currentJournal.Target)
-				}
-				err = errors.Join(err, installer.PruneNightlyCache(ctx, keep...))
-			}
+			err = errors.Join(err, reclaimDownloads(ctx, automaticStore{database}, installer, journalPath, previous, sourceGuard))
 		}
 	}()
 	source, err := newAutomaticReleaseSource()
@@ -392,6 +391,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		if err != nil {
 			return err
 		}
+		// The service keeps its own bundle, which this run may have made too old.
+		installer.RetainProof(ctx, target.Identity)
 		if err := errors.Join(installer.PruneNightlyCache(ctx, target.Identity), host.PruneCandidates()); err != nil {
 			return fmt.Errorf("Hikyo %s is already installed; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 		}
@@ -566,7 +567,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	// The installed binary and public bundle are copies; the download cache
 	// and staged candidates behind them are now dead weight. Keep the target
 	// nightly so an immediate rerun reports "already installed" without a
-	// fresh multi-hundred-MiB download.
+	// fresh multi-hundred-MiB download. The public bundle proves it.
+	installer.RetainProof(ctx, releaseidentity.Identity{})
 	if err := errors.Join(installer.PruneNightlyCache(ctx, target.Identity), host.PruneCandidates()); err != nil {
 		return fmt.Errorf("Hikyo %s is upgraded and ready; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 	}
@@ -678,6 +680,64 @@ func restoreNativeSource(ctx context.Context, host nativeSourceHost, database au
 	return true, errors.Join(cause, recordAbandonedPreparation(stateDirectory, "the source service was restarted after its preparation failed before the live database was written", journal))
 }
 
+type installedReleaseHost interface {
+	nativeSourceHost
+	Maintenance() (bool, error)
+	CheckInstalled(string) error
+}
+
+// offerInstalledRelease asks the person at the terminal whether to start the installed release
+// again after an upgrade that ended before the live database was written (#2247). Running the
+// upgrade again can refuse forever, for example at a revision that only the stopped release can
+// apply. It returns cause in every case: the upgrade did not happen.
+func offerInstalledRelease(ctx context.Context, host installedReleaseHost, database automaticInspection, journalPath string, prepareSource func(context.Context, releaseidentity.Identity) (selfupdate.PreparedNightly, error), confirm func(string) (bool, error), out io.Writer, cause error) error {
+	journal, err := readAutomaticJournal(journalPath)
+	if err != nil || journal == nil || journal.Phase != "preparing" || !journal.Source.Identity.IsRelease() {
+		return cause
+	}
+	if stopped, err := host.Maintenance(); err != nil || !stopped {
+		return errors.Join(cause, err)
+	}
+	// The security coordinator puts its own attempt back, and counts it.
+	stateDirectory := filepath.Dir(journalPath)
+	record, err := readNativeSourceRecord(stateDirectory)
+	if err != nil || record != nil && record.bind(journal) == nil {
+		return errors.Join(cause, err)
+	}
+	source := journal.Source.Identity.Release
+	stays := fmt.Errorf("the service stays stopped. When the upgrade fails in a terminal, it can start Hikyo %s again: run it there and answer y", source.Version)
+	if confirm == nil || ctx.Err() != nil {
+		return errors.Join(cause, stays)
+	}
+	_, _ = fmt.Fprintf(out, "The upgrade did not start its database change: %v\n", cause)
+	yes, err := confirm(fmt.Sprintf("The service is stopped. Start Hikyo %s again now (no keeps it stopped)?", source.Version))
+	if errors.Is(err, disclose.ErrNoDestination) {
+		err = nil // An earlier "no" closed the terminal session, so this is one too.
+	}
+	if err != nil || !yes {
+		return errors.Join(cause, err, stays)
+	}
+	_, _ = fmt.Fprintf(out, "Checking the installed program against the signed release %s.\n", source.Version)
+	signed, err := prepareSource(ctx, source)
+	if err == nil {
+		err = host.CheckInstalled(string(signed.BinarySHA256))
+	}
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("the service stays stopped: the installed program is not proven to be Hikyo %s: %w", source.Version, err))
+	}
+	// The attempt can have been killed between its fence and its stop.
+	if err := host.FenceAndStop(ctx); err != nil {
+		return errors.Join(cause, err)
+	}
+	restored, err := restoreNativeSource(ctx, host, database, journal, stateDirectory, signed.BinarySHA256, cause)
+	if !restored {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "Hikyo %s is running again and nothing was migrated. Remove the cause of the failure, then run sudo hikyo upgrade again.\n", source.Version)
+	// shortcut: the attempt's public bundle and backup stay on disk until an upgrade completes, because runtime.env can name evidence of an earlier one; prune them here if that disk space matters.
+	return errors.Join(err, clearNativeAttempt(journalPath, nil, stateDirectory))
+}
+
 // nativeSourceEvidence is what the source boots from. A host enrolled from nothing
 // has no completed journal, so its bundle exists only as the runtime.env entry.
 func nativeSourceEvidence(host interface{ LocalBundleDirectory() (string, error) }, previous *automaticJournal) (hostupgrade.RuntimeEvidence, error) {
@@ -706,6 +766,41 @@ func restoreAutomaticUnstartedJournal(path string, previous *automaticJournal) e
 		return err
 	}
 	return filedurability.SyncDirectory(filepath.Dir(path))
+}
+
+// reclaimDownloads removes reproducible private cache work before the first download and after an
+// ordinary error, which can happen before a journal exists. It preserves all public recovery material.
+func reclaimDownloads(ctx context.Context, database automaticInspection, installer interface {
+	RetainProof(context.Context, releaseidentity.Identity)
+	PruneNightlyScratch(context.Context) error
+	PruneNightlyCache(context.Context, ...releaseidentity.Identity) error
+}, journalPath string, previous *automaticJournal, sourceGuard *nativeSecuritySourceGuard) error {
+	// The security coordinator proves the release in the database again after a failure. Without
+	// a network, a bundle in the cache can be the only proof under the trust list that this run
+	// or an earlier one brought. A cancelled run must not lose it either.
+	proofCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	state, _ := database.Control(proofCtx)
+	installed := state.Applied.Release
+	journal, err := readAutomaticJournal(journalPath)
+	if journal != nil && journal.Phase != "complete" && journal.Source.Identity.IsRelease() {
+		// A rollback puts the source back, also after it removed the database.
+		installed = journal.Source.Identity.Release
+	}
+	installer.RetainProof(proofCtx, installed)
+	if err != nil || (journal != nil && journal.Phase != "complete") {
+		return errors.Join(err, installer.PruneNightlyScratch(ctx))
+	}
+	keep := automaticRetainedReleases(previous, sourceGuard)
+	if journal != nil {
+		// A target started again completed its journal although the run failed.
+		keep = append(keep, journal.Target)
+	}
+	if installed.Validate() == nil {
+		// Its bundle proves nothing without its archive. Enrollment and a rollback leave no journal.
+		keep = append(keep, installed)
+	}
+	return installer.PruneNightlyCache(ctx, keep...)
 }
 
 func automaticRetainedReleases(previous *automaticJournal, sourceGuard *nativeSecuritySourceGuard) []releaseidentity.Identity {

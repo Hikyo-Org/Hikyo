@@ -430,7 +430,9 @@ export const zCertificate = z.object({
 });
 
 export const zCertificateList = z.object({
-    certificates: z.array(zCertificate)
+    certificates: z.array(zCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zCertificateIssueResult = z.object({
@@ -925,6 +927,7 @@ export const zIncident = z.object({
 });
 
 export const zIncidentItem = z.object({
+    object_name: z.string().optional(),
     id: zId,
     owner_function: z.string().max(128),
     object_kind: z.string().max(64),
@@ -945,6 +948,11 @@ export const zIncidentItem = z.object({
     attested_by: zId.optional(),
     attested_at: zTimestamp.optional(),
     updated_at: zTimestamp
+});
+
+export const zIncidentList = z.object({
+    items: z.array(zIncident),
+    next_after: z.string().optional()
 });
 
 export const zIncidentItemList = z.object({
@@ -1123,7 +1131,9 @@ export const zSshCertificate = z.object({
 });
 
 export const zSshCertificateList = z.object({
-    items: z.array(zSshCertificate)
+    items: z.array(zSshCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zIssueSshCertificateRequest = z.object({
@@ -2120,7 +2130,8 @@ export const zApprovalRequest = z.object({
     votes: z.array(zApprovalVote),
     created_at: zTimestamp,
     expires_at: zTimestamp,
-    resolved_at: zTimestamp.optional()
+    resolved_at: zTimestamp.optional(),
+    self_approval_refused: z.boolean().optional()
 });
 
 export const zApprovalRequestList = z.object({
@@ -3091,6 +3102,7 @@ export const zInstanceConfigApplyRequest = z.object({
     restore_deployment: z.boolean().optional().default(false),
     plan_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     prepare_only: z.boolean().optional().default(false),
+    lookup_only: z.boolean().optional().default(false),
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     expected_generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     idempotency_key: z.string().min(1).max(128),
@@ -5998,8 +6010,9 @@ export const zAuditFrom = z.iso.datetime();
 export const zAuditTo = z.iso.datetime();
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export const zAuditAfterSeq = z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' });
@@ -6037,6 +6050,25 @@ export const zRevisionLimit = z.int().gte(1).lte(500).default(100);
  * Match only events whose acting principal has this id (exact).
  */
 export const zAuditActor = z.string().max(64);
+
+/**
+ * Match only events about one configuration key, given by id or by name
+ * (exact): events whose object is the key, events whose payload records
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery or a restore recorded by an
+ * older server carries the name only, so filtering by id does not find it.
+ *
+ */
+export const zAuditKey = z.string().min(1).max(256);
+
+/**
+ * Page order by sequence; `oldest` is the default. With `newest`,
+ * `after_seq` is the cursor of the previous page and the page continues
+ * with older events: keep passing back `next_after_seq` and `upper_seq`.
+ *
+ */
+export const zAuditOrder = z.enum(['oldest', 'newest']).default('oldest');
 
 /**
  * Match only events whose acting principal's display name (or username)
@@ -7809,6 +7841,17 @@ export const zResetCredentialPath = z.object({
  */
 export const zResetCredentialResponse = zCredentialResetResult;
 
+export const zListOpenIncidentsQuery = z.object({
+    org: zId.optional(),
+    limit: z.int().gte(1).lte(500).optional().default(100),
+    after: z.string().max(128).optional()
+});
+
+/**
+ * Incident page.
+ */
+export const zListOpenIncidentsResponse = zIncidentList;
+
 export const zOpenIncidentBody = zIncidentOpenRequest;
 
 /**
@@ -8025,7 +8068,7 @@ export const zPutOauth2ProviderResponse = zOauth2Provider;
 export const zGetRetentionHealthResponse = zRetentionHealth;
 
 /**
- * Current version and the newest release on the configured channel.
+ * Current version and the newest release on the configured channel that this installation may move to, or else the newest release as not available. No release is returned when the channel is off, for a development build, or when the channel has no release.
  */
 export const zGetUpdateStatusResponse = zUpdateStatus;
 
@@ -9394,7 +9437,9 @@ export const zQueryOrgAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9431,6 +9476,7 @@ export const zExportOrgAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9471,7 +9517,9 @@ export const zQueryProjectAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9509,6 +9557,7 @@ export const zExportProjectAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9550,7 +9599,9 @@ export const zQueryEnvAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9589,6 +9640,7 @@ export const zExportEnvAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9624,7 +9676,9 @@ export const zQueryInstanceAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9657,6 +9711,7 @@ export const zExportInstanceAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -10492,8 +10547,13 @@ export const zListSshCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListSshCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificate list, newest first, at most 500.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListSshCertificatesResponse = zSshCertificateList;
 
@@ -10705,8 +10765,13 @@ export const zListCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificates.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListCertificatesResponse = zCertificateList;
 

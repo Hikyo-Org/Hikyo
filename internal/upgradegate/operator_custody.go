@@ -18,6 +18,11 @@ const operatorCustodyName = "operator-custody.json"
 // ErrOperatorKeyDiffers reports a key other than the one the installation pins.
 var ErrOperatorKeyDiffers = errors.New("configured operator public key differs from durable installation pin; use explicit rotation")
 
+// ErrBeforeOperatorRotation reports a database with a lower epoch than the custody
+// requires, such as a restored backup from before an operator key rotation. It names
+// no remedy: a rotation acts on the configured database, not on a drill's copy.
+var ErrBeforeOperatorRotation = errors.New("database predates the durable operator epoch floor; explicit recovery required")
+
 // ErrOperatorUnbound reports a pin whose key matches but that names no installation yet.
 var ErrOperatorUnbound = errors.New("operator pin is not bound to an installation yet")
 
@@ -82,7 +87,7 @@ func (c operatorCustody) check(state upgrade.State) error {
 		return err
 	}
 	if state.RestoreEpoch < c.EpochFloor {
-		return errors.New("database predates the durable operator epoch floor; explicit recovery required")
+		return ErrBeforeOperatorRotation
 	}
 	if state.Pending != nil && !state.Pending.Invalidated && state.Pending.Acceptance.Attestation != nil && state.Pending.Acceptance.Attestation.OperatorKeyID != pin.KeyID() {
 		return errors.New("operator key differs from durable installation pin")

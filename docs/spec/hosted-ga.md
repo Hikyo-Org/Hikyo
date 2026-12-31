@@ -385,7 +385,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), fair adapter sync between orgs (GL180), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 

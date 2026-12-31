@@ -151,7 +151,7 @@ export function SSHCertificatesPanel({
   }
   const caItems = cas.data?.items ?? [];
   const profileItems = profiles.data?.items ?? [];
-  const certificateItems = certificates.data?.items ?? [];
+  const certificateItems = certificates.data?.rows ?? [];
   const caName = (id: string) => caItems.find((ca) => ca.id === id)?.name ?? id;
   const canAct = sessionId !== null;
   const done = (message: string) => {
@@ -360,10 +360,15 @@ export function SSHCertificatesPanel({
             Issue certificate
           </Button>
         </div>
+        {certificates.data?.historyTruncated === true ? (
+          <p role="status" className="field__hint">
+            Older ended certificates are not shown.
+          </p>
+        ) : null}
         <TableScroll aria-labelledby={certificatesCaptionId}>
         <table className="values__table machine__table">
           <caption id={certificatesCaptionId} className="visually-hidden">
-            The most recent certificates. The record carries public data only; no private key is ever listed.
+            Every valid certificate and the most recently ended ones. The record carries public data only; no private key is ever listed.
           </caption>
           <thead>
             <tr>

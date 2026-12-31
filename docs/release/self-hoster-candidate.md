@@ -10,7 +10,7 @@ Preparation source: `6769ee55dcd4087eeaf42547e9abde01c4f0818c`, 2026-10-16.
 No final combined candidate or released artifact set is certified here. The
 September results below retain their original source, measured bytes and scope;
 they are not relabeled as current acceptance. Follow the
-[release plan](release-plan-1.0.md) and [October ledger gate](acceptance-1.0.md#candidate-preparation-snapshot-28-october-2026).
+[release plan](release-plan-1.0.md) and [October ledger gate](acceptance-1.0.md#historical-october-28-preparation-snapshot).
 
 Record the final clean source/tree, actual engine migration identities, binary
 and archive hashes/sizes, image RepoDigest, chart digest and authenticated trust

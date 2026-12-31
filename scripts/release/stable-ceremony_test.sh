@@ -114,6 +114,8 @@ case "$*" in
     printf 'existing recovery signature\n' >"$directory/release/trust/stable-policy.sigstore.json"
     cp "$directory/release/trust/nightly/trusted-root.json" "$directory/release/trust/stable-trusted-root.json" ;;
   'worktree remove '*) ;;
+  # The real pre-push hook refuses a branch without a review score unless told to skip.
+  'push origin HEAD:refs/heads/'*) [ "${HIKYO_PREPUSH_REVIEW:-}" = skip ] && [ "$FIXTURE_MODE" != existing-push-fails ] ;;
   'push '*) [ "$FIXTURE_MODE" != existing-push-fails ] ;;
   *) printf 'unexpected git mutation: %s\n' "$*" >&2; exit 2 ;;
 esac
@@ -331,7 +333,7 @@ for case in dirty:clean bad-draft: 'off-main:not on main' 'unsigned-tag:not a si
   'macos-works:macOS run 501 is testing this commit' \
   'failed-run:did not succeed' 'fetch-fails:cannot fetch' bad-image: other-draft: 'diff-fails:cannot compare' \
   'unreadable-draft:cannot read the draft' 'empty-answer:cannot read the draft' old-trust: \
-  'desktop-check-fails:never use Re-run all jobs and never delete the v1.0.0 draft' 'draft-changes:nothing was signed' 'main-moves:main moved'; do
+  'desktop-check-fails:desktop-v1.0.0 draft is not ready: its jobs may still be running (wait for the v1.0.0 release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the v1.0.0 draft unless "A failed tag build" in the Online stable release guide says that the version is burned); then retry' 'draft-changes:nothing was signed' 'main-moves:main moved'; do
   export FIXTURE_MODE="${case%%:*}"
   new_draft
   if authorize; then printf 'ceremony fixture: %s was authorized\n' "$FIXTURE_MODE" >&2; exit 1; fi

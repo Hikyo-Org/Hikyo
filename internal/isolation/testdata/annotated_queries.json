@@ -31,8 +31,8 @@
     "engine": "postgres",
     "name": "AdapterWorkerClaimDueSelectQuery",
     "annotation": "instance-scoped",
-    "hash": "c73c1f34871323a86eaf9181639d78cc84e4d7fa559a6a78c5f7fd0188e1fbe5",
-    "reason": "Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
+    "hash": "907f6eb990b94c7906d2dc3319c6f51335f2750a13766d1bd1988f4f36b27032",
+    "reason": "Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
   },
   {
     "engine": "postgres",
@@ -1983,7 +1983,7 @@
     "engine": "postgres",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
@@ -2502,6 +2502,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListOpenIncidentsOfOrg",
+    "annotation": "authn-resolution",
+    "hash": "f65ac152111354107b925a0d9ad6d028222dcfd028a16a610190542b5a6c403c",
+    "reason": "The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit."
+  },
+  {
+    "engine": "postgres",
     "name": "ListOrgIDs",
     "annotation": "instance-scoped",
     "hash": "a7e3d1b63df6431c0e23223ffe3d6bc460fd9f86d1f326eb96f77e6e82911426",
@@ -2788,7 +2795,7 @@
     "engine": "postgres",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "hash": "0b7663acfb11d8dbea7062b44c2d2183b5a454892460fc5b1da4499a981f8d58",
     "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {
@@ -2846,7 +2853,7 @@
     "engine": "postgres",
     "name": "LockPrincipalRow",
     "annotation": "authn-resolution",
-    "hash": "dc379a18027f0fc520065a13023ee7b1ccd38935199770bc8143d1ca39859a6a"
+    "hash": "88ff88afcdc4e348bbf9d2af64692f414eb699b6c1cb0b70981ef95b84eaafb9"
   },
   {
     "engine": "postgres",
@@ -4398,8 +4405,8 @@
     "engine": "sqlite",
     "name": "AdapterWorkerClaimDueSelectQuery",
     "annotation": "instance-scoped",
-    "hash": "2c5087c7125059939c77b820f678dbf96b40e910e5382bb7fbb4d11a5b5a5bec",
-    "reason": "Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
+    "hash": "325359fa15068b089c779fe3708592d6b9c7cff4aa987b2b53184c804dea2d77",
+    "reason": "Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain."
   },
   {
     "engine": "sqlite",
@@ -6287,7 +6294,7 @@
     "engine": "sqlite",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
@@ -6806,6 +6813,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListOpenIncidentsOfOrg",
+    "annotation": "authn-resolution",
+    "hash": "f65ac152111354107b925a0d9ad6d028222dcfd028a16a610190542b5a6c403c",
+    "reason": "The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListOrgIDs",
     "annotation": "instance-scoped",
     "hash": "a7e3d1b63df6431c0e23223ffe3d6bc460fd9f86d1f326eb96f77e6e82911426",
@@ -7092,7 +7106,7 @@
     "engine": "sqlite",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "hash": "0b7663acfb11d8dbea7062b44c2d2183b5a454892460fc5b1da4499a981f8d58",
     "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {

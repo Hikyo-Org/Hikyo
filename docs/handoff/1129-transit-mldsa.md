@@ -343,24 +343,37 @@ schema digest per engine), then rerun the lint pins.
 The freeze and signed-bytes decisions are made (2026-11-04). What is left is
 registered open, with its risk; none of it is built in this PR.
 
+The Transit migration merged as 00083 and was then renumbered to 00084; read
+"83" in the older text of this file as 84.
+
+Items 2 to 6 below supersede the NOTRUN entries for them in the criteria table
+and the retention notes above.
+
 1. **Done on 2026-11-05: hosted runs of the post-merge lanes.** Post-merge `ci-dev`
    (run 42087849745) passed on `4956f5253` on the CI-pinned PostgreSQL image: the
    both-engine frozen-client lane, the isolation shards that run SQLite and PostgreSQL
    cases (which shard ran the new tests is not confirmed), and `test_core`, whose
    `internal/app` package includes `TestReleaseCompatibilityMatchesActualBothEngineSchemas`,
    the buildcompat digest check (it cannot skip in CI).
-2. **Pin Wycheproof ML-DSA vectors** (source, version, digest; DEC-09). Risk: the
-   vectors in the tree come from the Go standard library only, plus a local OpenSSL
-   check outside CI.
-3. **Restore-hold behavior with an ML-DSA key.** No restore drill was run. Risk: a
-   restore that holds or drops Transit material is untested for `mldsa65`.
-4. **Instance-wide reencrypt** with an ML-DSA key (project reencrypt is covered).
-   Risk: sealed material is not proven re-sealed at instance scope.
-5. **Multi-node takeover** with an ML-DSA key (single-process harness only). Risk:
-   custody handover between nodes is untested for `mldsa65`.
-6. **Release-binary refusal against a migration-83 database.** Risk: whether a binary
-   older than this change refuses the migrated database is unknown: no test drives the
-   upgrade gate against it. The rollback floor moves regardless; see above.
+2. **Done: pinned Wycheproof ML-DSA-65 verify vectors** (DEC-09), in
+   `internal/crypto/testdata/wycheproof/` with source commit, digest and licence.
+   They check the standard library primitive and the published SPKI form; none is
+   signed under the Transit label, so the Transit verifier refuses all of them.
+3. **Done: restore with an ML-DSA key** (`TestTransitMLDSA65Restore`, both
+   engines). A restore places no hold on Transit keys: the key set comes back as
+   of the backup and is usable once the using principal is reconciled.
+4. **Done: instance-wide reencrypt** (`TestTransitMLDSA65InstanceReencrypt`).
+   Transit material is sealed under the project DEK, so the instance walk does not
+   re-seal it; the key stays usable through a root rotation and that walk.
+5. **Done: another node taking over** (`TestTransitMLDSA65NodeTakeover`). On
+   PostgreSQL both nodes stay up with revalidating keyrings, as boot configures
+   multi-node; on SQLite the first closes first. Two handles in one test process,
+   not two server processes.
+6. **Partly done: older binary against the newer database**
+   (`TestTransitMLDSA65OlderBinaryRefused`). The upgrade gate's source inspection
+   refuses the datastore against the pre-00084 migration manifest. NOTRUN: a
+   binary rolled back under a newer bundle, and a published older release binary
+   started against such a database.
 7. **Owner thresholds** from a target-machine baseline (amd64 included; not measured).
 8. **Done on 2026-11-05:** maintainer security approval for head `aa54b7d94`, and
    independent adversarial review (its last, documentation-only commit had no further

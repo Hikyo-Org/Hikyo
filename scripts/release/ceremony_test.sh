@@ -229,7 +229,7 @@ SH
 	DESKTOP_FAILS=true
 	export DESKTOP_FAILS
 	if (desktop_gate) >"$fixture_dir/gate-desktop.out" 2>&1; then exit 1; fi
-	grep -F 'desktop-v1.0.0 draft is not ready' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
+	grep -F 'desktop-v1.0.0 draft is not ready: its jobs may still be running (wait for the v1.0.0 release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the v1.0.0 draft unless "A failed tag build" in the Online stable release guide says that the version is burned); then retry' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
 	version=1.0.0-alpha.0 tag=v1.0.0-alpha.0
 	: >"$DESKTOP_LOG"
 	desktop_gate
@@ -367,4 +367,8 @@ edit_line=$(printf '%s\n' "$publish_body" | grep -n -- '--draft=false --prerelea
 }
 [ "$(printf '%s\n' "$publish_body" | grep -c 'desktop_followup')" -eq 2 ] || {
 	printf 'release ceremony fixture: both publish exits must print the desktop follow-up\n' >&2; exit 1
+}
+# The branch push carries a merge commit made here, which no review score can cover.
+grep -Fx '	HIKYO_PREPUSH_REVIEW=skip git push -u origin HEAD' "$source_dir/ceremony.sh" >/dev/null || {
+	printf 'release ceremony fixture: the branch push would be refused by the review gate\n' >&2; exit 1
 }

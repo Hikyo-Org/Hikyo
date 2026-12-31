@@ -534,6 +534,9 @@ const (
 	// staged (mcp-write ADR § 1). It carries the verdict and counts, never
 	// the proposed material or the problem text.
 	EventValueChangeValidated EventType = "value.change_validated"
+	// mcp.read records one successful MCP read page: tool, scope and number of
+	// keys, never a value or a key's content (#1825).
+	EventMCPRead EventType = "mcp.read"
 	// revision.published records ONE environment advancing to a new revision.
 	// Every materialization emits it -- a selective publish, a declare, a copy,
 	// a clone, an environment's creation, and a semantic schema change's
@@ -1030,6 +1033,9 @@ var filterSchema = Schema{
 	"filter_object_type":    {Kind: KindString},
 	"filter_object_id":      {Kind: KindString},
 	"filter_correlation_id": {Kind: KindString},
+	"filter_key":            {Kind: KindString},
+	// Present only for a newest-first read.
+	"filter_newest_first": {Kind: KindBool},
 }
 
 func merged(a, b Schema) Schema {
@@ -1079,7 +1085,7 @@ var registry = map[EventType]TypeSpec{
 	}},
 	// A selected, or possibly unprotected, transport profile below strict (#1127).
 	EventTransportTLSDowngraded: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true, TrailTenant: true}, Schema: Schema{
-		"owner_instance_id": {Kind: KindString, Required: true}, "source": {Kind: KindString, Required: true, Enum: []string{"environment", "managed_apply"}},
+		"owner_instance_id": {Kind: KindString, Required: true}, "source": {Kind: KindString, Required: true, Enum: []string{"environment", "managed_apply", "host_recovery"}},
 		"cause": {Kind: KindString, Required: true, Enum: []string{"profile_selected", "certificate_removed", "certificate_unproven"}},
 	}},
 	EventSelfConfigRecovered: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, Required: true, NonNegative: true}, "generation": {Kind: KindInt, Required: true, NonNegative: true}}},
@@ -1957,7 +1963,9 @@ var registry = map[EventType]TypeSpec{
 		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
 		Trails:        map[Trail]bool{TrailTenant: true},
 		Schema: Schema{
-			"key":                {Kind: KindFreeText, Required: true},
+			"key": {Kind: KindFreeText, Required: true},
+			// Optional because rows written before it existed carry only the name.
+			"key_id":             {Kind: KindString},
 			"owner_principal_id": {Kind: KindString, Required: true},
 			"credential_id":      {Kind: KindString, Required: true},
 			"scope":              {Kind: KindString, Required: true},
@@ -2015,6 +2023,20 @@ var registry = map[EventType]TypeSpec{
 		"operation":      {Kind: KindString, Required: true, Enum: []string{"set", "unset"}},
 		"version_id":     {Kind: KindString, Required: true},
 	}),
+	// Machine read traffic, so the access retention class (#1825).
+	EventMCPRead: {
+		SchemaVersion: 1,
+		Retention:     RetentionAccess,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"tool": {Kind: KindString, Required: true, Enum: []string{
+				"hikyo_list_definitions", "hikyo_list_environments", "hikyo_inspect_configuration",
+				"hikyo_list_pending_changes", "hikyo_list_revisions",
+			}},
+			"key_count": {Kind: KindInt, Required: true},
+		},
+	},
 	EventValueChangeValidated: hierarchyEvent(Schema{
 		"key_id":         {Kind: KindString, Required: true},
 		"name":           {Kind: KindFreeText, Required: true},
@@ -2035,6 +2057,7 @@ var registry = map[EventType]TypeSpec{
 		"revision":  {Kind: KindInt, Required: true},
 		"key_count": {Kind: KindInt, Required: true},
 		"key":       {Kind: KindString},
+		"key_id":    {Kind: KindString},
 	}),
 	EventPinCreated:    hierarchyEvent(pinMutationSchema),
 	EventPinReassigned: hierarchyEvent(pinMutationSchema),
@@ -3748,7 +3771,9 @@ var registry = map[EventType]TypeSpec{
 			// classifications are schema and are recorded; nothing derived from
 			// the material itself ever appears — the disclosure is that a value
 			// was delivered, never what it was.
-			"key":            {Kind: KindFreeText, Required: true},
+			"key": {Kind: KindFreeText, Required: true},
+			// Optional because rows written before it existed carry only the name.
+			"key_id":         {Kind: KindString},
 			"classification": {Kind: KindString, Required: true},
 			"revision":       {Kind: KindInt, Required: true},
 			// Which credential received it — the forensic answer to "which token
