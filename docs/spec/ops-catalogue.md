@@ -63,7 +63,8 @@ organizations.
 | Syncs running at once on one node | 8, twice the four of one organization | fixed |
 | Which due sync starts next | the organization with the fewest running, then the one served longest ago, then the oldest due. On PostgreSQL, a target that another write holds is passed over until that write ends | fixed |
 | Running syncs of one GitHub adapter | 1, because its targets share a credential that allows one change per second | fixed |
-| Database writes of adapter syncs | one transaction at a time on the whole instance; provider calls run beside it | fixed |
+| Database writes of adapter syncs | one transaction at a time on the whole instance, except after the waits below; provider calls run beside it | fixed |
+| Wait for another write of the same node | 1 second. Then this write runs beside it, so that a write that hangs cannot keep the result of another sync from being recorded | fixed |
 | Wait for the write of another node (PostgreSQL) | 2 seconds, the wait for a free connection included. Then this node writes without waiting for the others for one minute | fixed |
 
 When slow organizations hold every place, the next organization in line starts

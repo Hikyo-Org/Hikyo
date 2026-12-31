@@ -54,3 +54,27 @@ func TestAdapterWritesPassAHeldLockForOneMinute(t *testing.T) {
 		t.Fatal("a write after the minute did not wait for the lock")
 	}
 }
+
+// A write that hangs on this node must not keep another attempt from recording its result.
+func TestAdapterWritePassesAHangingWriteOfItsNode(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []Engine{EngineSQLite, EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			t.Parallel()
+			db, _, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, engine))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = db.Close() })
+			runtime := NewAdapterRuntime(db, nil)
+			runtime.writing <- struct{}{} // the write that hangs
+			// Less than the 5 seconds that an attempt has to record its result.
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			now := time.Now()
+			if _, ok, err := runtime.ClaimDue(ctx, "node", now, now.Add(adapter.LeaseTime)); ok || err != nil {
+				t.Fatalf("write beside a hanging one: ok=%v err=%v", ok, err)
+			}
+		})
+	}
+}

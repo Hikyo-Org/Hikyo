@@ -268,22 +268,31 @@ const (
 	// every write. The lock only avoids aborts, SERIALIZABLE still decides what may commit.
 	adapterWriteLockWait = 2 * time.Second
 	adapterWriteLockSkip = time.Minute
+	// adapterWriteTurnWait bounds the wait for another write of this node, which can hang
+	// on a row that somebody else holds. Both waits together stay inside the 5 seconds in
+	// which an attempt can still record what the provider did.
+	adapterWriteTurnWait = time.Second
 )
 
 // transaction runs fn while no other write of an adapter worker runs, first on this node
 // and then on the others, and replays it after a PostgreSQL serialization failure. Most
 // of these writes add audit rows, which share index pages across orgs, so two that
 // overlap can conflict, and a conflict would send the sync into the outbox retry curve
-// (#2217). Waiting on this node first keeps its writes to one database connection.
+// (#2217). Waiting on this node first keeps its writes to one database connection, but
+// a write whose turn does not come runs beside the others.
 //
 // shortcut: one worker write at a time per instance, provider calls run beside it. Drop
 // the lock when audit writes no longer conflict across orgs (hosted-service ADR,
 // decision 10).
 func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) error) error {
 	return retryPostgresSerialization(ctx, func() error {
+		turn := time.NewTimer(adapterWriteTurnWait)
+		defer turn.Stop()
 		select {
 		case r.writing <- struct{}{}:
 			defer func() { <-r.writing }()
+		case <-turn.C:
+			return dbTransaction(ctx, r.db, fn)
 		case <-ctx.Done():
 			return ctx.Err()
 		}
