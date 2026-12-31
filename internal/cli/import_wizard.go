@@ -296,7 +296,7 @@ func (p *terminalPrompter) Confirm(question string, def bool) (bool, error) {
 func (p *terminalPrompter) Choose(question string, options []string, def int) (int, error) {
 	fmt.Fprintf(p.out, "%s\n", question)
 	for i, o := range options {
-		fmt.Fprintf(p.out, "  %d) %s\n", i+1, cleanName(o))
+		_, _ = fmt.Fprintf(p.out, "  %d) %s\n", i+1, cleanName(o))
 	}
 	fmt.Fprintf(p.out, "choice [%d]: ", def+1)
 	line, err := p.readLine()
@@ -479,7 +479,7 @@ func reportProject(ios IO, plan *importer.ProjectPlan, outDir string, sourceFile
 		if env.Create {
 			verb = "to create"
 		}
-		fmt.Fprintf(w, "environment %s (%s): %d new, %d already set\n", cleanName(ref), verb, len(env.New), len(env.Set))
+		_, _ = fmt.Fprintf(w, "environment %s (%s): %d new, %d already set\n", cleanName(ref), verb, len(env.New), len(env.Set))
 	}
 
 	if err := reportImportArtifacts(ios.Stdout, outDir, valuesPaths); err != nil {
