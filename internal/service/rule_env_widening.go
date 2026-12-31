@@ -247,6 +247,9 @@ func (c envChange) record(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	} else if !ok {
 		return nil, c.refusal(ctx, az, caller, gains)
 	}
+	if err := refuseGainsUnderIncident(ctx, az, caller, gained, c.scope); err != nil {
+		return nil, err
+	}
 	names := make([]string, 0, len(gained))
 	for _, g := range gained {
 		names = append(names, string(g))

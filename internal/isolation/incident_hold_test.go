@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -310,6 +311,154 @@ func TestIncidentHoldOfADeletedOrg(t *testing.T) {
 		}
 		if _, err := w.svc.Resume(t.Context(), w.as(incInstance), orgGone, "", nil); err != nil {
 			t.Fatalf("resuming an account incident whose org is gone: %v", err)
+		}
+	})
+}
+
+// A rule binds environments by name and keys by folder, so a rename, a create, a delete
+// or a move can give access through a rule that is already there. Each of these is held
+// like a new grant, and each stays possible while it gives nobody access.
+func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx, actor := t.Context(), service.LocalPrincipal(alice)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_alice_hold', 'usr_alice', 'manage-members', 'org_a', `+ts+`)`)
+		f := seedDefinitionsProject(t, db, "heldrules", true)
+		project := domain.Scope{Org: orgA, Project: f.project}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
+		svc, keys := definitionsService(t, db), &service.Keys{DB: db}
+		rule := func(id string, c domain.Capability, where domain.Where) domain.PrincipalID {
+			t.Helper()
+			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
+			where.Projects = []domain.ProjectID{f.project}
+			if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: c, Org: orgA, Where: where}); err != nil {
+				t.Fatalf("rule for %s: %v", id, err)
+			}
+			return domain.PrincipalID(id)
+		}
+		only := rule("usr_held_only", domain.CapRead, domain.Where{EnvMode: domain.AxisOnly, EnvNames: []string{"born", "renamed", "planned"}, KeyMode: domain.AxisAll})
+		except := rule("usr_held_except", domain.CapRead, domain.Where{EnvMode: domain.AxisAll, EnvNames: []string{"gone"}, KeyMode: domain.AxisAll})
+		folder := rule("usr_held_folder", domain.CapEdit, domain.Where{EnvMode: domain.AxisAll, KeyMode: domain.AxisOnly,
+			Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("moved"), folderItem("planmoved")}}})
+		newEnv := func(name string) domain.Scope {
+			t.Helper()
+			env, err := envs.CreateConfirming(ctx, actor, project, name, nil, nil)
+			if err != nil {
+				t.Fatalf("creating %s: %v", name, err)
+			}
+			return scopeEnv(orgA, f.project, domain.EnvID(env.ID))
+		}
+		gone, plain := newEnv("gone"), newEnv("plain")
+		const machine = domain.PrincipalID("mch_held_robot")
+		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_held_robot', 'machine', 'workload', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_held_robot', 'mch_held_robot', 'org_a', '`+string(f.project)+`', 'held-robot', 'workload', `+ts+`, 'usr_alice')`)
+		if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: machine, Capability: domain.CapRead, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisOnly, EnvNames: []string{"robot"}, KeyMode: domain.AxisAll}}); err != nil {
+			t.Fatalf("rule for the machine: %v", err)
+		}
+		key := queryString(t, db, `SELECT id FROM keys WHERE project_id = '`+string(f.project)+`' AND name = 'BASE_KEY'`)
+		move := func(to string, confirm []domain.PrincipalID) error {
+			_, err := keys.UpdateMetadata(ctx, actor, project, key, service.KeyMetadataUpdate{FolderPath: &to, ConfirmWidening: confirm}, nil)
+			return err
+		}
+		apply := func(change func(*definitions.Bundle)) func([]domain.PrincipalID) error {
+			t.Helper()
+			bundle := parseDefinitions(t, exportDefinitions(t, svc, f))
+			change(&bundle)
+			plan := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+			return func(confirm []domain.PrincipalID) error {
+				_, err := svc.Apply(ctx, actor, f.scope(), plan.ID, service.ApplyOptions{ConfirmWidening: confirm})
+				return err
+			}
+		}
+		renameEnv := func(from, to string) func(*definitions.Bundle) {
+			return func(b *definitions.Bundle) {
+				for i := range b.Environments {
+					if b.Environments[i].Name == from {
+						b.Environments[i].Name = to
+					}
+				}
+			}
+		}
+		// What the held changes would alter, and what they would record.
+		state := func() string {
+			t.Helper()
+			return queryStrings(t, db, `SELECT name || ' ' FROM environments WHERE project_id = '`+string(f.project)+`' ORDER BY id`) +
+				queryStrings(t, db, `SELECT name || '=' || folder_path || ' ' FROM keys WHERE project_id = '`+string(f.project)+`' ORDER BY id`) +
+				queryStrings(t, db, `SELECT type || ' ' FROM audit_tenant_events WHERE type IN ('rule.env_widening_confirmed', 'rule.move_widening_confirmed') ORDER BY seq`)
+		}
+
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(f.project), string(orgA))
+		// Changes that give nobody access.
+		if _, err := envs.CreateConfirming(ctx, actor, project, "extra", nil, nil); err != nil {
+			t.Errorf("creating an environment no rule names: %v", err)
+		}
+		if _, err := envs.RenameConfirming(ctx, actor, plain, "simple", nil, nil); err != nil {
+			t.Errorf("a rename no rule names: %v", err)
+		}
+		if err := move("elsewhere", nil); err != nil {
+			t.Errorf("a move no rule names: %v", err)
+		}
+		if err := apply(renameEnv("simple", "plain"))(nil); err != nil {
+			t.Errorf("an apply that gives nobody access: %v", err)
+		}
+		for _, c := range []struct {
+			name  string
+			gains domain.PrincipalID
+			do    func() func([]domain.PrincipalID) error
+		}{
+			{"creating an environment", only, func() func([]domain.PrincipalID) error {
+				return func(confirm []domain.PrincipalID) error {
+					_, err := envs.CreateConfirming(ctx, actor, project, "born", nil, confirm)
+					return err
+				}
+			}},
+			{"creating an environment for a machine", machine, func() func([]domain.PrincipalID) error {
+				return func(confirm []domain.PrincipalID) error {
+					_, err := envs.CreateConfirming(ctx, actor, project, "robot", nil, confirm)
+					return err
+				}
+			}},
+			{"renaming an environment", only, func() func([]domain.PrincipalID) error {
+				return func(confirm []domain.PrincipalID) error {
+					_, err := envs.RenameConfirming(ctx, actor, plain, "renamed", nil, confirm)
+					return err
+				}
+			}},
+			{"deleting an environment", except, func() func([]domain.PrincipalID) error {
+				return func(confirm []domain.PrincipalID) error { return envs.DeleteConfirming(ctx, actor, gone, confirm) }
+			}},
+			{"moving a key", folder, func() func([]domain.PrincipalID) error {
+				return func(confirm []domain.PrincipalID) error { return move("moved", confirm) }
+			}},
+			{"an apply that renames an environment", only, func() func([]domain.PrincipalID) error { return apply(renameEnv("extra", "planned")) }},
+			{"an apply that moves a key", folder, func() func([]domain.PrincipalID) error {
+				if err := move("elsewhere", nil); err != nil {
+					t.Fatal(err)
+				}
+				return apply(func(b *definitions.Bundle) {
+					for i := range b.Keys {
+						if b.Keys[i].Name == "BASE_KEY" {
+							b.Keys[i].FolderPath = "planmoved"
+						}
+					}
+				})
+			}},
+		} {
+			do, confirm := c.do(), []domain.PrincipalID{c.gains}
+			before := state()
+			if err := do(confirm); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("%s = %v, want ErrIncidentHold", c.name, err)
+				continue
+			}
+			if after := state(); after != before {
+				t.Errorf("%s was refused and changed something:\n%s\n%s", c.name, before, after)
+			}
+			makeResponder(t, db, alice)
+			if err := do(confirm); err != nil {
+				t.Errorf("%s by a responder: %v", c.name, err)
+			}
+			execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_alice'`)
+			execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_alice'`)
 		}
 	})
 }

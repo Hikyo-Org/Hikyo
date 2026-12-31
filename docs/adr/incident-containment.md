@@ -692,11 +692,14 @@ the instance here too.
   never a responder. The subject of an account incident is never a responder for it: the account
   may be the attacker's.
 - **Held.** Grants from every source (by hand, template, SCIM, sign-up, invitation), access rules,
+  creating, renaming or deleting an environment and moving a key when that gives somebody access
+  through an existing rule, alone or in a definitions apply,
   temporary access, email invitations, machine credentials and federation bindings, developer
   credentials, SCIM credentials, database leases, SSH and PKI certificates. Two switches that bring
   existing machine credentials more access are held in that direction only: turning on machine
   reveal, and widening a service account's allowed networks.
-- **Not held.** Every act that takes authority away, narrowing a rule included; access and credentials that already exist;
+- **Not held.** Every act that takes authority away, narrowing a rule included; a change to an
+  environment, a key or the definitions that gives nobody access; access and credentials that already exist;
   renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in,
   account setup, linked identities and a person's own password and factors, which containment
   covers; an account or service account without access, and an SSH profile's requester list, which

@@ -127,7 +127,8 @@ it.each([
     if (operation === listIncidentItemsOp) return { items: open };
     if (operation === closeIncidentOp) {
       closes.push(args.body);
-      open = [...open, item('itm_new')];
+      // An open item can be resolved in the same moment, so the number alone says nothing.
+      open = [...open.filter((it) => it.outcome === 'done'), item('itm_new')];
       throw new ApiError(409, 'conflict', '1 new item(s) appeared since the incident was last listed');
     }
     throw new Error('unexpected operation');

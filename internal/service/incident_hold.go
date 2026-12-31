@@ -68,6 +68,17 @@ func refuseRuleUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker 
 	return nil
 }
 
+// refuseGainsUnderIncident asks the hold for everybody who gains access through a rule
+// that is already there, when an environment or a key it names changes.
+func refuseGainsUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, gained []domain.PrincipalID, scope domain.Scope) error {
+	for _, holder := range gained {
+		if err := refuseUnderIncident(ctx, az, maker, holder, domain.Scope{Org: scope.Org, Project: scope.Project}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // signupHeld reports whether an open incident holds the access a sign-up under
 // policy would give. Whoever signs up is no responder yet, so any such incident
 // does. It is asked where the policy is, before the budget and any write, so the

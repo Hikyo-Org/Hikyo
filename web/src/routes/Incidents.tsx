@@ -221,6 +221,7 @@ function Ledger({ id }: { id: string }) {
   if (items.isError) return <Alert>{incidentFailureText(items.error)}</Alert>;
   const live = incident.data.status === 'open';
   const open = items.data.filter(isOpenItem);
+  const closingStale = closing !== null && !sameItems(closing, open);
 
   return (
     <Panel id="incident-ledger" title="Incident ledger">
@@ -378,7 +379,7 @@ function Ledger({ id }: { id: string }) {
           confirmLabel={closing.length === 0 ? 'Close incident' : 'Close with residuals'}
           busyLabel="Closing…"
           busy={actions.close.isPending}
-          stale={!sameItems(closing, open)}
+          stale={closingStale}
           failure={feedback.failure}
           onCancel={() => { setClosing(null); feedback.clear(); }}
           onConfirm={() => actions.close.mutate(closing.length > 0, {
@@ -386,7 +387,7 @@ function Ledger({ id }: { id: string }) {
             onError: feedback.report,
           })}
         >
-          {!sameItems(closing, open)
+          {closingStale
             ? <p>The open items changed. Cancel and check them first.</p>
             : closing.length === 0
             ? <p>Every item is resolved. Closing ends the ledger.</p>
@@ -398,7 +399,8 @@ function Ledger({ id }: { id: string }) {
 }
 
 function sameItems(a: readonly IncidentItem[], b: readonly IncidentItem[]): boolean {
-  return a.length === b.length && a.every((item) => b.some((other) => other.id === item.id));
+  // The server lists items in id order.
+  return a.length === b.length && a.every((item, i) => item.id === b[i]?.id);
 }
 
 export function Incidents() {

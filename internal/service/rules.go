@@ -1486,6 +1486,9 @@ func confirmMoveWidening(ctx context.Context, r store.Repos, az *authz.TxAuthori
 	} else if !ok {
 		return moveWideningError(ctx, az, actor, scope, keyID, gains)
 	}
+	if err := refuseGainsUnderIncident(ctx, az, actor, gained, scope); err != nil {
+		return err
+	}
 	names := make([]string, 0, len(gained))
 	for _, g := range gained {
 		names = append(names, string(g))
