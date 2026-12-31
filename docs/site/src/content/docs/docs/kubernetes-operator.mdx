@@ -519,12 +519,11 @@ roots. Check existing bundles for private keys or other blocks before upgrading.
 
 ### Bootstrap Secret
 
+Granting a machine `read` needs a reauthentication, and on a production instance usually
+the browser: see [Create and grant](/docs/machine-identities/#create-and-grant).
+
 Create a workload service account in Hikyo, grant its required scope, then mint
 the bearer credential with the shipped CLI verb:
-
-Granting a machine `read` needs a
-[reauthentication](/docs/machine-identities/#create-and-grant): where the window
-is 0, grant in the browser.
 
 ```bash
 hikyo sa create --name payments-api --kind workload
@@ -695,7 +694,8 @@ intentionally trusts.
 ## The five-step journey
 
 1. Mint a workload service-account credential or configure federation.
-2. Grant that principal `read` on the target environment.
+2. Grant that principal `read` on the target environment. This needs a
+   [reauthentication](/docs/machine-identities/#create-and-grant).
 3. Create the `HikyoSecret`. A fresh workload principal receives config values
    and secret presence only, so an all-or-nothing sync refuses with
    `Delivery=False`, reason `UndeliveredSecrets`, naming the secret keys.
@@ -705,7 +705,7 @@ intentionally trusts.
    required). The Machine access page offers the same toggle.
 5. Grant `reveal` to the workload principal on the environment:
    `hikyo access grant add --principal <mch_...> --capability reveal --env <env-id>`,
-   or Members → *New grant* in the browser with the service account's
+   or Members → *Add access* in the browser with the service account's
    principal id. The grant runs the widening ceremony over the environments it
    reaches.
 

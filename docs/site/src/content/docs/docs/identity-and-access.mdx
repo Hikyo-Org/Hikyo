@@ -46,9 +46,9 @@ automation machine identity may also hold a rule, with the same command and the
 machine's principal id: within its class's capability allowlist, in its owning
 project only, and never narrowed by keys or folders. A machine rule that makes
 plaintext newly reachable, config values included, also needs `manage-identities`
-on the project, the matching disclosure capability (`read`, `reveal` or
-`reveal-history`) and a recent reauthentication over each newly reachable
-environment. These must be your own grants: a capability you hold only through an
+on the project, your own `read` on each newly reachable environment, the matching
+capability where the machine also holds `reveal` or `reveal-history`, and a recent
+reauthentication over each of them. These must be your own grants: a capability you hold only through an
 access rule does not count here. Where the environment's reauthentication window
 is above 0 and you have an authenticator enrolled, the CLI asks for its code and
 retries. A protected environment always has a window of 0, and so do others by
@@ -94,13 +94,16 @@ created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
 a machine that newly gains `read` on an environment, which delivers its config
 values, also needs `manage-identities` on the project, your recent reauthentication over it and your own `read`
-there. A machine that newly reaches secret plaintext (`reveal` or `reveal-history`)
-needs the same with the matching capability of your own, also when it could already
-read there. A machine that newly reaches neither needs the confirmation alone. A new
+there. If the machine also holds `reveal` or `reveal-history` there, it reaches secret
+plaintext too, and you need that capability as well. A machine that newly reaches
+neither needs the confirmation alone. `hikyo env rename` asks for an authenticator code
+where the environment's window is above 0; elsewhere rename it in the browser's Project
+settings. For `hikyo definitions apply`, see
+[Git-governed definitions](/docs/git-governed-definitions/#the-loop). A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change
 that only narrows access. Creating or cloning an environment whose name
-gives a machine `read` through an *only* rule is always refused:
+newly gives a machine `read` through an *only* rule is always refused:
 create it under a name no *only* rule names, then rename it. A machine whose `all` rule
 reaches the new environment because it does not except it gains nothing by
 name, so that create needs no confirmation and no workaround. Deleting the last environment carrying a name

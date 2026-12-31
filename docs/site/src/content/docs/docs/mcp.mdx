@@ -207,8 +207,9 @@ hikyo access grant add \
   --env <environment-id>
 ```
 
-Granting a machine `read` needs a [reauthentication](/docs/machine-identities/#create-and-grant):
-where the window is 0, grant in the browser.
+Granting a machine `read` needs a reauthentication over each environment of the project,
+and on a production instance usually the browser: Members → *Add access*. See
+[Create and grant](/docs/machine-identities/#create-and-grant).
 
 ```bash
 hikyo sa create --org <org-id> --project <project-id> \
