@@ -421,6 +421,16 @@ func TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof(t *testing.T) {
 
 }
 
+func TestContainerHealthFailureNamesTheRestoreGuide(t *testing.T) {
+	route, journal, host, _ := automaticApplyFixture(t, 1)
+	journal.Format, journal.Phase = containerJournalFormat, "schema-applied"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaApplied)
+	if err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable")); err == nil || !strings.Contains(err.Error(), containerRestoreAdvice) {
+		t.Fatalf("container health failure: %v", err)
+	}
+}
+
 func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T) {
 	for _, phase := range []upgrade.Phase{upgrade.SchemaApplied, upgrade.Healthy} {
 		t.Run(string(phase), func(t *testing.T) {
@@ -432,6 +442,9 @@ func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T)
 			err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable"))
 			if err == nil || host.running || journal.Phase != "restore-required" {
 				t.Fatalf("health failure was not terminal: %v", err)
+			}
+			if strings.Contains(err.Error(), containerRestoreAdvice) {
+				t.Fatalf("a host got the advice for a container: %v", err)
 			}
 			want := upgrade.RestoreRequired
 			if phase == upgrade.Healthy {

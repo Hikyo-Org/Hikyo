@@ -162,6 +162,7 @@ func TestRestoredStoreAndStartedUpgradeAreNotAskedForAnApply(t *testing.T) {
 				}
 				// Its proof reads the saved configuration, asks for no Apply either, and
 				// changes nothing.
+				binding := upgradegate.ConfigurationBindingForTest(t, x.cfg)
 				read := false
 				seen := func(_ context.Context, projection *upgrade.CandidateConfiguration, _ map[string]string) error {
 					read = projection != nil
@@ -170,7 +171,7 @@ func TestRestoredStoreAndStartedUpgradeAreNotAskedForAnApply(t *testing.T) {
 				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, seen); err != nil || !read {
 					t.Fatalf("proof of a backup with a pending Apply: %v, saved configuration read: %t", err, read)
 				}
-				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(restored) {
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(restored) || upgradegate.ConfigurationBindingForTest(t, x.cfg) != binding {
 					t.Fatalf("the check changed the restored store: %v", err)
 				}
 				hybrid := errors.New("saved policy refused")

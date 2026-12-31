@@ -301,11 +301,11 @@ acceptance must be demonstrated before claiming support. The design
 does not relax the platform-automation acceptance gate or authorize HA rolling
 migrations. See [the design and acceptance criteria](../design/unattended-container-upgrades.md).
 
-> **Restore proof amendment (proposed 2026-12-30, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), not reopened; not decided).** It applies only when the owner merges the pull request that adds it. Until now the vault's attestation key signed only for an automatic upgrade, so an unattended installation could not start after a restore.
+> **Restore proof amendment (proposed 2026-12-30, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), not reopened; not decided).** It applies only when the owner merges the pull request that adds it. Until now the vault's attestation key signed only for an automatic upgrade, so after a restore an installation could not start as an unattended one.
 >
 > - One explicit command, `hikyo restore prove`, may also sign with that key: for a database of this installation that a restore left without valid evidence. It needs the same authority as the key itself, the runtime and the root key.
 > - It makes the same evidence as an upgrade: a new encrypted backup of the restored database, a scratch restore of it with the credential proof, and a signed attestation. The gate checks it as before.
-> - The server never signs for a restore. A restored database without that command stays refused.
+> - The server never signs for a restore. Without that command a restored database stays refused, unless the operator goes on as a manual installation and signs the evidence.
 > - A restore ends an upgrade that failed: the command removes its journal. The backup of that upgrade stays. A rollback by the security coordinator still blocks both commands.
 > - The attestation stays local operational evidence, as described above.
 > - An independent adversarial review ran on 2026-12-30, by the model that also wrote the change (`claude-opus-5-6`). It judged that this drops no check and does not weaken the record. The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. No review by another provider ran.

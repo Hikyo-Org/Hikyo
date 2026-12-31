@@ -87,6 +87,7 @@ func lostHostChild(t *testing.T, cfg config.Config, fixture unattendedChildFixtu
 	}
 	identity := keep("identity", []byte(vault.BackupUnlock().Identity))
 	host := cfg
+	host.Upgrade.Unattended = false // the guide: go on as a manual installation
 	target := upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine))
 	host.Store.Path, host.Store.DSN = target.Path, target.DSN
 	host.Upgrade.OperatorPublicKeyFile = keep("operator.pub", vault.PublicKey())

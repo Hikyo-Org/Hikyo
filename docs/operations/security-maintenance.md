@@ -953,7 +953,9 @@ delete status to reacquire update authority, restart an older image or restore
 the database automatically. The only older image that is safe to start is the
 journal's own source while the unattended journal is still `preparing` and the
 database has never been written; the source's boot check refuses it in every other
-state. Finish the exact pending target through its owning
+state. One exception: after a failed upgrade, the source can [restore your own
+backup](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
+into an empty database. Finish the exact pending target through its owning
 upgrade/deployment recovery procedure; the checker observes completion of that
 original target and cannot replace uncertain work with a newer advisory target.
 

@@ -100,7 +100,15 @@ func TestResolveUnattendedOperatorRefusals(t *testing.T) {
 		}, want: `unfinished (phase "restore-required")`},
 		{name: "restore during a rollback", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
 			unfinished(t, i, "rolling-back")
-		}, want: `unfinished (phase "rolling-back")`},
+		}, want: "let the security coordinator finish its rollback first"},
+		{name: "proof during a rollback", command: []string{"restore", "prove"}, change: func(t *testing.T, i installation) {
+			unfinished(t, i, "rolling-back")
+		}, want: "let the security coordinator finish its rollback first"},
+		{name: "restore without the state directory", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
+			if err := os.RemoveAll(i.directory); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "restore as a manual installation"},
 		{name: "restore after a failed upgrade", command: []string{"restore", "run"}, change: func(t *testing.T, i installation) {
 			unfinished(t, i, "restore-required")
 		}, want: "executable differs from the image the installation last admitted"},

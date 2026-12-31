@@ -64,10 +64,14 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	if cfg.Upgrade.LegacyWritersStopped {
 		return errors.New("HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED belongs to manual installations; an unattended installation asserts no legacy-writer claim")
 	}
+	notEnrolled := errUnattendedNotEnrolled
+	if restoring {
+		notEnrolled = errRestoreNotEnrolled
+	}
 	directory := filepath.Join(cfg.Upgrade.StateDirectory, "unattended")
 	info, err := os.Lstat(directory)
 	if errors.Is(err, os.ErrNotExist) {
-		return errUnattendedNotEnrolled
+		return notEnrolled
 	}
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
 		return errors.New("unattended state directory must be a private real directory")
@@ -77,7 +81,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 		return err
 	}
 	if !enrolled {
-		return errUnattendedNotEnrolled
+		return notEnrolled
 	}
 	if enrollment.Instance == "" {
 		return errors.New("unattended enrollment is unfinished; let the server finish its first start before running operator commands")
@@ -86,7 +90,10 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	if err != nil {
 		return err
 	}
-	if journal != nil && journal.Phase != "complete" && (!restoring || journal.Phase == "rolling-back") {
+	if err := refuseRollingBack(journal); err != nil {
+		return err
+	}
+	if journal != nil && journal.Phase != "complete" && !restoring {
 		return fmt.Errorf("an unattended upgrade is unfinished (phase %q); operator commands wait until the server completes or recovers it. If you restored a backup since, run hikyo restore prove first", journal.Phase)
 	}
 	image, err := readUnattendedImage(directory)
@@ -118,7 +125,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	if !restoring {
 		if err := requireHealthyAdmittedState(state); err != nil {
 			if restoreUnfinished(state, journal) {
-				return errors.Join(err, errors.New("this database was restored from a backup, or its operator key was rotated: run hikyo restore prove first"))
+				return errors.Join(err, restoredRefusal(state, directory))
 			}
 			return err
 		}
@@ -162,3 +169,6 @@ func requireHealthyAdmittedState(state upgrade.State) error {
 }
 
 var errUnattendedNotEnrolled = errors.New("this installation is not enrolled for unattended upgrades; operator commands never enroll, so start the server on a fresh installation to enroll it")
+
+// A fresh installation has another instance ID, and would refuse the backup.
+var errRestoreNotEnrolled = errors.New("the upgrade state directory holds no enrolled installation. Use the installation's own state directory; if it is lost, restore as a manual installation, see \"Restore an unattended container\" in the guide Backup and restore")

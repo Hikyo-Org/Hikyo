@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -148,6 +149,18 @@ func ExecForTest(t *testing.T, cfg upgrade.Config, statement string) {
 	if _, err := openGateStore(t, cfg).ExecContext(t.Context(), statement); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// ConfigurationBindingForTest is the managed configuration row, to see it unchanged.
+func ConfigurationBindingForTest(t *testing.T, cfg upgrade.Config) string {
+	t.Helper()
+	var suspended bool
+	var version, generation, revision int64
+	var desired, previous, incarnation string
+	if err := openGateStore(t, cfg).QueryRowContext(t.Context(), "SELECT suspended,migration_version,generation,desired_revision,desired_snapshot_id,previous_snapshot_id,incarnation FROM self_config_binding WHERE id=1").Scan(&suspended, &version, &generation, &revision, &desired, &previous, &incarnation); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(suspended, version, generation, revision, desired, previous, incarnation)
 }
 
 // ConfigurationIncarnationForTest reads which recovery incarnation the managed

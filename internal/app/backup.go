@@ -501,6 +501,13 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	if err != nil {
 		return err
 	}
+	if cfg.Upgrade.Unattended {
+		_, release, err := lockUnattended(cfg)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 
 	// Decrypt the WHOLE container first, to a scratch file beside the
 	// archive's destination. ExtractTo returns only after the container has

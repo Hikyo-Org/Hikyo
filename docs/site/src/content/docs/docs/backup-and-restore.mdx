@@ -538,7 +538,8 @@ Go on as a manual installation instead, as
 one of these is true:
 
 - The image does not have the command: `hikyo restore --help` does not list `prove`.
-- The upgrade state directory is lost.
+- The upgrade state directory is lost. Follow the three steps for a new host then, with
+  your custody bundle, also when the host is still there.
 - The backup policy has a hybrid recipient. The vault has only a classical backup key,
   so `restore prove` refuses that policy.
 - The backup is older than the release that the installed image replaced.
@@ -546,10 +547,15 @@ one of these is true:
   schema route`, because the installation keeps only the releases of its last upgrade.
 - The installed image cannot upgrade the backup in one step. `restore prove` then names
   both releases.
-- The operator key was rotated. The new key is not in the vault.
+- The operator key was rotated. The new key is not in the vault. The operator's public
+  key is then the one you rotated to, not the copy of `unattended/operator.pub`, and
+  you do not need the break-glass rotation.
 - `HIKYO_PQ_EVIDENCE_DIR` is set, and the upgrade that failed recorded a newer trust list
   than the previous image has. `restore prove` then stops at the admission, every time.
   Restore with the newer release.
+
+While security maintenance rolls an upgrade back, both commands stop too. Let the
+rollback finish first.
 
 1. Stop the server container. Set the database aside and put an empty one in its
    place: an empty data directory with the same owner and mode, or a new PostgreSQL
@@ -595,7 +601,8 @@ upgrades it as well.
 Set `image.digest` to the image described above, and then scale the deployment to zero.
 Run each command in a pod made from the deployment. It keeps the init containers, which
 put the root key in place. Here the archive and the backup identity are on a volume with
-the claim `hikyo-restore`, readable by user 65532. Save this as `restore-pod.jq`:
+the claim `hikyo-restore`, readable by user 65532. You need `jq` where you run
+`kubectl`. Save this as `restore-pod.jq`:
 
 ```text
 {apiVersion: "v1", kind: "Pod",
@@ -612,7 +619,7 @@ the claim `hikyo-restore`, readable by user 65532. Save this as `restore-pod.jq`
 ```bash
 run_in_pod() {
   kubectl -n hikyo get deployment hikyo-hikyo -o json |
-    jq -f restore-pod.jq --args "$@" | kubectl create -f -
+    jq -f restore-pod.jq --args -- "$@" | kubectl create -f -
   until kubectl -n hikyo logs --follow hikyo-restore -c server; do sleep 2; done
   kubectl -n hikyo delete pod hikyo-restore
 }
@@ -620,6 +627,8 @@ run_in_pod restore run --from /restore/<archive> --identity-file /restore/hikyo-
 run_in_pod restore prove
 ```
 
+When no output comes, the pod did not start: stop the command with Ctrl+C, look at
+`kubectl -n hikyo describe pod hikyo-restore`, delete that pod, and run the command again.
 Read the output of the first command before you run the second one. Scale the deployment
 back to one when `restore prove` says that the database is admitted.
 

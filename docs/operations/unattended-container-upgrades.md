@@ -206,11 +206,12 @@ values this way instead:
   container without a tool inside it.
 
 `hikyo restore run` and `hikyo restore prove` are an exception to the second point of
-the list above; the other points still hold. They run in a one-off container while the
-server is stopped, accept an empty or a restored database, and accept an unfinished
-upgrade: the restore ends it. Only a rollback by the security coordinator still blocks
-them. `restore prove` takes the coordinator lock, uses the operator key in the vault, and
-migrates a backup of the release before the installed one. It refuses a database that
+the list above, and `restore prove` also to the rule that a command never migrates; the
+other points still hold. They run in a one-off container while the server is stopped, and
+take the coordinator lock. `restore run` needs an empty database, `restore prove` a
+restored one. Both accept an unfinished upgrade: the restore ends it. Only a rollback by
+the security coordinator still blocks them. `restore prove` uses the operator key in the
+vault, and migrates a backup of the release before the installed one. It refuses a database that
 does not wait for a proof after a restore, and an installation whose operator key was
 rotated. See
 [Restore an unattended container](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container).
