@@ -231,14 +231,14 @@ func checkForUpdate(ctx context.Context, ios IO, state *State, channel updateche
 		if status.HeldBack() {
 			info.HeldBack = status.LatestVersion
 		}
-		_, err := fmt.Fprint(ios.Stdout, console.UpdateCurrentMessage(info))
-		return status, err
+		_, _ = fmt.Fprint(ios.Stdout, console.UpdateCurrentMessage(info))
+		return status, nil
 	}
-	_, err = fmt.Fprint(ios.Stdout, console.UpdateAvailableMessage(console.UpdateInfo{
+	fmt.Fprint(ios.Stdout, console.UpdateAvailableMessage(console.UpdateInfo{
 		Current: ios.Version, Latest: status.LatestVersion,
 		Channel: string(current.Channel), ReleaseURL: status.URL,
 	}))
-	return status, err
+	return status, nil
 }
 
 func updateSource(ios IO, timeout time.Duration) (updatecheck.Source, error) {
