@@ -124,7 +124,7 @@ a row proves. "Read" means the primary source was read for this document on
 7. **PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`**: no hybrid
    group unless the operator sets one. Measured on 2026-12-31 (F-07): the primary
    store and the dynamic-secret provider connect **classically by default**. They
-   use the hybrid group when the server lists `X25519MLKEM768` first, see [database result](#database-result-x13-f-07).
+   use the hybrid group over TLS 1.3 when the server lists `X25519MLKEM768` first, see [database result](#database-result-x13-f-07).
 8. **OIDC also accepts PS256/384/512.** `internal/oidcrp/oidcrp.go:34-38`
    allows RS, ES and PS families; **inventory I18 omits PS** and is wrong by that
    much. The signature family is still classical.

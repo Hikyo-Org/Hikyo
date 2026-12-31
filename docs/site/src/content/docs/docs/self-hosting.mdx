@@ -224,7 +224,7 @@ and reload its configuration. Then check the server with OpenSSL 3.5 or newer,
 offering what Hikyo offers:
 
 ```sh
-openssl s_client -starttls postgres -connect db.example.com:5432 -tls1_3 -groups '*X25519MLKEM768:*secp384r1:X25519:prime256v1' </dev/null
+openssl s_client -starttls postgres -connect db.example.com:5432 -tls1_3 -groups '*X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024:*secp384r1:secp521r1:X25519:prime256v1' </dev/null
 ```
 
 The output must contain `Negotiated TLS1.3 group: X25519MLKEM768`. If it does not,
