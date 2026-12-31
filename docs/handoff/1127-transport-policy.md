@@ -110,8 +110,8 @@ refused", never a classical group.
 
 `Apply` is called only on configs freshly built for the listener, `cli.NewClient`
 and `opclient.NewClient`. The CLI's TLS identity probe (`inspectTLSIdentity`) and
-pairing-peer clients (`remotes.go`) build their own configs and stay `compat`
-(no profile in their entry). No shared `tls.Config` is mutated. Remote fetch,
+v1 pairing-peer clients (`remotes.go`) build their own configs and stay `compat`
+(no profile in their entry). Pairing v2 (2026-12-04) always applies `strict`. No shared `tls.Config` is mutated. Remote fetch,
 update check, adapters, mail, federation, JWKS, SAML, PostgreSQL and the
 Kubernetes SDK paths were not touched.
 
@@ -134,7 +134,7 @@ source. A proxy or database terminator outside the process is outside any claim.
 | Operator to Hikyo origin | I11 | Go, `opclient.NewClient` | compat when absent, new manifests strict | Yes (`spec.tlsProfile`) | Yes (reconciler with real handshakes) | UNKNOWN |
 | MCP clients calling Hikyo | I11 | No Go-owned outbound MCP client exists (`rg -il mcp --glob '*.go'` over `internal` and `cmd` finds the server in `internal/mcpserver` and unrelated mentions); MCP is served by the listener | Covered by listener | Via listener | Listener tests | UNKNOWN |
 | Generated TS client, browser fetch | I11 | `clients/ts`, `web`, runtime and browser stacks | not examined | Unknown | No | UNKNOWN |
-| Pairing fetch to a remote Hikyo | I11, I20 | Go, `remotefetch` (leaf pin) | compat | No | No | UNKNOWN |
+| Pairing fetch to a remote Hikyo | I11, I20 | Go, `remotefetch` (leaf pin) | compat (v1); v2 always strict | No | No | UNKNOWN |
 | Pairing forward-proxy hop | I11, I20 | Go, `dialThroughProxy`; proxy outside claim | compat | No | No | UNKNOWN |
 | Serving-identity probe | I20 | Go, `pairing_identity.go` | compat | No | No | UNKNOWN |
 | Update metadata and artifact download | I11 | Go, `updatecheck`; external peer | compat | No | No | UNKNOWN |
@@ -288,7 +288,7 @@ Hardcoded `tls.Config{MinVersion: TLS12}` audit:
 | `internal/clienttrust` `InspectIdentity` | CLI first contact | rerouted through tlspolicy |
 | `desktop/internal/shell` | desktop app to Hikyo | passes `compat` explicitly; no persisted profile |
 | `internal/operator/client` | operator to Hikyo | tlspolicy; optional `spec.tlsProfile`, absent is `compat` |
-| `internal/remotefetch` (three sites) | pairing and its proxy | stays `compat` (hop table) |
+| `internal/remotefetch` | pairing and its proxy | v1, proxy and identity probe stay `compat` (hop table); v2 always strict |
 | `federationhttp`, `updatecheck`, `adapter/*`, `mail`, `dynamic/postgres`, `service/saml_providers`, `oidcfed` | third-party peers | stay `compat`; a source test forbids setting `CurvePreferences` outside `tlspolicy`, so Go's hybrid default is not removed |
 
 Remaining:

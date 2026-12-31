@@ -27,8 +27,9 @@ authenticity claim. Since #1654 strict CLI entries also refuse a pin on a
 classical key; see [owned-client authentication](#owned-client-authentication-1654).
 
 Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
-database, provider adapters, mail, federation, the update check or pairing. Those
-stay at `compat` (see the matrix in the handoff).
+database, provider adapters, mail, federation, the update check or v1 pairing.
+Those stay at `compat` (see the matrix in the handoff). Pairing v2 reads no
+profile setting: it always requires the strict key exchange.
 
 ## Install default (DEC-05 amended, 2026-12-04)
 

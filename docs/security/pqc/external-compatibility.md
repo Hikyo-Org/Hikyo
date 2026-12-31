@@ -89,16 +89,18 @@ a row proves. "Read" means the primary source was read for this document on
 3. **WebAuthn Level 3 is a W3C Recommendation (2026-08-25).** Its full text
    contains no mention of ML-DSA or post-quantum (0 matches, whole document
    read locally). ML-DSA credentials ride the generic COSE algorithm field.
-4. **The strict profile reaches no external hop.** Each selector: the server reads `HIKYO_TLS_PROFILE`
-   (`internal/config/config.go:537`) for the listener only; the CLI uses the
+4. **No strict setting reaches an external hop.** Each selector: the server reads `HIKYO_TLS_PROFILE`
+   (`internal/config/config.go:657`) for the listener only; the CLI uses the
    per-origin trust entry field `tls_profile` (`internal/cli/trust.go:87`); the
    operator client reads `spec.tlsProfile` of its `HikyoInstance` (since
    2026-12-31, #1127; see
    [transport policy](../../operations/transport-policy.md)). No adapter,
    federation, mail, SAML metadata, PostgreSQL, update, pairing or SDK transport
-   reads any of them. This is by decision (hop table, E-08) but **no external
-   route is refused or protected by strict today**; see
-   [strict-route refusal](#strict-route-refusal).
+   reads any of them. This is by decision (hop table, E-08). **Pairing v2 is the
+   only external route that refuses a peer without the hybrid group today**: it
+   reads no setting and always applies strict (`channelBound` in
+   `internal/remotefetch/pairing.go`). v1 pairings and static remote credentials
+   stay `compat`. See [strict-route refusal](#strict-route-refusal).
 5. **GitHub's SSH now offers `mlkem768x25519-sha256`.** The
    [GitHub changelog of 2026-09-22](https://github.blog/changelog/2026-09-22-security-improvements-for-ssh/)
    says it will be enabled on github.com and GitHub Enterprise Cloud with data
@@ -207,7 +209,7 @@ so a classical chain is never assumed.
 | X18 | TLS terminators outside the process (I10) | Reverse proxy, ingress, CDN | Operator topology unknown | Unknown | Outside the process | Operator | Operator | Operator |
 | X19 | Encrypted webhook delivery to a receiver (I14, I21) | HTTPS push of an age-encrypted envelope (`encryptedwebhook/client.go:118-120`, public-egress dialer) | Receiver build unknown; protocol 1 payload is age X25519 (first-party, PQ version is #1128) | Receiver retention; envelope at most 5 min | Payload: age X25519 (classical). TLS hop: receiver-controlled; unknown | Chain not observed; ack Ed25519 | Receiver CA or WebPKI | New generation moves the destination id |
 | X20 | Update check, release download, self-update (I11, I26) | HTTPS to GitHub release hosts (`updatecheck/source.go:88`, `releaseDownloadHost`; `selfupdate/selfupdate.go:61`), public dialer, TLS 1.2 minimum | GitHub endpoint unknown | Public data; authenticity is I26 | Peer-controlled; unknown | Authenticity is signed metadata (P-256, E-11, E-15), not the TLS chain | WebPKI plus pinned release trust | Reinstall |
-| X21 | Pairing: remote fetch, directory, identity probe, proxy leg (I11, I20) | HTTPS to another Hikyo instance with a leaf SPKI pin (`remotefetch/remotefetch.go:248`, `pairing.go`, `directory.go`, `pairing_identity.go:58`) | Peer is a Hikyo instance; its listener may be strict (#1127) | Pairing credentials | Client at compat (Go default offered); peer may be strict | Pin replaces chain verification (E-20); SRP and DPoP classical (E-01) | Pin read over a classical chain | Revoke, re-pair |
+| X21 | Pairing: remote fetch, directory, identity probe, proxy leg (I11, I20) | HTTPS to another Hikyo instance with a leaf SPKI pin (`remotefetch/remotefetch.go:248`, `pairing.go`, `directory.go`, `pairing_identity.go:58`) | Peer is a Hikyo instance; its listener may be strict (#1127) | Pairing credentials | v1 client at compat (Go default offered), v2 client always strict; peer may be strict | Pin replaces chain verification (E-20); SRP and DPoP classical (E-01) | Pin read over a classical chain | Revoke, re-pair |
 | X22 | Kubernetes API and kubelet (I30) | Bearer-token HTTPS via client-go (`cmd/hikyo/config_rollout.go:59`, `app/self_config_deployment.go:106`, `operator/manager.go:124`, `storagehealth/kubernetes.go:60`) | `client-go` v0.37.2 (rechecked `dev` pin; candidate v0.37.1); API server and kubelet builds unknown | Short-lived tokens | Cluster-controlled; unknown | Cluster CA, chain not observed | Cluster CA | Token refresh |
 | X23 | AWS STS and the ambient credential chain (I14) | Separate `sts.<region>` endpoint (`awssm/auth.go:265-267`) with its own client and `STSAllowedCIDRs` dialer (`client.go:162-168`); AssumeRole and WebIdentity (`auth.go:289-302`); `LoadDefaultConfig` (`auth.go:313`) whose SDK-owned sources (IMDS, ECS, IRSA files) keep the SDK transport (`auth.go:270-272`). **Read from code, not run** | `aws-sdk-go-v2` v1.47.5; STS is not named in the AWS blog (X05) | Temporary credentials until expiry | STS: peer-controlled, unknown. Default IMDS (`http://169.254.169.254`) and ECS (`http://169.254.170.2`) endpoints: plain HTTP, no TLS | STS chain not observed; no chain on the plain-HTTP default IMDS and ECS endpoints | WebPKI; link-local or private ambient endpoints | Re-assume the role |
 | X24 | Installer downloads (I26; Hikyo's Go TLS does not apply) | `curl --proto =https` to the release source (`install/install.sh.in:78`, which also sets `--tlsv1.2`), and to `api.github.com`, `github.com` releases including cosign, and `raw.githubusercontent.com` (`install/upgrade-nightly.sh:365-380`, no `--tlsv1.2`) | Host `curl` and its TLS library; versions unknown | Public artifacts | Host-library-defined; unknown | Authenticity is pinned root hash and signed metadata (E-11, E-15), not this transport | Pinned root hash | Reinstall |
@@ -330,8 +332,8 @@ A strict CLI trust entry refuses a classical-only or TLS 1.2 peer before any
 request byte or credential (`internal/cli/client_tls_profile_internal_test.go`
 `TestCLIStrictProfileAgainstRealPeers`; `internal/tlspolicy/profile_test.go`
 `TestHandshakeMatrix`). The operator client refuses the same way for an
-instance with `spec.tlsProfile: strict` (fact 4). Those are the only routes with
-refusal.
+instance with `spec.tlsProfile: strict`, and pairing v2 always does (fact 4).
+Those are the only routes with refusal.
 
 What exists elsewhere and fails closed today for identity: the closed SSH
 algorithm set (`ErrUnsupportedKey`), the OIDC and SAML signature allowlists,
@@ -342,6 +344,7 @@ it is accepted.
 narrowed under DEC-06.** Strict stays on the listener and owned clients. No
 per-route selector is built, and no strict claim is made on any external route:
 adapters, federation, mail, SAML metadata, PostgreSQL, update, pairing and SDK hops.
+Pairing v2 came later (2026-12-04) and always applies strict, without a selector.
 
 - Why: a per-hop selector would extend DEC-06's scope (strict only on the listener
   and owned clients) and would let a strict listener break unrelated routes. A

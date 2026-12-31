@@ -230,6 +230,9 @@ the excluded construction (DEC-13 (b)) and is not an option.
 
 ## Pairing under strict transport (what the code does now)
 
+This section describes pairing v1. Pairing v2 (2026-12-04) always applies the
+strict profile to its own connections, see [pairing v2](pairing-v2.md).
+
 PR #1156 sets this hop at compat (E-08, hop table rows "Pairing fetch to a remote
 Hikyo" and "Pairing proxy hop"). [src] what that means:
 

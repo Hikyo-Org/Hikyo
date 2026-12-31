@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -187,8 +186,13 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 			const stopped = "DELETE FROM self_config_nodes"
 			exec(stopped, stopped)
 
+			before, err := s.Status(t.Context(), local)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := before.OwnerInstanceID
 			recoveries, downgrades := 0, 0
-			var recovered []string // the payload each recovery must have recorded
+			var recovered []string // the payload each recovery must have recorded, in order
 			check := func(name string, revision int64) {
 				t.Helper()
 				status, err := s.Status(t.Context(), local)
@@ -209,14 +213,14 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 					if len(events) != want {
 						t.Fatalf("%s: %s events = %d, want %d: %v", name, typ, len(events), want, events)
 					}
-					for _, event := range events {
-						if event.Actor != (audit.Actor{Class: audit.ActorBreakGlass}) || event.Origin != audit.OriginCLI || event.Object != object {
-							t.Fatalf("%s: %s names actor %+v, origin %s and object %+v", name, typ, event.Actor, event.Origin, event.Object)
+					for i, event := range events {
+						if event.Actor != (audit.Actor{Class: audit.ActorBreakGlass}) || event.Origin != audit.OriginCLI || event.Object != object || event.Outcome != audit.OutcomeSuccess {
+							t.Fatalf("%s: %s names actor %+v, origin %s, object %+v and outcome %s", name, typ, event.Actor, event.Origin, event.Object, event.Outcome)
 						}
-						if typ == audit.EventSelfConfigRecovered && !slices.Contains(recovered, event.RawPayload) {
-							t.Fatalf("%s: payload = %s, want one of %v", name, event.RawPayload, recovered)
+						if typ == audit.EventSelfConfigRecovered && event.RawPayload != recovered[i] {
+							t.Fatalf("%s: payload %d = %s, want %s", name, i, event.RawPayload, recovered[i])
 						}
-						if payload := `{"cause":"profile_selected","owner_instance_id":"` + status.OwnerInstanceID + `","source":"host_recovery"}`; typ == audit.EventTransportTLSDowngraded && event.RawPayload != payload {
+						if payload := `{"cause":"profile_selected","owner_instance_id":"` + owner + `","source":"host_recovery"}`; typ == audit.EventTransportTLSDowngraded && event.RawPayload != payload {
 							t.Fatalf("%s: payload = %s, want %s", name, event.RawPayload, payload)
 						}
 					}
@@ -224,12 +228,11 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 			}
 			step := func(name string, revision int64, downgraded int) {
 				t.Helper()
-				status, err := s.Recover(t.Context(), revision)
-				if err != nil {
+				if _, err := s.Recover(t.Context(), revision); err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}
 				recoveries++
-				recovered = append(recovered, fmt.Sprintf(`{"generation":%d,"owner_instance_id":"%s","revision":%d}`, 3+recoveries, status.OwnerInstanceID, revision))
+				recovered = append(recovered, fmt.Sprintf(`{"generation":%d,"owner_instance_id":"%s","revision":%d}`, 3+recoveries, owner, revision))
 				downgrades += downgraded
 				check(name, revision)
 			}
@@ -248,10 +251,19 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 			if engine == "postgres" {
 				// The first attempt fails to serialize after it moved the target.
 				exec("", `CREATE SEQUENCE downgrade_attempts;
-					CREATE OR REPLACE FUNCTION refuse_downgrade_event() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN IF NEW.type='transport.tls_profile_downgraded' AND nextval('downgrade_attempts')=1 THEN RAISE EXCEPTION 'retry' USING ERRCODE='40001'; END IF; RETURN NEW; END; $$;
-					CREATE TRIGGER refuse_downgrade_event BEFORE INSERT ON audit_tenant_events FOR EACH ROW EXECUTE FUNCTION refuse_downgrade_event()`)
+					CREATE OR REPLACE FUNCTION refuse_downgrade_event() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN IF nextval('downgrade_attempts')=1 THEN RAISE EXCEPTION 'retry' USING ERRCODE='40001'; END IF; RETURN NEW; END; $$;
+					CREATE TRIGGER refuse_downgrade_event BEFORE INSERT ON audit_tenant_events FOR EACH ROW WHEN (NEW.type='transport.tls_profile_downgraded') EXECUTE FUNCTION refuse_downgrade_event()`)
 			}
 			step("strict to unset, existing install", unset, 1)
+			if engine == "postgres" {
+				var attempts int64
+				if err := s.DB.PG().QueryRow(t.Context(), `SELECT last_value FROM downgrade_attempts`).Scan(&attempts); err != nil {
+					t.Fatal(err)
+				}
+				if attempts != 2 {
+					t.Fatalf("downgrade event attempts = %d, want the failed one and its retry", attempts)
+				}
+			}
 			step("unset to strict", strict, 0)
 			installDefault("strict")
 			step("strict to unset, new install", unset, 0)
