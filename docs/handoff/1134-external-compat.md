@@ -73,8 +73,9 @@ refused. The wording matches the #1127 transport policy.
 3. WebAuthn L3 is a Recommendation (2026-08-25) and says nothing about ML-DSA.
 4. `HIKYO_TLS_PROFILE` is a server setting for the listener only; the CLI uses
    the trust entry `tls_profile`; the operator client has a library option that
-   its factory never passes, so no deployed operator can select strict. No
-   external hop reads any selector.
+   its factory never passes, so no deployed operator can select strict (changed
+   on 2026-12-31: `HikyoInstance` has `spec.tlsProfile`, #1127). No external hop
+   reads any selector.
 5. GitHub's SSH offers `mlkem768x25519-sha256` (changelog 2026-09-22, enabled
    2026-10-14, US region excluded); a credential-free handshake on 2026-11-03
    negotiated it with GitHub's published host key.

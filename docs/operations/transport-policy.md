@@ -62,18 +62,26 @@ stay at `compat` (see the matrix in the handoff).
   unadopted new install whose environment selects it. `cause` says what is
   known: `profile_selected` (the effective profile becomes or is selected
   `compat`), `certificate_removed` (a declared node loses its certificate while
-  the key is absent) or `certificate_unproven` (the certificate cannot be proven
-  kept: the node document was removed or introduced, or the previous policy
-  could not be read and the candidate's effective profile is not `compat`).
-  Host-authority recovery
-  and deployment restore that select an older `compat` revision (E-21) do not
-  emit it.
+  the key is absent) or `certificate_unproven` (the key is absent and the
+  certificate cannot be proven kept: the node document was removed or introduced,
+  or the previous policy could not be read and the candidate's effective profile
+  is not `compat`).
+  Host-authority recovery (`hikyo admin config recover`, E-21) follows the same
+  rules with `source=host_recovery`, the `break-glass` actor and the `cli`
+  origin, in the transaction that selects the revision. When the current revision
+  cannot be read, recovery to a `compat` revision is recorded as a downgrade even
+  if the profile was already `compat`. A deployment restore and a repair boot
+  that run an older `compat` snapshot do not emit it.
 - CLI trust entries: a new `https` entry is written `strict`
   (`--tls-profile compat` is the downgrade). An established entry, and a second
   name for an established origin, keeps what it records. The downgrade is local
   to the client and is not in the server audit trail.
-- The operator client still has no per-instance field, so its default is
-  unchanged.
+- Operator: `HikyoInstance` has an optional `spec.tlsProfile`. Manifests for new
+  instances set `strict`. An absent value is `compat`, so stored instances do not
+  change; the CRD has no schema default, because the API server would apply it to
+  stored objects too. A `compat` instance logs one warning per operator process,
+  when a `HikyoSecret` that uses it is first reconciled.
+  The choice is local to the cluster and is not in the server audit trail.
 
 ## The two profiles
 
@@ -192,8 +200,10 @@ few large responses that hold no secret.
   leg shares the policy, so strict also refuses a classical-only proxy.
 - **Operator client.** `client.NewClient(..., client.WithTLSProfile(...))`
   enforces the profile with the instance's CA bundle or system roots unchanged.
-  There is no per-instance CRD field yet, so no deployed operator selects
-  strict today.
+  The value comes from `spec.tlsProfile` of the `HikyoInstance`. The spec is
+  immutable, so a change needs a new object. An operator older than the field
+  ignores it and connects as `compat`, and an older CRD does not store it:
+  upgrade both first.
 - **MCP.** Hikyo serves MCP on the native listener, so MCP callers are covered
   by listener strictness. Hikyo contains no outbound MCP client.
 

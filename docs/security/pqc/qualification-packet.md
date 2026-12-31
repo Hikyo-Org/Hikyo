@@ -215,7 +215,7 @@ candidate, do (C-07).
 | E-18b | Sole ML-DSA recovery key (R-12) | #1132 | Custody not named (DEC-14) | **HOLD** |
 | E-19 | Archive provenance without a signed receipt | #1126 | Receipts unsigned; only an upgrade export builds a receipt at the candidate (`internal/service/backup.go`), so a plain `hikyo backup export` archive has none. **The requirement that every export path emits a receipt (`migration.md`, `qualification.md`) is unmet.** The candidate predates it; #1126's repair registers it as NOT BUILT under E-19 in its handoff. Residual risk: no provenance claim for any plain-export archive; owner #1126. Header-versus-inventory binding is also a requirement | **HOLD.** Strict backup claims unavailable |
 | E-20 | Pin-based clients on strict hops | #1127 | Documented; strict gives confidentiality with no authenticity claim | Registered |
-| E-21 | Host-authority recovery below strict; repair boot runs previous snapshot | #1127 | Registered, not redesigned | Registered |
+| E-21 | Host-authority recovery below strict (audited since the owner decision of 2026-12-31); repair boot runs previous snapshot | #1127 | Registered, not redesigned | Registered |
 | E-22 | Stale-node fencing under strict: strict is per process, and a stale node keeps serving | #1127 | Added 2026-11-04 after the candidate; no fence built | Effective: peer, version, expiry 2027-05-03 and recheck trigger are in `migration.md` |
 
 Child-registered limits that #1135 or an owner must carry: R-01 to R-17
