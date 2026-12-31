@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,19 +156,30 @@ func TestUpgradeDrillManualSelectionStillRequiredByDefault(t *testing.T) {
 	t.Parallel()
 	f := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	f.request.Principal, f.request.Scope = "", domain.Scope{}
-	if _, err := DrillUpgrade(t.Context(), f.request); err == nil {
-		t.Fatal("ordinary manual drill silently selected a principal")
+	if _, err := DrillUpgrade(t.Context(), f.request); err == nil || !strings.Contains(err.Error(), "requires an explicit scratch reconciliation principal and project") {
+		t.Fatalf("ordinary manual drill silently selected a principal: %v", err)
+	}
+	db, err := sql.Open("sqlite", store.SQLiteDSN(f.request.Scratch.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var reconciled int
+	if err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM audit_instance_events WHERE type='restore.principal_reconciled'`).Scan(&reconciled); err != nil || reconciled != 0 {
+		t.Fatalf("refused manual drill reconciled %d principals: %v", reconciled, err)
 	}
 }
 
 // An installation with only its first administrator holds instance authority and
 // no organisation, so no principal can run the credential lifecycle. A tenant
 // organisation without an eligible principal refuses even with no stored secret.
+// A manual drill that names no principal gets the same two answers, unless it names
+// a project.
 func TestUpgradeDrillAutoWithoutCredentialScopeNeedsNoStoredSecret(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
-		for _, c := range []struct{ secret, tenant bool }{{false, false}, {true, false}, {false, true}} {
-			t.Run(fmt.Sprintf("%s/secret=%t/tenant=%t", engine, c.secret, c.tenant), func(t *testing.T) {
+		for _, c := range []struct{ secret, tenant, manual, project bool }{{}, {secret: true}, {tenant: true}, {manual: true}, {tenant: true, manual: true}, {manual: true, project: true}} {
+			t.Run(fmt.Sprintf("%s/secret=%t/tenant=%t/manual=%t/project=%t", engine, c.secret, c.tenant, c.manual, c.project), func(t *testing.T) {
 				f := newUpgradeDrillFixture(t, engine, c.secret, true, func(db *store.DB) {
 					drillExec(t, db, `INSERT INTO principals (id,kind,created_at) VALUES ('usr_first','human','2026-09-05T00:00:00Z')`)
 					drillExec(t, db, `INSERT INTO grants (id,principal_id,capability,created_at) VALUES ('gr_first','usr_first','instance-config','2026-09-05T00:00:00Z')`)
@@ -181,8 +193,17 @@ func TestUpgradeDrillAutoWithoutCredentialScopeNeedsNoStoredSecret(t *testing.T)
 					}
 				})
 				f.request.Principal, f.request.Scope = "", domain.Scope{}
-				f.request.AutoCredentialProof = true
+				f.request.AutoCredentialProof = !c.manual
+				if c.project {
+					f.request.Scope = domain.Scope{Org: "org_named", Project: "prj_named"}
+				}
 				result, err := DrillUpgrade(t.Context(), f.request)
+				if c.project {
+					if err == nil || !strings.Contains(err.Error(), "requires an explicit scratch reconciliation principal and project") {
+						t.Fatalf("a project without a principal was ignored: %+v %v", result, err)
+					}
+					return
+				}
 				if c.secret || c.tenant {
 					if !errors.Is(err, service.ErrNoDrillCandidate) || errors.Is(err, service.ErrNoCredentialScope) || len(result.Attestation) != 0 {
 						t.Fatalf("a reachable credential scope was waved through: %+v %v", result, err)
@@ -247,9 +268,11 @@ func TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExis
 	for name, tc := range map[string]struct {
 		orgs      []string
 		principal bool
+		manual    bool
 		want      string
 	}{
 		"only the protected configuration":      {orgs: []string{"org_cfg"}, principal: true, want: "authoritatively-no-credential-scope"},
+		"the same, in a manual drill":           {orgs: []string{"org_cfg"}, principal: true, manual: true, want: "authoritatively-no-credential-scope"},
 		"a tenant organisation without a grant": {orgs: []string{"org_cfg", "org_tenant"}, principal: true},
 		"a principal who cannot list":           {orgs: []string{"org_cfg"}},
 	} {
@@ -257,7 +280,7 @@ func TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExis
 			t.Run(string(engine)+"/"+name, func(t *testing.T) {
 				f := recoverySchema65Fixture(t, engine, seedProtectedConfiguration(tc.orgs, tc.principal))
 				f.request.Principal, f.request.Scope = "", domain.Scope{}
-				f.request.AutoCredentialProof = true
+				f.request.AutoCredentialProof = !tc.manual
 				result, err := DrillUpgrade(t.Context(), f.request)
 				if tc.want == "" {
 					if !errors.Is(err, service.ErrNoDrillCandidate) || errors.Is(err, service.ErrNoCredentialScope) || len(result.Attestation) != 0 {

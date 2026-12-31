@@ -62,7 +62,7 @@ const MinRestoreSchemaVersion = 16
 
 // BackupUsage is the frozen help text for the export verb group.
 func BackupUsage(w io.Writer) {
-	fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only)
+	_, _ = fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only, except keygen and rewrap)
 
   hikyo backup export --out DIR ((--recipient AGE-RECIPIENT)... | --passphrase-file PATH)
   hikyo backup keygen [--hybrid] [--output-file PATH | --dangerously-print]
@@ -100,6 +100,7 @@ hybrid identity (X25519 + ML-KEM-768) instead: its recipient is about 2000
 characters, an export takes at most 32 of them, and they cannot be mixed with
 X25519 recipients in one export. A hybrid archive needs a reader that knows the
 hybrid stanza; keep an X25519 identity for archives written before you switched.
+keygen and rewrap need no server, datastore or HIKYO_DB: run them on the custody host.
 
 rewrap re-encrypts one retained archive to hybrid recipients and writes it as
 NAME-hybrid.age in --out, leaving the original in place. It decrypts and
@@ -120,7 +121,9 @@ identity and the operator signing key are never in it: keep those yourself.
 upgrade-export and upgrade-drill are the pre-upgrade evidence pair that
 sudo hikyo upgrade runs against a verified release bundle: export writes the
 public ciphertext and its receipt, drill restores that archive into an empty
-scratch datastore and signs an attestation that the restore path works.
+scratch datastore and signs an attestation that the restore path works. Name the
+principal and project that prove credentials there. Leave both out only when no
+organization exists besides the instance configuration.
 `)
 }
 
