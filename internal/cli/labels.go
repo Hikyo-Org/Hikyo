@@ -3,15 +3,17 @@ package cli
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 )
 
 // idWithName renders "id (name)" for a human table. The ID stays in the cell so
 // a script can still cut it; a missing or redundant name leaves the bare ID.
-// Names are other people's input, so anything a terminal would act on goes:
+// Names are other people's input, so what a terminal would act on is escaped:
 // a newline or escape in a name must not forge a row in an audit or grant table.
 func idWithName(id string, name *string) string {
 	if name == nil {
@@ -24,15 +26,39 @@ func idWithName(id string, name *string) string {
 	return id + " (" + clean + ")"
 }
 
+// cleanName is for display only: a comparison or a request uses the original.
 func cleanName(name string) string {
-	return strings.Map(func(r rune) rune {
-		// Cf covers the direction controls and zero-width characters; Zl and Zp break lines.
-		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return -1
-		}
-		return r
-	}, name)
+	return replaceControls(name, func(int, rune) bool { return false })
 }
+
+// replaceControls writes every control, invisible format and line separator
+// character as an escape, unless keep says otherwise. Nothing is left out, so
+// different names look different. The joiner inside an emoji sequence stays.
+func replaceControls(value string, keep func(i int, r rune) bool) string {
+	var b strings.Builder
+	var base rune // the last rune that is not a skin tone or presentation selector
+	for i, r := range value {
+		joiner := false
+		if r == '\u200d' {
+			next, _ := utf8.DecodeRuneInString(value[i+utf8.RuneLen(r):])
+			joiner = emoji(base) && emoji(next)
+		}
+		if r != '\ufe0f' && (r < 0x1f3fb || r > 0x1f3ff) {
+			base = r
+		}
+		// Cf covers the direction controls and zero-width characters; Zl and Zp break lines.
+		if joiner || !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || keep(i, r) {
+			b.WriteRune(r)
+			continue
+		}
+		quoted := strconv.QuoteRuneToASCII(r)
+		b.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return b.String()
+}
+
+// U+FFFD, what decoding past the end gives, is a symbol too.
+func emoji(r rune) bool { return r >= 0x2000 && r != utf8.RuneError && unicode.Is(unicode.So, r) }
 
 // lazyLabeler returns a function that labels an ID as "id (name)" from a name
 // map fetched at most once, on the first label asked for. Naming is a courtesy:

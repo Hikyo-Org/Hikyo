@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strconv"
 	"strings"
 	"text/tabwriter"
-	"unicode"
 
 	"golang.org/x/term"
 
@@ -84,7 +82,7 @@ func Render(w io.Writer, format Format, t Table) error {
 				}
 			} else {
 				// A line break would end the row, so it becomes a space.
-				cells[i] = cleanName(strings.ReplaceAll(cell, "\n", " "))
+				cells[i] = cleanName(lineBreaks.Replace(cell))
 			}
 		}
 		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))
@@ -92,29 +90,19 @@ func Render(w io.Writer, format Format, t Table) error {
 	return tw.Flush()
 }
 
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\n", " ")
+
 // isTerminal is a variable so a test can stand in for a terminal.
 var isTerminal = func(w io.Writer) bool {
 	f, ok := w.(interface{ Fd() uintptr })
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// visibleControls writes control and invisible format characters as escapes.
-// Tabs, line breaks and the joiner inside an emoji stay.
+// visibleControls is cleanName for a stored value: tabs and line breaks stay.
 func visibleControls(value string) string {
-	var b strings.Builder
-	var previous rune
-	for i, r := range value {
-		keep := r == '\t' || r == '\n' || (r == '\r' && strings.HasPrefix(value[i:], "\r\n")) ||
-			(r == '\u200d' && previous > unicode.MaxASCII)
-		previous = r
-		if keep || !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
-			b.WriteRune(r)
-			continue
-		}
-		quoted := strconv.QuoteRuneToASCII(r)
-		b.WriteString(quoted[1 : len(quoted)-1])
-	}
-	return b.String()
+	return replaceControls(value, func(i int, r rune) bool {
+		return r == '\t' || r == '\n' || strings.HasPrefix(value[i:], "\r\n")
+	})
 }
 
 // parseInterspersed parses a flag set that allows flags AFTER positional

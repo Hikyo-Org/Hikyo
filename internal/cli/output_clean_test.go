@@ -14,7 +14,7 @@ func TestRenderCleansControlCharactersInTableCells(t *testing.T) {
 	if err := cli.Render(&out, cli.FormatTable, table); err != nil {
 		t.Fatal(err)
 	}
-	if want := "ID  NAME\na1  be[2Jfore afterend\n"; out.String() != want {
+	if want := "ID  NAME\na1  be\\x1b[2Jfore after\\tend\n"; out.String() != want {
 		t.Fatalf("table = %q, want %q", out.String(), want)
 	}
 }
@@ -28,7 +28,7 @@ func TestRenderKeepsStoredValuesExact(t *testing.T) {
 	}
 	// tabwriter treats the tabs and line breaks of a value as layout, as
 	// it did before, so only the text around them is compared.
-	for _, part := range []string{"TLS_CERT", "-----BEGIN-----\r\n", "line\x1b\n-----END-----"} {
+	for _, part := range []string{`TLS\x1b_CERT`, "-----BEGIN-----\r\n", "line\x1b\n-----END-----"} {
 		if !strings.Contains(out.String(), part) {
 			t.Fatalf("table = %q, missing %q", out.String(), part)
 		}

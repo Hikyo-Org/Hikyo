@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
@@ -48,7 +49,7 @@ func TestRefusalCleansMessageAndDetail(t *testing.T) {
 	if !errors.As(err, &refusal) {
 		t.Fatalf("error = %v, want a refusal", err)
 	}
-	if want := "no such key (name ab)"; refusal.Error() != want {
+	if want := `no\x1b such\r key (name\u202e a\nb)`; refusal.Error() != want {
 		t.Errorf("message = %q, want %q", refusal.Error(), want)
 	}
 	if want := "name\u202e a\nb"; refusal.Detail != want {
@@ -58,7 +59,7 @@ func TestRefusalCleansMessageAndDetail(t *testing.T) {
 
 func TestTargetEchoCleansNames(t *testing.T) {
 	r := Resolved{Values: map[Dimension]string{DimProject: "sh\x1bop"}, Sources: map[Dimension]Source{DimProject: "flag"}}
-	if got, want := r.Echo(), "project=shop (flag)"; got != want {
+	if got, want := r.Echo(), `project=sh\x1bop (flag)`; got != want {
 		t.Errorf("echo = %q, want %q", got, want)
 	}
 }
@@ -83,5 +84,44 @@ func TestRenderShowsControlCharactersOfValuesOnATerminal(t *testing.T) {
 		if out.String() != want {
 			t.Errorf("terminal=%v: table = %q, want %q", terminal, out.String(), want)
 		}
+	}
+}
+
+func TestOnlyTheJoinerInsideAnEmojiStays(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"emoji":     {"👩\u200d💻", "👩\u200d💻"},
+		"unjoined":  {"👩💻", "👩💻"},
+		"skin tone": {"👩🏽\u200d💻", "👩🏽\u200d💻"},
+		"selector":  {"🏳\ufe0f\u200d🌈", "🏳\ufe0f\u200d🌈"},
+		"ascii":     {"a\u200db", `a\u200db`},
+		"letters":   {"é\u200db", `é\u200db`},
+		"trailing":  {"👩\u200d", `👩\u200d`},
+		"doubled":   {"👩\u200d\u200d💻", `👩\u200d\u200d💻`},
+	} {
+		if got := cleanName(tc.in); got != tc.want {
+			t.Errorf("%s: cleaned = %q, want %q", name, got, tc.want)
+		}
+		if got := visibleControls(tc.in); got != tc.want {
+			t.Errorf("%s: shown = %q, want %q", name, got, tc.want)
+		}
+		if again := cleanName(cleanName(tc.in)); again != tc.want {
+			t.Errorf("%s: cleaned twice = %q, want %q", name, again, tc.want)
+		}
+	}
+}
+
+// Two names that differ only by a joiner must not read the same where a person
+// picks between them.
+func TestWizardChoicesAndManifestNamesStayDistinct(t *testing.T) {
+	var out bytes.Buffer
+	p := newTerminalPrompter(IO{Stdin: strings.NewReader("\n"), Stderr: &out})
+	if _, err := p.Choose("pick", []string{"a\u200db", "ab", "👩\u200d💻"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if want := "pick\n  1) a\\u200db\n  2) ab\n  3) 👩\u200d💻\nchoice [1]: "; out.String() != want {
+		t.Errorf("choices = %q, want %q", out.String(), want)
+	}
+	if quoteImportNames([]string{"👩\u200d💻"}) == quoteImportNames([]string{"👩💻"}) {
+		t.Error("manifest names read the same")
 	}
 }

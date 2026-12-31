@@ -52,7 +52,7 @@ func runInteractiveLogin(ctx context.Context, ios IO, state *State, client *Clie
 		return err
 	}
 	displayName := result.Principal.Id
-	if result.Principal.DisplayName != nil && cleanName(*result.Principal.DisplayName) != "" {
+	if result.Principal.DisplayName != nil && *result.Principal.DisplayName != "" {
 		displayName = *result.Principal.DisplayName
 	}
 	_, _ = fmt.Fprintf(ios.Stderr, "logged in to %s as %s (session %s, idle expiry %s)\n", client.Entry.Origin, cleanName(displayName), result.Session.Id, result.Session.IdleExpiresAt.Format("2006-01-02 15:04 MST"))

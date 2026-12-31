@@ -698,8 +698,8 @@ func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) strin
 		if o.Kind == "manual" {
 			chip := o.Subject
 			// Quoted: a display name may hold ")" and ",", which would read as more origins.
-			if name := names[o.Subject]; name != nil && cleanName(*name) != "" {
-				chip += " " + strconv.Quote(cleanName(*name))
+			if name := names[o.Subject]; name != nil && *name != "" {
+				chip += ` "` + strings.ReplaceAll(cleanName(*name), `"`, `\"`) + `"`
 			}
 			chips = append(chips, "manual("+chip+")")
 			continue

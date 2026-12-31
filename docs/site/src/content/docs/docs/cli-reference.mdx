@@ -571,16 +571,12 @@ hikyo file-sync doctor --config FILE [-o table|json]
 
 ## Control characters in output
 
-Table cells, server error messages, the `target:` line and names in command
-messages are shown in a clean form: control characters, invisible formatting
-characters and line separators are left out, or appear as escapes where the name
-is quoted. A line break inside a table cell shows as a space. Suggested
-commands, file paths and arguments you typed are kept as they are.
-
-Stored values and parameter patterns are not cleaned. When a table goes to a
-terminal, such characters in them appear as visible escapes like `\x1b`; tabs
-and line breaks still affect the layout. Piped or redirected output, `-o json`
-and revealed values are exact.
+Control characters, invisible formatting characters and line separators in CLI
+tables, messages and the `target:` line are shown as visible escapes such as
+`\x1b` or `\u200d`; the joiner inside an emoji stays. A line break in a table
+cell shows as a space. Stored values and parameter patterns keep tabs and line
+breaks, and piped output, `-o json`, revealed values, suggested commands, file
+paths and arguments you typed are kept exact.
 
 ## Exit codes
 

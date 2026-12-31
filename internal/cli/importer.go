@@ -737,9 +737,9 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 		if manifest != nil {
 			if !slices.Contains(manifest.Target.CreatedEnvironments, values.EnvironmentName) {
 				return failf(ExitRefused,
-					"the run manifest does not name the created environment %s; it records %v — pair the values "+
+					"the run manifest does not name the created environment %s; it records %s — pair the values "+
 						"file with the manifest from the same run",
-					importer.QuoteName(values.EnvironmentName), cleanName(fmt.Sprint(manifest.Target.CreatedEnvironments)))
+					importer.QuoteName(values.EnvironmentName), quoteImportNames(manifest.Target.CreatedEnvironments))
 			}
 			_, _ = fmt.Fprintf(ios.Stderr,
 				"note: %s is a created environment and is tokenless; the run manifest's precondition does not apply to it\n",
@@ -760,8 +760,8 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 			// never covered.
 			if !slices.Contains(manifest.Target.Environments, env) {
 				return failf(ExitRefused,
-					"the run manifest does not name environment %s; it records %v — pair the values file with the "+
-						"manifest from the same run", env, manifest.Target.Environments)
+					"the run manifest does not name environment %s; it records %s — pair the values file with the "+
+						"manifest from the same run", env, quoteImportNames(manifest.Target.Environments))
 			}
 			// The precondition is sliced to THIS environment. A run manifest spans
 			// every environment a session touched, but `values import` is per
