@@ -124,7 +124,7 @@ a row proves. "Read" means the primary source was read for this document on
 7. **PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`**: no hybrid
    group unless the operator sets one. Measured on 2026-12-31 (F-07): the primary
    store and the dynamic-secret provider connect **classically by default**. They
-   use the hybrid group when the server enables it, see [database result](#database-result-x13-f-07).
+   use the hybrid group when the server lists it first, see [database result](#database-result-x13-f-07).
 8. **OIDC also accepts PS256/384/512.** `internal/oidcrp/oidcrp.go:34-38`
    allows RS, ES and PS families; **inventory I18 omits PS** and is wrong by that
    much. The signature family is still classical.
@@ -236,7 +236,7 @@ policy is demanded, concrete follow-up, and the exception. Owner for every row i
 | X10 | blocked | source: RFC 9964 and Hikyo allowlists; `go-jose` v4.1.9 (rechecked `dev` pin; candidate v4.1.6) has ML-DSA (Go 1.27) but the allowlists and key loader refuse it | Hikyo widens key loading and the allowlist together (tracked in #1180; see the F-06 row and commit 5a6606bfd, which closed #1191); an IdP issues one | A PQ-only IdP fails at verify (closed allowlist) | F-06 recheck recorded (#1180 stays open): #1130 and #1132 notes posted 2026-11-23 | E-04 |
 | X11 | unknown | source only, including the SAML metadata proxy leg | As X02 | Unknown | F-02 | E-04, E-08 |
 | X12 | blocked | source: allowlist; ML-DSA identifier only in an Internet-Draft (-11, 2026-11-19); `goxmldsig` v1.6.1 has none | The identifier is published as an RFC or W3C Recommendation; `goxmldsig` supports it | As X10 | F-06 recheck recorded (#1180 stays open) | E-04 |
-| X13 | compatibility-only | test negotiation: `x25519` with PostgreSQL 18 defaults, `x25519mlkem768` once `ssl_groups` allows it; `verify-full` enforced | PostgreSQL enables a hybrid group by default | Strict is not selectable; server-controlled | F-07 done (#1181) | E-08 |
+| X13 | compatibility-only | test negotiation: `x25519` with PostgreSQL 18 defaults, `x25519mlkem768` once `ssl_groups` lists it first; `verify-full` enforced | PostgreSQL enables a hybrid group by default | Strict is not selectable; server-controlled | F-07 done (#1181) | E-08 |
 | X14 | out of profile | source: AWS key spec reference; Hikyo custody is software only, so no KMS key is used for Hikyo's own keys | An external custody seam is designed | None for Hikyo keys | none | none (key-service contact is X15, E-13) |
 | X15 | unknown | source: `importer/sops.go` disclosure; key-service builds and the `gcpkms`, `azkv`, `hcvault`, `hckms` sources not read. **No PQ claim** covers the SOPS, kubeconfig and OpenBao imports or the key services SOPS contacts (F-08, [qualification](qualification.md)) | Source key policy named per import | Imports carry the source's policy; a KMS or Vault Transit file contacts that service | F-08 done (#1182); the operator runbook wording for import sources is #1135 scope and outside #1182 | E-13 |
 | X16 | unknown | source: statements read 2026-11-23 (X16 row); none states PQ issuance or signing in service; Sigstore targets mid-2027 | A service states PQ issuance or signing in production | None | F-10 done (#1184); recheck at the trigger | E-03 |
@@ -296,8 +296,8 @@ Two tests read the group from finished handshakes of real connections:
 `internal/isolation`. CI starts the TLS server for both.
 
 The [self-hosting guide](../../site/src/content/docs/docs/self-hosting.mdx) has the
-operator steps. Its `openssl s_client` check failed against the default and named
-`X25519MLKEM768` with the hybrid group first. Also measured on this image:
+operator steps. Its `openssl s_client` check named `X25519MLKEM768` with the hybrid
+group first, and did not with the default. Also measured on this image:
 
 - With a group that its OpenSSL does not know, `ALTER SYSTEM SET ssl_groups` and
   `pg_reload_conf()` succeed, the log says `SSL configuration was not reloaded`,

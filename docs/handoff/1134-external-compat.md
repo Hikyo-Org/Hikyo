@@ -81,7 +81,7 @@ refused. The wording matches the #1127 transport policy.
 6. GitHub documents "Libsodium sealed boxes" (concepts page), not X25519.
 7. PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`. Measured on
    2026-12-31 (F-07): the primary store and the dynamic provider connect
-   classically by default, and hybrid when the server enables `X25519MLKEM768`.
+   classically by default, and hybrid when `ssl_groups` lists `X25519MLKEM768` first.
 8. OIDC also accepts PS256/384/512; inventory I18 omits them (not edited here).
 9. AWS KMS has ML-KEM key specs; Hikyo uses no KMS key for custody. SOPS imports
    can contact KMS, Vault Transit and other key services (X15).

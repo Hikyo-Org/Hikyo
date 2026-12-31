@@ -19,7 +19,9 @@ func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 	provider, _ := targetProvider(t)
 	// One session makes every change. It outlives a reload, so the reset works even
 	// when the server refuses new connections from this client.
-	admin, err := provider.connect(t.Context())
+	setup, cancelSetup := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancelSetup()
+	admin, err := provider.connect(setup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,13 +36,21 @@ func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
 	// ssl_groups is server-wide. The store half in internal/isolation takes the
-	// same lock, so runs that share a target wait for each other.
-	lockCtx, unlock := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer unlock()
-	if _, err := admin.Exec(lockCtx, "SELECT pg_advisory_lock(1181)"); err != nil {
+	// same lock, so runs with the same DSN wait for each other.
+	if _, err := admin.Exec(setup, "SELECT pg_advisory_lock(1181)"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if admin.IsClosed() { // a statement that timed out closes its session
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			fresh, err := provider.connect(ctx)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			admin = fresh
+		}
 		if err := setGroups("ALTER SYSTEM RESET ssl_groups"); err != nil {
 			t.Error(err)
 		}

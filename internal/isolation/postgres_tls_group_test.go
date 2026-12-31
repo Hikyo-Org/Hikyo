@@ -34,7 +34,9 @@ func (*connTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndDa
 // negotiated. Migration and upgrade sessions open their own connections and are
 // not measured.
 func runPrimaryStoreTLSGroup(t *testing.T, target realPGTarget) {
-	admin, err := target.adminConn(t.Context())
+	connectCtx, cancelConnect := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancelConnect()
+	admin, err := target.adminConn(connectCtx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,13 +60,23 @@ func runPrimaryStoreTLSGroup(t *testing.T, target realPGTarget) {
 		return err
 	}
 	// ssl_groups is server-wide. The provider half in internal/dynamic/postgres
-	// takes the same lock, so runs that share a target wait for each other.
-	lockCtx, unlock := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer unlock()
+	// takes the same lock, so runs with the same DSN wait for each other.
+	lockCtx, cancelLock := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancelLock()
 	if _, err := admin.Exec(lockCtx, "SELECT pg_advisory_lock(1181)"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if admin.IsClosed() { // a statement that timed out closes its session
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			fresh, err := target.adminConn(ctx)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			admin = fresh
+		}
 		if err := setGroups("ALTER SYSTEM RESET ssl_groups"); err != nil {
 			t.Error(err)
 		}
