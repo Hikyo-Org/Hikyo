@@ -475,7 +475,8 @@ WHERE incidents.status = 'open' AND (
     (incidents.scope_kind = 'org' AND (CAST($1 AS TEXT) = '' OR incidents.org_id = $1))
     OR (incidents.scope_kind = 'project' AND (CAST($1 AS TEXT) = '' OR (incidents.org_id = $1
         AND (CAST($2 AS TEXT) = '' OR incidents.scope_id = $2))))
-    OR (incidents.scope_kind = 'account' AND (CAST($1 AS TEXT) = '' OR incidents.org_id IN ('', $1))
+    OR (incidents.scope_kind = 'account' AND (CAST($1 AS TEXT) = '' OR incidents.org_id IN ('', $1)
+            OR NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id))
         AND incidents.scope_id IN ($3, $4))
 )
 ORDER BY incidents.id
@@ -488,7 +489,7 @@ type OpenIncidentsCoveringParams struct {
 	Holder    string
 }
 
-// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's; an instance-wide write sees every org's, because it gives access there.
+// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
 // hikyo:authn-resolution
 func (q *Queries) OpenIncidentsCovering(ctx context.Context, arg OpenIncidentsCoveringParams) ([]Incident, error) {
 	rows, err := q.db.Query(ctx, openIncidentsCovering,

@@ -2966,8 +2966,8 @@
     "engine": "postgres",
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
-    "hash": "972c723f27428aeb1399ac3bce8fcfaaff20a85850f4f3d4630427f2cc45c112",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's; an instance-wide write sees every org's, because it gives access there."
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "postgres",
@@ -7298,8 +7298,8 @@
     "engine": "sqlite",
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
-    "hash": "972c723f27428aeb1399ac3bce8fcfaaff20a85850f4f3d4630427f2cc45c112",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's; an instance-wide write sees every org's, because it gives access there."
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "sqlite",

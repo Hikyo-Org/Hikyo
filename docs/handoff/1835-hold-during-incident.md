@@ -18,7 +18,7 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   before the machine widening gate, in `Keys.UpdateMetadata`, and for a clone in
   `Environments.create`.
 - `refuseTransitGains` and `Pins.Set` ask it when somebody can do or read more than before.
-  `FileTargets.UpdateKeys` asks it for each added key, and an emptied list of transit callers counts
+  `FileTargets.UpdateKeys` asks it once when a key is added, and an emptied list of transit callers counts
   as more.
 - `refuseForAllUnderIncident` is for a change that opens something to everybody who holds a
   capability, such as `Keys.Reclassify` to config. It asks only for the subjects of open account

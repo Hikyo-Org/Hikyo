@@ -135,6 +135,13 @@ func refuseForAllUnderIncident(ctx context.Context, az *authz.TxAuthorizer, make
 	return nil
 }
 
+// grantsWhenReleased is what one person's grants give when nothing suspends them. The
+// subject of an incident may be contained now and hold them again after a release.
+func grantsWhenReleased(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID, covers func(domain.Grant) bool) (bool, error) {
+	grants, err := az.GrantsForResetTarget(ctx, p)
+	return slices.ContainsFunc(grants, covers), err
+}
+
 // signupHeld reports whether an open incident holds the access a sign-up under
 // policy would give. Whoever signs up is no responder yet, so any such incident
 // does. It is asked where the policy is, before the budget and any write, so the

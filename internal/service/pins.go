@@ -254,24 +254,21 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 				return err
 			}
 		}
-		// A pin delivers an earlier revision with its secrets to a workload that may
-		// reveal history. Renewing one adds nothing while it delivers.
-		if historyGated {
-			gains, err := mayRevealHistory(ctx, az, workload, scope)
+		gains, err := pinGains(ctx, az, workload, scope, historyGated)
+		if err != nil {
+			return err
+		}
+		if gains && renewing {
+			// Renewing adds nothing while the pin delivers.
+			delivers, err := pinDelivers(ctx, az, existing, scope, historyGated)
 			if err != nil {
 				return err
 			}
-			if gains && renewing {
-				delivers, err := pinDelivers(ctx, az, caller, existing, scope)
-				if err != nil {
-					return err
-				}
-				gains = !delivers
-			}
-			if gains {
-				if err := refuseUnderIncident(ctx, az, caller, request.WorkloadPrincipalID, scope); err != nil {
-					return err
-				}
+			gains = !delivers
+		}
+		if gains {
+			if err := refuseUnderIncident(ctx, az, caller, request.WorkloadPrincipalID, scope); err != nil {
+				return err
 			}
 		}
 		validationErr := validatePinnedSnapshot(ctx, r, p, sealer, scope, target)
@@ -437,11 +434,15 @@ func validatePinnedSnapshot(ctx context.Context, r store.Repos, p authz.Proof, s
 	return index.validateResolvedPublish(cells, string(scope.Env), contract.Declarations)
 }
 
-// pinDelivers reports whether delivery still accepts a pin to an earlier revision: the
-// person who set it must hold what setting it needs. An expired pin still delivers.
-func pinDelivers(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, pin store.RevisionPin, scope domain.Scope) (bool, error) {
-	for _, op := range []authz.Operation{authz.OpPinSet, authz.OpPinSetHistory} {
-		holds, err := az.RecordedPrincipalHolds(ctx, caller, domain.PrincipalID(pin.AuthorityPrincipalID), op, scope, nil)
+// pinDelivers reports whether delivery still accepts a pin: the person who set it must
+// hold what setting it needs. An expired pin still delivers.
+func pinDelivers(ctx context.Context, az *authz.TxAuthorizer, pin store.RevisionPin, scope domain.Scope, history bool) (bool, error) {
+	ops := []authz.Operation{authz.OpPinSet}
+	if history {
+		ops = append(ops, authz.OpPinSetHistory)
+	}
+	for _, op := range ops {
+		holds, err := az.RegistrationAuthorityHolds(ctx, domain.PrincipalID(pin.AuthorityPrincipalID), op, scope)
 		if err != nil || !holds {
 			return false, err
 		}
@@ -449,13 +450,19 @@ func pinDelivers(ctx context.Context, az *authz.TxAuthorizer, caller authz.Ident
 	return true, nil
 }
 
-// mayRevealHistory reports whether the workload holds reveal-history in scope's
-// environment. No rule can give a machine that capability.
-func mayRevealHistory(ctx context.Context, az *authz.TxAuthorizer, workload authz.ServiceAccount, scope domain.Scope) (bool, error) {
+// pinGains reports whether a pin can show the workload secrets it does not get now. That
+// needs reveal-history, which only a grant gives a machine. An earlier revision then
+// shows its secrets at once, and the current one as soon as it is no longer current,
+// which adds nothing for a workload that may reveal it today.
+func pinGains(ctx context.Context, az *authz.TxAuthorizer, workload authz.ServiceAccount, scope domain.Scope, history bool) (bool, error) {
 	grants, err := az.GrantsOf(ctx, workload.PrincipalID)
-	return slices.ContainsFunc(grants, func(g domain.Grant) bool {
-		return g.Capability == domain.CapRevealHistory && scopeCovers(g.Scope, scope)
-	}), err
+	if err != nil {
+		return false, err
+	}
+	holds := func(c domain.Capability) bool {
+		return slices.ContainsFunc(grants, func(g domain.Grant) bool { return g.Capability == c && scopeCovers(g.Scope, scope) })
+	}
+	return holds(domain.CapRevealHistory) && (history || !holds(domain.CapReveal)), nil
 }
 
 func pinnedHistoricalSecrets(ctx context.Context, r store.Repos, p authz.Proof,

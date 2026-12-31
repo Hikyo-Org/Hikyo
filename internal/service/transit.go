@@ -831,10 +831,9 @@ func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller auth
 		return nil
 	}
 	mayUse := func(p domain.PrincipalID) (bool, error) {
-		grants, err := az.GrantsOf(ctx, p)
-		return slices.ContainsFunc(grants, func(g domain.Grant) bool {
+		return grantsWhenReleased(ctx, az, p, func(g domain.Grant) bool {
 			return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope)
-		}), err
+		})
 	}
 	forAll := transitUseRank(is.state) > transitUseRank(was.state) || is.minEncrypt < was.minEncrypt || is.minDecrypt < was.minDecrypt
 	if len(is.callers) == 0 {

@@ -3,6 +3,7 @@ package isolation
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -99,6 +100,9 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		create("off-too", "disable")
 		create("ended", "retire")
 		create("spare", "disable")
+		create("low", "")
+		_, err = svc.RotateKey(ctx, me, transitScope, "low")
+		must(err)
 		create("newer", "")
 		_, err = svc.RotateKey(ctx, me, transitScope, "newer")
 		must(err)
@@ -107,7 +111,7 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 			mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: name, Algorithm: "xchacha20-poly1305"})
 		}
 		// May use keys, but in another environment only.
-		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_tr_other', '`+other+`', 'crypto-use', 'org_a', 'prj_a1', 'env_prod', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_tr_other', '`+other+`', 'crypto-use', 'org_a', 'prj_a1', 'env_prod', `+ts+`), ('g_tr_other_read', '`+other+`', 'read', 'org_a', 'prj_a1', 'env_a1', `+ts+`)`)
 		state := func() string {
 			t.Helper()
 			return queryStrings(t, db, `SELECT name || state || min_encrypt_version || min_decrypt_version || ' ' FROM transit_keys ORDER BY name`) +
@@ -125,7 +129,8 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 			{"listing the first caller of an open key", func() error {
 				return callers("open", service.TransitCallerEntry{PrincipalID: listed, Operations: both})
 			}},
-			{"raising the oldest versions", func() error { return version("newer", 2, 2) }},
+			{"raising the oldest version to read with", func() error { return version("newer", 2, 2) }},
+			{"raising the oldest version to write with", func() error { return version("low", 2, 1) }},
 			{"another rotation period on a key without callers", func() error {
 				period := int64(30 * 24 * 3600)
 				_, err := svc.ConfigureKey(ctx, me, transitScope, "unlisted", service.ConfigureTransitKeyRequest{RotationPeriodSeconds: &period})
@@ -171,8 +176,11 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_tr_instance', 'usr_tr_instance', 'crypto-use', `+ts+`)`)
 		openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_tr_instance", "")
 		must(change("ended", "disable"))
-		if err := change("ended", "enable"); !errors.Is(err, service.ErrIncidentHold) {
-			t.Errorf("enabling a key the subject may use = %v, want ErrIncidentHold", err)
+		for _, state := range []string{"none", "contained"} { // released, the subject may use it again
+			execRaw(t, db, `UPDATE principals SET containment_state = '`+state+`' WHERE id = 'usr_tr_instance'`)
+			if err := change("ended", "enable"); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("enabling a key the subject may use, containment %s = %v, want ErrIncidentHold", state, err)
+			}
 		}
 		closeIncidentRows(t, db)
 		openIncidentRow(t, db, domain.IncidentScopeAccount, other, "org_a")
@@ -183,35 +191,88 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 // A secret made config is readable for everybody with read.
 func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		f := seedDefinitionsProject(t, db, "heldclass", true)
-		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_class_reveal', 'usr_alice', 'reveal', 'org_a', '`+string(f.project)+`', `+ts+`)`)
-		classify := func(classification string) error {
-			_, _, err := keySvc(t, db).Reclassify(t.Context(), service.LocalPrincipal(alice), f.scope(), f.key, classification)
-			return err
+		setup := func() (definitionsFixture, func(string) error, func() string) {
+			t.Helper()
+			// The reveal gate counts attempts for each key in the whole process.
+			label := "heldclass" + strconv.FormatInt(incidentRows.Add(1), 10)
+			f := seedDefinitionsProject(t, db, label, true)
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_`+label+`', 'usr_alice', 'reveal', 'org_a', '`+string(f.project)+`', `+ts+`)`)
+			classify := func(classification string) error {
+				_, _, err := keySvc(t, db).Reclassify(t.Context(), service.LocalPrincipal(alice), f.scope(), f.key, classification)
+				return err
+			}
+			return f, classify, func() string {
+				t.Helper()
+				return queryString(t, db, `SELECT classification FROM keys WHERE id = '`+f.key+`'`)
+			}
 		}
+		f, classify, state := setup()
 		openIncidentRow(t, db, domain.IncidentScopeProject, string(f.project), string(orgA))
 		wantFree(t, []heldChange{{"making a value secret", func() error { return classify("secret") }}})
-		state := func() string {
-			t.Helper()
-			return queryString(t, db, `SELECT classification FROM keys WHERE id = '`+f.key+`'`)
-		}
 		wantHeld(t, db, alice, state, []heldChange{{"making a secret readable", func() error { return classify("config") }}})
 
-		closeIncidentRows(t, db)
-		for id, scope := range map[string]string{"usr_class_env": `'org_a', '` + string(f.project) + `', '` + f.env + `'`, "usr_class_other": `'org_a', 'prj_a1', NULL`} {
+		// An account incident covers it when the subject reads something in the project.
+		for i, c := range []struct {
+			name, grant string // capability, org, project and environment
+			rule        domain.Capability
+			contained   bool
+			held        bool
+		}{
+			{"reads one environment", `'read', 'org_a', 'PROJECT', 'ENV'`, "", false, true},
+			{"reads the project, contained now", `'read', 'org_a', 'PROJECT', NULL`, "", true, true},
+			{"reads the org", `'read', 'org_a', NULL, NULL`, "", false, true},
+			{"reads by a rule", "", domain.CapRead, false, true},
+			{"reads another project", `'read', 'org_a', 'prj_a1', NULL`, "", false, false},
+			{"pins only", `'pin', 'org_a', 'PROJECT', NULL`, "", false, false},
+			{"edits by a rule only", "", domain.CapEdit, false, false},
+		} {
+			closeIncidentRows(t, db)
+			f, classify, state := setup()
+			id := "usr_class_" + strconv.Itoa(i)
 			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
-			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_`+id+`', '`+id+`', 'read', `+scope+`, `+ts+`)`)
+			if c.grant != "" {
+				execRaw(t, db, `INSERT INTO grants (id, principal_id, created_at, capability, org_id, project_id, env_id) VALUES ('g_`+id+`', '`+id+`', `+ts+`, `+
+					strings.NewReplacer("PROJECT", string(f.project), "ENV", f.env).Replace(c.grant)+`)`)
+			}
+			if c.rule != "" {
+				if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: c.rule, Org: orgA,
+					Where: domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := classify("secret"); err != nil {
+				t.Fatal(err)
+			}
+			if c.contained {
+				execRaw(t, db, `UPDATE principals SET containment_state = 'contained' WHERE id = '`+id+`'`)
+			}
+			openIncidentRow(t, db, domain.IncidentScopeAccount, id, "org_a")
+			err := classify("config")
+			if held := errors.Is(err, service.ErrIncidentHold); held != c.held || !held && err != nil {
+				t.Errorf("%s: making a secret readable = %v, want held %v", c.name, err, c.held)
+			}
+			if got := state(); got == "config" == c.held {
+				t.Errorf("%s: the key is %s, held %v", c.name, got, c.held)
+			}
 		}
-		openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_class_other", "org_a")
+
+		// The subject's incident may be on a later page of open ones.
+		closeIncidentRows(t, db)
+		f, classify, _ = setup()
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_class_last', 'human', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, created_at, capability, org_id, project_id) VALUES ('g_usr_class_last', 'usr_class_last', `+ts+`, 'read', 'org_a', '`+string(f.project)+`')`)
 		if err := classify("secret"); err != nil {
 			t.Fatal(err)
 		}
-		wantFree(t, []heldChange{{"making it readable while the subject reads only elsewhere", func() error { return classify("config") }}})
-		if err := classify("secret"); err != nil {
-			t.Fatal(err)
+		rows := make([]string, 0, domain.MaxIncidentPage+1)
+		for i := range domain.MaxIncidentPage {
+			rows = append(rows, `('inc_page_`+strconv.Itoa(10000+i)+`', 'account', 'usr_absent_`+strconv.Itoa(i)+`', 'org_a', 'usr_x', `+ts+`)`)
 		}
-		openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_class_env", "org_a")
-		wantHeld(t, db, alice, state, []heldChange{{"making it readable for the subject", func() error { return classify("config") }}})
+		rows = append(rows, `('inc_page_z', 'account', 'usr_class_last', 'org_a', 'usr_x', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES `+strings.Join(rows, ", "))
+		if err := classify("config"); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("the subject of the last of many incidents = %v, want ErrIncidentHold", err)
+		}
 	})
 }
 
@@ -264,13 +325,16 @@ func TestIncidentHoldsClonesForWhoeverGains(t *testing.T) {
 					t.Fatalf("%s: rule: %v", c.name, err)
 				}
 			}
-			for kind, scope := range map[domain.IncidentScopeKind]string{domain.IncidentScopeProject: string(f.project), domain.IncidentScopeAccount: id} {
-				incident := openIncidentRow(t, db, kind, scope, string(orgA))
+			for _, incident := range []struct {
+				kind       domain.IncidentScopeKind
+				scope, org string
+			}{{domain.IncidentScopeProject, string(f.project), "org_a"}, {domain.IncidentScopeAccount, id, "org_a"}, {domain.IncidentScopeAccount, id, ""}, {domain.IncidentScopeAccount, id, "org_gone"}} {
+				row := openIncidentRow(t, db, incident.kind, incident.scope, incident.org)
 				made, _, err := envs.CloneConfirming(t.Context(), service.LocalPrincipal(alice), f.scope(), "copy", f.env, nil, nil)
 				if held := errors.Is(err, service.ErrIncidentHold); held != c.held || !held && err != nil {
-					t.Errorf("%s, %s incident: cloning = %v, want held %v", c.name, kind, err, c.held)
+					t.Errorf("%s, %s incident of %q: cloning = %v, want held %v", c.name, incident.kind, incident.org, err, c.held)
 				}
-				execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+incident+`'`)
+				execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+row+`'`)
 				if err == nil {
 					if err := envs.DeleteConfirming(t.Context(), service.LocalPrincipal(alice), scopeEnv(orgA, f.project, domain.EnvID(made.ID)), nil); err != nil {
 						t.Fatal(err)
@@ -279,6 +343,25 @@ func TestIncidentHoldsClonesForWhoeverGains(t *testing.T) {
 			}
 			execRaw(t, db, `DELETE FROM rule_items WHERE rule_id IN (SELECT id FROM rules WHERE principal_id = '`+id+`')`)
 			execRaw(t, db, `DELETE FROM rules WHERE principal_id = '`+id+`'`)
+		}
+
+		// Each of several people who gain is asked for.
+		elsewhere.Projects = []domain.ProjectID{f.project}
+		var gaining []string
+		for i := range 4 {
+			id := "usr_clones_" + strconv.Itoa(i)
+			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
+			if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: domain.CapRead, Org: orgA, Where: elsewhere}); err != nil {
+				t.Fatal(err)
+			}
+			gaining = append(gaining, id)
+		}
+		for _, id := range gaining {
+			closeIncidentRows(t, db)
+			openIncidentRow(t, db, domain.IncidentScopeAccount, id, "org_a")
+			if _, _, err := envs.CloneConfirming(t.Context(), service.LocalPrincipal(alice), f.scope(), "copy", f.env, nil, nil); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("a clone that gives %s and others access = %v, want ErrIncidentHold", id, err)
+			}
 		}
 	})
 }
@@ -332,6 +415,11 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 		pins := &service.Pins{DB: db, Keyring: probeKeyring(t, db)}
 		historian, _ := reportingWorkload(t, db, "historian", envScope(envA1))
 		plain, _ := reportingWorkload(t, db, "plain", envScope(envA1))
+		// May reveal the current secrets too, so the current revision is nothing new.
+		revealer, _ := reportingWorkload(t, db, "revealer", envScope(envA1))
+		for _, c := range []string{"reveal", "reveal-history"} {
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_hold_both_`+c+`', '`+string(revealer.Principal)+`', '`+c+`', 'org_a', 'prj_a1', 'env_a1', `+ts+`)`)
+		}
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_hold_history_prod', '`+string(plain.Principal)+`', 'reveal-history', 'org_a', 'prj_a1', 'env_prod', `+ts+`)`)
 		// Somebody else who may pin, and may lose that.
 		const author = domain.PrincipalID("usr_held_author")
@@ -349,27 +437,36 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 		wantFree(t, []heldChange{
 			{"renewing a pin", func() error { return pin(historian.Principal, 2) }},
 			{"pinning a workload that may not reveal history here", func() error { return pin(plain.Principal, 1) }},
-			{"pinning the current revision", func() error { return pin(historian.Principal, 3) }},
+			{"pinning the current revision for a workload that may reveal it", func() error { return pin(revealer.Principal, 3) }},
 		})
 		wantHeld(t, db, identAdmin, func() string {
 			t.Helper()
 			return queryStrings(t, db, `SELECT workload_principal_id || revision || ' ' FROM revision_pins ORDER BY workload_principal_id`)
-		}, []heldChange{{"pinning an earlier revision", func() error { return pin(historian.Principal, 1) }}})
+		}, []heldChange{
+			{"pinning an earlier revision", func() error { return pin(historian.Principal, 1) }},
+			{"pinning a revision whose secrets show once it is no longer current", func() error { return pin(historian.Principal, 3) }},
+		})
 
-		// Delivery refuses a pin whose author lost the right to set it, so setting the same
+		// Delivery refuses a pin whose author lost what setting it needs, so setting the same
 		// one again starts it.
-		if _, err := pins.Release(t.Context(), service.LocalPrincipal(identAdmin), envScope(envA1), historian.Principal); err != nil {
-			t.Fatal(err)
-		}
-		closeIncidentRows(t, db)
-		if _, err := pins.Set(t.Context(), service.LocalPrincipal(author), envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: 1}); err != nil {
-			t.Fatal(err)
-		}
-		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
-		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history')`)
-		execRaw(t, db, `DELETE FROM grants WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
-		if err := pin(historian.Principal, 1); !errors.Is(err, service.ErrIncidentHold) {
-			t.Errorf("setting a pin again that no longer delivers = %v, want ErrIncidentHold", err)
+		for _, lost := range []string{"reveal-history", "pin"} {
+			if _, err := pins.Release(t.Context(), service.LocalPrincipal(identAdmin), envScope(envA1), historian.Principal); err != nil {
+				t.Fatal(err)
+			}
+			closeIncidentRows(t, db)
+			if _, err := pins.Set(t.Context(), service.LocalPrincipal(author), envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: 1}); err != nil {
+				t.Fatal(err)
+			}
+			openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+			execRaw(t, db, `UPDATE grants SET env_id = 'env_prod' WHERE principal_id = 'usr_held_author' AND capability = '`+lost+`'`)
+			denied := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.denied'`)
+			if err := pin(historian.Principal, 1); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("setting a pin again whose author lost %s = %v, want ErrIncidentHold", lost, err)
+			}
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.denied'`); n != denied {
+				t.Errorf("asking whether the pin delivers recorded %d denials", n-denied)
+			}
+			execRaw(t, db, `UPDATE grants SET env_id = 'env_a1' WHERE principal_id = 'usr_held_author' AND capability = '`+lost+`'`)
 		}
 	})
 }

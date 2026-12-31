@@ -699,9 +699,10 @@ the instance here too.
   credentials, SCIM credentials, database leases, SSH and PKI certificates. Some settings
   are held only in the direction that gives more: turning on machine reveal, widening a service
   account's allowed networks, adding a key to a file target, pinning a workload that may reveal
-  history to an earlier revision, making a secret readable as config, and letting somebody do more
-  with a transit key (its callers, its state and the oldest versions it accepts). An added file
-  target key and an emptied list of callers are held without asking who gains. A SCIM mapping asks for the same
+  history to a revision whose secrets it does not get now, making a secret readable as config, and letting somebody do more
+  with a transit key (its callers, its state and the oldest versions it accepts). Under an org or
+  project incident an added file target key, a declassified key and a transit key opened to everybody
+  are held without asking who gains; an account incident holds the last two when its subject gains. A SCIM mapping asks for the same
   session as a direct grant.
 - **Not held.** Every act that takes authority away, narrowing a rule included; a change to an
   environment, a key or the definitions that gives nobody access; access and credentials that already exist;
@@ -710,7 +711,8 @@ the instance here too.
   covers; an account or service account without access, and an SSH profile's requester list, which
   give nothing until a held write does; a new and still empty project, environment or key that
   existing access already covers; policies for access and sign-up, which give nothing by themselves;
-  copying, restoring, editing and publishing values, because whoever does that can already read them;
+  copying, restoring, editing and publishing values, which change a value and not who may read an
+  environment;
   renewing a pin that still delivers, and returning a workload to the current revision;
   the settings of a federation issuer, which instance
   configuration owns; credentials Hikyo holds for another system and the
