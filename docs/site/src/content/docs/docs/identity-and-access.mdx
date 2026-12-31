@@ -95,8 +95,9 @@ created into an *only*. Such a change is refused until it is confirmed with
 a machine that newly reaches an environment's config values or secret plaintext
 also needs `manage-identities` on the project, your recent reauthentication over
 that environment, and your own capability for each kind it newly reaches: `read` for
-config values, `reveal` or `reveal-history` for secret plaintext. That includes a
-machine that could already `read` there and now gains `reveal`. A machine that newly
+config values, `reveal` or `reveal-history` for secret plaintext. A machine
+that already holds `reveal` or `reveal-history` there through a grant reaches secret
+plaintext as soon as a rule gives it `read`. A machine that newly
 reaches neither needs the confirmation alone. `hikyo env rename` asks for an authenticator code
 where the environment's window is above 0; elsewhere rename it in the browser's Project
 settings. For `hikyo definitions apply`, see
