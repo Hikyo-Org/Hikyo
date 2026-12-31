@@ -482,6 +482,9 @@ not spell out.
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See
   [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
+- **Upgrade drill.** `hikyo backup upgrade-drill` needs `--principal` and `--project`,
+  except when no organization exists besides the protected instance configuration. See the
+  [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 - **Scanning.** `--config`, `--suppressions` and `--timeout` apply to every scan
   mode, including `--staged`, `--unstaged`, `--history` and `--range`.
 - **Listing.** `ssh-ca`, `ssh-profile` and `ssh-cert` `list` take no positional

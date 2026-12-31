@@ -120,7 +120,9 @@ identity and the operator signing key are never in it: keep those yourself.
 upgrade-export and upgrade-drill are the pre-upgrade evidence pair that
 sudo hikyo upgrade runs against a verified release bundle: export writes the
 public ciphertext and its receipt, drill restores that archive into an empty
-scratch datastore and signs an attestation that the restore path works.
+scratch datastore and signs an attestation that the restore path works. Name the
+principal and project that prove credentials there. Leave both out only when no
+organization exists besides the instance configuration.
 `)
 }
 
