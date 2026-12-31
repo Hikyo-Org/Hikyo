@@ -39,7 +39,8 @@ access rule does not count.
   browser, which asks for a passkey: Machine access → *Add environment grant* for one
   environment, Members → *Add access* for a whole project. Choose single capabilities
   there: a role template cannot ask for the passkey.
-- **A grant on a whole project** asks once for each environment that the machine cannot
+- **A grant on a whole project** is for automation accounts only: a workload takes one
+  environment at a time. It asks once for each environment that the machine cannot
   read yet, and the CLI refuses it when one of those has a window of 0. If you hold
   `manage-members` on the project only, you must hold `read` on the whole project
   yourself: `read` on its single environments is not enough.
