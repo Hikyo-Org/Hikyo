@@ -79,11 +79,16 @@ For native installation, Compose and Helm runtime inputs, continue with
 Each stable release publishes `install.sh` (about 11 KB, with its
 `install.sh.sigstore.json` bundle) as a release asset. It needs `curl`, `jq` and
 `cosign` on a Linux or macOS host (x86_64 or arm64), fetches the pinned trust
-root, then downloads and verifies the complete release: every archive, package,
-verifier and SBOM with its signature bundle. That is about 900 MB for 1.1.0.
-The script writes a progress line to stderr for each step and for each artifact
-it downloads, with the seconds elapsed; the lines give no sizes, because the
-release manifest holds none.
+root and the signed release manifest, then downloads one archive: the one for
+your host. It checks the manifest signature, and the digest and signature of
+that archive and of the release documents that authorize it, before it unpacks
+anything. It does not download or check the other release files: to check a
+complete release, use [Verify a stable bundle](#verify-a-stable-bundle).
+From the release after 1.2.0 it downloads about 75 MB, the archive and the
+release verifier. Earlier scripts download the complete release, about 900 MB.
+The script writes a progress line to stderr for each step, with the seconds
+elapsed. The lines that start a large download give its size as the server
+reports it.
 It installs `hikyo` into `/usr/local/bin`, or into `HIKYO_INSTALL_DIR`, and
 refuses to install when verification fails.
 

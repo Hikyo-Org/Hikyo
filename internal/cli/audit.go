@@ -20,6 +20,10 @@ import (
 
 // runAudit addresses the existing proof-scoped readers. Instance scope is
 // explicit, even when a context or environment selects a tenant by default.
+// auditFilterRevision is the first API revision with the audit `key` filter and
+// newest-first order.
+const auditFilterRevision = 28
+
 func runAudit(ctx context.Context, ios IO, args []string) error {
 	sub, rest, err := subverb("audit", args, "query", "export")
 	if err != nil {
@@ -32,7 +36,7 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	query := url.Values{}
 	st, flags, err := parseCommon("audit "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.BoolVar(&instance, "instance-scope", false, "read instance security events (human session only)")
-		for _, key := range []string{"from", "to", "actor", "actor-name", "operation", "object-type", "object-id", "correlation-id"} {
+		for _, key := range []string{"from", "to", "actor", "actor-name", "operation", "object-type", "object-id", "correlation-id", "key"} {
 			fs.Func(key, "audit filter (times use RFC3339)", func(value string) error {
 				wireKey := key
 				switch key {
@@ -71,6 +75,17 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 			fs.StringVar(&format, "o", "table", "output format: table or json")
 			fs.IntVar(&limit, "limit", 100, "rows per page (1 to 1000)")
 			fs.Int64Var(&after, "after-seq", 0, "resume after this sequence")
+			fs.BoolFunc("newest-first", "list newest events first", func(value string) error {
+				newest, err := strconv.ParseBool(value)
+				if err != nil {
+					return err
+				}
+				query.Del("order")
+				if newest {
+					query.Set("order", "newest")
+				}
+				return nil
+			})
 			fs.Int64Var(&ceiling, "to-seq", 0, "pinned upper_seq from the first query page")
 		}
 	})
@@ -113,6 +128,17 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	}
 	if instance && artifact.Kind() != AuthKindHumanSession {
 		return failf(ExitRefused, "instance audit requires a human session; project automation cannot collect the instance trail")
+	}
+	// An older server ignores these parameters and would answer with rows the
+	// caller asked to have left out.
+	if query.Has("key") || query.Has("order") {
+		meta, err := client.Meta(ctx)
+		if err != nil {
+			return err
+		}
+		if meta.ApiRevision < auditFilterRevision {
+			return failf(ExitRefused, "this instance is running %s (API revision %d); --key and --newest-first need revision %d. Upgrade the server.", meta.ServerVersion, meta.ApiRevision, auditFilterRevision)
+		}
 	}
 	if sub == "export" {
 		return client.ExportAudit(ctx, path+"/export?"+query.Encode(), ios.Stdout)

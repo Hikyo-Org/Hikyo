@@ -7,6 +7,28 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Helm chart operator default upgrade notes
+
+**Operator action if you run the Kubernetes operator from the chart, before you
+upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
+defaults to `false`. A release
+that relied on the old default loses the operator Deployment, its service
+account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
+syncing. Their Secrets stay until you delete the `HikyoSecret`: with the default
+`creationPolicy: Owner` Kubernetes then removes its Secret too, and with
+`Orphan` the deletion waits on the operator's finalizer until an operator runs
+again. Add this to your values:
+
+```yaml
+operator:
+  enabled: true
+```
+
+`helm upgrade --reuse-values` keeps your earlier `true`;
+`--reset-then-reuse-values` takes the new default and removes the operator
+unless your values set `true`. See
+[what the operator may do](/docs/kubernetes-operator/#what-the-operator-may-do).
+
 ## PostgreSQL row-level security upgrade notes
 
 These apply only to PostgreSQL. The upgrade adds row-level security to
@@ -391,10 +413,10 @@ Finish the rollout, or remove the padding from the environment and files first.
 
 For the mail password specifically: restoring an older revision re-publishes its
 password trimmed. If your relay password intentionally begins or ends with
-whitespace, change it to one without before upgrading. On an upgraded
-instance the configuration page may still describe the password as preserved
-byte-for-byte; that description is stale, and the trim applies
-([#1562](https://github.com/Hikyo-Org/Hikyo/issues/1562)). See
+whitespace, change it to one without before upgrading. On an instance
+upgraded to 1.2.0 or earlier the configuration page may still describe the
+password as preserved byte-for-byte; that description is stale, and the trim
+applies. A later upgrade replaces the text. See
 [Mail](/docs/signup-mail/).
 
 ## Dynamic provider and SSH CA upgrade notes
@@ -519,6 +541,29 @@ journal and systemd startup fence survive reboot. Proven pre-write attempts and 
 or schema-applied targets can continue. An uncertain or failed schema change
 leaves the service stopped and requires explicit operator recovery; the command
 never automatically rolls back the database or starts an older binary.
+
+#### If the upgrade fails before the database change
+
+The service stays stopped, and the command says why. Usually you remove the cause
+and run `sudo hikyo upgrade` again. Sometimes only the installed release can remove
+it: a configuration revision that was published during the upgrade has to be applied
+first, and only the running server can do that.
+
+Run in a terminal, the command therefore asks whether to start the installed release
+again. Answer `y`, remove the cause, and run `sudo hikyo upgrade` again. The command
+starts the installed release only if all of this is proven, and otherwise leaves the
+service stopped and says what is not:
+
+- this upgrade did not reach its database change, and the database is still the one of
+  the installed release;
+- the program in `/usr/bin/hikyo` is the signed program of that release. The command
+  may download that release for the comparison.
+
+The command does not ask when it runs without a terminal, or after you answered an
+earlier question with no. It also does not ask once the backup is proven, because the
+database change starts right after that, or when the upgrade belongs to security
+maintenance, which starts the installed release again by itself. Then follow what it
+prints.
 
 ### Upgrade the CLI on macOS or Windows
 

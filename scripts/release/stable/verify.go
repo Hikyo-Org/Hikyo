@@ -32,7 +32,9 @@ func verifyTrustOnly(t publicTrust, state string, output io.Writer) error {
 	return err
 }
 
-func verifyDirectory(t publicTrust, directory, version, commit, state string, latest, published, historical bool, output io.Writer) error {
+// verifyDirectory authenticates a downloaded release. A non-empty only limits the
+// download and the checks to that binary archive: see verifyInventory.
+func verifyDirectory(t publicTrust, directory, version, commit, state, only string, latest, published, historical bool, output io.Writer) error {
 	if directory == "" || version == "" || commit == "" {
 		return errors.New("directory, expected version and expected commit are required")
 	}
@@ -136,7 +138,7 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 			return err
 		}
 	}
-	if err := verifyInventory(snapshot, release, directory, keyless); err != nil {
+	if err := verifyInventory(snapshot, release, directory, keyless, only); err != nil {
 		return err
 	}
 	if published {
@@ -153,7 +155,11 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 	}{release.Identity(), published})
 }
 
-func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.VerifiedRelease, directory string, keyless bool) error {
+// verifyInventory requires directory to hold exactly the expected files and
+// checks the digest and signature of every artifact in it. With only set, that is
+// the selected archive, the documents the release authorization reads and their
+// envelopes; the checks that read other artifacts need the complete release.
+func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.VerifiedRelease, directory string, keyless bool, only string) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
@@ -168,6 +174,11 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 		}
 	}
 	artifacts := release.Artifacts()
+	if only != "" {
+		if artifacts, err = selectArtifacts(artifacts, only, keyless); err != nil {
+			return err
+		}
+	}
 	for _, artifact := range artifacts {
 		if allowed[artifact.Name] || keyless && slices.Contains(trustDocuments, artifact.Name) {
 			return errors.New("recursive or duplicated release envelope")
@@ -247,7 +258,33 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 			return err
 		}
 	}
-	return verifyReleaseLayout(directory, release, keyless)
+	if err := verifyReleaseInventory(release, keyless); err != nil {
+		return err
+	}
+	if only != "" {
+		return nil
+	}
+	return verifyReleaseContents(directory, release)
+}
+
+func selectArtifacts(all []releasetrust.Artifact, only string, keyless bool) ([]releasetrust.Artifact, error) {
+	wanted := map[string]bool{only: true, "release-candidate.json": true, releasetrust.CompatibilityArtifact: true}
+	if keyless {
+		wanted["build-provenance.json"] = true
+	}
+	var selected []releasetrust.Artifact
+	archive := false
+	for _, artifact := range all {
+		if !wanted[artifact.Name] {
+			continue
+		}
+		selected = append(selected, artifact)
+		archive = archive || artifact.Name == only && artifact.Kind == "binary"
+	}
+	if !archive || len(selected) != len(wanted) {
+		return nil, fmt.Errorf("release holds no binary archive %q with its authorization documents", only)
+	}
+	return selected, nil
 }
 
 func lockFloor(path string, current releasetrust.SnapshotFloor) (releasetrust.SnapshotFloor, func(), error) {

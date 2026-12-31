@@ -697,6 +697,11 @@ func (s *Keys) Create(ctx context.Context, actor Actor, scope domain.Scope, spec
 			return err
 		}
 		if err := checkProjectKeyGrowth(n, n+1, keyLimit); err != nil {
+			// A folder-narrowed rule cannot count the project's keys, so it
+			// keeps the generic refusal.
+			if _, ruled := authz.BoundKey(p); ruled {
+				return domain.ErrLimitExceeded
+			}
 			return err
 		}
 		envs, err := r.Environments().Count(ctx, p)

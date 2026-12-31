@@ -166,10 +166,12 @@ registry and TLS Secret types.
 ## Teardown and failure handling
 
 On pull-request close, remove the application deployment and its Kubernetes
-Secrets, then delete the recorded Hikyo environment:
+Secrets, then delete the recorded Hikyo environment. A preview holds values, so
+`env delete` requires `--confirm` with the environment's name. An existing
+teardown script adds `--confirm <environment-name>` to its `env delete` line:
 
 ```bash
-hikyo env delete "$preview_id"
+hikyo env delete "$preview_id" --confirm "pr-${PR_NUMBER}"
 ```
 
 Deletion removes that environment's values, drafts, pins and revision payloads

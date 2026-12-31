@@ -130,6 +130,10 @@ func TestPersonalValueOverlayAndAdministratorBlindness(t *testing.T) {
 		if queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='personal_value.delivered'`) != 1 {
 			t.Fatal("personal delivery not audited exactly once")
 		}
+		// The audit key filter finds this delivery by id (#1828).
+		if queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='personal_value.delivered' AND payload LIKE '%"key_id":"`+e.keyA+`"%'`) != 1 {
+			t.Fatal("personal delivery does not record the key id")
+		}
 		again, err := del.Fetch(ctx, minted.Value, envScope(envA1), first.Cursor, service.FetchOptions{})
 		if err != nil || !again.Current {
 			t.Fatalf("unchanged personal state not current: err=%v", err)

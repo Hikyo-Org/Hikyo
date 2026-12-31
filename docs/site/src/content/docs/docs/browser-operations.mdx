@@ -95,11 +95,12 @@ rarely:
 
 ## Audit trail in the browser
 
-The Audit pages show events oldest first, a page at a time, with a filter form
+The Audit pages show events oldest first (or newest first, if you tick that
+box), a page at a time, with a filter form
 that maps to the CLI's `audit query` flags: environment (project trail only),
 from and to, principal ID (with a **Self** shortcut), principal name, operation,
 outcome (`intent`, `success`, `denied`, `failure`, `unknown` or `disconnected`;
-check several to match any, none means all), resource type, resource ID and correlation ID. Names, operations and
+check several to match any, none means all), resource type, resource ID, key (ID or name) and correlation ID. Names, operations and
 resource fields take `*` wildcards. When a filter matches nothing in the pages
 scanned so far, keep scanning; the page says when the end is reached. Selecting
 an event shows its sequence, ids, actor class, credential, source address,

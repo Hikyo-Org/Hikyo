@@ -19,6 +19,16 @@ ON CONFLICT DO NOTHING;
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
 FROM incidents WHERE id = sqlc.arg(id);
 
+-- hikyo:reason The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsOfOrg :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND incidents.id > sqlc.arg(after_id)
+  AND (incidents.org_id = sqlc.arg(org_id) OR (CAST(sqlc.arg(org_id) AS TEXT) = '' AND NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id)))
+ORDER BY incidents.id
+LIMIT sqlc.arg(row_limit);
+
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution
 -- name: GetOpenIncidentForScope :one
@@ -40,7 +50,7 @@ WHERE id = sqlc.arg(id) AND row_version = sqlc.arg(expected_version) AND status 
 INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at)
 SELECT sqlc.arg(id), incidents.id, sqlc.arg(owner_function), sqlc.arg(object_kind), sqlc.arg(object_id), sqlc.arg(scope), sqlc.arg(outcome), sqlc.arg(reason), 1, sqlc.arg(at), sqlc.arg(at)
 FROM incidents WHERE incidents.id = sqlc.arg(incident_id) AND incidents.status = 'open'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (incident_id, owner_function, object_kind, object_id) DO NOTHING;
 
 -- Keyset paging in id order keeps every read bounded and stable. The key is the
 -- first 28 characters of the id, which stay when an open item is renewed, so a

@@ -78,6 +78,7 @@ type txForwarded interface {
 	// false for a stale version, a terminal item or a closed incident.
 	OpenIncident(ctx context.Context, n NewIncident) (Incident, bool, error)
 	IncidentByID(ctx context.Context, id string) (Incident, error)
+	ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error)
 	CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error)
 	AddIncidentItem(ctx context.Context, n NewIncidentItem) (bool, error)
 	ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error)

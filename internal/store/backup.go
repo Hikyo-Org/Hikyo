@@ -41,6 +41,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -619,27 +620,38 @@ func ReadManifest(archive io.Reader) (Manifest, error) {
 	return m, err
 }
 
-// ArchivedReleaseTrust reads the release root and trust domain the archived
-// installation recorded, without touching any datastore, so a restore can be
-// refused before it writes. found is false for an archive that records none
-// (taken before the upgrade ledger). The SQLite payload is staged beside target
-// exactly as the restore stages it, and removed again before returning.
-func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string) (root releaseidentity.Digest, domain upgrade.TrustDomain, found bool, retErr error) {
+// ArchivedInstallation is what an archive's upgrade ledger says about the
+// installation that wrote it.
+type ArchivedInstallation struct {
+	ReleaseRoot  releaseidentity.Digest
+	TrustDomain  upgrade.TrustDomain
+	InstanceID   string
+	RestoreEpoch int64
+	Generation   int64
+}
+
+// ReadArchivedInstallation reads the archive's upgrade ledger without touching
+// any datastore, so a restore can be refused before it writes. found is false
+// for an archive that has none (taken before the ledger). The SQLite payload is
+// staged beside target exactly as the restore stages it, and removed again
+// before returning.
+func ReadArchivedInstallation(ctx context.Context, archive io.Reader, target string) (installation ArchivedInstallation, found bool, retErr error) {
+	none := ArchivedInstallation{}
 	tr, m, err := openArchive(archive)
 	if err != nil {
-		return "", "", false, err
+		return none, false, err
 	}
 	member := sqliteMember
 	if m.Engine == EnginePostgres {
 		if !slices.Contains(m.Tables, "upgrade_control") {
-			return "", "", false, nil
+			return none, false, nil
 		}
 		member = pgMemberPrefix + "upgrade_control"
 	}
 	for {
 		header, err := tr.Next()
 		if err != nil {
-			return "", "", false, fmt.Errorf("%w: member %q: %w", ErrArchiveFormat, member, err)
+			return none, false, fmt.Errorf("%w: member %q: %w", ErrArchiveFormat, member, err)
 		}
 		if header.Name == member {
 			break
@@ -648,11 +660,12 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 	if m.Engine == EnginePostgres {
 		// One COPY text row. The archive records no column names, so this relies on
 		// upgrade_control's order, unchanged since 1.0.0: singleton, format,
-		// floor_json, release_root_digest [3], instance_id, trust_domain [5], ...
-		// Neither value needs escaping.
+		// floor_json, release_root_digest [3], instance_id [4], trust_domain [5],
+		// applied_json, migration_digest, schema_digest, restore_epoch [9],
+		// incarnation, generation [11], ... None of the five values needs escaping.
 		raw, err := io.ReadAll(io.LimitReader(tr, (1<<20)+1))
 		if err != nil {
-			return "", "", false, err
+			return none, false, err
 		}
 		// The restore loads every member of this name, so a second one could carry
 		// a row this check never saw.
@@ -662,11 +675,11 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 				break
 			}
 			if err != nil || header.Name == member {
-				return "", "", false, fmt.Errorf("%w: repeated or unreadable member %q", ErrArchiveFormat, member)
+				return none, false, fmt.Errorf("%w: repeated or unreadable member %q", ErrArchiveFormat, member)
 			}
 		}
 		if len(raw) == 0 {
-			return "", "", false, nil
+			return none, false, nil
 		}
 		// The ledger is one bounded row, checked before the schema is written: a
 		// second row would fail the load only afterwards. COPY reads backslash
@@ -674,33 +687,38 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		// split. A genuine row holds neither.
 		row := strings.TrimSuffix(string(raw), "\n")
 		fields := strings.Split(row, "\t")
-		if len(raw) > 1<<20 || len(fields) < 6 || strings.ContainsAny(row, "\r\n") || strings.Contains(row, "\\\t") {
-			return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		if len(raw) > 1<<20 || len(fields) < 12 || strings.ContainsAny(row, "\r\n") || strings.Contains(row, "\\\t") {
+			return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
 		}
-		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
+		epoch, epochErr := strconv.ParseInt(fields[9], 10, 64)
+		generation, generationErr := strconv.ParseInt(fields[11], 10, 64)
+		if epochErr != nil || generationErr != nil {
+			return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		}
+		installation = ArchivedInstallation{ReleaseRoot: releaseidentity.Digest(fields[3]), TrustDomain: upgrade.TrustDomain(fields[5]), InstanceID: fields[4], RestoreEpoch: epoch, Generation: generation}
 	} else {
 		staging, err := createSQLiteRestoreStaging(target, defaultSQLiteRestoreOperations())
 		if err != nil {
-			return "", "", false, err
+			return none, false, err
 		}
 		defer func() { retErr = errors.Join(retErr, staging.cleanup()) }()
 		_, copyErr := io.Copy(staging.file, tr)
 		if err := errors.Join(copyErr, staging.close()); err != nil {
-			return "", "", false, err
+			return none, false, err
 		}
 		state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.SQLite, Path: staging.database})
 		if errors.Is(err, upgrade.ErrAbsent) {
-			return "", "", false, nil
+			return none, false, nil
 		}
 		if err != nil {
-			return "", "", false, err
+			return none, false, err
 		}
-		root, domain = state.ReleaseRootDigest, state.TrustDomain
+		installation = ArchivedInstallation{ReleaseRoot: state.ReleaseRootDigest, TrustDomain: state.TrustDomain, InstanceID: state.InstanceID, RestoreEpoch: state.RestoreEpoch, Generation: state.Generation}
 	}
-	if root.Validate() != nil || domain.Validate() != nil {
-		return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+	if installation.ReleaseRoot.Validate() != nil || installation.TrustDomain.Validate() != nil || installation.InstanceID == "" {
+		return none, false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
 	}
-	return root, domain, true, nil
+	return installation, true, nil
 }
 
 // openArchive consumes the manifest member and hands back the live tar

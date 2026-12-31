@@ -1,3 +1,4 @@
+{{- if include "hikyo.server.enabled" . }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,3 +10,4 @@ data:
 {{ .Files.Get "files/release/trust/root.json" | indent 4 }}
   primary.pub: |
 {{ .Files.Get "files/release/trust/primary.pub" | indent 4 }}
+{{- end }}

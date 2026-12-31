@@ -15,6 +15,9 @@ import (
 type guardedWorkflow struct {
 	Jobs map[string]struct {
 		If          string            `yaml:"if"`
+		Needs       string            `yaml:"needs"`
+		Outputs     map[string]string `yaml:"outputs"`
+		Concurrency map[string]any    `yaml:"concurrency"`
 		Permissions map[string]string `yaml:"permissions"`
 		Steps       []struct {
 			Uses string            `yaml:"uses"`
@@ -43,6 +46,7 @@ func TestWorkflowsRunOnlyTrustedMainTooling(t *testing.T) {
 		"ci-auto-retry.yml": {
 			"post":   {"contents": "read", "pull-requests": "write"},
 			"toggle": {"contents": "read", "pull-requests": "write"},
+			"locate": {"contents": "read", "pull-requests": "read"},
 			"rerun":  {"contents": "read", "actions": "write", "pull-requests": "write"},
 		},
 		"ci-auto-requeue.yml": {
@@ -85,9 +89,37 @@ func TestWorkflowsRunOnlyTrustedMainTooling(t *testing.T) {
 
 func TestRerunAttemptBoundMatchesGo(t *testing.T) {
 	w, _ := loadGuarded(t, "ci-auto-retry.yml")
-	m := regexp.MustCompile(`run_attempt < ([0-9]+)`).FindStringSubmatch(w.Jobs["rerun"].If)
+	m := regexp.MustCompile(`run_attempt < ([0-9]+)`).FindStringSubmatch(w.Jobs["locate"].If)
 	if m == nil || m[1] != fmt.Sprint(maxAttempt) {
-		t.Fatalf("rerun job bound %v must equal maxAttempt %d", m, maxAttempt)
+		t.Fatalf("locate job bound %v must equal maxAttempt %d", m, maxAttempt)
+	}
+}
+
+// Every job that writes the comment holds the group of its PR. The rerun job gets the
+// number from the locate job, never from the run payload, which lists no PR for a fork.
+func TestCommentWritersShareTheGroupOfThePR(t *testing.T) {
+	retry, _ := loadGuarded(t, "ci-auto-retry.yml")
+	requeue, _ := loadGuarded(t, "ci-auto-requeue.yml")
+	for name, c := range map[string]struct {
+		got    map[string]any
+		number string
+	}{
+		"post":    {retry.Jobs["post"].Concurrency, "github.event.pull_request.number || github.event.inputs.pr_number || github.run_id"},
+		"toggle":  {retry.Jobs["toggle"].Concurrency, "github.event.issue.number"},
+		"rerun":   {retry.Jobs["rerun"].Concurrency, "needs.locate.outputs.number"},
+		"requeue": {requeue.Jobs["requeue"].Concurrency, "github.event.pull_request.number"},
+	} {
+		want := map[string]any{"group": "ci-auto-retry-comment-${{ " + c.number + " }}", "cancel-in-progress": false, "queue": "max"}
+		if fmt.Sprint(c.got) != fmt.Sprint(want) {
+			t.Errorf("%s concurrency %v, want %v", name, c.got, want)
+		}
+	}
+	locate, rerun := retry.Jobs["locate"], retry.Jobs["rerun"]
+	if rerun.Needs != "locate" || rerun.If != "needs.locate.outputs.number != ''" || fmt.Sprint(locate.Outputs) != "map[number:${{ steps.locate.outputs.number }}]" {
+		t.Fatalf("rerun must run only for the PR locate named: needs %q if %q outputs %v", rerun.Needs, rerun.If, locate.Outputs)
+	}
+	if last := rerun.Steps[len(rerun.Steps)-1]; last.Env["PR_NUMBER"] != "${{ needs.locate.outputs.number }}" {
+		t.Fatalf("rerun must write to the PR whose group it holds: %v", last.Env)
 	}
 }
 

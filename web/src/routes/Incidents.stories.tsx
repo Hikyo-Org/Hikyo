@@ -76,9 +76,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// No incident chosen yet: the open form is the whole page.
+// No incident chosen yet: the open incidents, then the open form.
 export const OpenForm: Story = {
+  parameters: {
+    app: {
+      auth: true,
+      path,
+      routePath,
+      responses: [{ url: /\/api\/v1\/incidents\?/, query: { org: 'acme' }, body: { items: [incident] } }],
+    },
+  },
   play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getByRole('button', { name: /^Account usr_/ })).toBeVisible());
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Open incident' })).toBeVisible());
     await expectLeftAlignedPage(canvas.getByRole('heading', { level: 1 }));
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Scope' }), 'project');

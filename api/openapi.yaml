@@ -1512,7 +1512,7 @@ paths:
         instance operator on the organisation's settings page. Anyone else,
         a machine credential, or no image is the uniform 404. `v` is the `identity.image_version` the caller is rendering and
         only busts caches; it never selects a version.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: tenant
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 14
       parameters:
@@ -6805,6 +6805,48 @@ paths:
           $ref: "#/components/responses/Internal"
 
   /api/v1/incidents:
+    get:
+      operationId: listOpenIncidents
+      tags: [incidents]
+      summary: The open incidents of one organisation, or of the instance.
+      description: |
+        With `org`, the open incidents that organisation owns, for a caller with
+        credential-reset there. Without it, the open incidents no organisation
+        owns, or whose organisation is gone, for a caller with credential-reset at the instance. It is the
+        authority reading one of those incidents takes, and every refusal
+        answers `404`.
+      x-hikyo-class: dynamic
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 28
+      parameters:
+        - name: org
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: limit
+          in: query
+          required: false
+          description: Maximum incidents on this page.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
+      responses:
+        "200":
+          description: Incident page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentList"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
     post:
       operationId: openIncident
       tags: [incidents]
@@ -13871,7 +13913,7 @@ paths:
       summary: One bounded page of the organisation's audit trail.
       description: |
         Reads one bounded page of the append-only trail in stable
-        commit-sequence order, oldest first. Filtering by principal,
+        commit-sequence order, oldest first unless `order=newest`. Filtering by principal,
         operation, outcome and resource identifiers is applied to the page
         after it is read, so a page SCANS `limit` rows and RETURNS the subset
         that matched: `next_after_seq` is the seq of the last row scanned (the
@@ -13909,6 +13951,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -13976,6 +14020,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14038,6 +14083,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14081,6 +14128,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14144,6 +14192,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14188,6 +14238,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14257,6 +14308,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14307,6 +14360,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -16283,19 +16337,31 @@ paths:
     get:
       operationId: listSshCertificates
       tags: [ssh]
-      summary: List an environment's most recent certificates with derived status.
+      summary: List an environment's certificates with derived status.
       x-hikyo-class: tenant
       x-hikyo-operation: ssh-cert.inspect
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -16813,13 +16879,25 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -18159,8 +18237,9 @@ components:
       in: query
       required: false
       description: |
-        Resume cursor: return events whose seq is strictly greater. Pass the
-        previous page's `next_after_seq` to page forward.
+        Resume cursor: return events whose seq is strictly greater, or strictly
+        smaller with `order=newest`. Pass the previous page's `next_after_seq`
+        to continue.
       schema:
         type: integer
         format: int64
@@ -18220,6 +18299,33 @@ components:
       schema:
         type: string
         maxLength: 64
+    AuditKey:
+      name: key
+      in: query
+      required: false
+      description: |
+        Match only events about one configuration key, given by id or by name
+        (exact): events whose object is the key, events whose payload records
+        its id, and delivery events that record its name. By name, an event
+        that records no name (a denial on the key, for example) is not found,
+        so the id is the fuller search. A delivery or a restore recorded by an
+        older server carries the name only, so filtering by id does not find it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    AuditOrder:
+      name: order
+      in: query
+      required: false
+      description: |
+        Page order by sequence; `oldest` is the default. With `newest`,
+        `after_seq` is the cursor of the previous page and the page continues
+        with older events: keep passing back `next_after_seq` and `upper_seq`.
+      schema:
+        type: string
+        enum: [oldest, newest]
+        default: oldest
     AuditActorName:
       name: actor_name
       in: query
@@ -19019,6 +19125,8 @@ components:
         certificates:
           type: array
           items: {$ref: "#/components/schemas/Certificate"}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     CertificateIssueRequest:
       type: object
@@ -19939,6 +20047,7 @@ components:
       additionalProperties: false
       required: [id, owner_function, object_kind, object_id, outcome, refused, attestable, updated_at]
       properties:
+        object_name: {type: string, description: "What the caller's own listings call the object; absent where none names it or the caller may not read it."}
         id: {$ref: "#/components/schemas/ID"}
         owner_function: {type: string, maxLength: 128}
         object_kind: {type: string, maxLength: 64}
@@ -19979,6 +20088,15 @@ components:
         attested_at: {$ref: "#/components/schemas/Timestamp"}
         updated_at: {$ref: "#/components/schemas/Timestamp"}
 
+    IncidentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Incident"}
+        next_after: {type: string}
     IncidentItemList:
       type: object
       additionalProperties: false
@@ -20264,6 +20382,8 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/SSHCertificate"}}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     IssueSSHCertificateRequest:
       type: object
@@ -22384,6 +22504,7 @@ components:
         created_at: {$ref: "#/components/schemas/Timestamp"}
         expires_at: {$ref: "#/components/schemas/Timestamp"}
         resolved_at: {$ref: "#/components/schemas/Timestamp"}
+        self_approval_refused: {type: boolean, description: "True in the list on the caller's own live request when its policy does not let them approve it."}
     ApprovalRequestList:
       type: object
       required: [items]
@@ -24993,6 +25114,7 @@ components:
         restore_deployment: {type: boolean, default: false, description: Restore the partial controlled deployment with exact rollout-restore MFA. The desired runtime revision remains fenced until a separate repair Apply.}
         plan_digest: {type: string, pattern: "^[a-f0-9]{64}$", description: Exact prepared deployment plan authorized by this decision.}
         prepare_only: {type: boolean, default: false, description: Prepare and return the exact plan for review without committing or consuming reauthentication.}
+        lookup_only: {type: boolean, default: false, description: "Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found."}
         revision: {type: integer, format: int64, minimum: 1}
         expected_generation: {type: integer, format: int64, minimum: 0}
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
@@ -28554,7 +28676,7 @@ components:
       properties:
         items:
           type: array
-          description: The events on this page that matched the filter, in seq order.
+          description: The events on this page that matched the filter, in the requested seq order.
           items:
             $ref: "#/components/schemas/AuditEvent"
         count:

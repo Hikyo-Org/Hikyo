@@ -7,9 +7,14 @@ design and bounds are in [Automatic CI retry](ci.md#automatic-ci-retry).
 
 - `ci-auto-retry.yml` posts one checkbox comment per PR, authorizes the
   toggle (write, maintain or admin) and reruns the failed jobs of failed
-  `ci-feedback` and `ci-advisory` PR runs, at most twice.
+  `ci-feedback` and `ci-advisory` PR runs, at most twice. Its `locate` job finds
+  the opted-in PR first (for a fork by head owner and branch, then checked on
+  repository ID and SHA), so the `rerun` job holds the same concurrency group as
+  the toggle and requeue jobs of that PR.
 - `ci-auto-requeue.yml` re-enqueues a PR the merge queue removed for
-  `failed_checks`, at most twice per enablement, on the same head only.
+  `failed_checks`, at most twice per enablement, on the same head only. The
+  comment logs the removal and run it acted on, and a re-run of that job acts on
+  no other removal.
 - Logic: `scripts/ci/autoretry/`, entry point `scripts/ci/ci-auto-retry/`.
 
 ## Owner setup (required for requeue)
@@ -47,16 +52,25 @@ before merge. After merge, check on a real PR:
    This also confirms the app's permissions and that the timeline shows the
    removal when `dequeued` fires. If it shows "no merge-queue removal as the
    latest queue event yet", the timeline lags the webhook and needs a short retry.
+4. A failed run of an opted-in fork PR is rerun. Before 2026-12-30 the lookup used
+   `commits/{sha}/pulls`, which lists no open fork PR, so none was.
 
 ## Known limits
 
 - PRs into `dev` get the comment only once `dev` carries the workflow
   (main-to-dev merge-back) or through the manual backfill.
 - Ticking the box does not retry a failure that already happened.
-- Comment writes re-read before writing, but GitHub has no conditional
-  update, so a narrow race between two writers remains.
-- Not taken over from the branch `dunky13/auto-retry-followups-main` (`e6fa17169`), and still open:
-  binding a requeue job that is re-run by hand to the removal it first acted on (requeue is
-  inactive until the App key exists), a page limit on the comment and PR listings, and a limit of
-  10 deleted duplicate comments per run. The rest of that branch repairs the admission dispatch,
-  which no longer exists.
+- The approval belongs to the PR, not to one head: it stays on when the author pushes
+  again, for fork PRs too, until someone unticks the box. A rerun has the same
+  rights as the original run, and the merge queue tests the PR again before it lands.
+- Comment writes re-read before writing, but GitHub has no conditional update, so a
+  person's edit between that read and the write can be overwritten. The jobs that
+  write the comment run one at a time per PR, and the toggle job that follows a
+  checkbox edit applies the edit again.
+- A requeue job that is re-run by hand does nothing when its first attempt logged no
+  removal (it failed or deferred earlier, or five newer actions pushed the entry out).
+  Queue the PR by hand then.
+- A job reads at most 1,000 comments of a PR and the backfill at most 1,000 open PRs.
+  When the control comment is not among those comments the job fails and writes, reruns
+  and requeues nothing. The backfill handles the PRs it listed and then fails. One run
+  deletes at most 10 duplicate comments; a later run takes the rest.
