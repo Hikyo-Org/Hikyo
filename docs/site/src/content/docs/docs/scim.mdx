@@ -91,8 +91,8 @@ Some access is kept:
 - Grants that a second binding created, until that binding releases them.
 - Grants for the whole instance, which are not this organisation's to remove.
 - A database credential from a [dynamic provider](/docs/dynamic-secrets/) works
-  until its lease expires. Renewing needs access to the environment, which the
-  person has lost. Revoke the lease to end it now.
+  until its lease expires. Renewing checks again whether the person has access
+  to the environment. Revoke the lease to end it now.
 - Everything given by hand, while another active SCIM user in the same binding
   belongs to the same account. The grants that user's groups justify stay as
   well, and only developer credentials that no longer have access are revoked.

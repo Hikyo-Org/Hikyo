@@ -160,7 +160,7 @@ const users = {
           cause: 'deprovisioned',
           entered_at: '2026-09-15T00:00:00Z',
           remediation:
-            'An earlier version deactivated this user and kept the grants made by hand in this org. Unless someone revoked them since, they are still usable, including after a fresh login through this or any other linked provider. Unless the person should keep this access, remove the member, or deactivate or delete every user of this account at the identity provider.',
+            'An earlier version deactivated this user and kept the grants made by hand in this org. Unless someone revoked them since, they are still usable, including after a fresh login through this or any other linked provider. Unless the person should keep this access, remove the member, or delete this user at the identity provider and deactivate or delete any other active user of the account in this binding.',
         },
       ],
     },

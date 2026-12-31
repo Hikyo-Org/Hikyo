@@ -4262,7 +4262,8 @@ export const getScimCredential = <ThrowOnError extends boolean = false>(options:
 /**
  * The provisioned user directory, with per-user attention flags.
  *
- * Deactivating a user ends the grants made by hand in this org too. A user
+ * Deactivating a user ends the grants made by hand in this org too, unless
+ * another active user in this binding belongs to the same account. A user
  * that an earlier version deactivated can still hold such grants, and
  * carries a flag that says so.
  *
