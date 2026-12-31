@@ -6,7 +6,7 @@
 
 > **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
 
-> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
+> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; recorded on the originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when that pull request merges):** while an incident is open, new access and new credentials in its area are refused unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared; a trusted responder's replacement machine credential stops only the close. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
 
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
@@ -549,7 +549,7 @@ after the release, with nothing on the rotation to show the incident.
   compares the digest; when another operator has reopened, added or settled items since, the set
   differs (even at the same size) and the call is a `409` that spends no proof. A matching call
   runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
-  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds new access and credentials. A
+  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds new access and credentials, except for an adapter incident. A
   caller who cannot see the incident gets the uniform not-found before any proof is verified.
 - Limitation: an account with neither a password nor a confirmed factor (for example one that
   only signs in through a linked identity) has no pre-existing credential to prove with and
@@ -722,7 +722,8 @@ People make those without a responder, so stopping for them would let a suspecte
 its own containment by signing in again and again. Nothing runs unseen either way. In an org
 incident a person given access since the opening is not listed: a responder or the host-local
 recovery command did that, for instance to add the clean manager a containment waits for. Opening the scope again lists
-them. An object the ledger already holds is not reported again, so a cleared adapter or provider
+them. Newly linked identities are not listed in an org incident either: a release lists those it
+finds. An object the ledger already holds is not reported again, so a cleared adapter or provider
 credential that is set anew does not stop a pass. A scope that no longer resolves, an account
 that is contained and one that no longer belongs to exactly the owning org (it left, joined
 another, or gained an instance grant) are not listed again. A source the caller may not read is left as the ledger
@@ -735,7 +736,8 @@ listed kind, invitation or lease, a new replacement, a replacement whose maker n
 and the marker of a source that grew past its bound join the ledger, and the incident stays open,
 also when residuals were accepted. Other new objects do not join the ledger and do not stop a close.
 The transaction that closes makes the listing itself. Only the readers of SCIM, adapters and
-dynamic providers list right before it, each in a transaction of its own.
+dynamic providers list right before it, each in a transaction of its own, so a SCIM credential
+a responder makes in that short gap is not seen.
 
 **A responder's replacement.** The exception exists because responders need replacements, so a pass
 must not revoke them. A machine credential or federation binding issued after the incident opened

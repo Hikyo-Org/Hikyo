@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { getIncidentOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
+import { closeIncidentOp, getIncidentOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
 import { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -111,5 +111,38 @@ it.each([
       expect(document.body.textContent).toContain(expected);
     });
     expect(document.body.textContent).not.toContain('session ended');
+  } finally { await view.unmount(); }
+});
+
+// The server adds what appeared and refuses the close. The dialog the operator
+// confirmed is gone, so the same click cannot accept an item they have not seen.
+it('leaves the close dialog when the refused close added an item', async () => {
+  let open: IncidentItem[] = [{ ...item('itm_done'), outcome: 'done' }];
+  const closes: unknown[] = [];
+  mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
+    if (operation === getIncidentOp) return incident;
+    if (operation === listIncidentItemsOp) return { items: open };
+    if (operation === closeIncidentOp) {
+      closes.push(args.body);
+      open = [...open, item('itm_new')];
+      throw new ApiError(409, 'conflict', '1 new item(s) appeared since the incident was last listed');
+    }
+    throw new Error('unexpected operation');
+  });
+  const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  try {
+    await settleTask();
+    await act(async () => button(view.container, 'Close incident').click());
+    const dialog = document.querySelector<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]');
+    if (dialog === null) throw new Error('close dialog missing');
+    await act(async () => button(dialog, 'Close incident').click());
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(document.body.textContent).toContain('obj_itm_new');
+    });
+    expect(closes).toEqual([{ with_residuals: false }]);
+    expect(document.body.textContent).toContain('1 new item(s) appeared');
+    expect(document.body.textContent).not.toContain('Close with residuals?');
+    expect(button(view.container, 'Close with residuals').disabled).toBe(false);
   } finally { await view.unmount(); }
 });

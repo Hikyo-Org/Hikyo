@@ -865,17 +865,20 @@ func (s *Incidents) listAgain(ctx context.Context, r store.Repos, az *authz.TxAu
 }
 
 // splitListing sorts a repeated listing into what stops a resume and the rest. In an
-// org incident it leaves out people, their linked identities and the markers that
-// name one person: such a marker would list somebody added since the opening, and
-// the scope's own marker already says that the listing was cut.
+// org incident it leaves out people and their linked identities, which a release lists
+// itself. A marker that one member's rotations were not all read is kept under the
+// org's id, because the member may be somebody added since the opening.
 func splitListing(inc authz.Incident, found *collector) (covered, later *collector) {
 	covered, later = &collector{}, &collector{}
 	covered.census, later.census = found.census, found.census
 	for _, c := range found.cands {
+		org := inc.ScopeKind == domain.IncidentScopeOrg
+		if org && c.kind == domain.ObjectKindEnumeration && c.owner == domain.OwnerRotationHalt {
+			c.id = inc.ScopeID
+		}
 		switch {
 		case c.unread:
-		case inc.ScopeKind == domain.IncidentScopeOrg && (c.kind == domain.ObjectKindAccount || c.kind == domain.ObjectKindExternalIdentity ||
-			c.kind == domain.ObjectKindEnumeration && c.id != inc.ScopeID):
+		case org && (c.kind == domain.ObjectKindAccount || c.owner == domain.OwnerExternalIdentity):
 		case heldKinds[c.kind] && c.owner != domain.OwnerConsumerAdoption:
 			covered.cands = append(covered.cands, c)
 		default:

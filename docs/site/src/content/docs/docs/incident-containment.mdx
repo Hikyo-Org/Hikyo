@@ -214,18 +214,20 @@ Other new objects, such as a session, a passkey or an adapter target, are added
 too but do not stop the call. They wait for the next resume, so a suspected
 person cannot hold off their own containment by signing in again and again.
 
-The second listing has limits. It finds only the kinds that the first one lists:
+The second listing has limits. Only these new objects stop a resume:
 
-- an account incident: new developer credentials;
-- an organisation incident: new developer credentials, SCIM credentials and
+- an account incident: developer credentials;
+- an organisation incident: developer credentials, SCIM credentials and
   invitations;
-- a project incident: new developer credentials, machine credentials and leases.
+- a project incident: developer credentials, machine credentials and leases;
+- an adapter incident: none.
 
 To find new machine credentials or leases, open an incident on the project too.
 
 It does not report new grants and rules, or the
 people a responder gave access; open the incident on the same scope again to list
-those people. It does not report certificates, an object the incident already
+those people. In an organisation incident it does not report newly linked
+identities: releasing the person lists them. It does not report certificates, an object the incident already
 lists, objects beyond the number a source can list, or a source you may not read.
 An account that is already contained is not listed again: nothing new can appear
 on it. Neither is one that no longer belongs to exactly the organisation that owns
@@ -292,7 +294,9 @@ lists appeared, a responder's replacement included, when the maker of a
 replacement is no longer a trusted responder, or when there are now more objects
 of one kind than the incident can list. What was found is added to the incident.
 Check the new items, resume or attest them, and close again. Closing again with
-`--with-residuals` leaves them as they are. Other new objects, such as a session,
+`--with-residuals` leaves them as they are. An item that says a source was too long
+to list can be neither resumed nor attested: check those objects by hand and close
+with `--with-residuals`. Other new objects, such as a session,
 are not added and do not stop the close.
 
 An incident with open items closes only with `--with-residuals`, which records

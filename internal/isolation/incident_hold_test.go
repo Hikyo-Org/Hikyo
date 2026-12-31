@@ -816,6 +816,19 @@ func TestIncidentReplacementMaker(t *testing.T) {
 		list()
 		verdict("made before an account incident ended", before, false)
 		verdict("made after it ended", after, true)
+		third := mint(incResponder)
+		execRaw(t, db, `UPDATE incidents SET closed_at = (SELECT created_at FROM machine_credentials WHERE id = '`+third+`') WHERE id = '`+ended+`'`)
+		list()
+		verdict("made at the moment an account incident ended", third, false)
+		closed(ended, ts)
+
+		// Suspected only after making it.
+		replacement := mint(incResponder)
+		later := openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a")
+		execRaw(t, db, `UPDATE incidents SET opened_at = '2098-01-01T00:00:00.000000Z' WHERE id = '`+later+`'`)
+		list()
+		verdict("made before an account incident opened", replacement, false)
+		closed(later, ts)
 
 		// Which grants make a responder: one for this org or the whole instance.
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_rep_1', '`+string(incInstance)+`', 'manage-identities', 'org_a', `+ts+`), ('g_rep_2', '`+string(incOrgB)+`', 'manage-identities', 'org_a', `+ts+`), ('g_rep_3', '`+string(incOrgB)+`', 'credential-reset', 'org_a', '2026-01-03T00:00:00.000000Z')`)
@@ -834,6 +847,10 @@ func TestIncidentReplacementMaker(t *testing.T) {
 		check("contained and released by an org incident still open", false)
 		closed(org, ts)
 		check("contained by an org incident that ended before", true)
+		elsewhere := openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+		execRaw(t, db, `UPDATE incident_items SET incident_id = '`+elsewhere+`' WHERE id = 'itm_maker'`)
+		check("contained by another org's open incident", false)
+		closed(elsewhere, ts)
 
 		execRaw(t, db, `UPDATE incidents SET opened_at = `+ts+` WHERE id = '`+id+`'`)
 		check("became a responder at the moment of the opening", false)
@@ -880,7 +897,11 @@ func TestIncidentCloseListsAgainAsItCloses(t *testing.T) {
 		if err := w.svc.Attest(t.Context(), w.as(incLimited), id, w.itemID(t, id, credential)); err != nil {
 			t.Fatal(err)
 		}
+		unlisted := mint(incResponder)
 		closeAfter(func() { openIncidentRow(t, db, domain.IncidentScopeAccount, string(incResponder), "org_a") })
+		if adopt, revoke := state("consumer.adopt", unlisted), state("machine_credential.revoke", unlisted); adopt != "" || revoke == "" {
+			t.Fatalf("listed when the maker was already suspected: adoption item %q, revoke item %q; want the revoke item only", adopt, revoke)
+		}
 		if state("machine_credential.revoke", credential) == "" {
 			t.Fatal("the credential of a maker suspected during the close is not listed to revoke")
 		}
@@ -909,9 +930,36 @@ func TestIncidentCloseStopsForACutListingOnly(t *testing.T) {
 		account := w.openAccount(t, incResponder).Incident.ID
 		execRaw(t, db, `INSERT INTO sessions (id, principal_id, verifier, artifact, session_generation, credential_epoch, auth_method, factors, authenticated_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at, source_ip, user_agent) `+
 			`VALUES ('ses_again', 'usr_itarget', `+blobLit(db, []byte("verifier-again"))+`, 'cli', 1, 0, 'local', '[]', `+ts+`, `+ts+`, `+ts+`, '2099-01-01T00:00:00.000000Z', '2099-01-01T00:00:00.000000Z', '', '')`)
+		before := len(w.itemMap(t, incResponder, account))
 		if _, err := w.svc.Close(t.Context(), w.as(incResponder), account, true); err != nil {
 			t.Fatalf("closing after the person signed in again: %v", err)
 		}
+		if after := len(w.itemMap(t, incResponder, account)); after != before {
+			t.Fatalf("the close took the ledger from %d to %d items", before, after)
+		}
+
+		// In an org incident the cut stops the close, and so does what a tenant reader finds.
+		makeResponder(t, db, orgAdmin)
+		org := w.openOrg(t, incResponder)
+		newSCIMBinding(t, db, "idp-during")
+		refused := func(what, marker string) {
+			t.Helper()
+			if _, err := w.svc.Close(t.Context(), w.as(incResponder), org, true); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("closing over %s = %v, want a refusal", what, err)
+			}
+			n := 0
+			for key := range w.itemMap(t, incResponder, org) {
+				if strings.HasPrefix(key, marker) {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Fatalf("%s: %d items %s, want 1", what, n, marker)
+			}
+		}
+		refused("a new SCIM credential", "scim_credential.revoke|scim_credential|")
+		w.svc.MaxLookups = 8
+		refused("a cut listing", "account.contain|enumeration|org_a")
 	})
 }
 

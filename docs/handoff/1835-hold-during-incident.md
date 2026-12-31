@@ -27,9 +27,9 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   enumeration of `Open`. Only `heldKinds` stop the resume: a kind that people can
   make without a responder must not be added there, or a suspected account could
   hold off its own containment.
-- `Close` lists again in the transaction that closes (`listAgain`), so nothing is
-  added in between. SCIM, adapters and dynamic providers are read right before it,
-  each in a transaction of its own.
+- `Close` lists again in the transaction that closes (`listAgain`). SCIM,
+  adapters and dynamic providers are read right before it, each in a transaction of
+  its own, so a SCIM credential a responder makes in that short gap is not seen.
 - No migration, no new operation and no new API field. The grant, template,
   email invitation and machine reveal routes now declare the 409 they answer. Accepting an invitation
   and signing up keep their uniform refusal and record the cause `incident-hold`.

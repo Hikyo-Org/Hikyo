@@ -473,8 +473,9 @@ and [the fallback in 4.1](#when-the-ledger-cannot-contain-the-account) applies. 
 session that did not pass multi-factor sign-in reads every incident as one that does
 not exist: run `hikyo account factor step-up` and retry.
 
-- `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
-  the scope leaves behind, as items, and ends nothing. Opening a scope that
+- `hikyo incident open --scope account|org|project|adapter ...` enumerates what
+  the scope leaves behind, as items, and ends nothing. It also holds new access
+  there, except for `adapter` (see below). Opening a scope that
   already has an open incident adds only the missing objects.
 - `hikyo incident list --org <org>` lists that organisation's open incidents, and
   `hikyo incident list --instance-wide` those no organisation owns. Each needs the
@@ -491,7 +492,7 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account` answers "not found" both for an unknown
   account and when you lack credential-reset where the account holds access: its
   organisation, or the instance when it spans several.
-- From opening until closing, only an incident responder can add access or credentials in
+- From opening until closing an account, organisation or project incident, only an incident responder can add access or credentials in
   the incident's area. The
   [user page](https://hikyo.app/docs/incident-containment/#what-is-held-while-an-incident-is-open)
   lists what is held and what is not. A workload that asks for a new lease or certificate
@@ -526,7 +527,8 @@ not exist: run `hikyo account factor step-up` and retry.
   revoke, also after a release. A responder whom another incident contained and released makes
   replacements after that incident is closed: earlier ones are listed to revoke. Other new objects, such as a session, join it without stopping
   the resume and wait for the next one. Close lists the scope again too. The incident stays open
-  when it finds such a credential, invitation or lease, a replacement whose maker no longer
+  when it finds such a credential, invitation or lease (a responder's replacement included), a
+  replacement whose maker no longer
   qualifies, or more objects of one kind than the incident can list; a close neither adds other
   new objects nor stops for them. Make replacements of SCIM credentials, developer credentials,
   invitations and leases after closing the incident. An account that has
