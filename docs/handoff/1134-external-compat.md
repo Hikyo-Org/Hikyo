@@ -73,13 +73,16 @@ refused. The wording matches the #1127 transport policy.
 3. WebAuthn L3 is a Recommendation (2026-08-25) and says nothing about ML-DSA.
 4. `HIKYO_TLS_PROFILE` is a server setting for the listener only; the CLI uses
    the trust entry `tls_profile`; the operator client has a library option that
-   its factory never passes, so no deployed operator can select strict. No
-   external hop reads any selector.
+   its factory never passes, so no deployed operator can select strict (changed
+   on 2026-12-31: `HikyoInstance` has `spec.tlsProfile`, #1127). No external hop
+   reads any selector.
 5. GitHub's SSH offers `mlkem768x25519-sha256` (changelog 2026-09-22, enabled
    2026-10-14, US region excluded); a credential-free handshake on 2026-11-03
    negotiated it with GitHub's published host key.
 6. GitHub documents "Libsodium sealed boxes" (concepts page), not X25519.
-7. PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`.
+7. PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`. Measured on
+   2026-12-31 (F-07): the primary store and the dynamic provider connect
+   classically by default, and hybrid when `ssl_groups` lists `X25519MLKEM768` first.
 8. OIDC also accepts PS256/384/512; inventory I18 omits them (not edited here).
 9. AWS KMS has ML-KEM key specs; Hikyo uses no KMS key for custody. SOPS imports
    can contact KMS, Vault Transit and other key services (X15).
@@ -109,7 +112,7 @@ OpenSSH 10 (NOTRUN); they are local evidence.
 | Verify current documentation; distinguish GitHub sealed box from storage and TLS, OpenSSH KEX from signatures | DONE | Read 2026-11-03; provider storage stays unknown |
 | Cover SSH CA and KRL, WebAuthn/COSE, OIDC/JWKS, SAML, database, cloud wrapping, trust services | DONE | X08 to X16; X14 and X16 now cite primary AWS and Sigstore documents; X16 is unknown, not blocked |
 | Classify each route with reason, owner, trigger, impact, follow-up; residual risk; deferral has owner disposition | PARTIAL | Owner named. The owner recorded the dispositions on 2026-11-04: F-01, F-04, F-05 and F-09 are decided and the rest accepted as proposed. F-01 to F-11 are filed as #1175 to #1185 and defined in the register. Residual risk is per route class, with X16, X18, X20, X23 and X24 stated separately |
-| Qualify a supported route with actual-client fixtures | PARTIAL | Local OpenSSH 10.3p1 and libsodium 1.0.22 only. 10.6, real providers, PostgreSQL hybrid, federation and mail: NOTRUN |
+| Qualify a supported route with actual-client fixtures | PARTIAL | Local OpenSSH 10.3p1 and libsodium 1.0.22; PostgreSQL 18.6 since 2026-12-31 (F-07). 10.6, real providers, federation and mail: NOTRUN |
 | Strict refusal before secrets; unrelated routes stay up; exception nameable | NARROWED by the owner | F-09 decided 2026-11-04 under DEC-06: strict refusal exists only on the listener and owned clients (#1156); no per-route selector is built and no external route carries a strict claim. X01 is not disabled by strict and stays exception E-06 (F-01). The disposition #1134 needed to close is recorded |
 | Keep least privilege, egress, redaction; no replacement envelope | DONE | No production change |
 | Recovery, enrollment and rotation paths; separate forgery from confidentiality risk | DONE | Existing paths only; nothing created |
@@ -135,7 +138,8 @@ is reverting the documentation and the three test files.
 
 Owner authorized merge on 2026-11-04 once required checks are green, bottom-up
 after #1156, and recorded the dispositions the same day (see the status at the top).
-Still open as tracked work: F-02, F-03, F-06, F-07, F-08, F-10 and F-11, and peers for
+F-07 is done since 2026-12-31 (register, database result), and F-03, F-08 and F-10
+since 2026-11-23. Still open as tracked work: F-02, F-06 and F-11, and peers for
 the exception terms other than E-06. Authorized peer captures (F-02) need a named
 environment. The issues #1175, #1178, #1179 and #1183 are decided; the parent updates
 or closes them.

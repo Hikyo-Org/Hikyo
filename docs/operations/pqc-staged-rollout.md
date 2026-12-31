@@ -41,7 +41,7 @@ Nothing was executed against an instance, a cluster or a provider.
 | `hikyo-receiver-example keygen -protocol 2 -dir DIR`, `sender-keygen -dir DIR [-with-ed25519]`, `pubkey -pem FILE`, `fingerprint -protocol 2 -origin -recipient -ack-key -ack-key-mldsa65 -generation` | help | Per-subcommand `-h`. The tool is not shipped in a release; build it from source. Later releases of `hikyo` have the same key commands, checked by their tests: `hikyo adapter webhook --help` |
 | `hikyo transit key create --algorithm ...` | help | Lists only `xchacha20-poly1305\|ed25519\|hmac-sha256`: ML-DSA is unreachable |
 | `hikyo pki issuer create-root --key-algorithm ALG` | help | ALG is open text; the server refuses `mldsa65` (isolation test) |
-| TLS profile selection | none | No `--tls-profile` flag exists in any `hikyo` help. Server: `HIKYO_TLS_PROFILE` through managed configuration. CLI: `tls_profile` in a provisioned trust bundle |
+| TLS profile selection | none | No `--tls-profile` flag exists in any `hikyo` help. Server: `HIKYO_TLS_PROFILE` through managed configuration. CLI: `tls_profile` in a provisioned trust bundle. Added after this candidate: `--tls-profile` on `hikyo login` and `hikyo context create` |
 | `kubectl`, `helm`, `docker`, host service commands | not validated | Cited from the surface runbooks only; all NOTRUN |
 
 Found while validating: `docs/operations/pqc-release-signing-runbook.md` correctly
@@ -129,10 +129,15 @@ reconciles each principal with `hikyo restore reconcile --principal ID`.
 | 2.4 Fence caveat | A node behind the desired generation keeps its old profile and is only reported pending. Strict is per process: the owner accepted this as recorded limit E-22 on 2026-11-04 and the fence stays #1127 work. **No fleet claim is possible until a fence exists** | Per-node statement only | | Recorded limit |
 | 2.5 Observe | `hikyo -vv <verb>` shows the TLS line with `tls1.3` and `x25519mlkem768`; a classical-only client is refused | Observed line; refusal | | NOTRUN |
 
-CLI strict needs a provisioned trust bundle with `tls_profile`; a CLI older than
-the closed-set trust-store decoder silently reads it as `compat`. Strict gives
-confidentiality only; authentication stays classical (E-20). No external hop
-(adapters, federation, mail, database, update, pairing) is reached.
+At this candidate, CLI strict needs a provisioned trust bundle with `tls_profile`;
+later builds write the first entry for an `https` origin as strict by default, and
+a further entry for that origin keeps the recorded profile. A CLI older than
+the closed-set trust-store decoder silently reads it as `compat`. Since 2026-12-31,
+not at this candidate, the Kubernetes operator has its own setting, which needs an
+upgraded operator and CRD: see the [operator page](../site/src/content/docs/docs/kubernetes-operator.mdx#tls-profile-of-the-connection). Strict gives
+confidentiality only; authentication stays classical (E-20). These settings reach no
+external hop (adapters, federation, mail, database, update, pairing). Pairing v2
+requests need no setting: since 2026-12-05 they always require strict.
 
 ### Stage 3: encrypted webhook protocol 2 (#1128), receiver first
 

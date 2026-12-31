@@ -24,7 +24,7 @@ Nothing here verifies an ML-DSA chain; that is #1133 and `VerifyConnection`
 authentication is deliberately absent. Pin-based clients get confidentiality with
 no authenticity claim (E-20). A strict ML-DSA listener certificate and its client
 exclusion (E-18) are out of scope. Host-authority recovery selecting a lower
-revision (E-21) is registered, not redesigned.
+revision (E-21) is registered, not redesigned; since 2026-12-31 it is audited.
 
 ## What was built
 
@@ -36,7 +36,7 @@ revision (E-21) is registered, not redesigned.
 | No-certificate refusal | `requireStrictTLS`: startup (`Load`), managed Apply (`ApplyManagedOwnerValues`, which also sees a node document's certificate through the combined `ApplyManagedOwnerAndNodeValues` path and uses the owner profile being applied, not the stale bootstrap one), and `newManagedCertificate` at generation preparation. Parser-only validation does not refuse (it has no node context) |
 | Native listener (I09) | `managedCertificate` carries the profile; `tlsConfig()` applies it; a profile-only change replaces the transport and closes existing connections (`listenerTransportChanged`); the upgrade maintenance listener uses the same certificate and profile |
 | CLI (I11) | `TrustEntry.TLSProfile` / `TrustBundle.TLSProfile` (`tls_profile`), validated, applied on top of the trust mode, sticky against silent relaxation, strict refused for local-socket entries |
-| Operator client (I11) | `client.WithTLSProfile` option; no CRD field |
+| Operator client (I11) | `client.WithTLSProfile` option; `HikyoInstance.spec.tlsProfile` since 2026-12-31 |
 | Evidence | server log `evidence=configured` and debug `evidence=observed`; CLI `-vv` TLS line via `diagnostics.Transport` (`Hop`/`Profile`); sanitized closed vocabularies |
 | Tests | `tlstest.StartPeer` real HTTPS peer recording handler hits, credentials, server-side states and raw bytes |
 | Benchmark | `BenchmarkHandshake` (local numbers only) |
@@ -131,16 +131,16 @@ source. A proxy or database terminator outside the process is outside any claim.
 | Edge to plaintext backend (trusted proxy) | I10 | No TLS in process | compat, no claim | No (strict refused) | Refusal tested | n/a, not TLS |
 | Operational listener, local CLI socket | I09 | Plaintext local boundary | compat, no claim | No | CLI strict refused for socket entries | n/a, not TLS |
 | CLI to Hikyo HTTPS origin | I11 | Go, `cli.NewClient` | compat, strict opt-in | Yes (bundle) | Yes | UNKNOWN |
-| Operator to Hikyo origin | I11 | Go, `opclient.NewClient` | compat, strict opt-in | Client option only; no CRD field | Yes (option) | UNKNOWN |
+| Operator to Hikyo origin | I11 | Go, `opclient.NewClient` | compat when absent, new manifests strict | Yes (`spec.tlsProfile`) | Yes (reconciler with real handshakes) | UNKNOWN |
 | MCP clients calling Hikyo | I11 | No Go-owned outbound MCP client exists (`rg -il mcp --glob '*.go'` over `internal` and `cmd` finds the server in `internal/mcpserver` and unrelated mentions); MCP is served by the listener | Covered by listener | Via listener | Listener tests | UNKNOWN |
 | Generated TS client, browser fetch | I11 | `clients/ts`, `web`, runtime and browser stacks | not examined | Unknown | No | UNKNOWN |
 | Pairing fetch to a remote Hikyo | I11, I20 | Go, `remotefetch` (leaf pin) | compat | No | No | UNKNOWN |
 | Pairing forward-proxy hop | I11, I20 | Go, `dialThroughProxy`; proxy outside claim | compat | No | No | UNKNOWN |
 | Serving-identity probe | I20 | Go, `pairing_identity.go` | compat | No | No | UNKNOWN |
 | Update metadata and artifact download | I11 | Go, `updatecheck`; external peer | compat | No | No | UNKNOWN |
-| Application PostgreSQL | I12 | `pgx`, server terminator outside process | compat | No | No | UNKNOWN |
+| Application PostgreSQL | I12 | `pgx`, server terminator outside process | compat | No | No | UNKNOWN; [test result](../security/pqc/external-compatibility.md#database-result-x13-f-07) |
 | Upgrade, recovery, candidate datastore connections | I12 | `store` and `store/upgrade` connection creators | not traced | Unknown | No | UNKNOWN |
-| Dynamic PostgreSQL provider | I13 | `pgx`, verify-full enforced | compat | No | No | UNKNOWN |
+| Dynamic PostgreSQL provider | I13 | `pgx`, verify-full enforced | compat | No | No | UNKNOWN; [test result](../security/pqc/external-compatibility.md#database-result-x13-f-07) |
 | Forgejo, GitHub Actions, Cloudflare, GitLab, Vault KV, sealed webhook adapters | I14 | Go `http.Transport`, external peers | compat | No | No | UNKNOWN |
 | AWS Secrets Manager and explicit STS | I14 | Go, SDK with injected clients | compat | No | No | UNKNOWN |
 | AWS ambient credential sources | I14 | SDK `LoadDefaultConfig` | not traced | Unknown | No | UNKNOWN |
@@ -162,9 +162,8 @@ source. A proxy or database terminator outside the process is outside any claim.
 3. **CLI selection is bundle-only.** The interactive `login`/`context create`
    path has no `--tls-profile` flag (`establishWithTLSMode` takes positional
    parameters across three verbs). Provisioned bundles and trust files work.
-4. **Operator selection is a library option.** A CRD `tlsProfile` field needs
-   regenerated CRDs (`scripts/gen-crds.sh`), the drift test, the chart copy and
-   plumbing at `reporter.go` and `reconciler.go`.
+4. **Operator selection: done 2026-12-31.** `HikyoInstance` has an optional
+   `spec.tlsProfile`.
 5. **Strict on the proxy leg.** A CLI with strict and `HTTPS_PROXY` naming an
    `https://` proxy applies the policy to the proxy connection too, because
    `http.Transport` shares the config. Fail-closed and documented. The owner
@@ -185,7 +184,7 @@ source. A proxy or database terminator outside the process is outside any claim.
   machinery. Until it exists, do not claim fleet-wide strict.
 - Metric series for negotiations (ops-spec amendment) and an operator-client
   evidence line.
-- Interactive CLI `--tls-profile`; CRD `tlsProfile`.
+- Interactive CLI `--tls-profile`.
 - `VerifyConnection` ML-DSA authentication on strict-marked clients: #1133.
 - Real amd64/arm64 measurement and the owner's DEC-17 budgets: NOTRUN.
 - Other hops: PostgreSQL, adapters, federation and the rest stay compat; each
@@ -288,22 +287,24 @@ Hardcoded `tls.Config{MinVersion: TLS12}` audit:
 | `internal/clienttrust` `TLSConfig` | CLI to Hikyo | tlspolicy; new entries strict |
 | `internal/clienttrust` `InspectIdentity` | CLI first contact | rerouted through tlspolicy |
 | `desktop/internal/shell` | desktop app to Hikyo | passes `compat` explicitly; no persisted profile |
-| `internal/operator/client` | operator to Hikyo | tlspolicy option only; no CRD field |
+| `internal/operator/client` | operator to Hikyo | tlspolicy; optional `spec.tlsProfile`, absent is `compat` |
 | `internal/remotefetch` (three sites) | pairing and its proxy | stays `compat` (hop table) |
 | `federationhttp`, `updatecheck`, `adapter/*`, `mail`, `dynamic/postgres`, `service/saml_providers`, `oidcfed` | third-party peers | stay `compat`; a source test forbids setting `CurvePreferences` outside `tlspolicy`, so Go's hybrid default is not removed |
 
 Remaining:
 
-1. Owner decision: how a new operator install defaults to `strict`. A CRD schema
-   default would also apply to stored objects, which is a silent flip. Options:
-   an optional `spec.tlsProfile` with new manifests setting it, or an admission
-   webhook that defaults on create.
-2. Owner decision: whether host-authority recovery to a `compat` revision should
-   emit the downgrade event (E-21).
+1. Done (owner decision 2026-12-31): `HikyoInstance` has an optional
+   `spec.tlsProfile`, and manifests for new instances set `strict`. A CRD schema
+   default would also apply to stored objects, which is a silent flip, so an
+   absent value stays `compat`.
+2. Done (owner decision 2026-12-31): host-authority recovery to a revision that
+   lowers, or may lower, the profile emits the downgrade event with
+   `source=host_recovery` (E-21). `configuration.mdx` and
+   `managed-configuration.mdx` do not name this source yet.
 3. An install that has not adopted managed configuration and keeps
    `HIKYO_TLS_PROFILE=compat` records the downgrade again at every start.
-4. Operator-to-Hikyo (I11) is not rerouted to a strict default until item 1 is
-   decided.
+4. An operator instance that omits `spec.tlsProfile` is `compat` and only logs a
+   warning once a `HikyoSecret` uses it. Nothing on the server shows it.
 5. The doctor finding covers the native listener only. CLI entries carry no
    deadline.
 

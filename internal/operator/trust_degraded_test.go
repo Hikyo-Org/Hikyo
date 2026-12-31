@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // postQuantumURL names the instance whose client reports an ML-DSA-65 chain;
@@ -37,8 +38,8 @@ func trustHarness(t *testing.T) (*harness, *bool) {
 	h.stub.set(200, deliveryJSON(false, "v1:c", "v1:t", []deliveredKey{secretVal("API_KEY", "v")}, nil))
 	allPQ := false
 	build := h.r.NewClientForURL
-	h.r.NewClientForURL = func(rawURL string, ca []byte) (deliveryClient, error) {
-		dc, err := build(rawURL, ca)
+	h.r.NewClientForURL = func(rawURL string, ca []byte, profile tlspolicy.Profile) (deliveryClient, error) {
+		dc, err := build(rawURL, ca, profile)
 		return authenticatedBy{deliveryClient: dc, pq: allPQ || rawURL == postQuantumURL}, err
 	}
 	return h, &allPQ

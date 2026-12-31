@@ -4,7 +4,8 @@ Status: **not an operative capability claim. Owner authorized merge of this
 documentation on 2026-11-04 (maintainer security approval for this PR only). The owner
 recorded the dispositions for F-01 to F-11 on 2026-11-04 (see Follow-ups); F-01, F-04,
 F-05 and F-09 are decided; F-03 (in the staged-rollout runbook), F-06, F-08 and
-F-10 are recorded (2026-11-23); F-02, F-07 and F-11 stay open as tracked work.** Tracking [#1134](https://github.com/Hikyo-Org/Hikyo/issues/1134),
+F-10 are recorded (2026-11-23); F-07 is recorded (2026-12-31); F-02 and F-11 stay
+open as tracked work.** Tracking [#1134](https://github.com/Hikyo-Org/Hikyo/issues/1134),
 under [#1123](https://github.com/Hikyo-Org/Hikyo/issues/1123). Stacked on the
 transport policy (PR #1156; the register was written and tested on its head
 `f5d5491829d6`; the base has since moved and the sweep was not rerun on it;
@@ -89,17 +90,15 @@ a row proves. "Read" means the primary source was read for this document on
 3. **WebAuthn Level 3 is a W3C Recommendation (2026-08-25).** Its full text
    contains no mention of ML-DSA or post-quantum (0 matches, whole document
    read locally). ML-DSA credentials ride the generic COSE algorithm field.
-4. **The strict profile reaches no external hop, and not every selector is
-   deployable.** Each selector: the server reads `HIKYO_TLS_PROFILE`
-   (`internal/config/config.go:537`) for the listener only; the CLI uses the
-   per-origin trust entry field `tls_profile` (`internal/cli/trust.go:87`); the
-   operator client has a library option `WithTLSProfile` that its
-   `defaultClientFactory` (`internal/operator/clientadapter.go:22`) never
-   passes, so **no deployed operator can select strict** (as
-   [transport policy](../../operations/transport-policy.md) says). No adapter,
+4. **No external route has a strict setting.** Each selector: the server reads `HIKYO_TLS_PROFILE`
+   (`internal/config/config.go:657`) for the listener only; the CLI uses the
+   per-origin trust entry field `tls_profile` (`internal/cli/trust.go:91`); the
+   operator client reads `spec.tlsProfile` of its `HikyoInstance` (since
+   2026-12-31, #1127; see
+   [transport policy](../../operations/transport-policy.md)). No adapter,
    federation, mail, SAML metadata, PostgreSQL, update, pairing or SDK transport
-   reads any of them. This is by decision (hop table, E-08) but **no external
-   route is refused or protected by strict today**; see
+   reads any of them. This is by decision (hop table, E-08). Pairing v2 needs no
+   setting: its own requests always require the strict key exchange. See
    [strict-route refusal](#strict-route-refusal).
 5. **GitHub's SSH now offers `mlkem768x25519-sha256`.** The
    [GitHub changelog of 2026-09-22](https://github.blog/changelog/2026-09-22-security-improvements-for-ssh/)
@@ -121,7 +120,9 @@ a row proves. "Read" means the primary source was read for this document on
    says "encrypt the secret value using libsodium". Neither names X25519; that
    is a property of [libsodium's sealed box](https://libsodium.gitbook.io/doc/public-key_cryptography/sealed_boxes).
 7. **PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`**: no hybrid
-   group unless the operator sets one.
+   group unless the operator sets one. Measured on 2026-12-31 (F-07): the primary
+   store and the dynamic-secret provider connect **classically by default**. They
+   use the hybrid group over TLS 1.3 when the server lists `X25519MLKEM768` first, see [database result](#database-result-x13-f-07).
 8. **OIDC also accepts PS256/384/512.** `internal/oidcrp/oidcrp.go:34-38`
    allows RS, ES and PS families; **inventory I18 omits PS** and is wrong by that
    much. The signature family is still classical.
@@ -178,9 +179,9 @@ snapshots unless a row says otherwise. The rows X10, X12, X15, X22, E-04
 and E-13 were updated to the `dev` pins on 2026-11-23; every other version
 is a snapshot and was not re-measured. Known drifts on `dev`:
 `golang.org/x/crypto` v0.59.0 (rows say v0.58.0), Go 1.27.4 (rows say
-1.27.3), `pgx` v5.13.0 (rows say v5.11.0), `go-mail` v0.8.2 (rows say
+1.27.3), `go-mail` v0.8.2 (rows say
 v0.8.1), `go-smtp` v0.26.0 (rows say v0.25.0) and `aws-sdk-go-v2` v1.48.0
-(rows say v1.47.5).
+(rows say v1.47.5). The X13 row was measured on 2026-12-31 with its own versions.
 
 Lifetime `H` is the confidentiality or verification horizon from the
 [inventory](inventory.md). "Chain" cells say "not observed" where no handshake
@@ -201,7 +202,7 @@ so a classical chain is never assumed.
 | X10 | OIDC id_token and JWKS signing (I17, I18) | OIDC/JOSE; RFC 9964 defines JOSE `ML-DSA-65` | `go-oidc` v3.21.0, `go-jose` v4.1.9 (rechecked `dev` pin; candidate v4.1.6; ML-DSA in `mldsa.go` since v4.1.8, Go 1.27 build tag; not accepted by Hikyo's allowlists) | Token validity | n/a | Accepts RS256/384/512, ES256/384/512, PS256/384/512 only (`oidcrp.go:34-38`, `oidcfed.go:119,128`) | IdP JWKS over X11 | Admin reconfigures; re-fetch |
 | X11 | Federation TLS: discovery, JWKS, token, userinfo, SAML metadata (I17) | HTTPS (`federationhttp/client.go:137`, `ca.go:57`, `oidcfed.go:343`, `oauth2rp.go:68` default transport). **SAML metadata leg:** `saml_providers.go:977` clones `http.DefaultTransport`, keeping ambient `ProxyFromEnvironment`, and `:1115` runs TLS to an `https://` proxy before the nested session; the proxy is outside any claim | IdP peer unknown | Token or assertion | Peer-controlled; Go default offered; unknown | Chain not observed | IdP CA or WebPKI | Re-fetch |
 | X12 | SAML SP and IdP signing (I18) | XML-DSig; allowlist `samlsp/response.go:43` | `gosaml2` v0.12.0, `goxmldsig` v1.6.1 (latest release 2026-08-04; RSA and ECDSA only, no ML-DSA); an ML-DSA identifier exists only in an Internet-Draft ([draft-eastlake-rfc9231bis-xmlsec-uris-11](https://datatracker.ietf.org/doc/html/draft-eastlake-rfc9231bis-xmlsec-uris), 2026-11-19, latest revision at 2026-11-23; the URIs are unchanged from -09 (2026-08-21), `http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65`), not an RFC or W3C Recommendation | Assertion window; SP key 10 years | n/a | RSA-SHA256/384/512, ECDSA-SHA256/384/512; SP key RSA-3072 | IdP metadata, confirmed | SP key rollover |
-| X13 | Database client crypto: primary and dynamic PostgreSQL (I12, I13) | PostgreSQL TLS; `verify-full` required except `localhost`, loopback IPs and unix sockets (`config.go:1395-1408`, `postgres.go:94`) | `pgx` v5.11.0; PostgreSQL 18 default `ssl_groups` `X25519:prime256v1` ([docs](https://www.postgresql.org/docs/current/runtime-config-connection.html)) | Database copies | Server-controlled; hybrid needs an operator-set group on an OpenSSL build that has it (not verified) | Chain not observed | Operator CA | Database restore |
+| X13 | Database client crypto: primary and dynamic PostgreSQL (I12, I13) | PostgreSQL TLS; `verify-full` required except `localhost`, loopback IPs and unix sockets (`config.go:1533-1571`, `postgres.go:94`) | `pgx` v5.14.1; PostgreSQL 18 default `ssl_groups` `X25519:prime256v1` ([docs](https://www.postgresql.org/docs/current/runtime-config-connection.html)) | Database copies | Server-controlled; hybrid needs an operator-set group on an OpenSSL build that has it ([measured 2026-12-31](#database-result-x13-f-07)) | Not asserted by the test; classical in its fixture | Operator CA | Database restore |
 | X14 | Cloud and provider key custody (I08, I22) | Hikyo custody is software only (DEC-12); no KMS key is used for Hikyo's own keys | AWS KMS [key specs](https://docs.aws.amazon.com/kms/latest/developerguide/asymmetric-key-specs.html) (undated page): `ML_DSA_44/65/87`, `ML_KEM_512/768/1024`, `SYMMETRIC_DEFAULT` AES-256-GCM | n/a | n/a | n/a | n/a | n/a |
 | X15 | SOPS, kubeconfig and OpenBao imports, ambient SDK sources, **and key services SOPS contacts** (I28, I30) | SOPS file decryption with the ambient keyring: age, GPG, and KMS, Vault Transit and the other SOPS key sources `gcpkms`, `azkv`, `hcvault`, `hckms`; "a file encrypted to a KMS or Vault Transit key CONTACTS THAT KEY SERVICE" (`importer/sops.go:20-23`, `cli/importer.go:233`); `importer/k8s.go:66,251`, `importer/vault.go:267` | `sops` v3.13.3, `client-go` v0.37.2 (rechecked `dev` pin; candidate v0.37.1), `openbao/api/v2` v2.7.1; key-service builds unknown | Source ciphertext and data keys | Source key policy (age X25519, PGP, KMS) and source TLS | Source | Source operator | Re-import |
 | X16 | Third-party trust services (I26, I27, I31, I32; E-03) | Sigstore, Kyverno image verification and chart policy, Apple, OS packages, Go checksum database, commit signing | Read 2026-11-23: the sources read state no PQ issuance or signing in production. **Sigstore:** [Post-Quantum Cryptography for Sigstore](https://blog.sigstore.dev/pqc-sigstore/) (2026-10-02) targets a production-ready PQC public instance for mid-2027, names ML-DSA, and keeps the classical instance running until a turndown tentatively 2029 or 2030; it describes no PQC capability as live and keeps Rekor v1 the default. It supersedes the [2025-06-06 post](https://blog.sigstore.dev/post-quantum-2025/) ("will wait for reliable and vetted PQCA to be part of Go's `crypto` package"); [Trail of Bits, 2026-01-29](https://blog.trailofbits.com/2026/01/29/building-cryptographic-agility-into-sigstore/) describes algorithm-agility work and ML-DSA prototypes, not a deployment. **Apple:** [Apple Platform Security, quantum-secure cryptography](https://support.apple.com/guide/security/secc7c82e533/web) (published 2026-01-28) lists iMessage PQ3 (iOS 17.4), quantum-secure TLS in the developer networking APIs and CryptoKit ML-KEM and ML-DSA (iOS 26), and SSH key exchange (macOS 26); it makes no statement that code signing, update signing or certificate issuance is post-quantum. **OS packages:** [Red Hat, 2025-10-07, updated 2026-02-27](https://developers.redhat.com/articles/2025/10/07/signing-rpm-packages-using-quantum-resistant-cryptography) calls RPM hybrid ML-DSA signing (RPM 6, RHEL 10.1) a technology preview "not intended for production use" and does not say Red Hat's own repositories are signed with it; [Ubuntu 26.04 post](https://discourse.ubuntu.com/t/post-quantum-support-in-the-upcoming-26-04-lts/76840) (2026-02-12) covers key exchange and library ML-DSA, not archive signing; no Debian or Ubuntu archive PQ signing statement found. **Commit signing:** [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980) (June 2026) standardizes ML-DSA+Ed25519 composite OpenPGP signatures, but [GitHub's commit-signature documentation](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) lists only GPG, SSH and S/MIME verification and says nothing on PQ. **Kyverno:** no PQ statement found in the v1.17 or v1.18 announcements or the `verifyImages` docs (latest release v1.20.0, 2026-11-12, release notes not read in full) and no PQ issue in its repository. **Go checksum database:** no PQ statement found; the [design](https://go.googlesource.com/proposal/+/refs/heads/master/design/25530-sumdb.md) signs tree heads and allows a new log URL, and no Go issue on PQ signing was found | Release and source history | n/a | None found for Kyverno, Apple signing, Debian or Ubuntu archives, sumdb or GitHub commit verification; Sigstore, Red Hat RPM and OpenPGP are plans, previews or specs | Service operators | Vendor process |
@@ -209,7 +210,7 @@ so a classical chain is never assumed.
 | X18 | TLS terminators outside the process (I10) | Reverse proxy, ingress, CDN | Operator topology unknown | Unknown | Outside the process | Operator | Operator | Operator |
 | X19 | Encrypted webhook delivery to a receiver (I14, I21) | HTTPS push of an age-encrypted envelope (`encryptedwebhook/client.go:118-120`, public-egress dialer) | Receiver build unknown; protocol 1 payload is age X25519 (first-party, PQ version is #1128) | Receiver retention; envelope at most 5 min | Payload: age X25519 (classical). TLS hop: receiver-controlled; unknown | Chain not observed; ack Ed25519 | Receiver CA or WebPKI | New generation moves the destination id |
 | X20 | Update check, release download, self-update (I11, I26) | HTTPS to GitHub release hosts (`updatecheck/source.go:88`, `releaseDownloadHost`; `selfupdate/selfupdate.go:61`), public dialer, TLS 1.2 minimum | GitHub endpoint unknown | Public data; authenticity is I26 | Peer-controlled; unknown | Authenticity is signed metadata (P-256, E-11, E-15), not the TLS chain | WebPKI plus pinned release trust | Reinstall |
-| X21 | Pairing: remote fetch, directory, identity probe, proxy leg (I11, I20) | HTTPS to another Hikyo instance with a leaf SPKI pin (`remotefetch/remotefetch.go:248`, `pairing.go`, `directory.go`, `pairing_identity.go:58`) | Peer is a Hikyo instance; its listener may be strict (#1127) | Pairing credentials | Client at compat (Go default offered); peer may be strict | Pin replaces chain verification (E-20); SRP and DPoP classical (E-01) | Pin read over a classical chain | Revoke, re-pair |
+| X21 | Pairing: remote fetch, directory, identity probe, proxy leg (I11, I20) | HTTPS to another Hikyo instance (`internal/remotefetch`). [Pairing v2](pairing-v2.md): redemption checks a leaf SPKI pin, a directory request proves the pairing key. v1 connections and static credentials: leaf SPKI pin | Peer is a Hikyo instance; its listener may be strict (#1127) | Pairing credentials | v2 requests always strict; v1 connections, static credentials, the identity probe and the proxy leg at compat (Go default offered). The peer may be strict | v1 connections and static credentials: the pin replaces chain verification (E-20); v1 adds a classical DPoP proof (E-01), a static credential is a bearer token. v2: HMAC proofs bound to the connection; the pin is checked only at redemption. Identity probe and proxy leg: normal chain and hostname checks | Pin read over a classical chain | Revoke, re-pair |
 | X22 | Kubernetes API and kubelet (I30) | Bearer-token HTTPS via client-go (`cmd/hikyo/config_rollout.go:59`, `app/self_config_deployment.go:106`, `operator/manager.go:124`, `storagehealth/kubernetes.go:60`) | `client-go` v0.37.2 (rechecked `dev` pin; candidate v0.37.1); API server and kubelet builds unknown | Short-lived tokens | Cluster-controlled; unknown | Cluster CA, chain not observed | Cluster CA | Token refresh |
 | X23 | AWS STS and the ambient credential chain (I14) | Separate `sts.<region>` endpoint (`awssm/auth.go:265-267`) with its own client and `STSAllowedCIDRs` dialer (`client.go:162-168`); AssumeRole and WebIdentity (`auth.go:289-302`); `LoadDefaultConfig` (`auth.go:313`) whose SDK-owned sources (IMDS, ECS, IRSA files) keep the SDK transport (`auth.go:270-272`). **Read from code, not run** | `aws-sdk-go-v2` v1.47.5; STS is not named in the AWS blog (X05) | Temporary credentials until expiry | STS: peer-controlled, unknown. Default IMDS (`http://169.254.169.254`) and ECS (`http://169.254.170.2`) endpoints: plain HTTP, no TLS | STS chain not observed; no chain on the plain-HTTP default IMDS and ECS endpoints | WebPKI; link-local or private ambient endpoints | Re-assume the role |
 | X24 | Installer downloads (I26; Hikyo's Go TLS does not apply) | `curl --proto =https` to the release source (`install/install.sh.in:78`, which also sets `--tlsv1.2`), and to `api.github.com`, `github.com` releases including cosign, and `raw.githubusercontent.com` (`install/upgrade-nightly.sh:365-380`, no `--tlsv1.2`) | Host `curl` and its TLS library; versions unknown | Public artifacts | Host-library-defined; unknown | Authenticity is pinned root hash and signed metadata (E-11, E-15), not this transport | Pinned root hash | Reinstall |
@@ -233,7 +234,7 @@ policy is demanded, concrete follow-up, and the exception. Owner for every row i
 | X10 | blocked | source: RFC 9964 and Hikyo allowlists; `go-jose` v4.1.9 (rechecked `dev` pin; candidate v4.1.6) has ML-DSA (Go 1.27) but the allowlists and key loader refuse it | Hikyo widens key loading and the allowlist together (tracked in #1180; see the F-06 row and commit 5a6606bfd, which closed #1191); an IdP issues one | A PQ-only IdP fails at verify (closed allowlist) | F-06 recheck recorded (#1180 stays open): #1130 and #1132 notes posted 2026-11-23 | E-04 |
 | X11 | unknown | source only, including the SAML metadata proxy leg | As X02 | Unknown | F-02 | E-04, E-08 |
 | X12 | blocked | source: allowlist; ML-DSA identifier only in an Internet-Draft (-11, 2026-11-19); `goxmldsig` v1.6.1 has none | The identifier is published as an RFC or W3C Recommendation; `goxmldsig` supports it | As X10 | F-06 recheck recorded (#1180 stays open) | E-04 |
-| X13 | compatibility-only | source: PostgreSQL 18 docs; `verify-full` enforced; negotiated group NOTRUN | Authorized fixture; operator names the server build | Strict is not selectable; server-controlled | F-07 (HOLD until a hybrid-capable PostgreSQL is named) | E-08 |
+| X13 | compatibility-only | test negotiation: `x25519` with PostgreSQL 18 defaults, `x25519mlkem768` once `ssl_groups` lists it first; `verify-full` enforced | PostgreSQL enables a hybrid group by default | Strict is not selectable; server-controlled | F-07 done (#1181) | E-08 |
 | X14 | out of profile | source: AWS key spec reference; Hikyo custody is software only, so no KMS key is used for Hikyo's own keys | An external custody seam is designed | None for Hikyo keys | none | none (key-service contact is X15, E-13) |
 | X15 | unknown | source: `importer/sops.go` disclosure; key-service builds and the `gcpkms`, `azkv`, `hcvault`, `hckms` sources not read. **No PQ claim** covers the SOPS, kubeconfig and OpenBao imports or the key services SOPS contacts (F-08, [qualification](qualification.md)) | Source key policy named per import | Imports carry the source's policy; a KMS or Vault Transit file contacts that service | F-08 done (#1182); the operator runbook wording for import sources is #1135 scope and outside #1182 | E-13 |
 | X16 | unknown | source: statements read 2026-11-23 (X16 row); none states PQ issuance or signing in service; Sigstore targets mid-2027 | A service states PQ issuance or signing in production | None | F-10 done (#1184); recheck at the trigger | E-03 |
@@ -241,7 +242,7 @@ policy is demanded, concrete follow-up, and the exception. Owner for every row i
 | X18 | out of profile | none | Topology supplied | Outside the claim | none | E-08 |
 | X19 | unknown | source only; payload PQ is #1128 | Receiver named; #1128 lands | Strict would affect only the TLS leg; envelope is first-party | F-02; payload: #1128 | E-07, E-08 |
 | X20 | unknown | source: hop table says compat; peer not read | GitHub states a TLS group | Strict not selectable | F-02 | E-08; authenticity E-11, E-15 (#1132) |
-| X21 | compatibility-only | source: hop table and #1127 handoff (first-party peer, pin-based) | #1130 decides; peer listener strict observed | Strict gives confidentiality only (E-20) | #1130 | E-01, E-08, E-20 (owned by #1130, #1127) |
+| X21 | compatibility-only | source: hop table and #1127 handoff (first-party peer). Updated 2026-12-31: v2 requests are strict without a setting; local: a test in `internal/isolation/remote_pairing_e2e_test.go` shows that redemption refuses a listener that offers only `X25519`; for directory requests the evidence is source only (`channelBound` in `internal/remotefetch/pairing.go`) | #1130: v2 qualified, v1 connections gone | v2 already requires it. Elsewhere on this route strict is not selectable. It gives confidentiality only (E-20) | #1130 | E-01, E-08, E-20 (owned by #1130, #1127) |
 | X22 | unknown | source only | Cluster build named | Unknown | F-02 | E-08 |
 | X23 | unknown | source: `awssm/auth.go`, `client.go` (code read, not run); the AWS blog does not name STS | An authorized run of each ambient source; AWS names STS | Strict not selectable; SDK-owned sources bypass the vetted transport | F-02, F-11 | E-07, E-08 |
 | X24 | unknown | source: installer scripts; host `curl` library unknown | A named host library; E-11 and E-15 close | Strict not selectable; transport is not the authenticity control | F-02 | None for transport (not a hop-table row); authenticity E-11, E-15 (#1132) |
@@ -252,8 +253,8 @@ Each line is a title and a one-sentence body, filed as the linked issue. All
 are owned by Marc Went. Rows served are in Table B. On 2026-11-04 the owner accepted
 the dispositions proposed for F-01 to F-11. F-01, F-04, F-05 and F-09 are decided
 in their bodies below; F-03, F-06, F-08 and F-10 are recorded in this file
-(2026-11-23, #1177, #1180 (stays open), #1182, #1184); F-02, F-07 and F-11 stay open as
-tracked work.
+(2026-11-23, #1177, #1180 (stays open), #1182, #1184), and so is F-07 (2026-12-31,
+#1181); F-02 and F-11 stay open as tracked work.
 
 | ID | Title | Body | Rows |
 | --- | --- | --- | --- |
@@ -263,11 +264,50 @@ tracked work.
 | [F-04](https://github.com/Hikyo-Org/Hikyo/issues/1178) | Decide whether to track OpenSSH's composite SSH signature | Decided 2026-11-04: Hikyo does not adopt `ssh-mldsa44-ed25519`, because DEC-02 excludes ML-DSA-44 and DEC-03 did not select composites. Recheck if OpenSSH ships a composite without ML-DSA-44 or `x/crypto` adds one. | X08 |
 | [F-05](https://github.com/Hikyo-Org/Hikyo/issues/1179) | Decide WebAuthn credential parameters and recovery for ML-DSA | Decided 2026-11-04: the relying party does not offer ML-DSA credential parameters (the library list includes ML-DSA-44, which DEC-02 excludes). It stays on classical credentials under E-05, with no enrollment or recovery work. Recheck on a primary authenticator statement. | X09 |
 | [F-06](https://github.com/Hikyo-Org/Hikyo/issues/1180) | Track ML-DSA support in `go-jose` and `goxmldsig` for federation | Record a recheck of `go-jose` and `goxmldsig` ML-DSA support and any XML-DSig identifier against #1130 and #1132, since RFC 9964 now registers JOSE `ML-DSA-65`. Decided 2026-11-13 (commit 5a6606bfd, which closed #1191): federation key loading (`jwkssource.decodeJWKS`) accepts only RSA, ECDSA and Ed25519 keys (the `oidcfed` allowlist has no EdDSA, so Ed25519 loads but verifies nothing today), so enabling federation ML-DSA must widen that key-type set and the `oidcfed` signature allowlist together. Recheck 2026-11-23: `go-jose` v4.1.8 added ML-DSA (Go 1.27 build tag), `dev` pins v4.1.9; `goxmldsig` v1.6.1 has none; an XML-DSig ML-DSA identifier exists only in an Internet-Draft (-11, 2026-11-19; E-04) | X10, X12 |
-| [F-07](https://github.com/Hikyo-Org/Hikyo/issues/1181) | Build a disposable hybrid-capable PostgreSQL fixture | Provide a disposable PostgreSQL 18 with an OpenSSL build that has a hybrid group and `ssl_groups` set, and capture the group Hikyo's client negotiates. HOLD until a server build is named | X13 |
+| [F-07](https://github.com/Hikyo-Org/Hikyo/issues/1181) | Build a disposable hybrid-capable PostgreSQL fixture | Provide a disposable PostgreSQL 18 with an OpenSSL build that has a hybrid group and `ssl_groups` set, and capture the group Hikyo's client negotiates. Done 2026-12-31 with the official `postgres:18` image the owner approved: [result](#database-result-x13-f-07) | X13 |
 | [F-08](https://github.com/Hikyo-Org/Hikyo/issues/1182) | State "no PQ claim" in the import capability record | Make the SOPS, kubeconfig and OpenBao import capability record say no PQ claim covers source key services (#1135). Done 2026-11-23 in X15 and E-13 here and in the [qualification](qualification.md) import row | X15 |
 | [F-09](https://github.com/Hikyo-Org/Hikyo/issues/1183) | Decide per-route strict selection for external hops | Decided 2026-11-04: narrowed under DEC-06. Strict stays on the listener and owned clients, with no strict claim on any external route, and no per-route selector is built; see [strict-route refusal](#strict-route-refusal) | all |
 | [F-10](https://github.com/Hikyo-Org/Hikyo/issues/1184) | Re-read third-party trust-service PQ statements | Re-read Sigstore, Kyverno, Apple, OS package, commit signing and Go checksum database statements on PQ issuance and signing and update X16 and E-03. Done 2026-11-23: no service states PQ issuance or signing in production (X16, E-03) | X16 |
 | [F-11](https://github.com/Hikyo-Org/Hikyo/issues/1185) | Run the AWS ambient credential sources in an authorized environment | In a named AWS environment, run IMDS, ECS and IRSA credential discovery and record the transport each uses and whether it can negotiate a hybrid group. | X23 |
+
+### Database result (X13, F-07)
+
+Is Hikyo's database connection post-quantum? **No, not with PostgreSQL's
+defaults.** The operator can make its key exchange hybrid on the server.
+
+Measured on 2026-12-31 against the official image
+`postgres:18@sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941`
+(PostgreSQL 18.6, OpenSSL 3.5.6) with Hikyo's client (Go 1.27.5, `pgx` v5.14.1),
+over TLS 1.3 with `sslmode=verify-full`. The primary store's pool and the
+dynamic-secret provider gave the same result. Migration and upgrade sessions open
+their own connections and were not measured.
+
+| Server `ssl_groups` | Negotiated group | The provider without its hybrid group |
+| --- | --- | --- |
+| `X25519:prime256v1` (default) | `x25519`, classical | accepted |
+| `X25519MLKEM768:X25519:prime256v1` | `x25519mlkem768`, hybrid | accepted |
+| `X25519MLKEM768` | `x25519mlkem768`, hybrid | refused in the handshake |
+
+Two tests read the group from finished handshakes of real connections:
+`TestProviderTLSGroupIsDecidedByTheServer` in `internal/dynamic/postgres` and the
+`primary store TLS group` case of `TestRotationExecutorRealPostgres` in
+`internal/isolation`. CI starts the TLS server for both.
+
+The [self-hosting guide](../../site/src/content/docs/docs/self-hosting.mdx) has the
+operator steps. Its `openssl s_client` check named `X25519MLKEM768` with the hybrid
+group first, and did not with the default. Also measured on this image:
+
+- With a group that its OpenSSL does not know, `ALTER SYSTEM SET ssl_groups` and
+  `pg_reload_conf()` succeed, the log says `SSL configuration was not reloaded`,
+  the old groups stay in use and the next server start fails.
+  `ALTER SYSTEM RESET ssl_groups` and a reload undid it while the server ran.
+- With `ssl = off` the same change logs no SSL message, so a clean log does not
+  prove a hybrid connection.
+
+The limits stay: this is a test negotiation, not an observed production one.
+Hikyo does not require or report the group, and a server that also allows
+classical groups still accepts a classical client. The result says nothing about the
+certificate, which was classical in this fixture. E-08 stays.
 
 ### Residual risk by route class
 
@@ -283,12 +323,12 @@ or peer authenticity on this hop**.
 | X07 | Nothing if both ends negotiate the hybrid KEX; the classical exchange is accepted by default sshd | Forged host or user signatures | Operator-owned; Hikyo makes none |
 | X08 | Not applicable (no confidentiality) | The CA private key, once recovered, lets the holder choose principals, validity and extensions. Exposure lasts until the CA leaves every sshd `TrustedUserCAKeys`. Hikyo's issuance policy and short TTLs do not constrain a forger, and the KRL only stops revoked serials and keys | No PQ authenticity for SSH CA certificates (E-02) |
 | X09, X10, X12 | Not applicable | Forged assertions, tokens or WebAuthn signatures log in as any user | No PQ authenticity for federated or passkey login (E-04, E-05) |
-| X13 | The database session (queries, stored values) if classical, or if the server group is unset | Impersonated server | No PQ confidentiality or peer authenticity on this hop (E-08) |
+| X13 | The database session (queries, stored values) if the server negotiates a classical group, which is the default; measured hybrid with TLS 1.3 and `X25519MLKEM768` first in `ssl_groups` | Impersonated server | No PQ confidentiality or peer authenticity on this hop (E-08) |
 | X14, X15 | X15: a SOPS file encrypted to age X25519 or PGP recipients, retained anywhere, is readable once those keys break; contact with a KMS or Vault Transit service exposes data keys if that hop is classical. X14 has no Hikyo exposure | Source-defined | No PQ claim covers import sources or their key services (E-13) |
 | X16 | Nothing secret | Forged Sigstore certificates or log entries, Kyverno or chart-policy bypass, forged Apple, OS package or commit signatures, so a malicious artifact or commit is accepted | No PQ authenticity for the artifact and source supply chain (E-03) |
 | X18 | Everything crossing the terminator: ingress bearer tokens and secret values sent to or from Hikyo, if the outer hop negotiates classical | Impersonated terminator | No PQ confidentiality or peer authenticity on this hop; outside the process (E-08) |
 | X20 | Public release data only | A forged P-256-signed release or metadata document accepted by an install, which is the E-11 and E-15 limit on every `pqc-auth` claim | No PQ confidentiality or peer authenticity on this hop; release authenticity is #1132 |
-| X21 | The pairing exchange if the TLS group is classical; SRP transcript for an active forger | Forged pin or peer | No PQ claim for pairing (E-01, E-20) |
+| X21 | Directory requests of v1 connections and static credentials, and any pairing made with v1, if the TLS group is classical. The requesting instance never sends a v2 request over a classical group. If a proxy ends TLS in front of the remote, or an egress proxy intercepts the TLS of a directory request, the proxy's own connection towards Hikyo can be classical; Hikyo refuses the request, but only after it has crossed that connection | Forged pin or peer | No PQ claim for pairing (E-01, E-20) |
 | X24 | Public artifacts and the trust root request | A forged install script or trust root over a classical channel | No PQ confidentiality or peer authenticity on this hop; the fresh-install channel is E-11 |
 
 ## Allowed capability statement
@@ -331,8 +371,9 @@ What #1156 enforces: `Profile.Apply` on the native listener (server config
 A strict CLI trust entry refuses a classical-only or TLS 1.2 peer before any
 request byte or credential (`internal/cli/client_tls_profile_internal_test.go`
 `TestCLIStrictProfileAgainstRealPeers`; `internal/tlspolicy/profile_test.go`
-`TestHandshakeMatrix`). The operator client implements the same option, but no
-deployed operator selects it (fact 4). Those are the only routes with refusal.
+`TestHandshakeMatrix`). The operator client refuses the same way for an
+instance with `spec.tlsProfile: strict` (fact 4). No other
+route has a strict setting.
 
 What exists elsewhere and fails closed today for identity: the closed SSH
 algorithm set (`ErrUnsupportedKey`), the OIDC and SAML signature allowlists,
@@ -351,12 +392,13 @@ adapters, federation, mail, SAML metadata, PostgreSQL, update, pairing and SDK h
 - Owner: Marc Went. The nearest related work is #1127's hop table (E-08).
 - Recheck trigger: the owner decides to extend DEC-06 scope, or a route gains a
   peer-evidence row showing it can negotiate the strict group.
-- Residual risk: every external route stays at compat; strict neither protects
-  nor refuses any of them; operators name an exception by `Xnn` and `E-nn`, not
-  by a runtime control. Unrelated routes are unaffected by
+- Residual risk: every external route stays at compat, except the requests of
+  pairing v2 (fact 4); strict neither protects nor refuses any other route;
+  operators name an exception by `Xnn` and `E-nn`, not by a runtime control. Unrelated routes are unaffected by
   `HIKYO_TLS_PROFILE=strict`, and so are the unsafe ones.
 - Claim limit: no external route may be called strict, hybrid-enforced or
-  PQ-protected (the same limit as E-07, E-08).
+  PQ-protected (the same limit as E-07, E-08). The X21 rows record which TLS
+  settings the pairing v2 client uses. That is not a claim for the route.
 - The F-09 disposition #1134 needed to close is recorded. #1134 still has the
   other open follow-ups and unverified routes listed above.
 
@@ -376,7 +418,8 @@ handshake to github.com that offered no key (fact 5).
 | `ssh -Q kex` / `ssh -Q key-cert` on 10.3p1 | KEX list includes `sntrup761x25519-sha512` and `mlkem768x25519-sha256`; no ML-DSA key or certificate type (predates 10.4) |
 | libsodium 1.0.22 helper (built in a scratch directory, not committed), temporary Go test | Hikyo `SealAnonymousBox` output opened by `crypto_box_seal_open`; libsodium `crypto_box_seal` output (63 bytes) opened by `box.OpenAnonymous`. Both PASS. The helper and test were removed; the repo test pins the 48-byte overhead and freshness |
 | `ssh -vv` to github.com without credentials | `mlkem768x25519-sha256`, host key matches the published Ed25519 fingerprint (fact 5) |
-| Any real-provider API call, OpenSSH 10.6, PostgreSQL with a hybrid group, federation or mail peer | **NOTRUN**: no authorization or fixture |
+| PostgreSQL 18.6 with and without a hybrid group (2026-12-31) | PASS, see [database result](#database-result-x13-f-07) |
+| Any real-provider API call, OpenSSH 10.6, federation or mail peer | **NOTRUN**: no authorization or fixture |
 
 ## Exception terms (proposed; only E-06 is effective)
 
