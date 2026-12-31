@@ -79,7 +79,9 @@ image's. If the coordinator is older, it fetches that exact release through the 
 build-stamped release root and rollback floors as an update, and atomically replaces
 its own file with that release's signed binary for this platform. Nothing restarts;
 the next timer run is the new binary. A coordinator that is equal or newer, including
-across the stable and nightly channels, is left alone, and so is one waiting on an
+across the stable and nightly channels, is left alone, and so is a nightly coordinator
+beside a stable image with the same version number, because the nightly can hold later
+code. So is one waiting on an
 operation or an unhealthy journal. Native hosts update their own binary, and the
 chart's in-cluster coordinator follows through its CronJob image.
 

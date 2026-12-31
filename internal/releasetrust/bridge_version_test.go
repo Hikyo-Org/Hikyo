@@ -18,7 +18,7 @@ func TestSignedBridgeCannotReturnNightlyToItsOwnNumber(t *testing.T) {
 		allowed          bool
 	}{
 		{oldStyle, "1.0.9", false}, {oldStyle, "1.1.0", false}, {oldStyle, "1.1.0+rebuilt", false}, {oldStyle, "1.1.0-rc.1", false},
-		{oldStyle, "1.1.1", true}, {oldStyle, "1.2.0", true},
+		{oldStyle, "1.1.1", true}, {oldStyle, "1.2.0", true}, {oldStyle, "2.1.0", true},
 		{newStyle, "1.1.0", false}, {newStyle, "1.1.1", false}, {newStyle, "1.1.1-rc.1", false},
 		{newStyle, "1.1.2", true}, {newStyle, "1.2.0", true},
 	} {
