@@ -279,7 +279,7 @@ const (
 // of these writes add audit rows, which share index pages across orgs, so two that
 // overlap can conflict, and a conflict would send the sync into the outbox retry curve
 // (#2217). Waiting on this node first keeps its writes to one database connection, but
-// a write whose turn does not come runs beside the others.
+// a write whose turn does not come, or whose waits are used up, runs beside the others.
 //
 // shortcut: one worker write at a time per instance, provider calls run beside it. Drop
 // the lock when audit writes no longer conflict across orgs (hosted-service ADR,
@@ -301,12 +301,16 @@ func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) e
 		if r.db.Engine() != EnginePostgres || time.Now().Before(r.skipLockUntil) {
 			return dbTransaction(ctx, r.db, fn)
 		}
-		lockCtx, cancel := context.WithTimeout(ctx, min(adapterWriteLockWait, time.Until(waitUntil)))
+		lockWait := min(adapterWriteLockWait, time.Until(waitUntil))
+		lockCtx, cancel := context.WithTimeout(ctx, lockWait)
 		tx, err := r.db.BeginPostgresSerialized(lockCtx, adapterWriteLock, 0)
 		waitedOut := lockCtx.Err() != nil && ctx.Err() == nil
 		cancel()
 		if err != nil && waitedOut {
-			r.skipLockUntil = time.Now().Add(adapterWriteLockSkip)
+			// A short rest of the shared wait does not show that the holder hangs.
+			if lockWait >= adapterWriteLockWait/2 {
+				r.skipLockUntil = time.Now().Add(adapterWriteLockSkip)
+			}
 			return dbTransaction(ctx, r.db, fn)
 		}
 		if err != nil {

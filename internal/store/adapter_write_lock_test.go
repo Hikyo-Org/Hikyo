@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,6 +98,37 @@ func TestAdapterWriteReplaysShareTheirWaits(t *testing.T) {
 	}); err != nil || tries != len(postgresRetryBackoff)+1 {
 		t.Fatalf("after %d tries: %v", tries, err)
 	}
+}
+
+// A slow try uses up the waits of its replay, but does not show that another node hangs.
+func TestAdapterSlowWriteKeepsTheLock(t *testing.T) {
+	t.Parallel()
+	db, _, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	waits := adapterWriteTurnWait + adapterWriteLockWait
+	var nodes sync.WaitGroup
+	// Without a wait left, a replay takes a free turn only half of the time: one run proves little.
+	for range 8 {
+		nodes.Go(func() {
+			runtime := NewAdapterRuntime(db, nil)
+			runtime.skipLockUntil = time.Now().Add(waits) // the slow tries run beside each other
+			tries := 0
+			err := runtime.transaction(t.Context(), func(adapterDBTX) error {
+				if tries++; tries > 1 {
+					return nil
+				}
+				time.Sleep(waits + 100*time.Millisecond)
+				return &pgconn.PgError{Code: "40001"}
+			})
+			if err != nil || tries != 2 || runtime.skipLockUntil.After(time.Now()) {
+				t.Errorf("after %d tries the node passes a free lock until %s: %v", tries, runtime.skipLockUntil, err)
+			}
+		})
+	}
+	nodes.Wait()
 }
 
 // A write that hangs on this node must not keep another attempt from recording its result.
