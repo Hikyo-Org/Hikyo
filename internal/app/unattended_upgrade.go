@@ -160,7 +160,7 @@ func runUnattendedImage(ctx context.Context, cfg *config.Config, options Unatten
 	if err != nil {
 		return err
 	}
-	// Also at "complete": a stop right after it leaves the record on the source.
+	// Also at "complete": a target from before the record came first can have left it on the source.
 	if journal != nil {
 		installer.RetainBundle(journal.Runtime.BundleDirectory)
 	}
@@ -639,7 +639,7 @@ func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory
 	if installedImageStays(state, journal, image.Identity) {
 		return image, true, nil
 	}
-	// A stop right after "complete" leaves the record behind. The journal still names the
+	// A target from before the record came first can have left it behind. The journal still names the
 	// installed image: as its target, or as the source of the next upgrade.
 	if journal != nil && journal.Phase == "complete" && state.Applied == (releaseidentity.Source{Release: journal.Target}) {
 		return selfupdate.PreparedNightly{Identity: journal.Target, BundleDirectory: journal.Runtime.BundleDirectory}, true, nil

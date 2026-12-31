@@ -567,7 +567,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
 			}
-			// As if it was killed between the completed journal and the image record.
+			// As if an older target was killed between the completed journal and the image record.
 			if err := recordUnattendedImage(directory, installed); err != nil {
 				t.Fatal(err)
 			}
