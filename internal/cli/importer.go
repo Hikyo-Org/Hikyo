@@ -530,7 +530,7 @@ func reportImportArtifacts(w io.Writer, outDir string, valuesPaths []string) err
 		rows = append(rows, []string{"values", path, "NEVER commit"})
 	}
 	return Render(w, FormatTable, Table{
-		Columns: []string{"ARTIFACT", "PATH", "HANDLING"}, Rows: rows,
+		Columns: []string{"ARTIFACT", "PATH", "HANDLING"}, Rows: rows, Verbatim: []string{"PATH"},
 	})
 }
 
@@ -811,11 +811,11 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 		}
 		if !found {
 			return failf(ExitRefused,
-				"the run manifest records no values digest for %s; pair the values file with the manifest from the same run", ref)
+				"the run manifest records no values digest for %s; pair the values file with the manifest from the same run", importer.QuoteName(ref))
 		}
 		if commitment != recorded {
 			return failf(ExitRefused,
-				"the values file does not match the run manifest's recorded digest for %s; it is not the values file this manifest reviewed", ref)
+				"the values file does not match the run manifest's recorded digest for %s; it is not the values file this manifest reviewed", importer.QuoteName(ref))
 		}
 	}
 

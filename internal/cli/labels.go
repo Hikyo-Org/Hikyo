@@ -32,8 +32,9 @@ func cleanName(name string) string {
 }
 
 // replaceControls writes every control, invisible format and line separator
-// character as an escape, unless keep says otherwise. Nothing is left out, so
-// different names look different. The joiner inside an emoji sequence stays.
+// character as an escape, unless keep says otherwise, so none of them is left
+// out. A backslash is printable and stays as it is. The joiner inside an emoji
+// sequence stays.
 func replaceControls(value string, keep func(i int, r rune) bool) string {
 	var b strings.Builder
 	var base rune // the last rune that is not a skin tone or presentation selector
@@ -57,8 +58,12 @@ func replaceControls(value string, keep func(i int, r rune) bool) string {
 	return b.String()
 }
 
-// U+FFFD, what decoding past the end gives, is a symbol too.
-func emoji(r rune) bool { return r >= 0x2000 && r != utf8.RuneError && unicode.Is(unicode.So, r) }
+// emoji reports a rune that a joined emoji sequence is built from: the emoji
+// planes, and the few older symbols that Unicode's joined sequences use.
+func emoji(r rune) bool {
+	return (r >= 0x1f300 && r <= 0x1faff && unicode.Is(unicode.So, r)) ||
+		strings.ContainsRune("\u2194\u2195\u2620\u2640\u2642\u2695\u2696\u26a7\u26d3\u26f9\u2708\u2744\u2764\u27a1\u2b1b", r)
+}
 
 // lazyLabeler returns a function that labels an ID as "id (name)" from a name
 // map fetched at most once, on the first label asked for. Naming is a courtesy:

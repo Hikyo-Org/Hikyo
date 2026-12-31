@@ -96,6 +96,8 @@ func TestOnlyTheJoinerInsideAnEmojiStays(t *testing.T) {
 		"ascii":     {"a\u200db", `a\u200db`},
 		"letters":   {"é\u200db", `é\u200db`},
 		"trailing":  {"👩\u200d", `👩\u200d`},
+		"head":      {"🙂\u200d\u2194\ufe0f", "🙂\u200d\u2194\ufe0f"},
+		"symbols":   {"★\u200d★", `★\u200d★`},
 		"doubled":   {"👩\u200d\u200d💻", `👩\u200d\u200d💻`},
 	} {
 		if got := cleanName(tc.in); got != tc.want {
@@ -123,5 +125,13 @@ func TestWizardChoicesAndManifestNamesStayDistinct(t *testing.T) {
 	}
 	if quoteImportNames([]string{"👩\u200d💻"}) == quoteImportNames([]string{"👩💻"}) {
 		t.Error("manifest names read the same")
+	}
+}
+
+func TestOriginChipKeepsANameInsideItsQuotes(t *testing.T) {
+	name := "Dana\\\"), manual(usr_9 \\\"Eve\x1b"
+	got := renderOrigins([]apigen.GrantOrigin{{Kind: "manual", Subject: "usr_1"}}, map[string]*string{"usr_1": &name})
+	if want := `manual(usr_1 "Dana\\\"), manual(usr_9 \\\"Eve\x1b")`; got != want {
+		t.Errorf("chip = %s, want %s", got, want)
 	}
 }

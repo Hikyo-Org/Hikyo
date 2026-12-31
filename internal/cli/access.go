@@ -689,6 +689,8 @@ func renderGrantScope(s apigen.GrantScope) string {
 	return strings.Join(parts, "/")
 }
 
+var quoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
 // renderOrigins is the origin chip row: the kind, with the subject for a
 // manual grant so "who granted this" is answerable without a second lookup.
 // names holds only principals the same listing already names.
@@ -699,7 +701,7 @@ func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) strin
 			chip := o.Subject
 			// Quoted: a display name may hold ")" and ",", which would read as more origins.
 			if name := names[o.Subject]; name != nil && *name != "" {
-				chip += ` "` + strings.ReplaceAll(cleanName(*name), `"`, `\"`) + `"`
+				chip += ` "` + cleanName(quoteEscaper.Replace(*name)) + `"`
 			}
 			chips = append(chips, "manual("+chip+")")
 			continue
