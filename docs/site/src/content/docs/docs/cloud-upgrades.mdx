@@ -128,7 +128,8 @@ Keep the journal, target artifacts, and backup. Resume the same authorized
 operation only when its coordinator or manual runbook permits it. An uncertain
 schema write requires [operator recovery](/docs/backup-and-restore/), not an old
 container on the same database, reverse SQL, restored historical journal, or
-regenerated root key. With unattended container upgrades, the previous image restores
+regenerated root key. With unattended container upgrades, a previous image that has
+`hikyo restore prove` can restore
 [into an empty database](/docs/backup-and-restore/).
 Restore into an empty target through the recovery procedure and preserve current
 installation authority. A cloud snapshot by itself cannot prove an authorized
