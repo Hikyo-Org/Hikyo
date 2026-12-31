@@ -33,7 +33,7 @@ type Device struct {
 }
 
 // New builds a Device for the given RP id and origin (matching the server's
-// immutable RP config). By default it verifies the user and is not
+// RP config). By default it verifies the user and is not
 // backup-eligible. Like a real browser it reports credProps.rk=true only when
 // the registration options request the credProps extension, so an RP that
 // forgets to ask records its passkeys non-discoverable here too.
