@@ -102,7 +102,7 @@ func (f *coordinatorFollower) follow(ctx context.Context, cache string, state se
 	}
 	// Ordering by version, not trust profile, so a nightly or stable image never
 	// pulls the coordinator backwards.
-	if releaseidentity.CompareUpdateVersions(ownVersion, runningVersion) >= 0 {
+	if !releaseidentity.IsUpdate(runningVersion, ownVersion) {
 		return nil
 	}
 	if state.RunningWithdrawn {

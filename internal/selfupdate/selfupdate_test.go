@@ -40,6 +40,7 @@ func TestApplyRefusesStableAtOrBelowNightlyBaseBeforeDownload(t *testing.T) {
 		{"1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.0+rebuilt"},
 		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.0"},
 		{"1.1.1-nightly.20270102.150.gaaaaaaaa", "1.1.1"},
+		{"1.1.1", "1.1.1-nightly.20270102.150.gaaaaaaaa"},
 	} {
 		installed, version := transition[0], transition[1]
 		t.Run(installed+"/"+version, func(t *testing.T) {
@@ -51,7 +52,7 @@ func TestApplyRefusesStableAtOrBelowNightlyBaseBeforeDownload(t *testing.T) {
 				return "", nil
 			})
 			err := installer.Apply(t.Context(), updatecheck.Status{
-				Available: true, Channel: updatecheck.ChannelStable,
+				Available: true, Channel: updatecheck.ChannelNightly, Prerelease: strings.Contains(version, "-"),
 				CurrentVersion: installed, LatestVersion: version,
 			})
 			if err == nil || !strings.Contains(err.Error(), "not newer") ||

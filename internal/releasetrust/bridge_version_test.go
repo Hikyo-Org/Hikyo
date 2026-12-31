@@ -9,8 +9,8 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 )
 
-// The first nightly carries the number of the stable release before it, as every nightly up to
-// 2026 does. The second one carries the next patch version.
+// The old-style nightly carries the number of the stable release before it, the new-style one
+// the next patch version.
 func TestSignedBridgeCannotReturnNightlyToItsOwnNumber(t *testing.T) {
 	const oldStyle, newStyle = "1.1.0-nightly.20260911.1.gaaaaaaaa", "1.1.1-nightly.20270102.150.gaaaaaaaa"
 	for _, tc := range []struct {

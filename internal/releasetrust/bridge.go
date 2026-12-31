@@ -186,7 +186,7 @@ func VerifyBridge(snapshot Snapshot, material BridgeMaterial) (VerifiedBridge, e
 		if statement.Source.Profile == releaseidentity.NightlyV1 && statement.Target.Profile == releaseidentity.StableV1 {
 			source, _ := semver.StrictNewVersion(statement.Source.Version) // identities validated above
 			target, _ := semver.StrictNewVersion(statement.Target.Version)
-			if releaseidentity.CompareUpdateVersions(target, source) <= 0 {
+			if !releaseidentity.IsUpdate(target, source) {
 				return VerifiedBridge{}, errors.New("stable target must be newer than the version number of the nightly; wait for a stable release above it or stay on nightly")
 			}
 		}

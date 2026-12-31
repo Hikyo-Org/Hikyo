@@ -1,5 +1,8 @@
 # Nightly base versions and stable transition eligibility
 
+> The numbering below was replaced on 2026-12-31: see
+> [nightlies carry the next patch version](1813-nightly-next-version.md).
+
 Nightlies now retain the latest stable major/minor/patch version instead of
 incrementing its minor version. A nightly may contain migrations added after
 that base. Consequently, `1.1.0-nightly...` must never update to stable `1.1.0`;

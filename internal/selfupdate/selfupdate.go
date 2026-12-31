@@ -119,7 +119,7 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err e
 	if err != nil {
 		return fmt.Errorf("selfupdate: installed version is not SemVer: %w", err)
 	}
-	if releaseidentity.CompareUpdateVersions(selectedVersion, installed) <= 0 {
+	if !releaseidentity.IsUpdate(selectedVersion, installed) {
 		return fmt.Errorf("selfupdate: selected release %s is not newer than the installed version %s; from a nightly, wait for a stable release with a higher number or stay on nightly", status.LatestVersion, status.CurrentVersion)
 	}
 	// Refuse an unreplaceable executable before any download writes state.

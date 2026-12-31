@@ -18,6 +18,15 @@ release.
   `1.1.1` lacks.
 - `hikyo update check` names such a release and says what to do. The installer and the bridge
   verifier say the same when they refuse it.
+- `releaseidentity.IsUpdate` replaces `CompareUpdateVersions`, which put every nightly above
+  the stable release with its number. With the new numbers that is wrong: `1.1.1-nightly...`
+  is built before `1.1.1`. Update selection, the installer, the bridge verifier and the
+  maintenance coordinator all use the one rule.
+
+## Limit
+
+A version built before this change keeps the old order. On the nightly channel it can offer
+`1.1.1-nightly...` instead of `1.1.1` until the next nightly is published.
 
 ## Not part of this change
 

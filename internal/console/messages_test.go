@@ -62,10 +62,10 @@ func TestUpdateMessagesExplainOutcome(t *testing.T) {
 		},
 		{
 			name: "current nightly with a release that it must skip",
-			got:  UpdateCurrentMessage(UpdateInfo{Current: "1.1.1-nightly.20270102.150.gaaaaaaaa", Channel: "stable", HeldBack: "1.1.1"}),
+			got:  UpdateCurrentMessage(UpdateInfo{Current: "1.1.1-nightly.20270102.150.gaaaaaaaa", Channel: "stable", HeldBack: "1.1.0"}),
 			want: "Hikyo is up to date\n  Version  1.1.1-nightly.20270102.150.gaaaaaaaa\n  Channel  stable\n" +
-				"Release 1.1.1 is not offered: this nightly can hold database migrations that it lacks.\n" +
-				"Wait for a stable release above 1.1.1, or stay on the nightly channel.\n",
+				"Release 1.1.0 is not offered: this nightly can hold database migrations that it lacks.\n" +
+				"Wait for a stable release above 1.1.1, or stay on nightly: hikyo update channel nightly\n",
 		},
 		{
 			name: "available",

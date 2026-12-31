@@ -69,7 +69,7 @@ type UpdateInfo struct {
 	Latest     string
 	Channel    string
 	ReleaseURL string
-	// HeldBack is a published release that the installed nightly may not move to.
+	// HeldBack is the latest stable release when the installed nightly may not move to it.
 	HeldBack string
 }
 
@@ -82,8 +82,9 @@ func UpdateCheckMessage(channel string) string {
 func UpdateCurrentMessage(info UpdateInfo) string {
 	message := fmt.Sprintf("Hikyo is up to date\n  Version  %s\n  Channel  %s\n", info.Current, info.Channel)
 	if info.HeldBack != "" {
+		number, _, _ := strings.Cut(info.Current, "-")
 		message += fmt.Sprintf("Release %s is not offered: this nightly can hold database migrations that it lacks.\n"+
-			"Wait for a stable release above %s, or stay on the nightly channel.\n", info.HeldBack, info.HeldBack)
+			"Wait for a stable release above %s, or stay on nightly: hikyo update channel nightly\n", info.HeldBack, number)
 	}
 	return message
 }
