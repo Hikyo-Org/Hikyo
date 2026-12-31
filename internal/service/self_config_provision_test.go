@@ -362,7 +362,8 @@ func TestSelfConfigHAAdoptionRejectsDifferentSeedsAtomically(t *testing.T) {
 	selfConfigReauthenticate(t, s, session, SelfConfigReauthTarget{Action: "adopt", OwnerInstanceID: preview.OwnerInstanceID, SchemaVersion: runtimeconfig.SchemaVersion, PreviewToken: preview.PreviewToken})
 	// A fast host clock must not remove a live disagreeing replica from the
 	// datastore-clock membership check. The existing reauth window is still fresh.
-	s.Now = func() time.Time { return time.Now().Add(40 * time.Second) }
+	later := time.Now().Add(40 * time.Second)
+	s.Now = func() time.Time { return later }
 	if _, err := s.Adopt(t.Context(), actor, request); !errors.Is(err, store.ErrSelfConfigSeedDisagreement) {
 		t.Fatalf("different admitted seeds were accepted: %v", err)
 	}

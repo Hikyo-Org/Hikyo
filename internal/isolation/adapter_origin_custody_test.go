@@ -11,7 +11,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func seedOriginGuardForeignTarget(t *testing.T, db *store.DB) {
@@ -219,8 +218,7 @@ func TestVaultConcurrentCrossSurfaceReservationsHaveOneWinner(t *testing.T) {
 				successes++
 				continue
 			}
-			var pgErr *pgconn.PgError
-			if !errors.Is(err, adapter.ErrOperatorReview) && !(errors.As(err, &pgErr) && pgErr.Code == "40001") {
+			if !errors.Is(err, adapter.ErrOperatorReview) {
 				t.Fatalf("unexpected cross-surface reservation result: %v", err)
 			}
 		}
@@ -259,8 +257,7 @@ func TestAdapterOriginCustodyConcurrentAWSRegionalAliases(t *testing.T) {
 				successes++
 				continue
 			}
-			var pgErr *pgconn.PgError
-			if !errors.Is(err, adapter.ErrOperatorReview) && !(errors.As(err, &pgErr) && pgErr.Code == "40001") {
+			if !errors.Is(err, adapter.ErrOperatorReview) {
 				t.Fatalf("unexpected competing reservation result: %v", err)
 			}
 		}

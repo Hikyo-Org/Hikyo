@@ -7,13 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
@@ -56,6 +58,8 @@ type unattendedChildFixture struct {
 	Image bool
 	// Offline is a container start that cannot reach the release source.
 	Offline bool
+	// StaleList is a container start after another image recorded a newer trust list.
+	StaleList bool
 }
 
 type unattendedFixtureInstaller struct{ releases []selfupdate.PreparedNightly }
@@ -74,15 +78,18 @@ func (f unattendedFixtureInstaller) ReleaseByVersion(_ context.Context, version 
 func (f unattendedFixtureInstaller) PrepareRelease(context.Context, updatecheck.Status) (selfupdate.PreparedNightly, error) {
 	return selfupdate.PreparedNightly{}, errors.New("fixture cannot select target")
 }
-func (f unattendedFixtureInstaller) PrepareReleaseSource(_ context.Context, _ updatecheck.Status, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+func (f unattendedFixtureInstaller) PrepareReleaseSource(_ context.Context, status updatecheck.Status, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
 	for _, release := range f.releases {
-		if release.Identity == identity {
+		if release.Identity == identity && status.LatestVersion == identity.Version {
 			return release, nil
 		}
 	}
 	return selfupdate.PreparedNightly{}, errors.New("exact prepared fixture missing")
 }
-func (f unattendedFixtureInstaller) AssembleReleaseRoute(_ context.Context, target selfupdate.PreparedNightly, _ []selfupdate.PreparedNightly) (string, error) {
+func (f unattendedFixtureInstaller) AssembleReleaseRoute(_ context.Context, target selfupdate.PreparedNightly, sources []selfupdate.PreparedNightly) (string, error) {
+	for _, source := range sources {
+		return source.BundleDirectory, nil
+	}
 	return target.BundleDirectory, nil
 }
 
@@ -124,7 +131,7 @@ func TestUnattendedCoordinatorChild(t *testing.T) {
 			t.Fatal(err)
 		}
 		running := runningImage{claim: claim, version: declaration.Version, sha256: fixture.Target.BinarySHA256}
-		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json"), fixture.Offline}
+		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json"), fixture.Offline, fixture.StaleList}
 		if err := runUnattendedImage(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, running, images, images); err != nil {
 			t.Fatal(err)
 		}
@@ -376,7 +383,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if after, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || after.Applied.Release != identities[0] || after.Pending.Phase != upgrade.Healthy || after.Maintenance {
 				t.Fatalf("policy refusal changed the healthy source: %v", err)
 			}
-			previousImage := unattendedPreviousImage{directory: directory, record: filepath.Join(stateDir, "newest.json"), start: func(index int) error {
+			previousImage := unattendedPreviousImage{directory: directory, record: filepath.Join(stateDir, "newest.json"), offline: &fixture.Offline, staleList: &fixture.StaleList, start: func(index int) error {
 				fixture.Image = true
 				defer func() { fixture.Image = false }()
 				return runChild(index)
@@ -426,7 +433,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			// Reverting the policy (the plain config) lets the upgrade proceed.
 			if engine == store.EngineSQLite {
-				unattendedTargetFailsBeforeWritingAndSourceResumes(t, live, directory, identities, children, fixture, runChild)
+				unattendedTargetFailsBeforeWritingAndSourceResumes(t, live, directory, identities, children, fixture, runChild, previousImage)
 			}
 			// An interrupted upgrade leaves maintenance on. The restarted image must
 			// get past the maintenance page to resume it.
@@ -488,6 +495,25 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 					t.Fatalf("offline start while preparing, aborted %q: %v", aborted, err)
 				}
 			}
+			// A third image started in between: it recorded a newer release and trust list,
+			// and was refused. The target of the journal still goes on, in either phase.
+			fixture.Image, fixture.Offline, fixture.StaleList = true, false, true
+			overtaken := record
+			overtaken.Newest = identities[1].Sequence + 1
+			for phase, want := range map[string]string{"preparing": ErrPreparationAborted.Error(), "write-intent": "authenticated migration candidate failed"} {
+				unfinished := *interrupted
+				if unfinished.Phase = phase; phase == "preparing" {
+					unfinished.Aborted = "stopped"
+				}
+				if err := errors.Join(writeAutomaticJournal(filepath.Join(directory, "operation.json"), &unfinished), overtaken.write(previousImage.record)); err != nil {
+					t.Fatal(err)
+				}
+				if err := runCandidate("exit 1"); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("target after a third image, journal at %s: %v", phase, err)
+				}
+			}
+			interruptedAt(upgrade.Prepared)
+			fixture.StaleList = false
 			if err := writeAutomaticJournal(filepath.Join(directory, "operation.json"), interrupted); err != nil {
 				t.Fatal(err)
 			}
@@ -523,7 +549,19 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := runChild(1); err != nil {
 				t.Fatalf("offline start after the completed upgrade: %v", err)
 			}
-			fixture.Image, fixture.Offline = false, false
+			// The same stop, and then a third image: it leaves the record alone, and the
+			// installed one goes on under the newer trust list that it recorded.
+			if err := errors.Join(recordUnattendedImage(directory, installed), overtaken.write(previousImage.record)); err != nil {
+				t.Fatal(err)
+			}
+			if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || !keep || image.Identity != identities[1] || image.BundleDirectory != resumed {
+				t.Fatalf("installed image after the completed upgrade: %+v %t %v", image, keep, err)
+			}
+			fixture.Offline, fixture.StaleList = false, true
+			if err := runChild(1); err != nil {
+				t.Fatalf("start after the completed upgrade and a third image: %v", err)
+			}
+			fixture.Image, fixture.StaleList = false, false
 			if image, _ := previousImage.state(t); image.Identity != identities[1] {
 				t.Fatalf("installed image after the resumed upgrade: %+v", image)
 			}
@@ -736,7 +774,7 @@ func unattendedOperatorCommands(t *testing.T, engine store.Engine, live store.Co
 
 // A secret that the scratch restore cannot open fails the target's proof after
 // the source was frozen and before anything else was written.
-func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store.Config, directory string, identities []releaseidentity.Identity, children []string, fixture unattendedChildFixture, runChild func(int) error) {
+func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store.Config, directory string, identities []releaseidentity.Identity, children []string, fixture unattendedChildFixture, runChild func(int) error, images unattendedPreviousImage) {
 	t.Helper()
 	database := upgrade.Config{Engine: releaseidentity.SQLite, Path: live.Path}
 	journalPath := filepath.Join(directory, "operation.json")
@@ -840,12 +878,139 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 	if inspect(1).AbortedBeforeMutation {
 		t.Fatal("a marker from a run that went on to write was believed")
 	}
+	// A third image recorded a newer release and trust list. A target that was killed
+	// while it prepared still tries again, and the source still resumes.
+	killed := *journal
+	killed.Aborted = ""
+	image, record := images.state(t)
+	overtaken := record
+	overtaken.Newest = identities[1].Sequence + 1
+	if err := errors.Join(writeAutomaticJournal(journalPath, &killed), overtaken.write(images.record)); err != nil {
+		t.Fatal(err)
+	}
+	// The security coordinator staged this target. The bundle that the target downloads
+	// itself holds only the target.
+	complete := fixture.Releases[1].BundleDirectory
+	alone := filepath.Join(t.TempDir(), "bundle")
+	if err := os.CopyFS(alone, os.DirFS(complete)); err != nil {
+		t.Fatal(err)
+	}
+	var index upgradebundle.Index
+	raw, err := os.ReadFile(filepath.Join(alone, "index.json"))
+	if err != nil || json.Unmarshal(raw, &index) != nil {
+		t.Fatal("unreadable bundle index", err)
+	}
+	index.Releases = slices.DeleteFunc(index.Releases, func(entry upgradebundle.ReleaseEntry) bool {
+		return entry.ManifestSHA256 != identities[1].ManifestSHA256
+	})
+	observed, err := securityControlObservation(control())
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed.Engine = releaseidentity.SQLite
+	stage := securityImageStage{Format: securityStageFormat, Target: fixture.Releases[1], Source: observed, Route: journal.Route, Executables: slices.Clone(fixture.Releases)}
+	stagePath := filepath.Join(directory, "security-stage.json")
+	if err := errors.Join(os.WriteFile(filepath.Join(alone, "index.json"), mustJSON(t, index), 0600), os.WriteFile(stagePath, mustJSON(t, stage), 0600)); err != nil {
+		t.Fatal(err)
+	}
+	fixture.Releases[1].BundleDirectory = alone
+	// With a usable stage, the rest of the route comes from it, without a network.
+	if err := recordUnattendedImage(directory, fixture.Releases[1]); err != nil {
+		t.Fatal(err)
+	}
+	writeStage := func(stage securityImageStage) {
+		t.Helper()
+		if err := os.WriteFile(stagePath, mustJSON(t, stage), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	incomplete := stage
+	incomplete.Executables = stage.Executables[1:]
+	writeStage(incomplete)
+	*images.offline = true
+	if err := images.start(1); err == nil || !strings.Contains(strings.Join(strings.Fields(err.Error()), " "), "security route requires an unstaged release release source unreachable") {
+		t.Fatalf("an incomplete stage without a network: %v", err)
+	}
+	writeStage(stage)
+	if err := images.start(1); err == nil || !strings.Contains(err.Error(), "stored secret readability proof failed") {
+		t.Fatalf("the staged target without a network: %v", err)
+	}
+	*images.offline = false
+	if err := errors.Join(recordUnattendedImage(directory, image), writeAutomaticJournal(journalPath, &killed)); err != nil {
+		t.Fatal(err)
+	}
+	// With the older list in the staged bundle too, or without all its releases, the route
+	// is found again, and it has to be the staged one.
+	incomplete.Route = releaseidentity.Hash([]byte("another route"))
+	writeStage(incomplete)
+	*images.staleList = true
+	if err := images.start(1); err == nil || !strings.Contains(err.Error(), "cached security route differs from staged source") {
+		t.Fatalf("a staged target on another route than the staged one: %v", err)
+	}
+	// A target that came from the staged bundle is prepared again as well. Here only its
+	// own download has the whole route.
+	*images.staleList = false
+	incomplete.Route, incomplete.Target.BundleDirectory = stage.Route, alone
+	writeStage(incomplete)
+	fixture.Releases[0].BundleDirectory, fixture.Releases[1].BundleDirectory = alone, complete
+	if err := images.start(1); err == nil || !strings.Contains(err.Error(), "stored secret readability proof failed") {
+		t.Fatalf("a target from an incomplete staged bundle: %v", err)
+	}
+	fixture.Releases[0].BundleDirectory, fixture.Releases[1].BundleDirectory = complete, alone
+	if err := writeAutomaticJournal(journalPath, &killed); err != nil {
+		t.Fatal(err)
+	}
+	writeStage(stage)
+	*images.staleList = true
+	if err := images.start(1); err == nil || !strings.Contains(err.Error(), "stored secret readability proof failed") {
+		t.Fatalf("the killed target after a third image: %v", err)
+	}
+	if again, err := readAutomaticJournal(journalPath); err != nil || again == nil || again.Phase != "preparing" || again.Aborted == "" {
+		t.Fatalf("the killed target did not try again: %+v %v", again, err)
+	}
+	fixture.Releases[1].BundleDirectory = complete
+	if err := os.Remove(stagePath); err != nil {
+		t.Fatal(err)
+	}
+	// The record can be behind: this one is of an image that is not installed. Then only
+	// the journal names the source, and only when the database agrees.
+	if err := recordUnattendedImage(directory, fixture.Releases[1]); err != nil {
+		t.Fatal(err)
+	}
+	finished := *journal
+	finished.Phase, finished.Aborted = "complete", ""
+	for _, other := range []*automaticJournal{&finished, &elsewhere} {
+		if err := writeAutomaticJournal(journalPath, other); err != nil {
+			t.Fatal(err)
+		}
+		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || keep {
+			t.Fatalf("a %q journal named an image that is not installed: %+v %t %v", other.Phase, image, keep, err)
+		}
+	}
 	if err := writeAutomaticJournal(journalPath, journal); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := runChild(0); err != nil {
+	// The source records itself before it clears the journal, so a stop in between never
+	// leaves an installation that nothing names.
+	reason := filepath.Join(directory, "preparation-abandoned.json")
+	if err := os.Mkdir(reason, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := images.start(0); err == nil {
+		t.Fatal("the source resumed without recording why")
+	}
+	if image, _ := images.state(t); image.Identity != identities[0] {
+		t.Fatalf("the interrupted source did not record itself: %+v", image)
+	}
+	if err := os.Remove(reason); err != nil {
+		t.Fatal(err)
+	}
+	if err := images.start(0); err != nil {
 		t.Fatalf("the source did not resume: %v", err)
+	}
+	*images.staleList = false
+	if err := record.write(images.record); err != nil {
+		t.Fatal(err)
 	}
 	if resumed := control(); resumed.Pending.Phase != upgrade.Healthy || resumed.Maintenance || resumed.Pending.Preparation != nil || resumed.Generation != before.Generation || resumed.Applied != before.Applied {
 		t.Fatalf("the source is still frozen: %+v", resumed.Pending)
@@ -853,7 +1018,7 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 	if _, err := os.Stat(journalPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the unfinished journal was not cleared: %v", err)
 	}
-	if _, err := readUnattendedPrivate(filepath.Join(directory, "preparation-abandoned.json")); err != nil {
+	if _, err := readUnattendedPrivate(reason); err != nil {
 		t.Fatalf("the reason was not recorded: %v", err)
 	}
 	if observed := inspect(0); observed.AbortedBeforeMutation || !observed.Ready || observed.Identity != identities[0] {
@@ -918,59 +1083,39 @@ func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	container := func() error {
 		return requireUnattendedCustodyMatchesPolicy(t.Context(), devConfig(t), database, bytes.Clone(root), "")
 	}
-	if err := errors.Join(host(), container()); err != nil {
+	// The stored policy is empty and the environment's is hybrid, which staging must not use.
+	staging := bootstrapConfig(t, hybridRecipients(t, 1)[0])
+	staging.Store.Path = source.Path
+	staging.RootKeyFile = filepath.Join(t.TempDir(), "root-key")
+	if err := os.WriteFile(staging.RootKeyFile, []byte(hex.EncodeToString(root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := upgrade.InspectControl(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := upgradecustody.CreateLocal(filepath.Join(directory, "custody"), bytes.Clone(root), state.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.Close()
+	stage := func() error {
+		return requireStagedCustodyMatchesPolicy(t.Context(), staging, directory, state.InstanceID)
+	}
+	if err := errors.Join(host(), container(), stage()); err != nil {
 		t.Fatalf("an applied configuration was refused: %v", err)
 	}
 	drillExec(t, db, `INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org_config','prj_config','env_config',2,1,'operator',`+at+`)`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for name, check := range map[string]func() error{"host": host, "container": container} {
+	for name, check := range map[string]func() error{"host": host, "container": container, "staged": stage} {
 		if err := check(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
 			t.Fatalf("%s upgrade: %v, want a refusal", name, err)
 		}
 	}
-}
-
-// breakGlassRotation fills in the statement of the runbook with the query and the
-// file that it names.
-func breakGlassRotation(t *testing.T, cfg config.Config, current, next []byte) []byte {
-	t.Helper()
-	var instance, incarnation string
-	var restoreEpoch, strongest int64
-	if err := openRecoveryFixtureSQL(t, storeConfig(&cfg)).QueryRowContext(t.Context(), `SELECT c.instance_id, c.incarnation, c.restore_epoch, a.credential_epoch
-FROM upgrade_control c, auth_instance_state a`).Scan(&instance, &incarnation, &restoreEpoch, &strongest); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(cfg.Upgrade.StateDirectory, "operator-custody.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var custody struct {
-		EpochFloor int64 `json:"epoch_floor"`
-	}
-	if err := json.Unmarshal(raw, &custody); err != nil {
-		t.Fatal(err)
-	}
-	strongest = max(strongest, custody.EpochFloor)
-	keyID := func(public []byte) string {
-		block, _ := pem.Decode(public)
-		if block == nil {
-			t.Fatal("the public key is not PEM")
-		}
-		return string(releaseidentity.Hash(block.Bytes))
-	}
-	return fmt.Appendf(nil, `{
-  "format": "operator-key-rotation/v1",
-  "mode": "local-break-glass",
-  "instance_id": %q,
-  "recovery_incarnation": %q,
-  "restore_epoch": %d,
-  "max_known_credential_epoch": %d,
-  "next_epoch": %d,
-  "current_key_id": %q,
-  "new_key_id": %q,
-  "issued_at": %q
-}
-`, instance, incarnation, restoreEpoch, strongest, strongest+1, keyID(current), keyID(next), time.Now().UTC().Format(time.RFC3339))
 }
