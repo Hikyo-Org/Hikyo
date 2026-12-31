@@ -3,6 +3,7 @@ package authn
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -267,7 +268,8 @@ func (r *Resolver) LiveDeveloperCredentialsInOrg(ctx context.Context, org domain
 
 // LiveDeveloperCredentialsByAuthority reads at most limit live delegations of one
 // person (not revoked, not expired, current epoch and authority generation), in
-// every org.
+// every org. A contained, privacy-restricted or erased person has none: admission
+// refuses every delegation of theirs.
 func (r *Resolver) LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error) {
 	if authority == "" || limit < 1 || limit > math.MaxInt32 {
 		return nil, domain.ErrInvalid
@@ -277,6 +279,9 @@ func (r *Resolver) LiveDeveloperCredentialsByAuthority(ctx context.Context, auth
 		return nil, err
 	}
 	generation, err := r.PrincipalGeneration(ctx, authority)
+	if errors.Is(err, domain.ErrNotFound) {
+		return []DeveloperCredential{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

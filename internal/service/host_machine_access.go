@@ -15,14 +15,15 @@ import (
 )
 
 // hostMachineAccessRows caps each kind the listing shows. Past it the listing
-// says it is partial; the halt has no cap.
+// says which kind is cut; the halt has no cap.
 const hostMachineAccessRows = 1_000
 
 // hostHaltPage is how many rotations one halt transaction covers.
 const hostHaltPage = 100
 
-// ErrHostPrincipalUnknown refuses a mistyped principal id; a rerun cannot help.
-var ErrHostPrincipalUnknown = fmt.Errorf("%w: no principal has this id", domain.ErrNotFound)
+// ErrHostPrincipalUnknown refuses an id that is not a person's account; a rerun
+// cannot help.
+var ErrHostPrincipalUnknown = fmt.Errorf("%w: no account has this principal id", domain.ErrNotFound)
 
 // errHostRowsFull stops a walk at hostMachineAccessRows.
 var errHostRowsFull = errors.New("service: host listing is full")
@@ -37,8 +38,13 @@ type MachineAccess struct {
 	Halted int
 	// Held counts the rotations a halt passed over because a restore holds them.
 	Held int
-	// Partial is set when a kind has more rows than the listing shows.
-	Partial bool
+	// More* is set when that kind has more rows than the listing shows.
+	MoreServiceAccounts, MoreDeveloperCredentials, MoreRotations bool
+}
+
+// Partial reports whether any kind has more rows than the listing shows.
+func (m MachineAccess) Partial() bool {
+	return m.MoreServiceAccounts || m.MoreDeveloperCredentials || m.MoreRotations
 }
 
 // HostServiceAccount is a service account the account created, with its live
@@ -72,9 +78,10 @@ type HostRotation struct {
 	// active one can run again once the hold is released.
 	RestoreHeld bool
 	// CredentialExpiresAt is when the last delivered credential expires, empty
-	// when none was delivered. CredentialExtendUnsettled makes it a lower bound.
-	CredentialExpiresAt       string
-	CredentialExtendUnsettled bool
+	// when none was delivered. CredentialPossiblyUntil is set while an unsettled
+	// extend may have moved it as far as that.
+	CredentialExpiresAt     string
+	CredentialPossiblyUntil string
 }
 
 // BreakGlassMachineAccess lists one account's machine access under local host
@@ -84,7 +91,7 @@ type HostRotation struct {
 //
 // The halt runs first, a page of rotations per transaction, so nothing the
 // listing reads can stop it. On an error the result still carries what was
-// halted, which is recorded whatever happens afterwards.
+// halted at least: a page whose commit was not confirmed is not counted.
 func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.PrincipalID, halt bool) (MachineAccess, error) {
 	if operation.IsNetwork(ctx) {
 		return MachineAccess{}, errors.New("service: machine access is a host command only")
@@ -128,7 +135,7 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 				"service_accounts": len(out.ServiceAccounts), "machine_credentials": credentials,
 				"developer_credentials": len(out.DeveloperCredentials),
 				"rotations":             len(out.Rotations), "rotations_halted": out.Halted, "halt": halt,
-				"partial": out.Partial,
+				"partial": out.Partial(),
 			})
 		if err != nil {
 			return err
@@ -143,13 +150,25 @@ func (s *Auth) BreakGlassMachineAccess(ctx context.Context, principal domain.Pri
 	return out, nil
 }
 
-// lockHostPrincipal takes the target's row lock and refuses a mistyped id.
+// lockHostPrincipal takes the target's row lock and refuses an id that is not a
+// person's. A machine can neither create a service account nor own a rotation, so
+// its listing would read as "no access" while its own credential is live.
 func lockHostPrincipal(ctx context.Context, az *authz.TxAuthorizer, principal domain.PrincipalID) error {
 	err := az.LockTargetPrincipal(ctx, principal)
 	if errors.Is(err, domain.ErrNotFound) {
 		return ErrHostPrincipalUnknown
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	class, err := az.PrincipalClass(ctx, principal)
+	if err != nil {
+		return err
+	}
+	if class != domain.ClassHuman {
+		return fmt.Errorf("%w; it belongs to a machine identity", ErrHostPrincipalUnknown)
+	}
+	return nil
 }
 
 // rotationPage walks one page of the principal's rotations, giving each the
@@ -256,7 +275,7 @@ func hostServiceAccounts(ctx context.Context, az *authz.TxAuthorizer, principal 
 		}
 		for _, sa := range page {
 			if len(out.ServiceAccounts) == hostMachineAccessRows {
-				out.Partial = true
+				out.MoreServiceAccounts = true
 				return nil
 			}
 			account := HostServiceAccount{ID: sa.ID, Name: sa.Name, Scope: domain.Scope{Org: sa.Org, Project: sa.Project}}
@@ -287,7 +306,7 @@ func hostDeveloperCredentials(ctx context.Context, az *authz.TxAuthorizer, princ
 		return err
 	}
 	if len(live) > hostMachineAccessRows {
-		out.Partial, live = true, live[:hostMachineAccessRows]
+		out.MoreDeveloperCredentials, live = true, live[:hostMachineAccessRows]
 	}
 	for _, c := range live {
 		out.DeveloperCredentials = append(out.DeveloperCredentials, HostDeveloperCredential{ID: c.ID, Scope: c.Scope, ExpiresAt: c.ExpiresAt})
@@ -300,12 +319,16 @@ func hostRotations(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p
 	for {
 		next, err := rotationPage(ctx, r, az, principal, after, authz.MaxIncidentPage, func(_ authz.Proof, scope domain.Scope, record store.RotationRecord) error {
 			if len(out.Rotations) == hostMachineAccessRows {
-				out.Partial = true
+				out.MoreRotations = true
 				return errHostRowsFull
+			}
+			possibly, err := credentialPossiblyUntil(record)
+			if err != nil {
+				return err
 			}
 			out.Rotations = append(out.Rotations, HostRotation{
 				ID: record.ID, State: record.State, Scope: scope, RestoreHeld: record.RestoreHold,
-				CredentialExpiresAt: record.CredentialExpiresAt, CredentialExtendUnsettled: record.CredentialExtendUnsettled,
+				CredentialExpiresAt: record.CredentialExpiresAt, CredentialPossiblyUntil: possibly,
 			})
 			return nil
 		})

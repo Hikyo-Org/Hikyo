@@ -61,8 +61,8 @@ var ErrNoCeremonySeam = errors.New("service: the value surface has no reauthenti
 //
 // A machine identity has no session row (`authz.Identity.SessionID` is empty
 // for one, by that type's own documented contract), so it has nothing a window
-// could hang off. Local host authority — break-glass — is in the same position
-// and is likewise the one path the ADR says is not evaluated against a grant.
+// could hang off. Local host authority (break-glass) is in the same position
+// and is not evaluated against a grant either.
 func skipsCeremony(caller authz.Identity) bool {
 	return caller.SessionID == ""
 }

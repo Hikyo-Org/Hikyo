@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,11 +75,15 @@ SCIM or remote-instance credentials.
 
 machine-access lists what one account left behind that acts without it: the
 service accounts it created with their live credentials, its live developer
-delegations and the scheduled rotations under its authority. It does not list
-deployment adapters. --halt-rotations --confirm also halts those rotations, in
-any organisation and without a grant. A halted rotation stops extending the
-credential it delivered, so replace that credential before it expires. Nothing is contained and no credential or session is revoked. The
-listing goes to stderr.
+delegations and the scheduled rotations under its authority. It is not
+everything: it leaves out deployment adapters, dynamic providers and issued
+leases, credentials it minted on service accounts others created, and
+remote-instance connections and pairing invites. It shows at most 1000 of each
+kind and says when there are more. --halt-rotations --confirm also halts those
+rotations, in any organisation and without a grant, except those a restore
+holds. A halted rotation stops extending the credential it delivered, so replace
+that credential before it expires. Nothing is contained and no credential or
+session is revoked. The listing goes to stderr.
 
 grant is the break-glass recovery grant: it creates one (principal, capability,
 scope) grant under local host authority, naming its target and capability
@@ -316,14 +321,20 @@ func runAdminMachineAccess(ctx context.Context, cfg *config.Config, log *slog.Lo
 	}
 	defer closeDB()
 	access, err := auth.BreakGlassMachineAccess(ctx, domain.PrincipalID(*principal), *halt)
-	if err != nil {
-		if *halt && !errors.Is(err, service.ErrHostPrincipalUnknown) {
-			_, _ = fmt.Fprintf(stderr, "halted %d rotations before the failure (%d held by a restore, not halted)\n", access.Halted, access.Held)
-		}
-		return err
+	return reportMachineAccess(stderr, *principal, *halt, access, err)
+}
+
+// reportMachineAccess prints the listing, or after a failure what the halt had
+// done at least: a page whose commit was not confirmed may be halted too.
+func reportMachineAccess(w io.Writer, principal string, halt bool, access service.MachineAccess, err error) error {
+	if err == nil {
+		printMachineAccess(w, principal, halt, access)
+		return nil
 	}
-	printMachineAccess(stderr, *principal, *halt, access)
-	return nil
+	if halt && !errors.Is(err, service.ErrHostPrincipalUnknown) {
+		_, _ = fmt.Fprintf(w, "halted at least %d rotations before the failure (at least %d held by a restore, not halted)\n", access.Halted, access.Held)
+	}
+	return err
 }
 
 func printMachineAccess(w io.Writer, principal string, halt bool, access service.MachineAccess) {
@@ -333,18 +344,24 @@ func printMachineAccess(w io.Writer, principal string, halt bool, access service
 		}
 		return t.UTC().Format(time.RFC3339)
 	}
-	_, _ = fmt.Fprintf(w, "machine access of %s\nservice accounts it created: %d\n", principal, len(access.ServiceAccounts))
+	count := func(n int, more bool) string {
+		if more {
+			return fmt.Sprintf("more than %d, only these listed", n)
+		}
+		return strconv.Itoa(n)
+	}
+	_, _ = fmt.Fprintf(w, "machine access of %s\nservice accounts it created: %s\n", principal, count(len(access.ServiceAccounts), access.MoreServiceAccounts))
 	for _, account := range access.ServiceAccounts {
 		_, _ = fmt.Fprintf(w, "  %s %q %s\n", account.ID, account.Name, scopeLabel(account.Scope))
 		for _, c := range account.Credentials {
 			_, _ = fmt.Fprintf(w, "    live credential %s %s expires %s\n", c.ID, c.Kind, when(c.ExpiresAt))
 		}
 	}
-	_, _ = fmt.Fprintf(w, "live developer delegations: %d\n", len(access.DeveloperCredentials))
+	_, _ = fmt.Fprintf(w, "live developer delegations: %s\n", count(len(access.DeveloperCredentials), access.MoreDeveloperCredentials))
 	for _, c := range access.DeveloperCredentials {
 		_, _ = fmt.Fprintf(w, "  %s %s expires %s\n", c.ID, scopeLabel(c.Scope), when(c.ExpiresAt))
 	}
-	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %d\n", len(access.Rotations))
+	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %s\n", count(len(access.Rotations), access.MoreRotations))
 	running := 0
 	for _, r := range access.Rotations {
 		if !r.RestoreHeld && r.State != "halted" {
@@ -360,20 +377,23 @@ func printMachineAccess(w io.Writer, principal string, halt bool, access service
 		expires := ""
 		if r.CredentialExpiresAt != "" {
 			expires = " delivered credential expires " + r.CredentialExpiresAt
-			if r.CredentialExtendUnsettled {
-				expires += " or later"
+			if r.CredentialPossiblyUntil != "" {
+				expires += ", possibly until " + r.CredentialPossiblyUntil
 			}
 		}
 		_, _ = fmt.Fprintf(w, "  %s %s %s%s%s\n", r.ID, scopeLabel(r.Scope), r.State, expires, held)
 	}
-	if access.Partial {
-		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists. A halt covers every rotation, listed or not.")
+	if access.Partial() {
+		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists. A halt covers every rotation no restore holds, listed or not.")
 	}
 	if halt {
 		_, _ = fmt.Fprintf(w, "halted %d rotations; %d are held by a restore and were NOT halted. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted, access.Held)
 		_, _ = fmt.Fprintln(w, "A halted rotation no longer extends the credential it delivered: replace that credential before it expires.")
 		if running > 0 {
-			_, _ = fmt.Fprintf(w, "%d listed rotations are not halted: they were created or resumed meanwhile. Run it again.\n", running)
+			_, _ = fmt.Fprintf(w, "%d listed rotations are not halted: they were created, resumed or released from a restore hold meanwhile. Run it again.\n", running)
+		}
+		if access.MoreRotations {
+			_, _ = fmt.Fprintln(w, "The rotations past the listed ones were not checked again: run it again until it halts 0 rotations.")
 		}
 	} else {
 		_, _ = fmt.Fprintln(w, "Nothing changed. Add --halt-rotations --confirm to stop the rotations.")

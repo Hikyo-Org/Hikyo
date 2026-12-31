@@ -336,7 +336,7 @@ const (
 	EventUpdateOutcome         EventType = "system.update_outcome"
 
 	// recovery.break_glass_grant records a grant issued under local host
-	// authority — the one authorization path not evaluated against a grant.
+	// authority, which is not evaluated against a grant.
 	EventBreakGlassGrant EventType = "recovery.break_glass_grant"
 
 	// recovery.instance_step_up_changed records the DEC-24 posture changing
