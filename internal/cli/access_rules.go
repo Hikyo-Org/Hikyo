@@ -451,7 +451,7 @@ func ruleTable(list apigen.RuleList) Table {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
 			case it.Folder != nil:
-				keyItems = append(keyItems, qualify(it.Project, "folder:"+displaySafe(*it.Folder)))
+				keyItems = append(keyItems, qualify(it.Project, "folder:"+cleanName(*it.Folder)))
 			case it.Key != nil:
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}

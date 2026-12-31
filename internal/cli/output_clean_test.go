@@ -10,11 +10,11 @@ import (
 
 func TestRenderCleansControlCharactersInTableCells(t *testing.T) {
 	var out bytes.Buffer
-	table := cli.Table{Columns: []string{"ID", "NAME"}, Rows: [][]string{{"a1", "be\x1b[2Jfore\r\nafter\tend\nnext"}}}
+	table := cli.Table{Columns: []string{"ID", "NAME"}, Rows: [][]string{{"a1", "be\x1b[2Jfore\r\nafter\x09end\nnext"}}}
 	if err := cli.Render(&out, cli.FormatTable, table); err != nil {
 		t.Fatal(err)
 	}
-	if want := "ID  NAME\na1  be\\x1b[2Jfore after\\tend next\n"; out.String() != want {
+	if want := "ID  NAME\na1  be\\x1b[2Jfore after\\x09end next\n"; out.String() != want {
 		t.Fatalf("table = %q, want %q", out.String(), want)
 	}
 }

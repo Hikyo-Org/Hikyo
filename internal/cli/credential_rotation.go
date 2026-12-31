@@ -81,7 +81,7 @@ func rotationRunsTable(list apigen.RotationRunList) Table {
 	}
 	return Table{
 		// Metadata only: no password, candidate or provider detail is returned.
-		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"}, KeepBackslashes: []string{"ERROR"},
+		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"}, KeepBackslashes: []string{"PHASE", "ERROR"},
 		Rows: rows,
 		JSON: list,
 	}

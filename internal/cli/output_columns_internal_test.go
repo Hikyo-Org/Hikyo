@@ -51,6 +51,28 @@ func TestTableCellsAreCleanedAsNames(t *testing.T) {
 	}
 }
 
+// A label that is already cleaned must not be cleaned again as a name.
+func TestLabelColumnsAreNotCleanedTwice(t *testing.T) {
+	name := "a\u200db"
+	for what, table := range map[string]Table{
+		"approval requests": approvalRequestTable(apigen.ApprovalRequestList{Items: []apigen.ApprovalRequest{{RequesterName: &name}}}),
+		"access requests":   accessRequestTable([]apigen.AccessRequest{{RequesterName: &name}}, nil),
+		"ssh certificates":  sshCertificateTable(apigen.SSHCertificateList{Items: []apigen.SSHCertificate{{RequesterPrincipalName: &name}}}),
+		"grants":            grantTable(apigen.GrantList{Items: []apigen.Grant{{PrincipalName: &name}}}),
+		"members":           memberTable(apigen.GrantList{Items: []apigen.Grant{{PrincipalName: &name}}}),
+		"rules":             ruleTable(apigen.RuleList{Items: []apigen.Rule{{PrincipalName: &name}}}),
+		"who can":           whoCanTable(apigen.AccessResolution{Can: []apigen.AccessPrincipal{{PrincipalName: &name}}}),
+	} {
+		var out bytes.Buffer
+		if err := Render(&out, FormatTable, table); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); !strings.Contains(got, `(a\u200db)`) {
+			t.Errorf("%s:\n%s", what, got)
+		}
+	}
+}
+
 // A renamed header must not drop its column from KeepBackslashes or Verbatim.
 func TestTableColumnListsNameRealColumns(t *testing.T) {
 	files, err := filepath.Glob("*.go")
@@ -84,13 +106,14 @@ func TestTableColumnListsNameRealColumns(t *testing.T) {
 			return true
 		})
 	}
-	texts := func(expr ast.Expr) []string {
+	// texts reads a column list written as a literal or a package variable.
+	texts := func(expr ast.Expr) ([]string, bool) {
 		if id, ok := expr.(*ast.Ident); ok {
 			expr = vars[id.Name]
 		}
 		lit, ok := expr.(*ast.CompositeLit)
 		if !ok {
-			return nil
+			return nil, false
 		}
 		var out []string
 		for _, element := range lit.Elts {
@@ -102,22 +125,30 @@ func TestTableColumnListsNameRealColumns(t *testing.T) {
 				out = append(out, text)
 			}
 		}
-		return out
+		return out, true
 	}
 	checked := 0
 	for _, table := range tables {
-		fields := map[string][]string{}
+		fields := map[string]ast.Expr{}
 		for _, element := range table.Elts {
 			if kv, ok := element.(*ast.KeyValueExpr); ok {
 				if key, ok := kv.Key.(*ast.Ident); ok {
-					fields[key.Name] = texts(kv.Value)
+					fields[key.Name] = kv.Value
 				}
 			}
 		}
 		for _, field := range []string{"KeepBackslashes", "Verbatim"} {
-			for _, column := range fields[field] {
+			if fields[field] == nil {
+				continue
+			}
+			listed, listedRead := texts(fields[field])
+			columns, columnsRead := texts(fields["Columns"])
+			if !listedRead || !columnsRead {
+				t.Fatalf("%s: the column scan cannot read %s or Columns", fset.Position(table.Pos()), field)
+			}
+			for _, column := range listed {
 				checked++
-				if !slices.Contains(fields["Columns"], column) {
+				if !slices.Contains(columns, column) {
 					t.Errorf("%s: %s names %q, which is not a column", fset.Position(table.Pos()), field, column)
 				}
 			}

@@ -30,10 +30,13 @@ func idWithName(id string, name *string) string {
 // cleanName is for display only: a comparison or a request uses the original.
 // It takes a name as stored, once: backslashes before x, u, U or a character that
 // gets escaped are doubled, so typed text never reads as an escape. An escape
-// then follows an odd number of backslashes, typed text an even number.
+// then follows an odd number of backslashes, typed text an even number. Controls
+// are written as \x.. so that a typed \t or \n is not one of the escapes.
 func cleanName(name string) string {
-	return cleanText(typedEscapes.ReplaceAllString(name, "${1}${1}${2}"))
+	return cleanText(shortControls.Replace(typedEscapes.ReplaceAllString(name, "${1}${1}${2}")))
 }
+
+var shortControls = strings.NewReplacer("\a", `\x07`, "\b", `\x08`, "\t", `\x09`, "\n", `\x0a`, "\v", `\x0b`, "\f", `\x0c`, "\r", `\x0d`)
 
 var typedEscapes = regexp.MustCompile(`(\\+)([xuU\p{Cc}\p{Cf}\p{Zl}\p{Zp}])`)
 

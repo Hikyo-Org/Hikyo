@@ -21,12 +21,12 @@ func TestIDWithName(t *testing.T) {
 		{"nil name", nil, "usr_1"},
 		{"empty name", &empty, "usr_1"},
 		{"name equals id", func() *string { s := "usr_1"; return &s }(), "usr_1"},
-		{"newline cannot forge a row", func() *string { s := "Dana\nusr_2\tadmin"; return &s }(), `usr_1 (Dana\nusr_2\tadmin)`},
+		{"newline cannot forge a row", func() *string { s := "Dana\nusr_2\tadmin"; return &s }(), `usr_1 (Dana\x0ausr_2\x09admin)`},
 		{"escape sequence", func() *string { s := "\x1b[2JDana\u009b"; return &s }(), `usr_1 (\x1b[2JDana\u009b)`},
 		{"bidi override", func() *string { s := "Da\u202ena"; return &s }(), `usr_1 (Da\u202ena)`},
 		{"zero width and tag characters", func() *string { s := "Da\u200bna\U000e0041"; return &s }(), `usr_1 (Da\u200bna\U000e0041)`},
 		{"line and paragraph separators", func() *string { s := "Dana\u2028usr_2\u2029"; return &s }(), `usr_1 (Dana\u2028usr_2\u2029)`},
-		{"only control characters", func() *string { s := "\n\x1b"; return &s }(), `usr_1 (\n\x1b)`},
+		{"only control characters", func() *string { s := "\n\x1b"; return &s }(), `usr_1 (\x0a\x1b)`},
 	} {
 		if got := idWithName("usr_1", tc.in); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)

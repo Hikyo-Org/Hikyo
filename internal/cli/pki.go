@@ -75,9 +75,9 @@ func certificateTable(list apigen.CertificateList) Table {
 	}
 	return Table{
 		// No key column: a private key is never stored, so never listed.
-		Columns: []string{"ID", "SERIAL", "PROFILE", "ISSUER", "STATE", "NAMES", "NOT AFTER"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "SERIAL", "PROFILE", "ISSUER", "STATE", "NAMES", "NOT AFTER"}, KeepBackslashes: []string{"NAMES"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -614,7 +614,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			patterns := append(append(append([]string{}, p.Policy.DnsPatterns...), p.Policy.IpRanges...), p.Policy.UriPatterns...)
 			rows = append(rows, []string{p.Name, strings.Join(patterns, ","), (time.Duration(p.Policy.MaxTtlSeconds) * time.Second).String()})
 		}
-		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, Rows: rows, JSON: out})
+		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, KeepBackslashes: []string{"NAMES"}, Rows: rows, JSON: out})
 	case "list":
 		var out apigen.CertificateList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {

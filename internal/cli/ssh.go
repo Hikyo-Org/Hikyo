@@ -50,7 +50,7 @@ func sshProfileTable(list apigen.SSHProfileList) Table {
 			(time.Duration(p.MaxTtlSeconds) * time.Second).String(), fmt.Sprint(len(p.Requesters)), state,
 		})
 	}
-	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, KeepBackslashes: []string{"PRINCIPALS"}, Rows: rows, JSON: list}
 }
 
 func sshCertificateTable(list apigen.SSHCertificateList) Table {
@@ -67,7 +67,7 @@ func sshCertificateTable(list apigen.SSHCertificateList) Table {
 	}
 	// No key column: a generated private key is disclosed once at issue and
 	// never stored or read back.
-	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, KeepBackslashes: []string{"REQUESTER"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, KeepBackslashes: []string{"PRINCIPALS", "REQUESTER"}, Rows: rows, JSON: list}
 }
 
 // readSSHPrivateKey reads a PEM private key from stdin or a file. It never

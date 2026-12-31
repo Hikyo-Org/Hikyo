@@ -159,6 +159,9 @@ func TestCleanedNamesNeverCollide(t *testing.T) {
 		{"a\\\u200db", `a\u200db`},
 		{"a\\\\\u200d", `a\\u200d`},
 		{"a\u200d", `a\u200d`},
+		{"a\tb", `a\tb`},
+		{"a\nb", `a\nb`},
+		{"a\tb", `a\x09b`},
 	} {
 		if first, second := cleanName(pair[0]), cleanName(pair[1]); first == second {
 			t.Errorf("%q and %q both show as %q", pair[0], pair[1], first)
@@ -170,6 +173,7 @@ func TestCleanedNamesNeverCollide(t *testing.T) {
 	}{
 		{[]string{`\`, "\u200d", "u200d", "a"}, 5},
 		{[]string{"a", "u", `\`, "\u200d", "\x1b", "x"}, 4},
+		{[]string{`\`, "\t", "\n", "t", "n", "x09"}, 4},
 	} {
 		seen := map[string]string{}
 		names := []string{""}

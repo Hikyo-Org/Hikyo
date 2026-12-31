@@ -333,7 +333,7 @@ func approvalRequestTable(list apigen.ApprovalRequestList) Table {
 			r.ExpiresAt.UTC().Format(time.RFC3339)})
 	}
 	return Table{
-		Columns: []string{"ID", "REQUESTER", "STATE", "APPROVALS", "CHANGES", "EXPIRES"},
-		Rows:    rows, JSON: list,
+		Columns: []string{"ID", "REQUESTER", "STATE", "APPROVALS", "CHANGES", "EXPIRES"}, KeepBackslashes: []string{"REQUESTER"},
+		Rows: rows, JSON: list,
 	}
 }
