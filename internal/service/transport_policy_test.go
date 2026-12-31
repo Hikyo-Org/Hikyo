@@ -193,19 +193,22 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 			owner := before.OwnerInstanceID
 			recoveries, downgrades := 0, 0
 			var recovered []string // the payload each recovery must have recorded, in order
+			// Two applies on top of the seed, then one generation per recovery.
+			hostStatus := func(revision int64) SelfConfigRecoveryStatus {
+				return SelfConfigRecoveryStatus{OwnerInstanceID: owner, Managed: true, Generation: int64(3 + recoveries), DesiredRevision: revision}
+			}
 			check := func(name string, revision int64) {
 				t.Helper()
 				status, err := s.Status(t.Context(), local)
 				if err != nil {
 					t.Fatal(err)
 				}
-				// Two applies on top of the seed, then one generation per recovery.
 				host, err := s.LocalStatus(t.Context())
 				if err != nil {
 					t.Fatal(err)
 				}
-				if host.DesiredRevision != revision || host.Generation != int64(3+recoveries) {
-					t.Fatalf("%s: host status = %+v, want revision %d after %d recoveries", name, host, revision, recoveries)
+				if want := hostStatus(revision); host != want {
+					t.Fatalf("%s: host status = %+v, want %+v", name, host, want)
 				}
 				object := audit.Object{Type: "environment", ID: status.Binding.EnvironmentID}
 				for typ, want := range map[audit.EventType]int{audit.EventSelfConfigRecovered: recoveries, audit.EventTransportTLSDowngraded: downgrades} {
@@ -233,7 +236,7 @@ func TestSelfConfigHostRecoveryAuditsTLSDowngrade(t *testing.T) {
 					t.Fatalf("%s: %v", name, err)
 				}
 				recoveries++
-				if want := (SelfConfigRecoveryStatus{OwnerInstanceID: owner, Managed: true, Generation: int64(3 + recoveries), DesiredRevision: revision}); got != want {
+				if want := hostStatus(revision); got != want {
 					t.Fatalf("%s: recovery status = %+v, want %+v", name, got, want)
 				}
 				recovered = append(recovered, fmt.Sprintf(`{"generation":%d,"owner_instance_id":"%s","revision":%d}`, 3+recoveries, owner, revision))
