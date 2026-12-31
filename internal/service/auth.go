@@ -395,7 +395,9 @@ func (s *Auth) LocalLoginWithCode(ctx context.Context, username, password string
 		// The refusal itself was not written. A budget reports its crossing only
 		// once, so it is recorded here or never.
 		if throttle.factorCrossed {
-			s.recordThrottleCrossing(context.WithoutCancel(ctx), throttle.accountID)
+			detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			s.recordThrottleCrossing(detached, throttle.accountID)
 		}
 		return LoginResult{}, err
 	}
