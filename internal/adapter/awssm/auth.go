@@ -71,6 +71,15 @@ func (e *ConfigError) Error() string      { return e.err.Error() }
 func (e *ConfigError) SafeDetail() string { return e.err.Error() }
 func (e *ConfigError) Unwrap() error      { return e.err }
 
+// As makes it the refusal by shape that the other providers use.
+func (e *ConfigError) As(target any) bool {
+	input, ok := target.(*adapter.InputError)
+	if ok {
+		*input = adapter.InputError(e.Error())
+	}
+	return ok
+}
+
 func configError(err error) error {
 	if err == nil {
 		return nil
@@ -112,13 +121,14 @@ func ParseDescriptor(raw string) (Descriptor, error) {
 	return d, d.validate()
 }
 
+// validate quotes no field: any of them can hold a secret that was pasted there by mistake.
 func (d Descriptor) validate() error {
 	if d.Region != "" && !awsRegion.MatchString(d.Region) {
-		return fmt.Errorf("aws-secrets-manager: region %q is not an AWS region name", d.Region)
+		return errors.New("aws-secrets-manager: region is not an AWS region name")
 	}
 	if d.STSOrigin != "" {
 		if _, err := canonicalOrigin(d.STSOrigin); err != nil {
-			return fmt.Errorf("aws-secrets-manager: sts_origin: %w", err)
+			return errors.New("aws-secrets-manager: sts_origin must be an HTTPS origin without credentials, path, query, or fragment")
 		}
 	}
 	role := d.RoleARN != "" || d.ExternalID != "" || d.SessionSeconds != 0
@@ -206,7 +216,7 @@ func resolveRoute(rawOrigin string, d Descriptor) (route, error) {
 			return route{}, fmt.Errorf("aws-secrets-manager: origin region %q is not an AWS region name", region)
 		}
 		if d.Region != "" && d.Region != region {
-			return route{}, fmt.Errorf("aws-secrets-manager: descriptor region %q does not match origin region %q", d.Region, region)
+			return route{}, fmt.Errorf("aws-secrets-manager: the region of the access descriptor does not match origin region %q", region)
 		}
 		if d.STSOrigin != "" {
 			return route{}, errors.New("aws-secrets-manager: sts_origin applies only to a non-AWS origin")

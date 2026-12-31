@@ -16,11 +16,11 @@ One HA-enabled replica uses coordination but does not add redundancy.
 Multi-replica bootstrap rollouts and cross-database migration require separate
 protocols. Ordinary HA runtime configuration Apply remains available.
 
-:::note[Deployment boundary]
-Database aliases must identify the same datastore. Upgrade profiles must retain
-the same operator custody directory and satisfy the existing signed upgrade gate.
-Host, GitOps and multi-member HA bootstrap providers are not implemented.
-:::
+> **Deployment boundary.**
+>
+> Database aliases must identify the same datastore. Upgrade profiles must retain
+> the same operator custody directory and satisfy the existing signed upgrade gate.
+> Host, GitOps and multi-member HA bootstrap providers are not implemented.
 
 ## Install and enroll
 
