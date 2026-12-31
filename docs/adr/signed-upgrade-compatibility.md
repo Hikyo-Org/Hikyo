@@ -308,7 +308,7 @@ migrations. See [the design and acceptance criteria](../design/unattended-contai
 > - The server never signs for a restore. A restored database without that command stays refused.
 > - A restore ends an upgrade that failed: the command removes its journal. The backup of that upgrade stays. A rollback by the security coordinator still blocks both commands.
 > - The attestation stays local operational evidence, as described above.
-> - An independent adversarial review ran on 2026-12-30, by the model that also wrote the change (`claude-opus-5-6`). It judged that this drops no check and does not weaken the record. No cross-model review ran, so it is not CLEAN.
+> - An independent adversarial review ran on 2026-12-30, by the model that also wrote the change (`claude-opus-5-6`). It judged that this drops no check and does not weaken the record. The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. No review by another provider ran.
 
 ### Operator-approved local custody for nightly CLI upgrades (2026-09-06)
 
