@@ -172,6 +172,9 @@ func runSelfConfigAuditLifecycle(t *testing.T, engine store.Engine) *store.DB {
 	if recovered.Generation != 3 || !recovered.Suspended {
 		t.Fatalf("host recovery cleared suspension: %+v", recovered)
 	}
+	if host, err := managed.LocalStatus(t.Context()); err != nil || host != recovered {
+		t.Fatalf("host status = %+v, %v, want the recovered status %+v", host, err, recovered)
+	}
 	actor = reauthenticate(service.SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: adopted.OwnerInstanceID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 3, ConfirmRestoredCredentials: true})
 	func() {
 		stop := startWorker()
