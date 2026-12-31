@@ -574,13 +574,17 @@ hikyo file-sync doctor --config FILE [-o table|json]
 Tables, server error messages, the `target:` line and the names in sign-in,
 invitation, project, adapter, rename and import messages show control
 characters, invisible formatting characters and line separators as escapes such
-as `\x1b` or `\u200d`; the joiner inside an emoji stays, except where an import
-message quotes the name. A line break in a table cell shows as a space.
+as `\x1b` or `\u200d`; the joiner inside an emoji stays. A line break in a table
+cell shows as a space, or as `\x0a` in an `id (name)` label or a folder name in a
+rule.
 
 In names (in tables, on the `target:` line, in `id (name)` labels and in those
 sign-in to import messages) a tab or line break that shows is written `\x09` or
 `\x0a`, and typed backslashes before `x`, `u`, `U` or a shown character are
-doubled, so a typed escape reads differently from a shown one. Table columns
+doubled, so a typed escape reads differently from a shown one. A message that
+puts a name in quotes writes tabs and line breaks as `\t` and `\n`, doubles every
+backslash and shows the joiner as an escape; in the `ORIGINS` column the quoted
+name doubles every backslash and keeps the joiner inside an emoji. Table columns
 that hold a value you would copy (claim values, subjects, audiences, principals
 of SSH certificates, certificate names, issuer and endpoint URLs, identity
 provider entity IDs), a file location or a server message keep their

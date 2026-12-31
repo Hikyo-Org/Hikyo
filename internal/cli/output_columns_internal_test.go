@@ -54,6 +54,8 @@ func TestTableCellsAreCleanedAsNames(t *testing.T) {
 // A label that is already cleaned must not be cleaned again as a name.
 func TestLabelColumnsAreNotCleanedTwice(t *testing.T) {
 	name := "a\u200db"
+	label := func(id string) string { return idWithName(id, &name) }
+	typed := `a\u200db`
 	for what, table := range map[string]Table{
 		"approval requests": approvalRequestTable(apigen.ApprovalRequestList{Items: []apigen.ApprovalRequest{{RequesterName: &name}}}),
 		"access requests":   accessRequestTable([]apigen.AccessRequest{{RequesterName: &name}}, nil),
@@ -62,12 +64,24 @@ func TestLabelColumnsAreNotCleanedTwice(t *testing.T) {
 		"members":           memberTable(apigen.GrantList{Items: []apigen.Grant{{PrincipalName: &name}}}),
 		"rules":             ruleTable(apigen.RuleList{Items: []apigen.Rule{{PrincipalName: &name}}}),
 		"who can":           whoCanTable(apigen.AccessResolution{Can: []apigen.AccessPrincipal{{PrincipalName: &name}}}),
+		"rule folders": ruleTable(apigen.RuleList{Items: []apigen.Rule{{Where: apigen.RuleWhere{Keys: apigen.RuleKeyAxis{
+			Mode: apigen.RuleAxisModeOnly, Items: []apigen.RuleKeyItem{{Folder: &name}},
+		}}}}}),
+		"excepted folders": whoCanTable(apigen.AccessResolution{Excepted: []apigen.AccessPrincipal{{Excepts: []apigen.AccessExcept{
+			{Keys: []apigen.RuleKeyItem{{Folder: &name}}},
+		}}}}),
+		"approval policy":   approvalPolicyTable([]apigen.ApprovalPolicy{{EnvironmentId: "env_1"}}, label),
+		"access policy":     accessPolicyTable([]apigen.AccessPolicy{{EnvironmentId: "env_1"}}, label),
+		"file targets":      fileTargetTable([]apigen.FileTarget{{}}, nil, label),
+		"adapter targets":   targetTable(apigen.AdapterTargetList{Items: []apigen.AdapterTarget{{}}}, label),
+		"publish":           publishTable(apigen.PublishResult{Environments: []apigen.PublishedEnvironment{{}}}, label),
+		"federated subject": bindingTable(apigen.FederatedBinding{Credential: apigen.MachineCredential{Subject: &typed}}),
 	} {
 		var out bytes.Buffer
 		if err := Render(&out, FormatTable, table); err != nil {
 			t.Fatal(err)
 		}
-		if got := out.String(); !strings.Contains(got, `(a\u200db)`) {
+		if got := out.String(); !strings.Contains(got, `a\u200db`) || strings.Contains(got, `a\\u200db`) {
 			t.Errorf("%s:\n%s", what, got)
 		}
 	}
@@ -117,13 +131,15 @@ func TestTableColumnListsNameRealColumns(t *testing.T) {
 		}
 		var out []string
 		for _, element := range lit.Elts {
-			if s, ok := element.(*ast.BasicLit); ok {
-				text, err := strconv.Unquote(s.Value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				out = append(out, text)
+			s, ok := element.(*ast.BasicLit)
+			if !ok {
+				return nil, false
 			}
+			text, err := strconv.Unquote(s.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, text)
 		}
 		return out, true
 	}
