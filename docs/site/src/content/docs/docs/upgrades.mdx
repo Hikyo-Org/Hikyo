@@ -404,33 +404,40 @@ archive from before this upgrade into an older binary is the only way back.
 
 ## Machine read reauthentication upgrade notes
 
-Giving a machine `read` on an environment where it had none now needs what
-giving it secret plaintext already needed: `manage-identities` on the project,
-`read` on each newly readable environment, and a fresh reauthentication over
-each. It applies to grants, access rules, and environment renames or definitions
-applies that widen a rule. Existing grants are unchanged.
+From the release after 1.2.0, giving a machine `read` on an environment where it had none
+needs `manage-identities` on the project, your own `read` on each newly readable
+environment, and a fresh reauthentication over each, as `reveal` already did. If the
+machine already holds `reveal` or `reveal-history` there, you need that capability too.
+A capability that you hold only through an access rule does not count. This applies to
+grants, access rules, and environment renames or definitions applies that widen a rule.
+Existing grants are unchanged. See [Create and grant](/docs/machine-identities/#create-and-grant).
 
-**Check your provisioning scripts before you upgrade.** A script or token that
-granted a machine `read` without a reauthentication is now refused, and
-automation and service-account tokens cannot reauthenticate. How you can grant
-depends on the environment's reauthentication window. It is **0 by default** on a
-production instance, and always 0 on a protected environment.
+**Check your provisioning scripts before you upgrade.** A script that grants a machine
+`read` in a signed-in human session without a reauthentication is now refused.
+Service-account tokens cannot grant access at all. How you can grant depends on the
+environment's reauthentication window. It is **0 by default** on a production instance,
+and always 0 on a protected environment.
 
 - **Window 0:** grant in the browser, with a passkey. The CLI and the API with an
   authenticator code cannot.
-- **Window above 0** (an unprotected environment; set it with
-  `hikyo project-settings set --env E --reauth-window-seconds 300`), with an
-  authenticator enrolled: run `hikyo access grant add` in a signed-in human
-  session and answer the code, or call `POST /api/v1/auth/reauth/totp` with
-  `environment_id` and `code` and send the grant with the returned
-  `session_token`, once per environment.
+- **Window above 0**, with an authenticator enrolled: run `hikyo access grant add` in a
+  signed-in human session and answer the code. Or call `POST /api/v1/auth/reauth/totp`
+  with `environment_id` and `code` for each newly readable environment, with a new code
+  each time and the `session_token` from the previous answer. Then send the grant once,
+  with the last `session_token`, before the first window expires.
+- You can raise the window of an unprotected environment with
+  `hikyo project-settings set --env E --reauth-window-seconds 300`. That applies to every
+  disclosure in that environment until you set it back, so prefer the browser for a
+  single grant. To undo it, set the earlier value, or `inherit` if it had none of its own.
 - An automation identity's project-wide `read` granted while the project has no
-  environments asks for nothing: there is nothing to read yet. Workload
-  identities are granted per environment, so this does not apply to them.
+  environments needs no reauthentication and no `manage-identities`: there is nothing to
+  read yet. Workload identities are granted per environment, so this does not apply to them.
 
-Creating or cloning an environment under a name that an `only` rule gives a
-machine `read` through is now refused: create it under another name,
-reauthenticate over it, then rename it.
+Creating or cloning an environment under a name that newly gives a machine `read` through
+an `only` rule is now refused. Create it under a name that no `only` rule names, then
+rename it with `--confirm-widening` naming the principals who gain. `hikyo env rename` asks
+for a code where the window is above 0. Elsewhere, rename it in the browser's Project
+settings. See [Access rules](/docs/identity-and-access/#access-rules).
 
 ## Bootstrap whitespace and mail password upgrade notes
 
