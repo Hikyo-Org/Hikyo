@@ -145,7 +145,11 @@ but it is not a substitute for this signature.
   are never run by the hook, so only CI catches breaks in them. A cold run of a
   widely depended-on change takes about 25 minutes. PostgreSQL tests need
   `HIKYO_TEST_POSTGRES_DSN`. For WIP pushes only, set
-  `HIKYO_PREPUSH_GOTEST=skip`; CI still runs the suites.
+  `HIKYO_PREPUSH_GOTEST=skip`; CI still runs the suites. A golangci-lint or Go
+  test pass is recorded per commit, merge base, local Go, `CI` and `HIKYO_*`
+  settings (not `HIKYO_PREPUSH_*`) and hook version, so if the connection drops
+  during the hook, push the same commit again: it skips what passed. A check whose
+  script the commit does not have always runs.
 - For `web/` changes, also run the affected flow specs before requesting review and
   list them in the PR Evidence:
   `pnpm --dir web run build && pnpm --dir web exec playwright test --project=desktop e2e/flows/<spec>.spec.ts`

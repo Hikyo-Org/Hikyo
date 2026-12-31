@@ -138,9 +138,9 @@ source. A proxy or database terminator outside the process is outside any claim.
 | Pairing forward-proxy hop | I11, I20 | Go, `dialThroughProxy`; proxy outside claim | compat | No | No | UNKNOWN |
 | Serving-identity probe | I20 | Go, `pairing_identity.go` | compat | No | No | UNKNOWN |
 | Update metadata and artifact download | I11 | Go, `updatecheck`; external peer | compat | No | No | UNKNOWN |
-| Application PostgreSQL | I12 | `pgx`, server terminator outside process | compat | No | No | UNKNOWN |
+| Application PostgreSQL | I12 | `pgx`, server terminator outside process | compat | No | No | UNKNOWN; [test result](../security/pqc/external-compatibility.md#database-result-x13-f-07) |
 | Upgrade, recovery, candidate datastore connections | I12 | `store` and `store/upgrade` connection creators | not traced | Unknown | No | UNKNOWN |
-| Dynamic PostgreSQL provider | I13 | `pgx`, verify-full enforced | compat | No | No | UNKNOWN |
+| Dynamic PostgreSQL provider | I13 | `pgx`, verify-full enforced | compat | No | No | UNKNOWN; [test result](../security/pqc/external-compatibility.md#database-result-x13-f-07) |
 | Forgejo, GitHub Actions, Cloudflare, GitLab, Vault KV, sealed webhook adapters | I14 | Go `http.Transport`, external peers | compat | No | No | UNKNOWN |
 | AWS Secrets Manager and explicit STS | I14 | Go, SDK with injected clients | compat | No | No | UNKNOWN |
 | AWS ambient credential sources | I14 | SDK `LoadDefaultConfig` | not traced | Unknown | No | UNKNOWN |
