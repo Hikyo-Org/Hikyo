@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 )
 
@@ -20,6 +21,11 @@ var ErrNoStoredCredential = errors.New("adapter: no stored credential")
 // ErrServerIdentityDisabled marks a credential that borrows the server's own
 // identity where the instance administrator does not allow that.
 var ErrServerIdentityDisabled = errors.New("adapter: server identity is not allowed")
+
+// ErrRecipientProof marks an encrypted webhook receiver that did not tell test messages
+// with the binding from those with a wrong one, or did not answer them all. Its
+// acknowledgements then do not show that it can decrypt, so they count as forged.
+var ErrRecipientProof = fmt.Errorf("%w: the receiver did not prove that it holds the recipient key", ErrAckForged)
 
 // InputError is a provider module's refusal of its own input by shape, before
 // any request: the credential, a transport option, the origin or the
@@ -70,6 +76,9 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the adapter has no stored credential; set one first"
 	case errors.Is(cause, ErrServerIdentityDisabled):
 		reason = "the instance administrator does not allow the server's own identity; use static credentials"
+	// Before the transport cases: a missing answer during the proof is a cause of this.
+	case errors.Is(cause, ErrRecipientProof):
+		reason = "the receiver did not prove that it holds the recipient key: it must answer every test message in time, refuse a wrong binding, and not lock after one"
 	// The encrypted-webhook module names these itself, for its admin's origin.
 	case errors.Is(cause, ErrReceiverUnreachable):
 		return cause

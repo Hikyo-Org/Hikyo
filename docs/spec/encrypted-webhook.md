@@ -162,7 +162,9 @@ A conforming receiver MUST, in this order:
 3. Answer `rejected/wrong_target` or `rejected/generation_mismatch` when the
    envelope names another endpoint or generation, and `rejected/unauthorized`
    when the binding does not authorize the namespace.
-4. Answer `applied` for a valid `probe` without state change.
+4. Answer `applied` for a valid `probe` without state change. Step 3 applies to
+   a probe as well. Hikyo sends probes with a wrong binding on purpose (section
+   8), so a receiver that locks after wrong bindings must not count a probe.
 5. If the idempotency key was seen, answer the recorded outcome again
    (`already_applied` for an earlier `applied`) without re-applying.
    Receivers keep keys at least as long as the maximum envelope lifetime.
@@ -199,6 +201,23 @@ acknowledgement surfaces as `unknown`; the retry is answered
 
 The management sentinel `MANAGED_BY_HIKYO` is upserted first on both surfaces
 and pruned last on teardown, exactly as on the other adapters.
+
+**Recipient proof.** A verified acknowledgement proves that the responder holds
+the acknowledgement keys. It does not prove that the responder can decrypt. So
+when Hikyo tests a destination that is not bound yet, it sends 16 more probes
+after the first one, one after another and within 15 seconds together. That is
+the case for a new target, for a target that moves, and for a target that is
+added again after a key change, because a new key is a new fingerprint. Each of
+these probes holds, chosen at random, either the binding or a wrong binding, so
+about half of them are wrong on purpose. All of them have the same size. The
+receiver must answer `applied` to the first kind and `rejected/unauthorized` to
+the second kind. Only a party that decrypts a probe can tell the two kinds
+apart, so a responder without the recipient identity passes with a chance of 1
+in 65,536. One wrong answer refuses the target, and so does a missing one: a retry
+would send wrong bindings again and again. A move then stops in
+`attention_required`, where it can be replaced or cancelled. This is the same for
+every protocol version, and the messages have no new field. A test of a target that
+is bound already sends one probe and does not repeat the proof.
 
 ## 9. Lifecycle
 
@@ -525,13 +544,12 @@ already recorded are exposed to a recording adversary.
   No concurrency cap exists in the reference receiver. Owning ticket: #1128
   for the receiver guidance; a production receiver owns its own admission
   control.
-- **The probe proves the acknowledgement keys, not the recipient.** A verified
-  acknowledgement proves the responder holds both acknowledgement keys. It
-  contains nothing derived from the plaintext, so it does not prove the
-  responder holds the hybrid identity; a party with the acknowledgement keys but
-  not the identity could answer. Proving recipient ownership would need an
-  acknowledgement field derived from the plaintext, which is a new mechanism and
-  is not built.
+- **The recipient key is proven only when a target is bound** (section 8). What
+  the proof does not show: a target that was bound before the release that added
+  it has no proof until it is added again; a later test of a bound target does not
+  repeat it; and a responder that holds the acknowledgement keys can pass the
+  probes on to the real receiver and return its answers. Such a responder still
+  cannot read a value.
 
 ### 11.9 Published vectors
 

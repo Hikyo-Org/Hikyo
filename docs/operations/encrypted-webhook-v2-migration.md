@@ -190,10 +190,22 @@ The fingerprint changes, so Hikyo targets bound under the protocol 1 entry fail
 closed with a destination mismatch before any request. Re-bind them: prune
 through the old boundary first (or retain them and have the receiver operator
 release their names), then add a new target, in a new namespace if the old
-route is retained. `hikyo adapter test` on the new target checks that the
-responder holds **both acknowledgement keys** (a verified acknowledgement signed
-by both) and that the receiver processed a probe. It does not prove the
-responder holds the hybrid identity; confirm that with the receiver operator.
+route is retained.
+
+When you add the target, Hikyo checks that the receiver holds **both
+acknowledgement keys and the hybrid identity**. For the identity it sends 16 test
+messages after the first one, about half of them with a **wrong binding on
+purpose**. The receiver must refuse exactly those, and answer all 16 within 15
+seconds. One wrong or missing answer refuses the target.
+
+> **Warning:** a receiver that locks a namespace, a sender or an address after
+> wrong bindings would lock here, and Hikyo then refuses the target. Make sure
+> first that the receiver does not count test messages (`op` is `probe`), or switch
+> that lock off while you add the target. Expect failed attempts in the
+> receiver's log and alerts.
+
+`hikyo adapter test` on a target that exists already sends one message and does not
+repeat the check of the identity.
 
 ### 5. Verify with a real push to a non-production namespace
 

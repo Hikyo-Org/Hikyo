@@ -148,9 +148,10 @@ the candidate above lacks these commands, use `hikyo-receiver-example` with it);
 the sender pair is pinned and the hybrid members added together; the
 fingerprint is computed with `hikyo adapter webhook fingerprint --protocol 2 ...` and read over an
 independent channel; the registry entry changes in place with
-`max_response_bytes` at least 5120; `hikyo adapter test --target <target>`
-proves the responder holds both acknowledgement keys, **not** the hybrid
-identity. Observable success: only `/hikyo/v2/sync` for the new target in the
+`max_response_bytes` at least 5120; adding the target proves that the receiver
+holds both acknowledgement keys and the hybrid identity, with 16 test messages of
+which about half have a wrong binding on purpose (a receiver that locks after wrong
+bindings would lock). Observable success: only `/hikyo/v2/sync` for the new target in the
 receiver log, a stripped message refused with no acknowledgement, a replay
 answered `already_applied`. Abort and rollback: restore the v1 registry entry
 (a downgrade; no floor exists, R-1128-B) and remove

@@ -2,12 +2,16 @@ package encryptedwebhook
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 // ConnectionVersion is reported by TestConnection for a protocol 1 endpoint.
@@ -19,6 +23,14 @@ const envelopeLifetime = time.Minute
 
 // probeRoute names a connection probe, which belongs to no target yet.
 const probeRoute = "probe"
+
+// recipientProofs is how many test messages prove the recipient key. A responder that
+// cannot decrypt them passes with a chance of 1 in 65,536.
+const recipientProofs = 16
+
+// recipientProofTime bounds the proof. With the first probe it stays below the 30 seconds
+// that the CLI waits for an answer.
+const recipientProofTime = 15 * time.Second
 
 // Receiver reasons with a defined Hikyo meaning (docs/spec/encrypted-webhook.md).
 const (
@@ -103,7 +115,9 @@ func (m *Module) verifyDestination(target adapter.Target) (string, error) {
 	return namespace, nil
 }
 
-// TestConnection sends a probe envelope and requires a verified ack.
+// TestConnection sends a probe envelope and requires a verified ack. A destination that is
+// not bound yet, because the target is new, moves, or got new keys, also needs proof that
+// the receiver holds the recipient key.
 func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionRequest) (adapter.Connection, error) {
 	if err := m.ready(); err != nil {
 		return adapter.Connection{}, err
@@ -121,11 +135,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	if req.Destination.NumericID != 0 && req.Destination.NumericID != id {
 		return adapter.Connection{}, fmt.Errorf("%w: endpoint trust boundary changed since this target was bound", adapter.ErrDestinationID)
 	}
-	key, err := webhookenvelope.NewProbeKey()
-	if err != nil {
-		return adapter.Connection{}, err
-	}
-	sealed, err := m.seal(namespace, probeRoute, webhookenvelope.Source{}, webhookenvelope.OpProbe, nil, nil, key)
+	sealed, err := m.sealProbe(namespace)
 	if err != nil {
 		return adapter.Connection{}, err
 	}
@@ -142,10 +152,75 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	if err := ackError(ack, "probe"); err != nil {
 		return adapter.Connection{}, err
 	}
+	if req.Destination.NumericID == 0 {
+		if err := m.proveRecipient(ctx, req.Gate, namespace); err != nil {
+			return adapter.Connection{}, err
+		}
+	}
 	if err := req.Gate(ctx); err != nil {
 		return adapter.Connection{}, err
 	}
 	return adapter.Connection{Version: m.Endpoint.ConnectionVersion(), DestinationID: id}, nil
+}
+
+// sealProbe makes one probe with the module's binding.
+func (m *Module) sealProbe(namespace string) (Delivery, error) {
+	key, err := webhookenvelope.NewProbeKey()
+	if err != nil {
+		return Delivery{}, err
+	}
+	return m.seal(namespace, probeRoute, webhookenvelope.Source{}, webhookenvelope.OpProbe, nil, nil, key)
+}
+
+// proveRecipient sends probes with either the binding or a wrong one, chosen at random.
+// Only who decrypts a probe can tell which one it holds, so correct answers to all of them
+// prove the recipient key. The acknowledgement keys alone cannot.
+func (m *Module) proveRecipient(ctx context.Context, gate func(context.Context) error, namespace string) error {
+	proof, cancel := context.WithTimeout(ctx, recipientProofTime)
+	defer cancel()
+	// The size of an envelope shows the length of the binding in JSON, so both need the same.
+	encoded, err := json.Marshal(m.Binding, jsonwire.Stable)
+	if err != nil {
+		return err
+	}
+	length := len(encoded) - len(`""`)
+	wrong := *m
+	for wrong.Binding == m.Binding {
+		text := rand.Text()
+		wrong.Binding = strings.Repeat(text, length/len(text)+1)[:length]
+	}
+	var coins [recipientProofs]byte
+	if _, err := rand.Read(coins[:]); err != nil {
+		return err
+	}
+	for _, coin := range coins {
+		sender, status, reason := m, webhookenvelope.AckApplied, ""
+		if coin%2 == 1 {
+			sender, status, reason = &wrong, webhookenvelope.AckRejected, ReasonUnauthorized
+		}
+		sealed, err := sender.sealProbe(namespace)
+		if err != nil {
+			return err
+		}
+		if err := gate(ctx); err != nil {
+			return err
+		}
+		ack, err := m.API.Deliver(proof, sealed)
+		if err != nil && ctx.Err() != nil {
+			return err
+		}
+		if errors.Is(err, ErrNoAck) {
+			err = adapter.ReceiverUnreachable(err)
+		}
+		// A missing answer refuses too: a retry would send wrong bindings again and again.
+		if err != nil {
+			return fmt.Errorf("%w: %w", adapter.ErrRecipientProof, err)
+		}
+		if ack.Status != status || ack.Reason != reason {
+			return adapter.ErrRecipientProof
+		}
+	}
+	return nil
 }
 
 // ackError maps a verified non-success ack to the seam's error vocabulary.

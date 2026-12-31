@@ -168,10 +168,11 @@ target is saved. The refusal is one of a fixed list:
   is not the one this target is bound to, the provider is rate limiting
   requests, or the provider did not accept the test. After a credential revoke
   or a restore, it says that the adapter has no stored credential: set one first. An encrypted-webhook
-  receiver can also refuse the binding, reject the probe, or send an
-  acknowledgement that fails verification (check the endpoint's acknowledgement
-  key and pre-shared key).
-- `receiver unreachable or untrusted`, for every network and TLS failure. For
+  receiver can also refuse the binding, reject the probe, not prove that it holds
+  the recipient key, or send an acknowledgement that fails verification (check the
+  endpoint's acknowledgement key and pre-shared key).
+- `receiver unreachable or untrusted`, for every network and TLS failure (during the
+  check of the recipient key it counts as not proven). For
   providers other than encrypted webhook it gives no further detail. The egress
   policy already blocks private addresses unless the operator allows that exact
   origin; the uniform network answer limits what a project user learns about an
@@ -221,8 +222,11 @@ releases custody immediately, and enumerates the resulting orphaned names.
 When an old credential is dead, the move uses that same orphan-and-release rule
 before proceeding.
 
-Transient activation failures retry. An invalid pending credential or a
-collision on the new route leaves the move in `attention_required`; Hikyo does
+Transient activation failures retry. An invalid pending credential, a
+collision on the new route, or a webhook receiver that does not prove that it holds
+its keys leaves the move in `attention_required`. The server log holds the cause. For
+a webhook receiver, check the time limit and any lock before you resume, because
+resuming sends the test messages again. Hikyo does
 not silently roll back. PATCHing the concrete move replaces either its pending
 origin plus write-only credential or its complete pending target route, then
 resumes activation. DELETEing that move atomically cancels it, restores the old
@@ -801,6 +805,14 @@ The binding credential is read like every adapter credential (no-echo
 terminal, `--stdin`, or `--value-file`) and travels only inside the
 encrypted payload. The connection test sends a signed probe and requires a
 valid acknowledgement.
+
+When you add or move a target, Hikyo also checks that the receiver holds the recipient
+key. It sends 16 more probes, about half of them with a wrong binding on purpose,
+and the receiver must refuse exactly those and answer all 16 within 15 seconds. One
+wrong or missing answer refuses the target. A receiver that locks after wrong
+bindings would lock, so it is refused too. Ask the receiver operator
+first to leave probes out of that lock. A new receiver key means that you add the
+target again, so the check runs again. Testing an existing target sends one probe.
 
 **Outcomes.** A verified `applied` or `already_applied` acknowledgement
 advances the target. A missing, oversized, or malformed answer records the

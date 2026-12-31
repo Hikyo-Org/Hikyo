@@ -58,7 +58,10 @@ the protocol 2 guide first, in the same maintenance.
    the user that runs the server (`hikyo` in the shipped unit). Change that target
    to `"protocol": 3`, add `"psk_file": "payments.psk"`, set the new
    `confirmed_fingerprint`, and restart. The destination id changes, so re-bind
-   the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4).
+   the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4). Adding
+   a target sends test messages with a wrong binding on purpose: read the
+   [warning about receivers that lock](encrypted-webhook-v2-migration.md#4-change-the-registry-entry-to-protocol-2)
+   first.
 6. When no sender uses an earlier protocol, remove `allow_earlier_protocols`
    and restart the receiver: until the restart it still serves the earlier
    protocols. Then reset the receiver's applied-values and idempotency state, and
