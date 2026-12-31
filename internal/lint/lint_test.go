@@ -415,8 +415,16 @@ func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	for _, ctx := range Contexts {
 		env := ctx.Env()
-		if !slices.Contains(env, "GOFLAGS=-gcflags=all=-linkobj="+os.DevNull) || slices.Contains(env, "GOFLAGS=-tags=hostile") {
-			t.Fatalf("%s env keeps ambient GOFLAGS: %v", ctx.Name, env)
+		for github, want := range map[string]string{
+			"":      "GOFLAGS=-gcflags=all=-linkobj=" + os.DevNull + " -trimpath",
+			"false": "GOFLAGS=-gcflags=all=-linkobj=" + os.DevNull + " -trimpath",
+			"true":  "GOFLAGS=-gcflags=all=-linkobj=" + os.DevNull,
+		} {
+			t.Setenv("GITHUB_ACTIONS", github)
+			got := slices.DeleteFunc(ctx.Env(), func(kv string) bool { return !strings.HasPrefix(kv, "GOFLAGS=") })
+			if !slices.Equal(got, []string{want}) {
+				t.Fatalf("%s env with GITHUB_ACTIONS=%q has %q, want only %q", ctx.Name, github, got, want)
+			}
 		}
 		if slices.Contains(env, "GOOS=plan9") {
 			t.Fatalf("%s env keeps ambient GOOS", ctx.Name)
