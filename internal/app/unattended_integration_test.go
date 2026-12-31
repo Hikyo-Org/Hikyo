@@ -549,6 +549,21 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := writeAutomaticJournal(journalPath, killed); err != nil {
 				t.Fatal(err)
 			}
+			// A complete journal always has its image record: without one, both restore
+			// commands would refuse the installed image once the database is lost.
+			imagePath := filepath.Join(directory, "image.json")
+			if err := errors.Join(os.Remove(imagePath), os.Mkdir(imagePath, 0700)); err != nil {
+				t.Fatal(err)
+			}
+			if err := runChild(1); err == nil {
+				t.Fatal("the upgrade finished without its image record")
+			}
+			if stopped, err := readAutomaticJournal(journalPath); err != nil || stopped.Phase != "hop-healthy" {
+				t.Fatalf("journal without an image record: %+v %v", stopped, err)
+			}
+			if err := errors.Join(os.Remove(imagePath), recordUnattendedImage(directory, installed)); err != nil {
+				t.Fatal(err)
+			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
 			}

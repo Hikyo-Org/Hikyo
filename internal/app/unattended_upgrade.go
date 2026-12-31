@@ -516,7 +516,7 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 			return err
 		}
 	}
-	host := &unattendedProcessHost{cfg: cfg, root: root, directory: directory, options: options}
+	host := &unattendedProcessHost{cfg: cfg, root: root, directory: directory, target: target, options: options}
 	defer host.FenceAndStop(context.Background())
 	staged := make(map[releaseidentity.Identity]string)
 	for identity, prepared := range route.Executables {
