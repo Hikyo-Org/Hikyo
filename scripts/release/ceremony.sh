@@ -818,7 +818,7 @@ verify_published_release_and_prepare_tap() {
 desktop_gate() {
 	[ "$("$script_dir/release-channel.sh" "$tag")" = stable ] || return 0
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$version" release/trust ||
-		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the $tag draft unless docs/release/online-signing.md says that the version is burned); then retry"
+		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the $tag draft unless the online signing guide says that the version is burned); then retry"
 }
 
 # This legacy path never publishes the desktop-v draft; the maintainer must.
