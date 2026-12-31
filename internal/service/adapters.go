@@ -5,17 +5,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
+	"github.com/Hikyo-Org/hikyo/internal/transit"
 )
 
 type adapterReauthConsumer interface {
@@ -515,9 +518,9 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	}
 	beforeCreate, afterCreate := s.environmentCreateAudit(actor, scope, targetID, request.Target, configureEventID)
 	destination := adapterDestination(request.Target)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{Config: request.config(), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, request.Target.EnvironmentID), AllowEnvironmentCreate: request.Target.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: request.config(), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, request.Target.EnvironmentID), AllowEnvironmentCreate: request.Target.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
-		return AdapterView{}, err
+		return AdapterView{}, invalidInput(err)
 	}
 	var out AdapterView
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -695,7 +698,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 		return store.AdapterTarget{}, err
 	}
 	if len(ciphertext) == 0 {
-		return store.AdapterTarget{}, adapter.ErrProviderAuth
+		return store.AdapterTarget{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	plain, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), ciphertext)
 	if err != nil {
@@ -705,7 +708,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	if err := normalizeTargetInput(record.Provider, &input); err != nil {
 		return store.AdapterTarget{}, err
 	}
-	lease, err := s.buildModule(provider, record.Transport().Config(record.Origin), string(plain))
+	lease, err := s.buildStoredModule(provider, record.Transport().Config(record.Origin), string(plain))
 	if err != nil {
 		return store.AdapterTarget{}, err
 	}
@@ -720,9 +723,9 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	}
 	beforeCreate, afterCreate := s.environmentCreateAudit(actor, scope, targetID, input, configureEventID)
 	destination := adapterDestination(input)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, input.EnvironmentID), AllowEnvironmentCreate: input.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)}, Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, input.EnvironmentID), AllowEnvironmentCreate: input.AllowEnvironmentCreate, BeforeEnvironmentCreate: beforeCreate, AfterEnvironmentCreate: afterCreate})
 	if err != nil {
-		return store.AdapterTarget{}, err
+		return store.AdapterTarget{}, invalidInput(err)
 	}
 	var out store.AdapterTarget
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -863,7 +866,12 @@ func (s *Adapters) ApplyTargetMutation(ctx context.Context, actor Actor, scope d
 		return nil, err
 	}
 	var rateCharged bool
-	if !preparedMove {
+	if preparedMove {
+		// Before the move scrubs the old route.
+		if err := s.preflightTargetRouting(ctx, actor, scope, request, nil); err != nil {
+			return nil, err
+		}
+	} else {
 		if keepRemote {
 			return nil, fmt.Errorf("%w: keep_remote applies only to a destination move", domain.ErrInvalid)
 		}
@@ -1000,11 +1008,21 @@ func (s *Adapters) applyTargetUpdate(ctx context.Context, r store.Repos, az *aut
 	return updated.Target, nil
 }
 
+// errDestinationShapeAccepted stops a connection test at its first gate.
+var errDestinationShapeAccepted = errors.New("service: adapter destination shape accepted")
+
+// preflightTargetRouting asks the provider module about a changed destination
+// before the mutation commits. A GitHub organization recipient change is
+// verified at the provider. A destination move (nil rateCharged) and every
+// other recipient change are only checked for shape: every module does that
+// before its first gate, so no request is made.
 func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, rateCharged *bool) error {
 	var current store.AdapterTarget
 	var record store.AdapterRecord
 	var ciphertext []byte
 	var sealer *crypto.ProjectSealer
+	move := rateCharged == nil
+	shapeOnly := move
 	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		// A record left by a discarded attempt would ask for provider work.
 		current, record, ciphertext, sealer = store.AdapterTarget{}, store.AdapterRecord{}, nil, nil
@@ -1016,11 +1034,15 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		if err != nil {
 			return err
 		}
-		if current.Generation != request.ExpectedGeneration {
+		// A replaced pending move carries no generation; its transaction fences it.
+		if !move && current.Generation != request.ExpectedGeneration {
 			return adapter.ErrSuperseded
 		}
-		if current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization) || (current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs)) {
-			return nil
+		if !move {
+			if current.Visibility == request.Target.Visibility && slices.Equal(current.SelectedRepositoryIDs, request.Target.SelectedRepositoryIDs) {
+				return nil
+			}
+			shapeOnly = current.Provider != "github-actions" || current.DestinationKind != string(adapter.Organization)
 		}
 		record, ciphertext, err = r.Adapters().Configuration(ctx, proof, current.AdapterID)
 		if err != nil {
@@ -1029,8 +1051,10 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		// Recipient verification is provider work even when the later ceremony
 		// refuses the mutation. Charge before any provider request, once across
 		// preflight and the transaction/provider-fence retry loops.
-		if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
-			return err
+		if !shapeOnly {
+			if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
+				return err
+			}
 		}
 		sealer, err = projectSealer(proof)
 		return err
@@ -1043,26 +1067,45 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		return err
 	}
 	if len(ciphertext) == 0 {
-		return adapter.ErrProviderAuth
+		return adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	plain, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), current.AdapterID), ciphertext)
 	if err != nil {
 		return err
 	}
 	defer crypto.Zero(plain)
-	lease, err := s.buildModule(provider, record.Transport().Config(record.Origin), string(plain))
+	lease, err := s.buildStoredModule(provider, record.Transport().Config(record.Origin), string(plain))
 	if err != nil {
 		return err
 	}
 	defer lease.ReleaseContext(ctx)
 	destination := adapterDestination(request.Target)
+	if shapeOnly {
+		if destination.Scope == "" {
+			destination.Scope = current.DestinationScope
+		}
+		_, err = lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+			Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)},
+			Gate: func(context.Context) error { return errDestinationShapeAccepted },
+		})
+		if errors.Is(err, errDestinationShapeAccepted) {
+			return nil
+		}
+		// Before the gate only the shape can be refused. AWS does so with its
+		// own type, which invalidInput does not know.
+		var refused interface{ SafeDetail() string }
+		if errors.As(err, &refused) {
+			return errors.Join(domain.ErrInvalid, err)
+		}
+		return err
+	}
 	destination.NumericID = current.DestinationID
 	destination.RepositoryID = current.RepositoryID
-	_, err = lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+	_, err = testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{
 		Config: record.Transport().Config(record.Origin), Destination: destination, Access: adapter.Access{Credential: string(plain)},
 		Gate: s.providerGate(actor, authz.OpAdapterConfigure, scope, current.EnvironmentID),
 	})
-	return err
+	return invalidInput(err)
 }
 
 // applyTargetMove begins the scrub-before-switch transition for a destination or
@@ -1282,6 +1325,9 @@ func (s *Adapters) ResumeTargetMove(ctx context.Context, actor Actor, scope doma
 	if scope.Project == "" || scope.Env != "" || moveID == "" || request.TargetID == "" || len(request.Target.KeyIDs) == 0 {
 		return store.AdapterMove{}, fmt.Errorf("%w: pending target replacement requires project, move, target, and full keys", domain.ErrInvalid)
 	}
+	if err := s.preflightTargetRouting(ctx, actor, scope, request, nil); err != nil {
+		return store.AdapterMove{}, err
+	}
 	var out store.AdapterMove
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := store.CanonTime(s.now())
@@ -1300,7 +1346,8 @@ func (s *Adapters) ResumeTargetMove(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return err
 		}
-		if err := s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environments), authz.OpAdapterConfigure, now); err != nil {
+		// A moving target is not listed, so name its environment here.
+		if err := s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environments, request.Target.EnvironmentID), authz.OpAdapterConfigure, now); err != nil {
 			return err
 		}
 		current, err := r.Adapters().Target(ctx, proof, request.TargetID)
@@ -1634,19 +1681,19 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 		return adapter.Connection{}, err
 	}
 	if len(material.CredentialCiphertext) == 0 {
-		return adapter.Connection{}, adapter.ErrProviderAuth
+		return adapter.Connection{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	credential, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), material.Target.AdapterID), material.CredentialCiphertext)
 	if err != nil {
 		return adapter.Connection{}, err
 	}
 	defer crypto.Zero(credential)
-	lease, err := s.buildModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
+	lease, err := s.buildStoredModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
 	if err != nil {
 		return adapter.Connection{}, err
 	}
 	defer lease.ReleaseContext(ctx)
-	connection, err := lease.Module.TestConnection(ctx, adapter.ConnectionRequest{
+	connection, err := testConnection(ctx, provider, lease.Module, adapter.ConnectionRequest{
 		Config: material.Transport.Config(material.Target.Origin), Destination: adapterTarget(material.Target).Destination,
 		Access: adapter.Access{Credential: string(credential)}, Gate: s.gate(actor, authz.OpAdapterTest, scope),
 	})
@@ -1686,7 +1733,7 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 	return connection, nil
 }
 
-var ErrAdapterBootstrapCeremonyUnspecified = errors.New("service: zero-target adapter credential ceremony is not specified")
+var ErrAdapterBootstrapCeremonyUnspecified = fmt.Errorf("%w: zero-target adapter credential ceremony is not specified", domain.ErrConflict)
 
 func (s *Adapters) ReplaceCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string, credential []byte) (store.AdapterCredentialResult, error) {
 	if scope.Project == "" || scope.Env != "" || adapterID == "" || len(credential) == 0 {
@@ -1753,7 +1800,10 @@ func (s *Adapters) ReplaceCredential(ctx context.Context, actor Actor, scope dom
 	return result, err
 }
 
-func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string) (store.AdapterCredentialResult, error) {
+// RevokeCredential clears the adapter's outbound credential. It refuses while a
+// scrub or a route move still needs it to remove remote material, unless
+// abandonCleanup accepts that Hikyo can then no longer do so (ADR O6).
+func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string, abandonCleanup bool) (store.AdapterCredentialResult, error) {
 	if err := requireProjectScope(scope, "credential revocation requires project scope and adapter id", adapterID); err != nil {
 		return store.AdapterCredentialResult{}, err
 	}
@@ -1763,12 +1813,33 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
+		adapterRecord, _, err := r.Adapters().Configuration(ctx, proof, adapterID)
+		if err != nil {
+			return store.AdapterCredentialResult{}, err
+		}
 		result, err := r.Adapters().RevokeCredential(ctx, proof, adapterID, now)
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
+		// Checked after the revoke so an unknown adapter stays not found; a refusal
+		// rolls the revoke back. The revoke retires jobs of active targets only, so
+		// pending scrubs and open moves read the same here as before it.
+		scrubs, moves, err := pendingAdapterCleanup(ctx, r, proof, adapterID)
+		if err != nil {
+			return store.AdapterCredentialResult{}, err
+		}
+		payload := audit.Payload{"credential_present": false}
+		if adapterRecord.CredentialPresent && (scrubs > 0 || moves > 0) {
+			if !abandonCleanup {
+				return store.AdapterCredentialResult{}, cleanupPending{fmt.Sprintf("%d scrub job(s) and %d route move(s) still need this credential to remove remote material; let them finish, or abandon cleanup (abandon_cleanup). While the adapter still has an active target, setting a new credential over this one replaces it without clearing", scrubs, moves)}
+			}
+			payload["abandoned_scrub_count"], payload["abandoned_move_count"] = int64(scrubs), int64(moves)
+			if err := recordCleanupAbandoned(ctx, az, caller.Principal, domain.ObjectKindAdapter, adapterID, scope, now); err != nil {
+				return store.AdapterCredentialResult{}, err
+			}
+		}
 		event, err := domainEvent(ctx, audit.EventAdapterCredentialRevoke, caller.Principal,
-			audit.Object{Type: "adapter", ID: adapterID}, audit.Payload{"credential_present": false})
+			audit.Object{Type: "adapter", ID: adapterID}, payload)
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
@@ -1779,11 +1850,110 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 	})
 }
 
+// pendingAdapterCleanup counts the queued or running scrubs and the unfinished
+// route moves of one adapter. A failed scrub is terminal and not counted.
+func pendingAdapterCleanup(ctx context.Context, r store.Repos, proof authz.Proof, adapterID string) (scrubs, moves int, err error) {
+	jobs, _, err := pageBounded(math.MaxInt, func(j store.AdapterScrubRef) string { return j.ID },
+		func(after string) ([]store.AdapterScrubRef, error) {
+			return r.Adapters().ListScrubs(ctx, proof, adapterID, after, authz.MaxIncidentPage)
+		})
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, j := range jobs {
+		if j.State != adapterJobFailed {
+			scrubs++
+		}
+	}
+	open, _, err := pageBounded(math.MaxInt, func(id string) string { return id },
+		func(after string) ([]string, error) {
+			return r.Adapters().ListOpenMoves(ctx, proof, adapterID, after, authz.MaxIncidentPage)
+		})
+	return scrubs, len(open), err
+}
+
+// buildModule builds the module for a credential the caller sent, so input the
+// provider client refuses by shape is a malformed request.
 func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
 	if s.ModuleFactory == nil {
 		return nil, errors.New("service: adapter module factory is not configured")
 	}
-	return s.ModuleFactory(provider, config, credential)
+	lease, err := s.ModuleFactory(provider, config, credential)
+	return lease, invalidInput(err)
+}
+
+// invalidInput makes input the provider module refuses by shape a malformed
+// request. Only for input this request carried. A connection test that reached
+// for the provider is already named and stays as it is.
+func invalidInput(err error) error {
+	var input adapter.InputError
+	if errors.As(err, &input) && !errors.Is(err, adapter.ErrConnectionRefused) {
+		return errors.Join(domain.ErrInvalid, err)
+	}
+	return err
+}
+
+// buildStoredModule builds the module for a stored credential. Replacing one
+// does not check its shape, and a bad one is no fault of this request, so it is
+// refused the way a connection test is.
+func (s *Adapters) buildStoredModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {
+	lease, err := s.buildModule(provider, config, credential)
+	if errors.Is(err, adapter.ErrServerIdentityDisabled) {
+		return nil, adapter.ConnectionRefusal(provider, adapter.ErrServerIdentityDisabled)
+	}
+	// AWS refuses with its own type, whose text can name the caller's region.
+	var refused interface {
+		error
+		SafeDetail() string
+	}
+	if errors.Is(err, domain.ErrInvalid) && errors.As(err, &refused) {
+		return nil, adapter.ConnectionRefusal(provider, adapter.InputError(refused.SafeDetail()))
+	}
+	return lease, err
+}
+
+// testConnection runs a module's connection test and names its refusal. A
+// failure counts as the provider's only once the module passed its gate and so
+// may have dialled it; the caller's own authority, audit and input failures,
+// and whatever the server already names, pass through unchanged. A bound
+// identity that no longer matches is named even without a request.
+func testConnection(ctx context.Context, provider adapter.Provider, module adapter.Module, req adapter.ConnectionRequest) (adapter.Connection, error) {
+	var dialled bool
+	var local error
+	keep := func(err error) error {
+		if err != nil {
+			local = err
+		}
+		return err
+	}
+	if gate := req.Gate; gate != nil {
+		req.Gate = func(ctx context.Context) error {
+			err := keep(gate(ctx))
+			dialled = dialled || err == nil
+			return err
+		}
+	}
+	if before := req.BeforeEnvironmentCreate; before != nil {
+		req.BeforeEnvironmentCreate = func(ctx context.Context) error { return keep(before(ctx)) }
+	}
+	if after := req.AfterEnvironmentCreate; after != nil {
+		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error { return keep(after(ctx, createErr)) }
+	}
+	connection, err := module.TestConnection(ctx, req)
+	if err == nil || local != nil || ctx.Err() != nil || namedByServer(err) || (!dialled && !errors.Is(err, adapter.ErrDestinationID)) {
+		return connection, err
+	}
+	return connection, adapter.ConnectionRefusal(provider, err)
+}
+
+// namedByServer reports an error class the wire mapping already answers with
+// something other than an internal error.
+func namedByServer(err error) bool {
+	return slices.ContainsFunc([]error{
+		domain.ErrInvalid, domain.ErrNotFound, domain.ErrUnauthorized, domain.ErrUnauthenticated,
+		domain.ErrConflict, domain.ErrLimitExceeded, domain.ErrEnrolmentRequired, admission.ErrOverloaded,
+		adapter.ErrProviderBusy, adapter.ErrSuperseded, transit.ErrUnavailable,
+	}, func(class error) bool { return errors.Is(err, class) })
 }
 
 // providerFor authorizes OpAdapterConfigure on scope, resolves the adapter id
@@ -1865,14 +2035,14 @@ func (s *Adapters) Plan(ctx context.Context, actor Actor, scope domain.Scope, ta
 		return AdapterPlanResult{}, err
 	}
 	if len(material.CredentialCiphertext) == 0 {
-		return AdapterPlanResult{}, adapter.ErrProviderAuth
+		return AdapterPlanResult{}, adapter.ConnectionRefusal(provider, adapter.ErrNoStoredCredential)
 	}
 	credential, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), material.Target.AdapterID), material.CredentialCiphertext)
 	if err != nil {
 		return AdapterPlanResult{}, err
 	}
 	defer crypto.Zero(credential)
-	lease, err := s.buildModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
+	lease, err := s.buildStoredModule(provider, material.Transport.Config(material.Target.Origin), string(credential))
 	if err != nil {
 		return AdapterPlanResult{}, err
 	}

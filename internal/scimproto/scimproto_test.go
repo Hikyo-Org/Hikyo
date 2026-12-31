@@ -215,6 +215,10 @@ func TestPatchRejectsMalformedAttributePaths(t *testing.T) {
 			t.Fatalf("remove %q: want invalidPath, got %v", attr, e)
 		}
 	}
+	// displayName is required on a Group only.
+	if _, e := ParsePatch([]byte(head+`{"op":"remove","path":"DisplayName"}]}`), ResourceUser); e != nil {
+		t.Fatalf("remove User displayName: %v", e)
+	}
 	// A recognised members filter naming nothing is `noTarget`, not invalidPath.
 	body := head + `{"op":"remove","path":"members[value eq \"\"]"}]}`
 	if _, e := ParsePatch([]byte(body), ResourceGroup); e == nil || e.SCIMType != TypeNoTarget {

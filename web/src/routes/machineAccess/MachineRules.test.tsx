@@ -32,13 +32,13 @@ afterEach(async () => {
   unmount = null;
 });
 
-async function mount(kind: ServiceAccount['kind'], { ready = true, unavailable = null }: { ready?: boolean; unavailable?: string | null } = {}) {
+async function mount(kind: ServiceAccount['kind'], { ready = true, unavailable = null, topologyOnly = false }: { ready?: boolean; unavailable?: string | null; topologyOnly?: boolean } = {}) {
   // The fixture's machines hold grants only: give ci-deploy a copy of Alice's first rule.
   const base = makeWorld();
   const rule = base.rules.find((r) => r.member === IDS.alice && r.source.kind === 'rule');
   if (rule === undefined) throw new Error('fixture lacks a rule');
   const world = { ...base, rules: [...base.rules, { ...rule, id: 'machine-rule', member: IDS.ci }] };
-  const view = await renderForm(<MachineRules org={IDS.org} project={IDS.payments} account={account(kind)} world={world} unavailable={unavailable} ready={ready} />);
+  const view = await renderForm(<MachineRules org={IDS.org} project={IDS.payments} account={account(kind)} world={world} unavailable={unavailable} ready={ready} topologyOnly={topologyOnly} />);
   unmount = view.unmount;
   return view.container;
 }
@@ -106,4 +106,10 @@ it('starts a workload rule with no environments and an automation rule with all 
 it('disables adding and editing until the rules and environments are read', async () => {
   const root = await mount('automation', { ready: false });
   expect(button(root, 'Add rule').disabled).toBe(true);
+});
+
+it('takes typed environment names for a workload rule when none can be listed (#1712)', async () => {
+  const root = await mount('workload', { topologyOnly: true });
+  await act(async () => button(root, 'Add rule').click());
+  expect(label(root, 'Environment name')).toBe(true);
 });

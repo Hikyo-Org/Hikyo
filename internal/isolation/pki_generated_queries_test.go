@@ -90,7 +90,8 @@ func TestPKIGeneratedQueryScopeAndBindingMembership(t *testing.T) {
 			}
 		}
 		for _, outside := range []domain.Scope{sibling, {Org: orgA, Project: prjA2, Env: envA2}, {Org: orgB, Project: prjB1, Env: envB1}} {
-			rows, err := svc.ListCertificates(ctx, human, outside)
+			page, err := svc.ListCertificates(ctx, human, outside, "", 500)
+			rows := page.Items
 			if err != nil || len(rows) != 0 {
 				t.Fatalf("certificate list escaped %+v: %+v %v", outside, rows, err)
 			}

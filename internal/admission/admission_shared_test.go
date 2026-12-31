@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -204,4 +205,164 @@ func TestRecordHeldFailureDoesNotAdvanceTheHold(t *testing.T) {
 	if store.failures[subject] != failures || !store.lastFailure[subject].Equal(last) {
 		t.Fatalf("a held failure moved the hold from (%d, %v) to (%d, %v)", failures, last, store.failures[subject], store.lastFailure[subject])
 	}
+}
+
+// The poll window is installation-wide like the sign-in one and separate from
+// it, and a poll still waits for the same verification slot.
+func TestSharedPollBudgetIsSeparateAndInstanceWide(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	store := newFakeShared()
+	nodeA := sharedLimiter(t, store, &now)
+	nodeB := sharedLimiter(t, store, &now)
+	for i := range PollPerIPPerMinute {
+		node := nodeA
+		if i%2 == 1 {
+			node = nodeB
+		}
+		release, err := node.EnterPoll(t.Context(), "source")
+		if err != nil {
+			t.Fatalf("poll %d: %v", i+1, err)
+		}
+		release()
+	}
+	if _, err := nodeB.EnterPoll(t.Context(), "source"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll over the installation allowance: %v", err)
+	}
+	var held []func()
+	for range nodeA.Concurrency() {
+		release, err := nodeA.Enter(t.Context(), "source")
+		if err != nil {
+			t.Fatalf("polls spent the sign-in window: %v", err)
+		}
+		held = append(held, release)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := nodeA.EnterPoll(cancelled, "another"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll bypassed the concurrency limit: %v", err)
+	}
+	for _, release := range held {
+		release()
+	}
+}
+
+// Polls have the larger per-address window, so they are also bounded together:
+// a burst of them leaves the queue open to sign-ins.
+func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	l, err := New(Config{BudgetMiB: DefaultBudgetMiB, ArgonMemoryKiB: 64 * 1024, Now: fixedClock(&now)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []func()
+	for range MaxConcurrentPolls {
+		if len(held) == l.Concurrency() {
+			break
+		}
+		release, err := l.EnterPoll(t.Context(), "source")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, release)
+	}
+	// The rest wait for a slot until every poll position is taken.
+	ctx, cancel := context.WithCancel(t.Context())
+	var waiters sync.WaitGroup
+	for range MaxConcurrentPolls - len(held) {
+		waiters.Add(1)
+		go func() {
+			defer waiters.Done()
+			if release, err := l.EnterPoll(ctx, "source"); err == nil {
+				release()
+			}
+		}()
+	}
+	waitForQueued(t, l, MaxConcurrentPolls-len(held))
+	bounded, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	if _, err := l.EnterPoll(bounded, "another"); !errors.Is(err, ErrOverloaded) || bounded.Err() != nil {
+		t.Fatalf("poll past the concurrent bound waited or passed: %v", err)
+	}
+	signedIn := make(chan error, 1)
+	go func() {
+		release, err := l.Enter(t.Context(), "another")
+		if err == nil {
+			release()
+		}
+		signedIn <- err
+	}()
+	// The sign-in is queued behind the burst before the burst ends.
+	waitForQueued(t, l, MaxConcurrentPolls-len(held)+1)
+	cancel()
+	waiters.Wait()
+	for _, release := range held {
+		release()
+	}
+	if err := <-signedIn; err != nil {
+		t.Fatalf("sign-in during a poll burst: %v", err)
+	}
+	l.mu.Lock()
+	leaked := l.polling
+	l.mu.Unlock()
+	if leaked != 0 {
+		t.Fatalf("%d poll positions were not returned", leaked)
+	}
+}
+
+func waitForQueued(t *testing.T, l *Limiter, want int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); l.Snapshot().Waiting < want; runtime.Gosched() {
+		if time.Now().After(deadline) {
+			t.Fatalf("queued = %d, want %d", l.Snapshot().Waiting, want)
+		}
+	}
+}
+
+// blockedSubject holds one subject's window bump, as a slow datastore does.
+type blockedSubject struct {
+	SharedStore
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s blockedSubject) BumpWindow(ctx context.Context, bucket, subject string, window time.Time) (int64, error) {
+	if subject == "noisy" {
+		s.entered <- struct{}{}
+		<-s.release
+		return int64(PollPerIPPerMinute + 1), nil
+	}
+	return s.SharedStore.BumpWindow(ctx, bucket, subject, window)
+}
+
+// Polls still being checked against their window hold no poll position, so a
+// source over its allowance cannot shut other sources out.
+func TestRefusedPollsHoldNoPosition(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	store := blockedSubject{SharedStore: newFakeShared(), entered: make(chan struct{}), release: make(chan struct{})}
+	l := sharedLimiter(t, store, &now)
+	var noisy sync.WaitGroup
+	// Also on a failure, so no poll stays blocked for the rest of the package.
+	unblock := sync.OnceFunc(func() { close(store.release) })
+	defer unblock()
+	for range MaxConcurrentPolls {
+		noisy.Add(1)
+		go func() {
+			defer noisy.Done()
+			if release, err := l.EnterPoll(context.Background(), "noisy"); err == nil {
+				release()
+			}
+		}()
+		select {
+		case <-store.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a noisy poll never reached the store")
+		}
+	}
+	release, err := l.EnterPoll(t.Context(), "honest")
+	if err != nil {
+		t.Fatalf("poll from another source: %v", err)
+	}
+	release()
+	unblock()
+	noisy.Wait()
 }

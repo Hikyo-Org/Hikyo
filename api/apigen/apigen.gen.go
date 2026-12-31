@@ -4229,6 +4229,24 @@ func (e WorkspaceHandoffStepUpPurpose) Valid() bool {
 	}
 }
 
+// Defines values for AuditOrder.
+const (
+	AuditOrderNewest AuditOrder = "newest"
+	AuditOrderOldest AuditOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the AuditOrder enum.
+func (e AuditOrder) Valid() bool {
+	switch e {
+	case AuditOrderNewest:
+		return true
+	case AuditOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditOutcome.
 const (
 	AuditOutcomeDenied       AuditOutcome = "denied"
@@ -4346,6 +4364,24 @@ func (e QueryInstanceAuditParamsOutcomes) Valid() bool {
 	case QueryInstanceAuditParamsOutcomesSuccess:
 		return true
 	case QueryInstanceAuditParamsOutcomesUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryInstanceAuditParamsOrder.
+const (
+	QueryInstanceAuditParamsOrderNewest QueryInstanceAuditParamsOrder = "newest"
+	QueryInstanceAuditParamsOrderOldest QueryInstanceAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryInstanceAuditParamsOrder enum.
+func (e QueryInstanceAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryInstanceAuditParamsOrderNewest:
+		return true
+	case QueryInstanceAuditParamsOrderOldest:
 		return true
 	default:
 		return false
@@ -4505,6 +4541,24 @@ func (e QueryOrgAuditParamsOutcomes) Valid() bool {
 	}
 }
 
+// Defines values for QueryOrgAuditParamsOrder.
+const (
+	QueryOrgAuditParamsOrderNewest QueryOrgAuditParamsOrder = "newest"
+	QueryOrgAuditParamsOrderOldest QueryOrgAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryOrgAuditParamsOrder enum.
+func (e QueryOrgAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryOrgAuditParamsOrderNewest:
+		return true
+	case QueryOrgAuditParamsOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportOrgAuditParamsOutcome.
 const (
 	ExportOrgAuditParamsOutcomeDenied       ExportOrgAuditParamsOutcome = "denied"
@@ -4658,6 +4712,24 @@ func (e QueryProjectAuditParamsOutcomes) Valid() bool {
 	}
 }
 
+// Defines values for QueryProjectAuditParamsOrder.
+const (
+	QueryProjectAuditParamsOrderNewest QueryProjectAuditParamsOrder = "newest"
+	QueryProjectAuditParamsOrderOldest QueryProjectAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryProjectAuditParamsOrder enum.
+func (e QueryProjectAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryProjectAuditParamsOrderNewest:
+		return true
+	case QueryProjectAuditParamsOrderOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExportProjectAuditParamsOutcome.
 const (
 	ExportProjectAuditParamsOutcomeDenied       ExportProjectAuditParamsOutcome = "denied"
@@ -4787,6 +4859,24 @@ func (e QueryEnvAuditParamsOutcomes) Valid() bool {
 	case QueryEnvAuditParamsOutcomesSuccess:
 		return true
 	case QueryEnvAuditParamsOutcomesUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryEnvAuditParamsOrder.
+const (
+	QueryEnvAuditParamsOrderNewest QueryEnvAuditParamsOrder = "newest"
+	QueryEnvAuditParamsOrderOldest QueryEnvAuditParamsOrder = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the QueryEnvAuditParamsOrder enum.
+func (e QueryEnvAuditParamsOrder) Valid() bool {
+	switch e {
+	case QueryEnvAuditParamsOrderNewest:
+		return true
+	case QueryEnvAuditParamsOrderOldest:
 		return true
 	default:
 		return false
@@ -4993,7 +5083,12 @@ type AccessPrincipal struct {
 
 // AccessQueue defines model for AccessQueue.
 type AccessQueue struct {
-	Items []AccessRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out.
+	HistoryTruncated *bool           `json:"history_truncated,omitzero"`
+	Items            []AccessRequest `json:"items"`
+
+	// LiveTotal How many live requests the environment has. Present only when not all of them are listed.
+	LiveTotal *int `json:"live_total,omitzero"`
 
 	// Offer What may be requested in this environment. The approver roster is deliberately absent.
 	Offer *AccessOffer `json:"offer,omitzero"`
@@ -5781,9 +5876,12 @@ type ApprovalRequest struct {
 	RequesterName *string `json:"requester_name,omitzero"`
 
 	// ResolvedAt RFC 3339 UTC, microsecond precision.
-	ResolvedAt *Timestamp           `json:"resolved_at,omitzero"`
-	State      ApprovalRequestState `json:"state"`
-	Votes      []ApprovalVote       `json:"votes"`
+	ResolvedAt *Timestamp `json:"resolved_at,omitzero"`
+
+	// SelfApprovalRefused True in the list on the caller's own live request when its policy does not let them approve it.
+	SelfApprovalRefused *bool                `json:"self_approval_refused,omitzero"`
+	State               ApprovalRequestState `json:"state"`
+	Votes               []ApprovalVote       `json:"votes"`
 }
 
 // ApprovalRequestInvalidatedCause defines model for ApprovalRequest.InvalidatedCause.
@@ -5985,7 +6083,7 @@ type AuditPage struct {
 	// empty for a sparse filter.
 	Exhausted bool `json:"exhausted"`
 
-	// Items The events on this page that matched the filter, in seq order.
+	// Items The events on this page that matched the filter, in the requested seq order.
 	Items []AuditEvent `json:"items"`
 
 	// NextAfterSeq The seq of the last row SCANNED. Pass it as `after_seq` to resume;
@@ -6442,6 +6540,12 @@ type CertificateIssueResult struct {
 // CertificateList defines model for CertificateList.
 type CertificateList struct {
 	Certificates []Certificate `json:"certificates"`
+
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
+	HistoryTruncated *bool `json:"history_truncated,omitzero"`
+
+	// NextAfter Set when more certificates follow: pass it as `after`.
+	NextAfter *string `json:"next_after,omitzero"`
 }
 
 // CertificateProfile defines model for CertificateProfile.
@@ -7413,6 +7517,10 @@ type DeliveredKey struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID     `json:"key_id"`
 	Name  string `json:"name"`
@@ -7776,6 +7884,33 @@ type DirectoryOrg struct {
 	Projects []string `json:"projects"`
 }
 
+// DiscardDraftsRequest defines model for DiscardDraftsRequest.
+type DiscardDraftsRequest struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
+// DiscardDraftsResult defines model for DiscardDraftsResult.
+type DiscardDraftsResult struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
+// DraftVerdict Advisory verdict on the draft the caller just saved (API revision 26).
+// The save succeeded either way; publish is the authority. It is returned
+// to the draft's owner only and never carries the value.
+type DraftVerdict struct {
+	// Problem Why this key's own check failed. Absent when valid.
+	Problem *string `json:"problem,omitzero"`
+
+	// Valid The per-key verdict: false when publish would refuse this key's
+	// presence or value today. Constraints across a key group are not
+	// judged here and can still stop a publish.
+	Valid bool `json:"valid"`
+
+	// ValidationDeferred True when a config value holds `${`: this answer does not judge
+	// templates. The drafts list reports their verdict.
+	ValidationDeferred *bool `json:"validation_deferred,omitzero"`
+}
+
 // DynamicLease defines model for DynamicLease.
 type DynamicLease struct {
 	// CreatedAt RFC 3339 UTC, microsecond precision.
@@ -8077,6 +8212,12 @@ type Error struct {
 		// refusals of the same class are byte-identical.
 		Message string `json:"message"`
 
+		// PartialCopy Present only on a `copyValues` refusal or fault that came after
+		// at least one destination had committed: those values are live,
+		// with the Surface-1 findings they produced. Never on
+		// `unauthenticated`. Names keys and environments, never values.
+		PartialCopy *CopyValuesResult `json:"partial_copy,omitzero"`
+
 		// Widening A key folder move (member-access-rules ADR D9), or an environment
 		// rename, creation or deletion (revision 22), alone or in a definitions
 		// plan, that gives principals access through their member access
@@ -8125,6 +8266,10 @@ type ExportedValue struct {
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// Name The canonical key grammar: uppercase ASCII, digits and underscore, no
 	// leading digit. It is the environment-variable-safe grammar every
@@ -8451,6 +8596,12 @@ type Grant struct {
 
 // GrantList defines model for GrantList.
 type GrantList struct {
+	// CanResetCredential Whether THE CALLER holds `credential-reset` at the listed scope. A
+	// UI affordance, never authority: a reset authorizes against its
+	// target, which may need the instance grant. Sent on the organisation
+	// and instance listings.
+	CanResetCredential *bool `json:"can_reset_credential,omitzero"`
+
 	// Count Total rows matching, which for an unpaged list equals `items` length.
 	Count int     `json:"count"`
 	Items []Grant `json:"items"`
@@ -8729,6 +8880,9 @@ type IncidentItem struct {
 	ObjectId   string `json:"object_id"`
 	ObjectKind string `json:"object_kind"`
 
+	// ObjectName What the caller's own listings call the object; absent where none names it or the caller may not read it.
+	ObjectName *string `json:"object_name,omitzero"`
+
 	// ObjectState A rotation item's own state, read live when the page is built and never
 	// stored: `active`, `paused`, `halted`, `disabled`, or `gone` when the
 	// rotation no longer exists. Absent for other kinds and for a rotation the
@@ -8759,6 +8913,12 @@ type IncidentItemList struct {
 
 	// NextAfter Pass as `after` to read the next page. Present after a full page, and that next page may be empty.
 	NextAfter *string `json:"next_after,omitzero"`
+}
+
+// IncidentList defines model for IncidentList.
+type IncidentList struct {
+	Items     []Incident `json:"items"`
+	NextAfter *string    `json:"next_after,omitzero"`
 }
 
 // IncidentOpenRequest What the incident is opened on. `principal` names an account; `org`, `project` and `adapter` name the other scopes.
@@ -8843,6 +9003,9 @@ type InstanceConfigApplyRequest struct {
 	ExpectedGeneration         int64  `json:"expected_generation"`
 	IdempotencyKey             string `json:"idempotency_key"`
 
+	// LookupOnly Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found.
+	LookupOnly *bool `json:"lookup_only,omitzero"`
+
 	// PlanDigest Exact prepared deployment plan authorized by this decision.
 	PlanDigest *string `json:"plan_digest,omitzero"`
 
@@ -8861,6 +9024,12 @@ type InstanceConfigBinding struct {
 	OrgId         string `json:"org_id"`
 	ProjectId     string `json:"project_id"`
 	SchemaVersion int    `json:"schema_version"`
+}
+
+// InstanceConfigCancelRequest defines model for InstanceConfigCancelRequest.
+type InstanceConfigCancelRequest struct {
+	// JobId The preparing apply's job id, from the configuration status.
+	JobId string `json:"job_id"`
 }
 
 // InstanceConfigJob defines model for InstanceConfigJob.
@@ -9951,6 +10120,11 @@ type PasskeyList struct {
 // It never carries the staged value. A draft holds real material and that
 // material is reveal-gated exactly as a published one is.
 type PendingChange struct {
+	// Advisory Advisory verdict on the draft the caller just saved (API revision 26).
+	// The save succeeded either way; publish is the authority. It is returned
+	// to the draft's owner only and never carries the value.
+	Advisory *DraftVerdict `json:"advisory,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
@@ -10772,6 +10946,14 @@ type RegistrationPolicyPutRequest struct {
 // credential field: the stored credential is write-only after storage and
 // is not retrievable through any surface.
 type Remote struct {
+	// ConnectionKind What the stored credential is: a pasted static credential, or a
+	// pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+	// should be paired again. `unknown` marks an entry stored before the
+	// kind was recorded, until a list or show reads it; a stored pairing of a form
+	// this build cannot read stays `unknown`. Information only: no
+	// access or trust decision depends on it.
+	ConnectionKind string `json:"connection_kind"`
+
 	// CreatedAt RFC 3339 UTC, microsecond precision.
 	CreatedAt Timestamp `json:"created_at"`
 	CreatedBy string    `json:"created_by"`
@@ -11898,7 +12080,12 @@ type SSHCertificateIssue struct {
 
 // SSHCertificateList defines model for SSHCertificateList.
 type SSHCertificateList struct {
-	Items []SSHCertificate `json:"items"`
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
+	HistoryTruncated *bool            `json:"history_truncated,omitzero"`
+	Items            []SSHCertificate `json:"items"`
+
+	// NextAfter Set when more certificates follow: pass it as `after`.
+	NextAfter *string `json:"next_after,omitzero"`
 }
 
 // SSHExtension defines model for SSHExtension.
@@ -13277,11 +13464,26 @@ type UpdateStatusChannel string
 // that state with the inheritance it existed to explain. A cell that is
 // not `set` carries no value from any source.
 type ValueCell struct {
+	// CanEdit Whether THE CALLER may stage a set or a clear of this cell (`edit`
+	// here, from a grant or an access rule reaching this key). A UI
+	// affordance, never authority: the write authorizes itself. Sent only
+	// on an environment's value listing read by a person.
+	CanEdit *bool `json:"can_edit,omitzero"`
+
+	// CanEditDeclaration Whether THE CALLER holds `definitions-edit` for this key. A UI
+	// affordance like `can_edit`, sent alongside it. A change that also
+	// needs `publish` or reveal still refuses without it.
+	CanEditDeclaration *bool `json:"can_edit_declaration,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID `json:"key_id"`
@@ -13774,6 +13976,9 @@ type AuditCorrelationID = string
 // AuditFrom defines model for AuditFrom.
 type AuditFrom = time.Time
 
+// AuditKey defines model for AuditKey.
+type AuditKey = string
+
 // AuditLimit defines model for AuditLimit.
 type AuditLimit = int
 
@@ -13785,6 +13990,9 @@ type AuditObjectType = string
 
 // AuditOperation defines model for AuditOperation.
 type AuditOperation = string
+
+// AuditOrder defines model for AuditOrder.
+type AuditOrder string
 
 // AuditOutcome defines model for AuditOutcome.
 type AuditOutcome string
@@ -14063,6 +14271,17 @@ type OidcCallbackParams struct {
 	Error *string `form:"error" json:"error,omitzero"`
 }
 
+// ListOpenIncidentsParams defines parameters for ListOpenIncidents.
+type ListOpenIncidentsParams struct {
+	Org *ID `form:"org" json:"org,omitzero"`
+
+	// Limit Maximum incidents on this page.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
+}
+
 // ListIncidentItemsParams defines parameters for ListIncidentItems.
 type ListIncidentItemsParams struct {
 	// Limit Maximum items on this page.
@@ -14083,8 +14302,9 @@ type QueryInstanceAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14131,6 +14351,19 @@ type QueryInstanceAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryInstanceAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryInstanceAuditParamsOutcome defines parameters for QueryInstanceAudit.
@@ -14138,6 +14371,9 @@ type QueryInstanceAuditParamsOutcome string
 
 // QueryInstanceAuditParamsOutcomes defines parameters for QueryInstanceAudit.
 type QueryInstanceAuditParamsOutcomes string
+
+// QueryInstanceAuditParamsOrder defines parameters for QueryInstanceAudit.
+type QueryInstanceAuditParamsOrder string
 
 // ExportInstanceAuditParams defines parameters for ExportInstanceAudit.
 type ExportInstanceAuditParams struct {
@@ -14182,6 +14418,14 @@ type ExportInstanceAuditParams struct {
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
 
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
 	Receipt *ExportInstanceAuditParamsReceipt `form:"receipt" json:"receipt,omitzero"`
@@ -14223,8 +14467,9 @@ type QueryOrgAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14271,6 +14516,19 @@ type QueryOrgAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryOrgAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryOrgAuditParamsOutcome defines parameters for QueryOrgAudit.
@@ -14278,6 +14536,9 @@ type QueryOrgAuditParamsOutcome string
 
 // QueryOrgAuditParamsOutcomes defines parameters for QueryOrgAudit.
 type QueryOrgAuditParamsOutcomes string
+
+// QueryOrgAuditParamsOrder defines parameters for QueryOrgAudit.
+type QueryOrgAuditParamsOrder string
 
 // ExportOrgAuditParams defines parameters for ExportOrgAudit.
 type ExportOrgAuditParams struct {
@@ -14321,6 +14582,14 @@ type ExportOrgAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
 
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
@@ -14369,6 +14638,12 @@ type DeleteAdapterParams struct {
 	KeepRemote *bool `form:"keep_remote" json:"keep_remote,omitzero"`
 }
 
+// RevokeAdapterCredentialParams defines parameters for RevokeAdapterCredential.
+type RevokeAdapterCredentialParams struct {
+	// AbandonCleanup Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
+}
+
 // QueryProjectAuditParams defines parameters for QueryProjectAudit.
 type QueryProjectAuditParams struct {
 	// From Inclusive lower time bound (recorded-at). Absent means the epoch.
@@ -14377,8 +14652,9 @@ type QueryProjectAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14425,6 +14701,19 @@ type QueryProjectAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryProjectAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryProjectAuditParamsOutcome defines parameters for QueryProjectAudit.
@@ -14432,6 +14721,9 @@ type QueryProjectAuditParamsOutcome string
 
 // QueryProjectAuditParamsOutcomes defines parameters for QueryProjectAudit.
 type QueryProjectAuditParamsOutcomes string
+
+// QueryProjectAuditParamsOrder defines parameters for QueryProjectAudit.
+type QueryProjectAuditParamsOrder string
 
 // ExportProjectAuditParams defines parameters for ExportProjectAudit.
 type ExportProjectAuditParams struct {
@@ -14476,6 +14768,14 @@ type ExportProjectAuditParams struct {
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
 
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
 	Receipt *ExportProjectAuditParamsReceipt `form:"receipt" json:"receipt,omitzero"`
@@ -14513,6 +14813,12 @@ type DeleteDynamicProviderParams struct {
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
 }
 
+// RevokeDynamicProviderCredentialParams defines parameters for RevokeDynamicProviderCredential.
+type RevokeDynamicProviderCredentialParams struct {
+	// AbandonCleanup Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
+}
+
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
 	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
@@ -14548,8 +14854,9 @@ type QueryEnvAuditParams struct {
 	// To Inclusive upper time bound (recorded-at). Absent means unbounded.
 	To *AuditTo `form:"to" json:"to,omitzero"`
 
-	// AfterSeq Resume cursor: return events whose seq is strictly greater. Pass the
-	// previous page's `next_after_seq` to page forward.
+	// AfterSeq Resume cursor: return events whose seq is strictly greater, or strictly
+	// smaller with `order=newest`. Pass the previous page's `next_after_seq`
+	// to continue.
 	AfterSeq *AuditAfterSeq `form:"after_seq" json:"after_seq,omitzero"`
 
 	// ToSeq The session ceiling. Absent on the first page (the server pins it to the
@@ -14596,6 +14903,19 @@ type QueryEnvAuditParams struct {
 	// CorrelationId Match only events sharing this correlation id — the link between an
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
+
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
+	// Order Page order by sequence; `oldest` is the default. With `newest`,
+	// `after_seq` is the cursor of the previous page and the page continues
+	// with older events: keep passing back `next_after_seq` and `upper_seq`.
+	Order *QueryEnvAuditParamsOrder `form:"order" json:"order,omitzero"`
 }
 
 // QueryEnvAuditParamsOutcome defines parameters for QueryEnvAudit.
@@ -14603,6 +14923,9 @@ type QueryEnvAuditParamsOutcome string
 
 // QueryEnvAuditParamsOutcomes defines parameters for QueryEnvAudit.
 type QueryEnvAuditParamsOutcomes string
+
+// QueryEnvAuditParamsOrder defines parameters for QueryEnvAudit.
+type QueryEnvAuditParamsOrder string
 
 // ExportEnvAuditParams defines parameters for ExportEnvAudit.
 type ExportEnvAuditParams struct {
@@ -14647,6 +14970,14 @@ type ExportEnvAuditParams struct {
 	// act's INTENT and OUTCOME events.
 	CorrelationId *AuditCorrelationID `form:"correlation_id" json:"correlation_id,omitzero"`
 
+	// Key Match only events about one configuration key, given by id or by name
+	// (exact): events whose object is the key, events whose payload records
+	// its id, and delivery events that record its name. By name, an event
+	// that records no name (a denial on the key, for example) is not found,
+	// so the id is the fuller search. A delivery or a restore recorded by an
+	// older server carries the name only, so filtering by id does not find it.
+	Key *AuditKey `form:"key" json:"key,omitzero"`
+
 	// Receipt Opt in to the export completion receipt at this version. The stream
 	// then ends with one `AuditExportReceiptLine`. Omit it for plain JSONL.
 	Receipt *ExportEnvAuditParamsReceipt `form:"receipt" json:"receipt,omitzero"`
@@ -14660,6 +14991,15 @@ type ExportEnvAuditParamsOutcomes string
 
 // ExportEnvAuditParamsReceipt defines parameters for ExportEnvAudit.
 type ExportEnvAuditParamsReceipt string
+
+// ListCertificatesParams defines parameters for ListCertificates.
+type ListCertificatesParams struct {
+	// Limit Most valid certificates on this page. A page never holds more than 500 certificates in all.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
+}
 
 // FetchDeliveryParams defines parameters for FetchDelivery.
 type FetchDeliveryParams struct {
@@ -14772,6 +15112,15 @@ type GetEnvironmentSignalsParams struct {
 	// present. Added in API revision 23; an older server ignores it and
 	// returns every cell, so a caller must accept both forms.
 	Sparse *bool `form:"sparse" json:"sparse,omitzero"`
+}
+
+// ListSshCertificatesParams defines parameters for ListSshCertificates.
+type ListSshCertificatesParams struct {
+	// Limit Most valid certificates on this page. A page never holds more than 500 certificates in all.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
 }
 
 // DeleteSshProfileParams defines parameters for DeleteSshProfile.
@@ -15061,6 +15410,9 @@ type AdoptInstanceConfigJSONRequestBody = InstanceConfigAdoptRequest
 // ApplyInstanceConfigJSONRequestBody defines body for ApplyInstanceConfig for application/json ContentType.
 type ApplyInstanceConfigJSONRequestBody = InstanceConfigApplyRequest
 
+// CancelInstanceConfigApplyJSONRequestBody defines body for CancelInstanceConfigApply for application/json ContentType.
+type CancelInstanceConfigApplyJSONRequestBody = InstanceConfigCancelRequest
+
 // TestInstanceConfigMailJSONRequestBody defines body for TestInstanceConfigMail for application/json ContentType.
 type TestInstanceConfigMailJSONRequestBody = InstanceConfigMailTestRequest
 
@@ -15309,6 +15661,9 @@ type RenewLeaseJSONRequestBody = RenewLeaseRequest
 
 // ChangeEnvironmentParameterJSONRequestBody defines body for ChangeEnvironmentParameter for application/json ContentType.
 type ChangeEnvironmentParameterJSONRequestBody ChangeEnvironmentParameterJSONBody
+
+// DiscardPendingDraftsJSONRequestBody defines body for DiscardPendingDrafts for application/json ContentType.
+type DiscardPendingDraftsJSONRequestBody = DiscardDraftsRequest
 
 // SetMyPersonalValueJSONRequestBody defines body for SetMyPersonalValue for application/json ContentType.
 type SetMyPersonalValueJSONRequestBody = SetPersonalValueRequest
@@ -16715,6 +17070,9 @@ type ServerInterface interface {
 	// ShowWorkspaceHandoff Load the authoritative shape of a live workspace handoff.
 	// (GET /api/v1/auth/workspace/transactions/{state})
 	ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Request, state string)
+	// ListOpenIncidents The open incidents of one organisation, or of the instance.
+	// (GET /api/v1/incidents)
+	ListOpenIncidents(w http.ResponseWriter, r *http.Request, params ListOpenIncidentsParams)
 	// OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
 	// (POST /api/v1/incidents)
 	OpenIncident(w http.ResponseWriter, r *http.Request)
@@ -16754,6 +17112,9 @@ type ServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(w http.ResponseWriter, r *http.Request)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(w http.ResponseWriter, r *http.Request)
@@ -17167,7 +17528,7 @@ type ServerInterface interface {
 	UpdateAdapterOrigin(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
 	// RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
+	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams)
 	// SetAdapterCredential Replace the write-only Forgejo token.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
 	SetAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
@@ -17242,7 +17603,7 @@ type ServerInterface interface {
 	ShowDynamicProvider(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
 	// RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
+	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams)
 	// SetDynamicProviderCredential Replace the write-only admin credential.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
 	SetDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
@@ -17308,7 +17669,7 @@ type ServerInterface interface {
 	ListCertificateProfiles(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// ListCertificates List an environment's certificates: metadata and public certificates only.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
-	ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams)
 	// IssueCertificate Issue a certificate through a bound profile; a generated key is disclosed exactly once.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
 	IssueCertificate(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17381,6 +17742,9 @@ type ServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17492,9 +17856,9 @@ type ServerInterface interface {
 	// GetSshTrustedKeys The CA's host trust bundle in sshd TrustedUserCAKeys format.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas/{sshCA}/trusted-keys)
 	GetSshTrustedKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, sshCA SSHCAID)
-	// ListSshCertificates List an environment's most recent certificates with derived status.
+	// ListSshCertificates List an environment's certificates with derived status.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
-	ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams)
 	// IssueSshCertificate Issue one short-lived SSH user certificate through a profile.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
 	IssueSshCertificate(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -18255,6 +18619,12 @@ func (_ Unimplemented) ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListOpenIncidents The open incidents of one organisation, or of the instance.
+// (GET /api/v1/incidents)
+func (_ Unimplemented) ListOpenIncidents(w http.ResponseWriter, r *http.Request, params ListOpenIncidentsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
 // (POST /api/v1/incidents)
 func (_ Unimplemented) OpenIncident(w http.ResponseWriter, r *http.Request) {
@@ -18330,6 +18700,12 @@ func (_ Unimplemented) AdoptInstanceConfig(w http.ResponseWriter, r *http.Reques
 // ApplyInstanceConfig Apply one published revision on this logical instance.
 // (POST /api/v1/instance/config/apply)
 func (_ Unimplemented) ApplyInstanceConfig(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+// (POST /api/v1/instance/config/apply/cancel)
+func (_ Unimplemented) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19157,7 +19533,7 @@ func (_ Unimplemented) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Reques
 
 // RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19307,7 +19683,7 @@ func (_ Unimplemented) ShowDynamicProvider(w http.ResponseWriter, r *http.Reques
 
 // RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19439,7 +19815,7 @@ func (_ Unimplemented) ListCertificateProfiles(w http.ResponseWriter, r *http.Re
 
 // ListCertificates List an environment's certificates: metadata and public certificates only.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
-func (_ Unimplemented) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19584,6 +19960,12 @@ func (_ Unimplemented) ChangeEnvironmentParameter(w http.ResponseWriter, r *http
 // ListPendingDrafts Preview the caller's pending drafts in one environment.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 func (_ Unimplemented) ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DiscardPendingDrafts Discard the caller's own pending drafts.
+// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+func (_ Unimplemented) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19809,9 +20191,9 @@ func (_ Unimplemented) GetSshTrustedKeys(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListSshCertificates List an environment's most recent certificates with derived status.
+// ListSshCertificates List an environment's certificates with derived status.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
-func (_ Unimplemented) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -21791,6 +22173,65 @@ func (siw *ServerInterfaceWrapper) ShowWorkspaceHandoff(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListOpenIncidents operation middleware
+func (siw *ServerInterfaceWrapper) ListOpenIncidents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOpenIncidentsParams
+
+	// ------------- Optional query parameter "org" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "org", r.URL.Query(), &params.Org, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "org"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOpenIncidents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // OpenIncident operation middleware
 func (siw *ServerInterfaceWrapper) OpenIncident(w http.ResponseWriter, r *http.Request) {
 
@@ -22190,6 +22631,32 @@ func (siw *ServerInterfaceWrapper) QueryInstanceAudit(w http.ResponseWriter, r *
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryInstanceAudit(w, r, params)
 	}))
@@ -22340,6 +22807,19 @@ func (siw *ServerInterfaceWrapper) ExportInstanceAudit(w http.ResponseWriter, r 
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "receipt" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "receipt", r.URL.Query(), &params.Receipt, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -22411,6 +22891,20 @@ func (siw *ServerInterfaceWrapper) ApplyInstanceConfig(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ApplyInstanceConfig(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelInstanceConfigApply operation middleware
+func (siw *ServerInterfaceWrapper) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelInstanceConfigApply(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24515,6 +25009,32 @@ func (siw *ServerInterfaceWrapper) QueryOrgAudit(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryOrgAudit(w, r, org, params)
 	}))
@@ -24670,6 +25190,19 @@ func (siw *ServerInterfaceWrapper) ExportOrgAudit(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}
@@ -26225,8 +26758,24 @@ func (siw *ServerInterfaceWrapper) RevokeAdapterCredential(w http.ResponseWriter
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeAdapterCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter)
+		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -26722,6 +27271,32 @@ func (siw *ServerInterfaceWrapper) QueryProjectAudit(w http.ResponseWriter, r *h
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryProjectAudit(w, r, org, project, params)
 	}))
@@ -26886,6 +27461,19 @@ func (siw *ServerInterfaceWrapper) ExportProjectAudit(w http.ResponseWriter, r *
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "correlation_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "correlation_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
 		}
 		return
 	}
@@ -27565,8 +28153,24 @@ func (siw *ServerInterfaceWrapper) RevokeDynamicProviderCredential(w http.Respon
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeDynamicProviderCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider)
+		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -28651,6 +29255,32 @@ func (siw *ServerInterfaceWrapper) QueryEnvAudit(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "order" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "order", r.URL.Query(), &params.Order, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "order"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "order", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.QueryEnvAudit(w, r, org, project, environment, params)
 	}))
@@ -28828,6 +29458,19 @@ func (siw *ServerInterfaceWrapper) ExportEnvAudit(w http.ResponseWriter, r *http
 		return
 	}
 
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "receipt" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "receipt", r.URL.Query(), &params.Receipt, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -28929,8 +29572,37 @@ func (siw *ServerInterfaceWrapper) ListCertificates(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCertificatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListCertificates(w, r, org, project, environment)
+		siw.Handler.ListCertificates(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -30178,6 +30850,50 @@ func (siw *ServerInterfaceWrapper) ListPendingDrafts(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPendingDrafts(w, r, org, project, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardPendingDrafts operation middleware
+func (siw *ServerInterfaceWrapper) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", chi.URLParam(r, "environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardPendingDrafts(w, r, org, project, environment)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32200,8 +32916,37 @@ func (siw *ServerInterfaceWrapper) ListSshCertificates(w http.ResponseWriter, r 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSshCertificatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSshCertificates(w, r, org, project, environment)
+		siw.Handler.ListSshCertificates(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38003,6 +38748,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/auth/workspace/transactions/{state}", wrapper.ShowWorkspaceHandoff)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/incidents", wrapper.ListOpenIncidents)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/incidents", wrapper.OpenIncident)
 	})
 	r.Group(func(r chi.Router) {
@@ -38040,6 +38788,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/instance/config/apply", wrapper.ApplyInstanceConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/instance/config/apply/cancel", wrapper.CancelInstanceConfigApply)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/instance/config/mail/test", wrapper.TestInstanceConfigMail)
@@ -38661,6 +39412,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending", wrapper.ListPendingDrafts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard", wrapper.DiscardPendingDrafts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts", wrapper.ListPersonalValueCounts)
@@ -46235,6 +46989,128 @@ func (response ShowWorkspaceHandoff503JSONResponse) VisitShowWorkspaceHandoffRes
 	return err
 }
 
+type ListOpenIncidentsRequestObject struct {
+	Params ListOpenIncidentsParams
+}
+
+type ListOpenIncidentsResponseObject interface {
+	VisitListOpenIncidentsResponse(w http.ResponseWriter) error
+}
+
+type ListOpenIncidents200JSONResponse IncidentList
+
+func (response ListOpenIncidents200JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListOpenIncidents400JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListOpenIncidents401JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListOpenIncidents403JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListOpenIncidents404JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response ListOpenIncidents429JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents500JSONResponse struct{ InternalJSONResponse }
+
+func (response ListOpenIncidents500JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOpenIncidents503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response ListOpenIncidents503JSONResponse) VisitListOpenIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type OpenIncidentRequestObject struct {
 	Body *OpenIncidentJSONRequestBody
 }
@@ -47943,6 +48819,142 @@ func (response ApplyInstanceConfig500JSONResponse) VisitApplyInstanceConfigRespo
 type ApplyInstanceConfig503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ApplyInstanceConfig503JSONResponse) VisitApplyInstanceConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApplyRequestObject struct {
+	Body *CancelInstanceConfigApplyJSONRequestBody
+}
+
+type CancelInstanceConfigApplyResponseObject interface {
+	VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error
+}
+
+type CancelInstanceConfigApply200JSONResponse InstanceConfigStatus
+
+func (response CancelInstanceConfigApply200JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CancelInstanceConfigApply400JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CancelInstanceConfigApply401JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CancelInstanceConfigApply403JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CancelInstanceConfigApply404JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CancelInstanceConfigApply409JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CancelInstanceConfigApply429JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply500JSONResponse struct{ InternalJSONResponse }
+
+func (response CancelInstanceConfigApply500JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CancelInstanceConfigApply503JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -63776,6 +64788,20 @@ func (response TestAdapterTarget404JSONResponse) VisitTestAdapterTargetResponse(
 	return err
 }
 
+type TestAdapterTarget409JSONResponse struct{ ConflictJSONResponse }
+
+func (response TestAdapterTarget409JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TestAdapterTarget500JSONResponse struct{ InternalJSONResponse }
 
 func (response TestAdapterTarget500JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
@@ -64355,6 +65381,7 @@ type RevokeAdapterCredentialRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
 	Adapter AdapterID `json:"adapter"`
+	Params  RevokeAdapterCredentialParams
 }
 
 type RevokeAdapterCredentialResponseObject interface {
@@ -64407,6 +65434,20 @@ func (response RevokeAdapterCredential404JSONResponse) VisitRevokeAdapterCredent
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAdapterCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeAdapterCredential409JSONResponse) VisitRevokeAdapterCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -67357,6 +68398,7 @@ type RevokeDynamicProviderCredentialRequestObject struct {
 	Org      OrgID             `json:"org"`
 	Project  ProjectID         `json:"project"`
 	Provider DynamicProviderID `json:"provider"`
+	Params   RevokeDynamicProviderCredentialParams
 }
 
 type RevokeDynamicProviderCredentialResponseObject interface {
@@ -67409,6 +68451,20 @@ func (response RevokeDynamicProviderCredential404JSONResponse) VisitRevokeDynami
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDynamicProviderCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeDynamicProviderCredential409JSONResponse) VisitRevokeDynamicProviderCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -70118,6 +71174,7 @@ type ListCertificatesRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      ListCertificatesParams
 }
 
 type ListCertificatesResponseObject interface {
@@ -70134,6 +71191,20 @@ func (response ListCertificates200JSONResponse) VisitListCertificatesResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificates400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListCertificates400JSONResponse) VisitListCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -73047,6 +74118,145 @@ func (response ListPendingDrafts500JSONResponse) VisitListPendingDraftsResponse(
 type ListPendingDrafts503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ListPendingDrafts503JSONResponse) VisitListPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDraftsRequestObject struct {
+	Org         OrgID         `json:"org"`
+	Project     ProjectID     `json:"project"`
+	Environment EnvironmentID `json:"environment"`
+	Body        *DiscardPendingDraftsJSONRequestBody
+}
+
+type DiscardPendingDraftsResponseObject interface {
+	VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error
+}
+
+type DiscardPendingDrafts200JSONResponse DiscardDraftsResult
+
+func (response DiscardPendingDrafts200JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DiscardPendingDrafts400JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DiscardPendingDrafts401JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DiscardPendingDrafts403JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DiscardPendingDrafts404JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DiscardPendingDrafts409JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response DiscardPendingDrafts429JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts500JSONResponse struct{ InternalJSONResponse }
+
+func (response DiscardPendingDrafts500JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response DiscardPendingDrafts503JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -77395,6 +78605,7 @@ type ListSshCertificatesRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      ListSshCertificatesParams
 }
 
 type ListSshCertificatesResponseObject interface {
@@ -77411,6 +78622,20 @@ func (response ListSshCertificates200JSONResponse) VisitListSshCertificatesRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSshCertificates400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListSshCertificates400JSONResponse) VisitListSshCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -93031,6 +94256,9 @@ type StrictServerInterface interface {
 	// ShowWorkspaceHandoff Load the authoritative shape of a live workspace handoff.
 	// (GET /api/v1/auth/workspace/transactions/{state})
 	ShowWorkspaceHandoff(ctx context.Context, request ShowWorkspaceHandoffRequestObject) (ShowWorkspaceHandoffResponseObject, error)
+	// ListOpenIncidents The open incidents of one organisation, or of the instance.
+	// (GET /api/v1/incidents)
+	ListOpenIncidents(ctx context.Context, request ListOpenIncidentsRequestObject) (ListOpenIncidentsResponseObject, error)
 	// OpenIncident Open an incident on an account, org, project or adapter, or reopen the open one.
 	// (POST /api/v1/incidents)
 	OpenIncident(ctx context.Context, request OpenIncidentRequestObject) (OpenIncidentResponseObject, error)
@@ -93070,6 +94298,9 @@ type StrictServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(ctx context.Context, request ApplyInstanceConfigRequestObject) (ApplyInstanceConfigResponseObject, error)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(ctx context.Context, request CancelInstanceConfigApplyRequestObject) (CancelInstanceConfigApplyResponseObject, error)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(ctx context.Context, request TestInstanceConfigMailRequestObject) (TestInstanceConfigMailResponseObject, error)
@@ -93697,6 +94928,9 @@ type StrictServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(ctx context.Context, request ListPendingDraftsRequestObject) (ListPendingDraftsResponseObject, error)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(ctx context.Context, request DiscardPendingDraftsRequestObject) (DiscardPendingDraftsResponseObject, error)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(ctx context.Context, request ListPersonalValueCountsRequestObject) (ListPersonalValueCountsResponseObject, error)
@@ -93808,7 +95042,7 @@ type StrictServerInterface interface {
 	// GetSshTrustedKeys The CA's host trust bundle in sshd TrustedUserCAKeys format.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas/{sshCA}/trusted-keys)
 	GetSshTrustedKeys(ctx context.Context, request GetSshTrustedKeysRequestObject) (GetSshTrustedKeysResponseObject, error)
-	// ListSshCertificates List an environment's most recent certificates with derived status.
+	// ListSshCertificates List an environment's certificates with derived status.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
 	ListSshCertificates(ctx context.Context, request ListSshCertificatesRequestObject) (ListSshCertificatesResponseObject, error)
 	// IssueSshCertificate Issue one short-lived SSH user certificate through a profile.
@@ -96042,6 +97276,32 @@ func (sh *strictHandler) ShowWorkspaceHandoff(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// ListOpenIncidents operation middleware
+func (sh *strictHandler) ListOpenIncidents(w http.ResponseWriter, r *http.Request, params ListOpenIncidentsParams) {
+	var request ListOpenIncidentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListOpenIncidents(ctx, request.(ListOpenIncidentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOpenIncidents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOpenIncidentsResponseObject); ok {
+		if err := validResponse.VisitListOpenIncidentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // OpenIncident operation middleware
 func (sh *strictHandler) OpenIncident(w http.ResponseWriter, r *http.Request) {
 	var request OpenIncidentRequestObject
@@ -96410,6 +97670,37 @@ func (sh *strictHandler) ApplyInstanceConfig(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ApplyInstanceConfigResponseObject); ok {
 		if err := validResponse.VisitApplyInstanceConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelInstanceConfigApply operation middleware
+func (sh *strictHandler) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+	var request CancelInstanceConfigApplyRequestObject
+
+	var body CancelInstanceConfigApplyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelInstanceConfigApply(ctx, request.(CancelInstanceConfigApplyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelInstanceConfigApply")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelInstanceConfigApplyResponseObject); ok {
+		if err := validResponse.VisitCancelInstanceConfigApplyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -100295,12 +101586,13 @@ func (sh *strictHandler) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeAdapterCredential operation middleware
-func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	var request RevokeAdapterCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Adapter = adapter
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeAdapterCredential(ctx, request.(RevokeAdapterCredentialRequestObject))
@@ -101056,12 +102348,13 @@ func (sh *strictHandler) ShowDynamicProvider(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeDynamicProviderCredential operation middleware
-func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	var request RevokeDynamicProviderCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Provider = provider
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeDynamicProviderCredential(ctx, request.(RevokeDynamicProviderCredentialRequestObject))
@@ -101741,12 +103034,13 @@ func (sh *strictHandler) ListCertificateProfiles(w http.ResponseWriter, r *http.
 }
 
 // ListCertificates operation middleware
-func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams) {
 	var request ListCertificatesRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListCertificates(ctx, request.(ListCertificatesRequestObject))
@@ -102531,6 +103825,41 @@ func (sh *strictHandler) ListPendingDrafts(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPendingDraftsResponseObject); ok {
 		if err := validResponse.VisitListPendingDraftsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardPendingDrafts operation middleware
+func (sh *strictHandler) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	var request DiscardPendingDraftsRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.Environment = environment
+
+	var body DiscardPendingDraftsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiscardPendingDrafts(ctx, request.(DiscardPendingDraftsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardPendingDrafts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardPendingDraftsResponseObject); ok {
+		if err := validResponse.VisitDiscardPendingDraftsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -103716,12 +105045,13 @@ func (sh *strictHandler) GetSshTrustedKeys(w http.ResponseWriter, r *http.Reques
 }
 
 // ListSshCertificates operation middleware
-func (sh *strictHandler) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams) {
 	var request ListSshCertificatesRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListSshCertificates(ctx, request.(ListSshCertificatesRequestObject))

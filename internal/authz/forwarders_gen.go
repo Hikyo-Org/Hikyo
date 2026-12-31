@@ -842,6 +842,10 @@ func (a *TxAuthorizer) ListOAuth2Providers(ctx context.Context) ([]OAuth2Provide
 	return a.r.ListOAuth2Providers(ctx)
 }
 
+func (a *TxAuthorizer) ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error) {
+	return a.r.ListOpenIncidentsOfOrg(ctx, org, afterID, limit)
+}
+
 // ListProviders lists every configured provider.
 func (a *TxAuthorizer) ListProviders(ctx context.Context) ([]OIDCProvider, error) {
 	return a.r.ListProviders(ctx)
@@ -1009,6 +1013,10 @@ func (a *TxAuthorizer) OIDCTransactionByState(ctx context.Context, stateVerifier
 // false for a stale version, a terminal item or a closed incident.
 func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Incident, bool, error) {
 	return a.r.OpenIncident(ctx, n)
+}
+
+func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
+	return a.r.OpenIncidentsHolding(ctx, org, objectKind, objectID)
 }
 
 // OpenReauthWindow opens a reauthentication window over one environment.
@@ -1251,6 +1259,10 @@ func (a *TxAuthorizer) RemoveTOTPForAccount(ctx context.Context, accountID strin
 // de-allowlisted and its sessions still authenticate.
 func (a *TxAuthorizer) RemoveWorkspaceOrigin(ctx context.Context, origin string) (bool, error) {
 	return a.r.RemoveWorkspaceOrigin(ctx, origin)
+}
+
+func (a *TxAuthorizer) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error) {
+	return a.r.ReopenCleanupAbandonedItem(ctx, incidentID, objectKind, objectID, newID, at)
 }
 
 // ReplacePasswordCredential compare-and-swaps an existing verifier. False

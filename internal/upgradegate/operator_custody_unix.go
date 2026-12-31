@@ -56,7 +56,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 	// owner's copy that was put back without it is still safe to read.
 	unlocked := errors.Is(err, os.ErrNotExist) && owner != os.Geteuid()
 	if err != nil && !unlocked {
-		return fail(err)
+		return fail(fmt.Errorf("lock the installation state directory in HIKYO_UPGRADE_STATE_DIR: %w", err))
 	}
 	if !unlocked {
 		f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")
@@ -90,7 +90,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		return f, nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the most recent copy of that directory: %w", canonical, operatorCustodyName, err))
+		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the most recent copy of that directory, or restore on a new host with hikyo restore run --custody: %w", canonical, operatorCustodyName, err))
 	}
 	if err != nil {
 		return fail(err)

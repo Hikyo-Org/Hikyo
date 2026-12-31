@@ -674,8 +674,9 @@ paths:
         reauthentication, not account step-up: it opens a sliding window over
         one environment and changes nothing about the account.
 
-        The environment is RESOLVED AND AUTHORIZED under `read(E)` before its
-        reauthentication policy is looked at. An environment the caller cannot
+        The environment is RESOLVED AND AUTHORIZED under `read(E)`, `reveal(E)`
+        or `reveal-history(E)` (a developer credential ceremony needs `read(E)`)
+        before its reauthentication policy is looked at. An environment the caller cannot
         reach answers exactly as a nonexistent one does — the uniform `401` this
         route gives every other refusal — so the policy-shaped `409` below is
         never an oracle for which environment ids exist or which are protected.
@@ -1511,7 +1512,7 @@ paths:
         instance operator on the organisation's settings page. Anyone else,
         a machine credential, or no image is the uniform 404. `v` is the `identity.image_version` the caller is rendering and
         only busts caches; it never selects a version.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: tenant
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 14
       parameters:
@@ -5230,11 +5231,15 @@ paths:
         A protected destination refuses the copy unless `confirm_protected`
         says so, by name.
 
-        Every destination is checked before any is written. Each destination
-        then commits on its own, so a request that fails part-way can leave
-        earlier destinations written. Repeating the request copies the
-        current source values to every named destination again, including
-        ones already written.
+        Every destination is checked before any is written. Each
+        destination then commits on its own, so a request that fails
+        part-way can leave earlier destinations written; the error then
+        lists them, with their secret-scanning findings, in
+        `error.partial_copy`. The list is absent on `unauthenticated` and
+        leaves out a destination whose commit outcome is unknown, so its
+        absence proves nothing. Repeating the request copies the current
+        source values to every named destination again, including ones
+        already written.
       x-hikyo-class: tenant
       x-hikyo-operation: value.copy-destination
       x-hikyo-formula: [reveal@environment, publish@environment]
@@ -5341,10 +5346,10 @@ paths:
         The window gates the PROMPT, never the authorization check
         (permission-model ADR § The reveal guard), so a client has to know
         whether the next disclosure will prompt and which factor that prompt
-        may offer. This route answers exactly that and discloses no material,
-        which is why its formula is `read` alone: the effective window and the
-        protected flag are project settings, and the live window is the
-        caller's own session state.
+        may offer. This route answers exactly that and discloses no material:
+        the effective window and the protected flag are project settings, and
+        the live window is the caller's own session state. `read`, `reveal` or
+        `reveal-history` on the environment admits the caller.
 
         `totp_offered` is false exactly where the effective window is `0`.
 
@@ -6800,6 +6805,48 @@ paths:
           $ref: "#/components/responses/Internal"
 
   /api/v1/incidents:
+    get:
+      operationId: listOpenIncidents
+      tags: [incidents]
+      summary: The open incidents of one organisation, or of the instance.
+      description: |
+        With `org`, the open incidents that organisation owns, for a caller with
+        credential-reset there. Without it, the open incidents no organisation
+        owns, or whose organisation is gone, for a caller with credential-reset at the instance. It is the
+        authority reading one of those incidents takes, and every refusal
+        answers `404`.
+      x-hikyo-class: dynamic
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 28
+      parameters:
+        - name: org
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: limit
+          in: query
+          required: false
+          description: Maximum incidents on this page.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
+      responses:
+        "200":
+          description: Incident page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentList"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
     post:
       operationId: openIncident
       tags: [incidents]
@@ -8717,6 +8764,51 @@ paths:
               $ref: "#/components/schemas/InstanceConfigApplyRequest"
       responses:
         "202":
+          description: Owner-local result. No configuration values are disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceConfigStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/instance/config/apply/cancel:
+    post:
+      operationId: cancelInstanceConfigApply
+      tags: [instance]
+      summary: Cancel an apply that is still being prepared.
+      description: |
+        Human administration on the owning instance, with the same authority as
+        Apply and no reauthentication: a preparation has committed nothing.
+        An apply that has committed its target is never stopped and answers 409.
+        Repeating a cancel returns the current status.
+      x-hikyo-class: tenant
+      x-hikyo-operation: self-config.apply
+      x-hikyo-formula: [instance-config@instance, publish@environment, read@environment]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstanceConfigCancelRequest"
+      responses:
+        "200":
           description: Owner-local result. No configuration values are disclosed.
           content:
             application/json:
@@ -12919,6 +13011,14 @@ paths:
         approver roster) and the environment's requests with their state, votes
         and quorum progress. Gated by `read` on the environment; carries no
         value material.
+
+        A request is live while `open` inside its review window or `granted`
+        before its access expires. The oldest 1000 live requests are listed,
+        plus the caller's own (at most 1000 more); `live_total` is present when
+        that leaves some out. Of the finished ones only the 200
+        most recently finished are; `history_truncated` says when older ones
+        were left out. A request past either deadline counts as finished even
+        before the expiry sweep has recorded it.
       x-hikyo-class: tenant
       x-hikyo-operation: access.request-read
       x-hikyo-formula: [read@environment]
@@ -13362,6 +13462,60 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/EnvironmentID"
+    post:
+      operationId: discardPendingDrafts
+      tags: [revisions]
+      summary: Discard the caller's own pending drafts.
+      description: |
+        Removes drafts the caller staged and has not published. Nothing
+        published changes. All named drafts are discarded or none: a version
+        the caller does not own, one from another environment and one that
+        does not exist are the same `404`.
+
+        The formula is `edit`, the same authority that staged the draft. Each
+        discard is audited, without the value. An approval request that pins a
+        discarded draft is invalidated (`draft_edited`) at its next vote or
+        merge, as for an edited draft.
+      x-hikyo-class: tenant
+      x-hikyo-operation: value.discard
+      x-hikyo-formula: [edit@environment]
+      x-hikyo-artifacts: [human-session, machine-credential]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardDraftsRequest"
+      responses:
+        "200":
+          description: The discarded pending-change version ids.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscardDraftsResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions/{revision}/rollback:
     parameters:
       - $ref: "#/components/parameters/OrgID"
@@ -13759,7 +13913,7 @@ paths:
       summary: One bounded page of the organisation's audit trail.
       description: |
         Reads one bounded page of the append-only trail in stable
-        commit-sequence order, oldest first. Filtering by principal,
+        commit-sequence order, oldest first unless `order=newest`. Filtering by principal,
         operation, outcome and resource identifiers is applied to the page
         after it is read, so a page SCANS `limit` rows and RETURNS the subset
         that matched: `next_after_seq` is the seq of the last row scanned (the
@@ -13797,6 +13951,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -13864,6 +14020,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -13926,6 +14083,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -13969,6 +14128,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14032,6 +14192,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14076,6 +14238,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14145,6 +14308,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14195,6 +14360,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14741,6 +14907,12 @@ paths:
       x-hikyo-formula: [manage-adapters@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -14749,6 +14921,7 @@ paths:
         "204": {description: Credential revoked. No job was enqueued.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/targets:
@@ -14983,6 +15156,7 @@ paths:
         "200": {description: Connection result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterConnection"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapter-targets/{target}/adoptions:
@@ -15293,6 +15467,12 @@ paths:
       x-hikyo-formula: [manage-identities@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -15301,6 +15481,7 @@ paths:
         "204": {description: Credential revoked.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/leases:
@@ -16156,19 +16337,31 @@ paths:
     get:
       operationId: listSshCertificates
       tags: [ssh]
-      summary: List an environment's most recent certificates with derived status.
+      summary: List an environment's certificates with derived status.
       x-hikyo-class: tenant
       x-hikyo-operation: ssh-cert.inspect
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -16686,13 +16879,25 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -18032,8 +18237,9 @@ components:
       in: query
       required: false
       description: |
-        Resume cursor: return events whose seq is strictly greater. Pass the
-        previous page's `next_after_seq` to page forward.
+        Resume cursor: return events whose seq is strictly greater, or strictly
+        smaller with `order=newest`. Pass the previous page's `next_after_seq`
+        to continue.
       schema:
         type: integer
         format: int64
@@ -18093,6 +18299,33 @@ components:
       schema:
         type: string
         maxLength: 64
+    AuditKey:
+      name: key
+      in: query
+      required: false
+      description: |
+        Match only events about one configuration key, given by id or by name
+        (exact): events whose object is the key, events whose payload records
+        its id, and delivery events that record its name. By name, an event
+        that records no name (a denial on the key, for example) is not found,
+        so the id is the fuller search. A delivery or a restore recorded by an
+        older server carries the name only, so filtering by id does not find it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    AuditOrder:
+      name: order
+      in: query
+      required: false
+      description: |
+        Page order by sequence; `oldest` is the default. With `newest`,
+        `after_seq` is the cursor of the previous page and the page continues
+        with older events: keep passing back `next_after_seq` and `upper_seq`.
+      schema:
+        type: string
+        enum: [oldest, newest]
+        default: oldest
     AuditActorName:
       name: actor_name
       in: query
@@ -18892,6 +19125,8 @@ components:
         certificates:
           type: array
           items: {$ref: "#/components/schemas/Certificate"}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     CertificateIssueRequest:
       type: object
@@ -19812,6 +20047,7 @@ components:
       additionalProperties: false
       required: [id, owner_function, object_kind, object_id, outcome, refused, attestable, updated_at]
       properties:
+        object_name: {type: string, description: "What the caller's own listings call the object; absent where none names it or the caller may not read it."}
         id: {$ref: "#/components/schemas/ID"}
         owner_function: {type: string, maxLength: 128}
         object_kind: {type: string, maxLength: 64}
@@ -19852,6 +20088,15 @@ components:
         attested_at: {$ref: "#/components/schemas/Timestamp"}
         updated_at: {$ref: "#/components/schemas/Timestamp"}
 
+    IncidentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Incident"}
+        next_after: {type: string}
     IncidentItemList:
       type: object
       additionalProperties: false
@@ -20137,6 +20382,8 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/SSHCertificate"}}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     IssueSSHCertificateRequest:
       type: object
@@ -20366,6 +20613,13 @@ components:
                 resubmission presents to override. Never the matched text.
               items:
                 $ref: "#/components/schemas/ScanFinding"
+            partial_copy:
+              $ref: "#/components/schemas/CopyValuesResult"
+              description: |
+                Present only on a `copyValues` refusal or fault that came after
+                at least one destination had committed: those values are live,
+                with the Surface-1 findings they produced. Never on
+                `unauthenticated`. Names keys and environments, never values.
 
     ScanFinding:
       type: object
@@ -20571,6 +20825,7 @@ components:
         - saml
         - webauthn
         - delivery-target-report/1
+        - delivery-target-report/2
         - desktop-app/1
 
     EstablishCredentialRequest:
@@ -21837,6 +22092,8 @@ components:
         created_at:
           type: string
           format: date-time
+        advisory:
+          $ref: "#/components/schemas/DraftVerdict"
         findings:
           type: array
           description: |
@@ -21845,6 +22102,29 @@ components:
             acknowledgement token. Absent or empty on a clean save.
           items:
             $ref: "#/components/schemas/ScanFinding"
+    DraftVerdict:
+      type: object
+      description: |
+        Advisory verdict on the draft the caller just saved (API revision 26).
+        The save succeeded either way; publish is the authority. It is returned
+        to the draft's owner only and never carries the value.
+      required: [valid]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          description: |
+            The per-key verdict: false when publish would refuse this key's
+            presence or value today. Constraints across a key group are not
+            judged here and can still stop a publish.
+        validation_deferred:
+          type: boolean
+          description: |
+            True when a config value holds `${`: this answer does not judge
+            templates. The drafts list reports their verdict.
+        problem:
+          type: string
+          description: Why this key's own check failed. Absent when valid.
     PendingDraft:
       type: object
       description: |
@@ -22019,6 +22299,27 @@ components:
           type: array
           items: {$ref: "#/components/schemas/RevisionPin"}
         count: {type: integer, minimum: 0}
+    DiscardDraftsRequest:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ID"
+    DiscardDraftsResult:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/ID"
     PublishRequest:
       type: object
       additionalProperties: false
@@ -22203,6 +22504,7 @@ components:
         created_at: {$ref: "#/components/schemas/Timestamp"}
         expires_at: {$ref: "#/components/schemas/Timestamp"}
         resolved_at: {$ref: "#/components/schemas/Timestamp"}
+        self_approval_refused: {type: boolean, description: "True in the list on the caller's own live request when its policy does not let them approve it."}
     ApprovalRequestList:
       type: object
       required: [items]
@@ -22441,6 +22743,15 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/AccessRequest"}
+        history_truncated:
+          type: boolean
+          description: >-
+            True when older finished requests exist that this list leaves out.
+        live_total:
+          type: integer
+          description: >-
+            How many live requests the environment has. Present only when not
+            all of them are listed.
     PublishResult:
       type: object
       required: [published, closed_in, environments]
@@ -22735,6 +23046,11 @@ components:
       required: [name, classification, revealed]
       additionalProperties: false
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         name:
           $ref: "#/components/schemas/KeyName"
         classification:
@@ -22869,6 +23185,11 @@ components:
         not `set` carries no value from any source.
       required: [key_id, name, classification, set, revealed]
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         key_id:
           $ref: "#/components/schemas/ID"
         name:
@@ -22892,6 +23213,19 @@ components:
           description: |
             Present only where the reader was authorized to see it: `config`
             under `read`, `secret` under `read` AND `reveal`.
+        can_edit:
+          type: boolean
+          description: |
+            Whether THE CALLER may stage a set or a clear of this cell (`edit`
+            here, from a grant or an access rule reaching this key). A UI
+            affordance, never authority: the write authorizes itself. Sent only
+            on an environment's value listing read by a person.
+        can_edit_declaration:
+          type: boolean
+          description: |
+            Whether THE CALLER holds `definitions-edit` for this key. A UI
+            affordance like `can_edit`, sent alongside it. A change that also
+            needs `publish` or reveal still refuses without it.
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         updated_by:
@@ -24292,6 +24626,11 @@ components:
         `read ∧ reveal` (or `read ∧ reveal-history` for a pinned non-current
         revision).
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         snapshot_receipt:
           type: string
           minLength: 1
@@ -24775,11 +25114,18 @@ components:
         restore_deployment: {type: boolean, default: false, description: Restore the partial controlled deployment with exact rollout-restore MFA. The desired runtime revision remains fenced until a separate repair Apply.}
         plan_digest: {type: string, pattern: "^[a-f0-9]{64}$", description: Exact prepared deployment plan authorized by this decision.}
         prepare_only: {type: boolean, default: false, description: Prepare and return the exact plan for review without committing or consuming reauthentication.}
+        lookup_only: {type: boolean, default: false, description: "Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found."}
         revision: {type: integer, format: int64, minimum: 1}
         expected_generation: {type: integer, format: int64, minimum: 0}
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
         schema_version: {type: integer, minimum: 1}
         confirm_restored_credentials: {type: boolean, description: Required true only when clearing the restore fence after reviewing credentials and reconciling access grants.}
+    InstanceConfigCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [job_id]
+      properties:
+        job_id: {type: string, minLength: 1, maxLength: 128, description: "The preparing apply's job id, from the configuration status."}
     InstanceConfigMailTestRequest:
       type: object
       additionalProperties: false
@@ -25393,6 +25739,13 @@ components:
           type: integer
           minimum: 0
           description: Total rows matching, which for an unpaged list equals `items` length.
+        can_reset_credential:
+          type: boolean
+          description: |
+            Whether THE CALLER holds `credential-reset` at the listed scope. A
+            UI affordance, never authority: a reset authorizes against its
+            target, which may need the instance grant. Sent on the organisation
+            and instance listings.
 
     GrantResult:
       type: object
@@ -27712,7 +28065,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [id, name, url, spki_pin, created_at, created_by, state, last_attempt_at, stale]
+        [id, name, url, spki_pin, created_at, created_by, connection_kind, state, last_attempt_at, stale]
       description: |
         One connection entry and its last-known state. There is deliberately no
         credential field: the stored credential is write-only after storage and
@@ -27738,6 +28091,17 @@ components:
         created_by:
           type: string
           maxLength: 64
+        connection_kind:
+          type: string
+          maxLength: 32
+          x-extensible-enum: [unknown, static, pairing-v1, pairing-v2]
+          description: |
+            What the stored credential is: a pasted static credential, or a
+            pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+            should be paired again. `unknown` marks an entry stored before the
+            kind was recorded, until a list or show reads it; a stored pairing of a form
+            this build cannot read stays `unknown`. Information only: no
+            access or trust decision depends on it.
         state:
           type: string
           enum:
@@ -28312,7 +28676,7 @@ components:
       properties:
         items:
           type: array
-          description: The events on this page that matched the filter, in seq order.
+          description: The events on this page that matched the filter, in the requested seq order.
           items:
             $ref: "#/components/schemas/AuditEvent"
         count:

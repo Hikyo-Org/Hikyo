@@ -733,11 +733,10 @@ func memberManagementRows(ctx context.Context, az *authz.TxAuthorizer, caller au
 
 // checkNamedPrincipals locks the actor and every principal a roster write names,
 // in one sorted pass, and applies checkTargetFootprint to each named one not
-// already stored on the roster being edited (kept). The whole set is locked
-// because the write's foreign keys go on to lock it (a kept bypasser, the actor
-// as creator): locking only the new names would let two writers take the same
-// rows in opposite orders. A stored entry's principal may be gone, since not
-// every roster has that foreign key.
+// already stored on the roster being edited (kept). The whole set is locked, a
+// kept bypasser and the actor included, so that two writers take the same rows
+// in the same order. A stored entry's principal may be gone, since not every
+// roster has a foreign key to it.
 func checkNamedPrincipals(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, org domain.OrgID, named, kept []string) error {
 	if len(named) == 0 {
 		return nil
@@ -1353,6 +1352,28 @@ type Membership struct {
 	Scope         domain.Scope
 	Origins       []authz.Origin
 	CreatedAt     time.Time
+}
+
+// CanResetCredential says whether the caller holds credential-reset at an
+// organisation or instance scope, so a membership page offers the reset only
+// to them. An affordance: ResetCredential authorizes against its target.
+func (s *Grants) CanResetCredential(ctx context.Context, actor Actor, scope domain.Scope) (bool, error) {
+	var held bool
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		now := s.now()
+		caller, err := actor.resolve(ctx, az, now)
+		if err != nil {
+			return err
+		}
+		az.SetClock(now)
+		if scope.Org == "" {
+			held, err = az.HoldsInstanceCapability(ctx, caller, authz.OpCredentialResetInstance)
+		} else {
+			held, err = az.CallerHolds(ctx, caller, authz.OpCredentialReset, scope)
+		}
+		return err
+	})
+	return held, err
 }
 
 // List returns the membership surface for the addressed scope: every grant

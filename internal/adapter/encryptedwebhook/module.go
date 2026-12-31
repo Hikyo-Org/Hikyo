@@ -74,10 +74,10 @@ func (m *Module) ValidateConfig(cfg adapter.Config) error {
 // destination whose owner names the receiver namespace.
 func Namespace(d adapter.Destination) (string, error) {
 	if d.Kind != adapter.Organization || d.Name != "" || d.Environment != "" || d.Visibility != "" || len(d.SelectedRepositoryIDs) != 0 || d.RepositoryID != 0 {
-		return "", errors.New("encrypted-webhook: destination must be kind organization with only the receiver namespace as owner")
+		return "", adapter.InputError("encrypted-webhook: destination must be kind organization with only the receiver namespace as owner")
 	}
 	if !webhookenvelope.ValidID(d.Owner) {
-		return "", errors.New("encrypted-webhook: namespace must match [a-z0-9][a-z0-9._-]{0,62}")
+		return "", adapter.InputError("encrypted-webhook: namespace must match [a-z0-9][a-z0-9._-]{0,62}")
 	}
 	return d.Owner, nil
 }
@@ -112,7 +112,7 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, adapter.ErrUnauthorized
 	}
 	if req.AllowEnvironmentCreate {
-		return adapter.Connection{}, errors.New("encrypted-webhook: receivers have no environments to create")
+		return adapter.Connection{}, adapter.InputError("encrypted-webhook: receivers have no environments to create")
 	}
 	namespace, id, err := m.destinationID(req.Destination)
 	if err != nil {
@@ -133,6 +133,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 		return adapter.Connection{}, err
 	}
 	ack, err := m.API.Deliver(ctx, sealed)
+	if errors.Is(err, ErrNoAck) {
+		return adapter.Connection{}, adapter.ReceiverUnreachable(err)
+	}
 	if err != nil {
 		return adapter.Connection{}, err
 	}

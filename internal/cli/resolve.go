@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // Context resolution (api-cli-surface ADR § Context model).
@@ -235,13 +237,7 @@ func retarget(message, targeting string) string {
 }
 
 // shellWord quotes a value for a pasted command only when it needs it.
-func shellWord(v string) string {
-	// A leading `=` expands to a command path in zsh, so it is quoted too.
-	if strings.HasPrefix(v, "=") || strings.Trim(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.:/@=") != "" {
-		return shellQuote(v)
-	}
-	return v
-}
+func shellWord(v string) string { return freetext.ShellWord(v) }
 
 // Resolve runs the per-dimension chain: flags, then environment, then the
 // project-dir pin file, then the named context. First hit wins PER DIMENSION,

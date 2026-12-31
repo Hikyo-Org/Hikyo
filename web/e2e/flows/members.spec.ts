@@ -568,7 +568,7 @@ test.describe('members and grants', () => {
     const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });
     await expect(row.locator('.member-name')).toHaveText(username);
     await expect(row).toContainText('read');
-    await expect(row).toContainText(`manual: ${seed.principal}`);
+    await expect(row).toContainText(`manual: ${ADMIN.displayName} (${seed.principal})`);
 
     const fresh = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     try {

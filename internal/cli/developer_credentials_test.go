@@ -77,7 +77,7 @@ func TestDeveloperRunIsNonTTYOnlineOnlyAndStripsCredentialEnvironment(t *testing
 			t.Errorf("developer fetch uses cached cursor")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = jsonwire.Encode(w, apigen.DeliveryResponse{CredentialId: developerID, Revision: 1, SchemaRevision: 1, Keys: []apigen.DeliveredKey{{KeyId: "key_one", Name: "DEV_807_SECRET", Classification: apigen.KeyClassificationSecret, Presence: apigen.DeliveredKeyPresenceSet, Value: &value}}})
+		_ = jsonwire.Encode(w, apigen.DeliveryResponse{CredentialId: developerID, Revision: 1, SchemaRevision: 1, Keys: []apigen.DeliveredKey{{KeyId: "key_one", Name: "DEV_807_SECRET", Classification: apigen.KeyClassificationSecret, Presence: apigen.DeliveredKeyPresenceSet, Value: &value, Deprecated: new(true)}}})
 	}))
 	credential, st := putDeveloperCredential(t, ios, developerID, time.Now().Add(time.Hour))
 	selected = credential.Token
@@ -105,6 +105,9 @@ func TestDeveloperRunIsNonTTYOnlineOnlyAndStripsCredentialEnvironment(t *testing
 	}
 	if strings.Contains(stdout.String()+stderr.String(), selected) || strings.Contains(stdout.String()+stderr.String(), value) {
 		t.Fatal("secret printed")
+	}
+	if !strings.Contains(stderr.String(), "deprecated key(s): DEV_807_SECRET") {
+		t.Errorf("no deprecation warning: %s", stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "developer-credential") || !strings.Contains(stderr.String(), "expires at") {
 		t.Errorf("selected credential diagnostic missing: %s", stderr.String())

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"runtime"
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
@@ -46,7 +45,7 @@ func newCoordinatorFollower(c SecurityMaintenanceConfiguration, driver *security
 		own:   func() (upgradecompat.Declaration, error) { _, d, err := buildcompat.Current(); return d, err },
 		check: func() error { return selfupdate.CheckExecutable(securitydeployment.RequireInstalledExecutable) },
 		prepare: func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
-			trust, err := coordinatorReleaseTrust(c, os.Getenv)
+			trust, err := maintenanceReleaseTrust(ctx, c, driver)
 			if err != nil {
 				return preparedSecurityRelease{}, err
 			}

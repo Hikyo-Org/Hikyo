@@ -37,6 +37,12 @@ yet.
 
 ## Owner decisions
 
+**Decided by the owner, 2026-12-30:** all seven are accepted as built, and the
+protocol 1 deadline is 2027-06-02 and no longer moves with the release date
+([amendments 4 and 5](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
+The list below is the record of what was accepted, except the last sentence of
+item 1: the date is no longer moved when the release is cut.
+
 1. **Deadline anchor.** DEC-05 counts 180 days from the first release containing
    the rule. After review, every install uses one fixed date, 2027-06-02 (180
    days from 2026-12-04, never later than DEC-05 allows), matching #1662. Move it

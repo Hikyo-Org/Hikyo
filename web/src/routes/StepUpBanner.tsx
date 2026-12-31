@@ -85,14 +85,14 @@ export function StepUpBanner({ session }: { session: WhoAmI }) {
             ? 'Instance administration is not available over this connection'
             : adminStepUp
               ? 'Instance administration needs a step-up'
-              : 'This session has no second factor'}
+              : 'Unlock admin actions with your second factor'}
         </h2>
         <p className="stepup__lede">
           {refused
             ? 'The operator limits it to local access on the server host.'
             : adminStepUp
               ? 'Present an authenticator code, or an ML-DSA passkey. Other passkeys and your identity provider do not count.'
-              : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Present it here; nothing else about the session changes.'}
+              : 'Instance settings, grants and secret disclosure need a second factor presented in this session. Enter a fresh code or use a passkey here, even straight after enrolling; nothing else about the session changes.'}
           {refused && (hasTotp || hasPasskey)
             ? ' Organization, project and environment actions that need a second factor still accept one here.'
             : null}

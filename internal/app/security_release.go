@@ -176,15 +176,26 @@ type environmentValues map[string]string
 func (v environmentValues) Environment() map[string]string { return v }
 
 // reportReleaseTrust says, on every maintenance run, when updates are accepted on
-// classical signatures only or will be refused.
-func reportReleaseTrust(c SecurityMaintenanceConfiguration) {
-	trust, err := coordinatorReleaseTrust(c, os.Getenv)
+// classical signatures only or will be refused. An ECS or host-run Kubernetes
+// coordinator compares itself with the server here too, so that a mismatch shows
+// before there is an update to prepare.
+func reportReleaseTrust(ctx context.Context, c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) {
+	trust, err := maintenanceReleaseTrust(ctx, c, driver)
 	switch {
 	case err != nil:
-		slog.Warn("security maintenance cannot read release trust; updates are refused until it can", "err", err)
+		slog.Warn("security maintenance cannot use its release trust; updates are refused until this is fixed", "err", err)
 	case !trust.Strict():
 		slog.Warn(releasetrust.CompatWarning)
 	}
+}
+
+// maintenanceReleaseTrust is the coordinator's posture. A deployment driver also
+// holds the server's settings to compare it with.
+func maintenanceReleaseTrust(ctx context.Context, c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) (releasetrust.ReleaseTrustSettings, error) {
+	if driver != nil {
+		return driver.releaseTrust(ctx)
+	}
+	return coordinatorReleaseTrust(c, os.Getenv)
 }
 
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.

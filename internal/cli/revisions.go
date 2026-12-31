@@ -60,6 +60,9 @@ func runRevision(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "revision list: --limit and --before cannot be negative")
 		}
 	}
+	if err := flags.checkTarget("revision "+sub, "revision", ""); err != nil {
+		return err
+	}
 	var rollbackRevision int64
 	if sub == "rollback" {
 		positionals := flags.positionals

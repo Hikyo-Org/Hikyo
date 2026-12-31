@@ -1,5 +1,6 @@
 import {
   clearValueOp,
+  discardPendingDraftsOp,
   copyValuesOp,
   createKeyOp,
   getEnvironmentSignalsOp,
@@ -43,6 +44,7 @@ import {
 } from './advisory.ts';
 import { approvalRequestsKey } from './approvals.ts';
 import { ApiError, ok, parsed } from './client.ts';
+import { recordCopyOutcome } from './copyOutcomes.ts';
 import { callerSafeRefusal } from './history.ts';
 import {
   invalidateAfterCopy,
@@ -525,26 +527,45 @@ export function pendingConfigPreview(
   return draft.value;
 }
 
+/**
+ * The environment a combined publish was refused for because an approval policy
+ * covers it, so the next attempt sends it on its own. A reader who cannot read
+ * the policies learns coverage no other way. The wording is the server's
+ * `errMultiEnvFor`.
+ */
+export function publishCoveredRefusal(error: Error, environmentIds: readonly string[]): string | null {
+  if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
+    return null;
+  }
+  const environmentId = /^environment (\S+) is covered by an approval policy /.exec(error.detail)?.[1];
+  return environmentId !== undefined && environmentIds.includes(environmentId) ? environmentId : null;
+}
+
 export function matrixPublishValidation(
   error: Error,
   keys: readonly { readonly id: string; readonly name: string }[],
-  environmentIds: readonly string[],
+  environments: readonly { readonly id: string; readonly name: string }[],
 ): { readonly keyId: string; readonly environmentId: string; readonly message: string } | null {
   if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
     return null;
   }
-  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment ([^ ]+) /.exec(
+  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment (.+)$/.exec(
     error.detail,
   );
   if (match === null) {
     return null;
   }
-  const [, keyName, environmentId] = match;
+  const [, keyName, rest = ''] = match;
   const key = keys.find((candidate) => candidate.name === keyName);
-  if (key === undefined || environmentId === undefined || !environmentIds.includes(environmentId)) {
+  // The server names the environment for who may see it, and sends the id otherwise.
+  // The whole suffix, so a name that itself holds "and resolves to" still matches alone.
+  const label = /^(.*) and resolves to (?:absent|set): publish is vetoed$/.exec(rest)?.[1];
+  // A label that is one environment's name and another's id marks no cell.
+  const [environment, ambiguous] = environments.filter(({ id, name }) => id === label || name === label);
+  if (key === undefined || environment === undefined || ambiguous !== undefined) {
     return null;
   }
-  return { keyId: key.id, environmentId, message: error.detail };
+  return { keyId: key.id, environmentId: environment.id, message: error.detail };
 }
 
 // SSE fan-out is per node (ops-spec section 13). A quiet healthy connection
@@ -641,6 +662,19 @@ export function useMatrixProject(ref: MatrixRef) {
     }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
   });
+  // A cell's can_edit flags follow its key's folder, so a move (made here or
+  // seen by a catalogue poll) re-reads the values listings.
+  const folders = keys.data?.items.map((key) => `${key.id}:${key.folder_path}`).sort().join('\n');
+  const seenFolders = useRef<{ project: string; folders: string } | null>(null);
+  useEffect(() => {
+    if (folders === undefined) return;
+    const project = `${ref.org}/${ref.project}`;
+    const seen = seenFolders.current;
+    seenFolders.current = { project, folders };
+    if (seen !== null && seen.project === project && seen.folders !== folders) {
+      void queries.invalidateQueries({ queryKey: valuesMatrixKey({ org: ref.org, project: ref.project }) });
+    }
+  }, [folders, ref.org, ref.project, queries]);
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
   // bound domain states so unchanged data/readiness can share their identity.
@@ -791,6 +825,19 @@ function useWriteMatrixDraft(ref: MatrixRef, initialValue: boolean) {
       }),
     onSuccess: (_result, input) => refreshStagedCell(queries, ref, input.environment),
   });
+}
+
+/**
+ * The version of the caller's draft in one cell, read now. The write API takes
+ * no precondition, so this read is the check before an old value is written
+ * again: undefined means the cell has no draft any more.
+ */
+export function useCurrentDraftVersion(ref: MatrixRef) {
+  const transport = useTransport();
+  return async (environment: string, key: string): Promise<string | undefined> => {
+    const drafts = await parsed(listPendingDraftsOp, { path: { ...ref, environment }, ...transport });
+    return drafts.items.find((draft) => draft.name === key)?.version_id;
+  };
 }
 
 /**
@@ -1301,6 +1348,21 @@ export function useClearMatrixValue(ref: MatrixRef) {
   });
 }
 
+export function useDiscardMatrixDraft(ref: MatrixRef) {
+  const queries = useQueryClient();
+  const transport = useTransport();
+  return useMutation({
+    mutationFn: (input: { readonly environment: string; readonly versionId: string }) =>
+      parsed(discardPendingDraftsOp, {
+        path: { ...ref, environment: input.environment },
+        body: { version_ids: [input.versionId] },
+        ...transport,
+      }),
+    // Also on failure: a 404 means the draft on screen is already gone.
+    onSettled: (_result, _error, input) => refreshStagedCell(queries, ref, input.environment),
+  });
+}
+
 export function usePublishMatrix(ref: MatrixRef) {
   const queries = useQueryClient();
   const transport = useTransport();
@@ -1403,19 +1465,31 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
           },
           ...transport,
         }),
-    onSuccess: (result, input) =>
-      invalidateAfterCopy(queries, ref, [
-        ...new Set([
-          ...input.destinationEnvironments,
-          ...result.copied.map((copied) => copied.destination_environment_id),
-        ]),
-      ]),
-    onSettled: (_result, _error, input) =>
-      queries.invalidateQueries({
-        queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
-      }),
+    // Recorded here, not in the caller's callbacks: those are skipped once the
+    // matrix has unmounted.
+    onSuccess: (result, input) => recordCopyOutcome(queries, ref, input.key, false, result),
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.partialCopy !== undefined) {
+        recordCopyOutcome(queries, ref, input.key, true, error.partialCopy);
+      }
+    },
+    // A copy that fails part-way leaves destinations written, and a lost
+    // response says nothing, so every requested destination is read again.
+    onSettled: (_result, error, input) => {
+      const refreshed = Promise.all([
+        invalidateAfterCopy(queries, ref, input.destinationEnvironments),
+        queries.invalidateQueries({
+          queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
+        }),
+      ]);
+      // A failure is reported at once: what is already live must not wait on the reads.
+      return error === null ? refreshed : undefined;
+    },
   });
 }
+
+/** The approval gate's details: spaced phrases, which no key name can hold. */
+const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
 
 /**
  * matrixMutationError turns a refusal into something the human can act on.
@@ -1429,7 +1503,7 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
  */
 export function matrixMutationError(
   error: Error,
-  action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',
+  action: 'stage' | 'clear' | 'discard' | 'copy' | 'publish' | 'create' | 'import',
   restorePreviewAttached = false,
 ): string {
   if (error instanceof RestorePreviewSelectionError) {
@@ -1445,13 +1519,22 @@ export function matrixMutationError(
       ? 'declare this key'
       : action === 'import'
         ? 'import these values'
-        : `${action} this value`;
+        : action === 'discard'
+          ? 'discard this draft'
+          : `${action} this value`;
   if (error instanceof ApiError) {
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {
-      return action === 'publish'
+      // An approval refusal names no key: there is nothing to fix in a row.
+      return action === 'publish' && !APPROVAL_REFUSAL.test(error.detail ?? '')
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
+    }
+    if (error.status === 429 && action === 'publish') {
+      return 'Publish refused: too many publishes in a short time. Wait a minute, check Change approvals for requests already filed, then publish again.';
+    }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
     }
     if (error.status === 403) {
       return action === 'publish'

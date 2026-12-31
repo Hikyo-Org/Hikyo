@@ -122,6 +122,8 @@ type DeliveredKey struct {
 	// PersonalReason qualifies a withheld key (consent, config_only,
 	// suspended) or names a notice's cause.
 	PersonalReason string
+	// Deprecated is the live catalogue flag, for a client to warn on.
+	Deprecated bool
 }
 
 // FetchOptions carries the per-request delivery controls that are not the
@@ -500,6 +502,17 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		}
 		if !current {
 			out.Keys = rows
+			catalogue, err := r.Catalogue().List(ctx, p)
+			if err != nil {
+				return err
+			}
+			deprecated := make(map[string]bool, len(catalogue))
+			for _, key := range catalogue {
+				deprecated[key.ID] = key.Deprecated
+			}
+			for i := range out.Keys {
+				out.Keys[i].Deprecated = deprecated[out.Keys[i].KeyID]
+			}
 			for i := range out.Keys {
 				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper || opts.OmitSnapshotReceipts {
 					continue
@@ -579,6 +592,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				audit.Object{Type: "environment", ID: string(scope.Env)}, audit.OutcomeSuccess,
 				fetchEvent.ID, audit.Payload{
 					"key":             k.Name,
+					"key_id":          k.KeyID,
 					"classification":  k.Classification,
 					"revision":        snapshotRevision,
 					"credential_id":   caller.CredentialID,

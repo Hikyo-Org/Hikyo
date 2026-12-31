@@ -1259,6 +1259,22 @@
     ]
   },
   {
+    "operation": "mcp.read-record-environment",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "read@environment"
+    ]
+  },
+  {
+    "operation": "mcp.read-record-project",
+    "class": "tenant",
+    "level": "project",
+    "formula": [
+      "read@project"
+    ]
+  },
+  {
     "operation": "member.cancel-access-request",
     "class": "tenant",
     "level": "environment",
@@ -1950,6 +1966,22 @@
     "level": "environment",
     "formula": [
       "read@environment"
+    ]
+  },
+  {
+    "operation": "reveal.window_read_history",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal-history@environment"
+    ]
+  },
+  {
+    "operation": "reveal.window_read_reveal",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal@environment"
     ]
   },
   {
@@ -2685,6 +2717,14 @@
     "level": "environment",
     "formula": [
       "reveal@environment"
+    ]
+  },
+  {
+    "operation": "value.discard",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "edit@environment"
     ]
   },
   {

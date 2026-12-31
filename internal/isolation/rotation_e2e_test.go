@@ -363,7 +363,7 @@ func runRotationCreateRefusals(t *testing.T, db *store.DB) {
 
 	// A provider whose admin credential was revoked cannot mint, so it cannot be
 	// the target of a new rotation.
-	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider); err != nil {
+	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider, false); err != nil {
 		t.Fatal(err)
 	}
 	bad("provider without credential", func(*service.CreateRotationRequest) {}, service.ErrRotationProviderInactive)
@@ -747,7 +747,7 @@ func runRotationProviderLifecyclePausesRotations(t *testing.T, db *store.DB) {
 	revoked := f.create(rotPasswordKey, rotUsernameKey)
 	// A published credential, so the pause audit rows have an expiry to name.
 	x.cycle(revoked.ID)
-	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider); err != nil {
+	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider, false); err != nil {
 		t.Fatalf("revoke provider credential: %v", err)
 	}
 	if got := f.state(revoked.ID); got.State != store.RotationStatePaused || got.NextRunAt != "" {
@@ -894,8 +894,14 @@ func runRotationRunConstraints(t *testing.T, db *store.DB) {
 		t.Fatal("a second non-terminal run for one rotation was accepted")
 	}
 	// A run in flight blocks delete.
-	if _, err := f.transition(f.actor, "delete", created.ID); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("delete with a run in flight = %v", err)
+	_, inFlight := f.transition(f.actor, "delete", created.ID)
+	if !errors.Is(inFlight, domain.ErrConflict) {
+		t.Fatalf("delete with a run in flight = %v", inFlight)
+	}
+	// The refusal reaches the caller with its reason, not only its class.
+	var detail interface{ SafeDetail() string }
+	if !errors.As(inFlight, &detail) || !strings.Contains(detail.SafeDetail(), "run in flight") {
+		t.Fatalf("delete over a run in flight carries no reason: %v", inFlight)
 	}
 	if got := f.state(created.ID); got.State != store.RotationStateActive {
 		t.Fatalf("a refused delete changed the state to %s", got.State)

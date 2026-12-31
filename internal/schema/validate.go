@@ -353,10 +353,7 @@ func (cr compiledRule) validate(value string, cls Classification, alt int) []Fai
 				return nil
 			}
 		}
-		// The count rather than the list: declared members are schema and may
-		// be listed, but a 64-member list in every failure would blow the
-		// error-byte cap that exists to bound the response.
-		return fail("members", "value is not one of the %d declared `enum` members", len(r.Members))
+		return fail("members", "value is not one of the %d declared `enum` members: %s", len(r.Members), listMembers(r.Members))
 
 	case TypeURL:
 		u, err := url.Parse(value)
@@ -494,4 +491,27 @@ func instancePointer(tokens []string) string {
 		b.WriteString(escapePointer(t))
 	}
 	return b.String()
+}
+
+// maxListedMemberBytes bounds the member list in one enum failure.
+const maxListedMemberBytes = 200
+
+// listMembers quotes declared members for a failure. Members are schema, never
+// instance data (a secret key cannot declare them).
+func listMembers(members []string) string {
+	var list string
+	for i, m := range members {
+		next := strconv.Quote(m)
+		if i > 0 {
+			next = ", " + next
+		}
+		if len(list)+len(next) > maxListedMemberBytes {
+			if i == 0 {
+				return "too long to list"
+			}
+			return fmt.Sprintf("%s and %d more", list, len(members)-i)
+		}
+		list += next
+	}
+	return list
 }

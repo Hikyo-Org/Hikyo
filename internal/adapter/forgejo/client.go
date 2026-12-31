@@ -155,7 +155,7 @@ func (c *Client) doWithBudget(ctx context.Context, op operation, path string, bo
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("forgejo: provider response could not be read")
+		return fmt.Errorf("forgejo: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("forgejo: provider response exceeded 1 MiB")
@@ -187,16 +187,16 @@ func destinationPath(d adapter.Destination) (string, error) {
 	switch d.Kind {
 	case adapter.Repository:
 		if d.Owner == "" || d.Name == "" {
-			return "", errors.New("forgejo: repository destination requires owner and repository")
+			return "", adapter.InputError("forgejo: repository destination requires owner and repository")
 		}
 		return "repos/" + url.PathEscape(d.Owner) + "/" + url.PathEscape(d.Name), nil
 	case adapter.Organization:
 		if d.Owner == "" || d.Name != "" {
-			return "", errors.New("forgejo: organization destination requires only organization name")
+			return "", adapter.InputError("forgejo: organization destination requires only organization name")
 		}
 		return "orgs/" + url.PathEscape(d.Owner), nil
 	default:
-		return "", errors.New("forgejo: unknown destination kind")
+		return "", adapter.InputError("forgejo: unknown destination kind")
 	}
 }
 
@@ -297,3 +297,6 @@ func IsNotFound(err error) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status == http.StatusNotFound
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

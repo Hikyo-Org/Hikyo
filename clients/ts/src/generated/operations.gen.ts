@@ -80,6 +80,7 @@ import {
   bindPkiProfile,
   cancelAccessRequest,
   cancelAdapterMove,
+  cancelInstanceConfigApply,
   changeEnvironmentParameter,
   changeTransitKeyState,
   checkDefinitions,
@@ -151,6 +152,7 @@ import {
   deleteSshProfile,
   diffRevisions,
   diffValues,
+  discardPendingDrafts,
   emergencyAccess,
   enrolPasskeyFinish,
   enrolPasskeyStart,
@@ -249,6 +251,7 @@ import {
   listMySessions,
   listOauth2Providers,
   listOidcProviders,
+  listOpenIncidents,
   listOrgEmailInvitations,
   listOrgGrants,
   listOrgRules,
@@ -527,6 +530,7 @@ import type {
   BindPkiProfileData,
   CancelAccessRequestData,
   CancelAdapterMoveData,
+  CancelInstanceConfigApplyData,
   ChangeEnvironmentParameterData,
   ChangeTransitKeyStateData,
   CheckDefinitionsData,
@@ -598,6 +602,7 @@ import type {
   DeleteSshProfileData,
   DiffRevisionsData,
   DiffValuesData,
+  DiscardPendingDraftsData,
   EmergencyAccessData,
   EnrolPasskeyFinishData,
   EnrolPasskeyStartData,
@@ -696,6 +701,7 @@ import type {
   ListMySessionsData,
   ListOauth2ProvidersData,
   ListOidcProvidersData,
+  ListOpenIncidentsData,
   ListOrgEmailInvitationsData,
   ListOrgGrantsData,
   ListOrgRulesData,
@@ -973,6 +979,7 @@ import {
   zBindPkiProfileResponse,
   zCancelAccessRequestResponse,
   zCancelAdapterMoveResponse,
+  zCancelInstanceConfigApplyResponse,
   zChangeTransitKeyStateResponse,
   zCheckDefinitionsResponse,
   zClearOrgIdentityImageResponse,
@@ -1022,6 +1029,7 @@ import {
   zDeleteSshProfileResponse,
   zDiffRevisionsResponse,
   zDiffValuesResponse,
+  zDiscardPendingDraftsResponse,
   zEmergencyAccessResponse,
   zEnrolPasskeyFinishResponse,
   zEnrolPasskeyStartResponse,
@@ -1119,6 +1127,7 @@ import {
   zListMySessionsResponse,
   zListOauth2ProvidersResponse,
   zListOidcProvidersResponse,
+  zListOpenIncidentsResponse,
   zListOrgEmailInvitationsResponse,
   zListOrgGrantsResponse,
   zListOrgRulesResponse,
@@ -1365,6 +1374,7 @@ export const beginRecoveryOp: BodyOperation<BeginRecoveryData, typeof zBeginReco
 export const bindPkiProfileOp: BodyOperation<BindPkiProfileData, typeof zBindPkiProfileResponse> = /* @__PURE__ */ new GeneratedBodyOperation(bindPkiProfile, [200], zBindPkiProfileResponse);
 export const cancelAccessRequestOp: BodyOperation<CancelAccessRequestData, typeof zCancelAccessRequestResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAccessRequest, [200], zCancelAccessRequestResponse);
 export const cancelAdapterMoveOp: BodyOperation<CancelAdapterMoveData, typeof zCancelAdapterMoveResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAdapterMove, [202], zCancelAdapterMoveResponse);
+export const cancelInstanceConfigApplyOp: BodyOperation<CancelInstanceConfigApplyData, typeof zCancelInstanceConfigApplyResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelInstanceConfigApply, [200], zCancelInstanceConfigApplyResponse);
 export const changeTransitKeyStateOp: BodyOperation<ChangeTransitKeyStateData, typeof zChangeTransitKeyStateResponse> = /* @__PURE__ */ new GeneratedBodyOperation(changeTransitKeyState, [200], zChangeTransitKeyStateResponse);
 export const checkDefinitionsOp: BodyOperation<CheckDefinitionsData, typeof zCheckDefinitionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(checkDefinitions, [200], zCheckDefinitionsResponse);
 export const clearOrgIdentityImageOp: BodyOperation<ClearOrgIdentityImageData, typeof zClearOrgIdentityImageResponse> = /* @__PURE__ */ new GeneratedBodyOperation(clearOrgIdentityImage, [200], zClearOrgIdentityImageResponse);
@@ -1414,6 +1424,7 @@ export const deleteScimMappingOp: BodyOperation<DeleteScimMappingData, typeof zD
 export const deleteSshProfileOp: BodyOperation<DeleteSshProfileData, typeof zDeleteSshProfileResponse> = /* @__PURE__ */ new GeneratedBodyOperation(deleteSshProfile, [200], zDeleteSshProfileResponse);
 export const diffRevisionsOp: BodyOperation<DiffRevisionsData, typeof zDiffRevisionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(diffRevisions, [200], zDiffRevisionsResponse);
 export const diffValuesOp: BodyOperation<DiffValuesData, typeof zDiffValuesResponse> = /* @__PURE__ */ new GeneratedBodyOperation(diffValues, [200], zDiffValuesResponse);
+export const discardPendingDraftsOp: BodyOperation<DiscardPendingDraftsData, typeof zDiscardPendingDraftsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(discardPendingDrafts, [200], zDiscardPendingDraftsResponse);
 export const emergencyAccessOp: BodyOperation<EmergencyAccessData, typeof zEmergencyAccessResponse> = /* @__PURE__ */ new GeneratedBodyOperation(emergencyAccess, [200], zEmergencyAccessResponse);
 export const enrolPasskeyFinishOp: BodyOperation<EnrolPasskeyFinishData, typeof zEnrolPasskeyFinishResponse> = /* @__PURE__ */ new GeneratedBodyOperation(enrolPasskeyFinish, [200], zEnrolPasskeyFinishResponse);
 export const enrolPasskeyStartOp: BodyOperation<EnrolPasskeyStartData, typeof zEnrolPasskeyStartResponse> = /* @__PURE__ */ new GeneratedBodyOperation(enrolPasskeyStart, [200], zEnrolPasskeyStartResponse);
@@ -1511,6 +1522,7 @@ export const listMyPersonalValuesOp: BodyOperation<ListMyPersonalValuesData, typ
 export const listMySessionsOp: BodyOperation<ListMySessionsData, typeof zListMySessionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listMySessions, [200], zListMySessionsResponse);
 export const listOauth2ProvidersOp: BodyOperation<ListOauth2ProvidersData, typeof zListOauth2ProvidersResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOauth2Providers, [200], zListOauth2ProvidersResponse);
 export const listOidcProvidersOp: BodyOperation<ListOidcProvidersData, typeof zListOidcProvidersResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOidcProviders, [200], zListOidcProvidersResponse);
+export const listOpenIncidentsOp: BodyOperation<ListOpenIncidentsData, typeof zListOpenIncidentsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOpenIncidents, [200], zListOpenIncidentsResponse);
 export const listOrgEmailInvitationsOp: BodyOperation<ListOrgEmailInvitationsData, typeof zListOrgEmailInvitationsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgEmailInvitations, [200], zListOrgEmailInvitationsResponse);
 export const listOrgGrantsOp: BodyOperation<ListOrgGrantsData, typeof zListOrgGrantsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgGrants, [200], zListOrgGrantsResponse);
 export const listOrgRulesOp: BodyOperation<ListOrgRulesData, typeof zListOrgRulesResponse> = /* @__PURE__ */ new GeneratedBodyOperation(listOrgRules, [200], zListOrgRulesResponse);

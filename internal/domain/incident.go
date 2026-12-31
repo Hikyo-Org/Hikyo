@@ -126,6 +126,10 @@ const (
 	// authority principal is the contained account (#1471). It halts and never
 	// resumes: releasing the principal leaves the rotation halted.
 	OwnerRotationHalt = "rotation.halt"
+	// OwnerCleanupAbandoned records that an operator cleared a credential while
+	// cleanup still needed it (ADR O6). No owner can finish that cleanup, so the
+	// item stays open until attested or closed as a residual.
+	OwnerCleanupAbandoned = "cleanup.abandoned"
 	// OwnerNone marks an object no workflow revokes (out of scope).
 	OwnerNone = "none"
 )
@@ -135,7 +139,7 @@ var IncidentOwnerFunctions = []string{
 	OwnerSessionRevoke, OwnerDeveloperRevoke, OwnerExternalIdentity, OwnerFactorRemoval, OwnerServiceAccountReview,
 	OwnerMachineCredential, OwnerAccountContain, OwnerEmailInvitation, OwnerSCIMCredential, OwnerLeaseRevoke,
 	OwnerAdapterTargetPause, OwnerAdapterMove, OwnerAdapterScrub, OwnerAdapterOrphan, OwnerAdapterCredential, OwnerAdapterUpstream,
-	OwnerDynamicCredential, OwnerDynamicUpstream, OwnerConsumerAdoption, OwnerRotationHalt, OwnerNone,
+	OwnerDynamicCredential, OwnerDynamicUpstream, OwnerConsumerAdoption, OwnerRotationHalt, OwnerCleanupAbandoned, OwnerNone,
 }
 
 // Object kinds: the closed vocabulary of what an item names.

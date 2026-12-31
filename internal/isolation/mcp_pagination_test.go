@@ -3,6 +3,7 @@ package isolation
 import (
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/schema"
@@ -107,6 +108,16 @@ func TestMCPDefinitionsPageMatchesList(t *testing.T) {
 	})
 }
 
+// withoutAffordances clears what only the human listing fills: the pages serve
+// MCP, which offers no edit, so they must leave these fields unset.
+func withoutAffordances(cells []service.ValueCell) []service.ValueCell {
+	out := slices.Clone(cells)
+	for i := range out {
+		out[i].Affordances, out[i].CanEdit, out[i].CanEditDeclaration = false, false, false
+	}
+	return out
+}
+
 func TestMCPInspectPageMatchesList(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		keys := keySvc(t, db)
@@ -122,6 +133,7 @@ func TestMCPInspectPageMatchesList(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		full = withoutAffordances(full)
 		paged := pageAllString(t, 2,
 			func(after string, limit int) ([]service.ValueCell, error) {
 				return values.ListPage(t.Context(), service.LocalPrincipal(custodian), scope, after, limit)

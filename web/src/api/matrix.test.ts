@@ -8,6 +8,7 @@ import {
   type MatrixEnvironmentQuery,
   matrixImpactReady,
   matrixPublishValidation,
+  publishCoveredRefusal,
   matrixMutationError,
   forgetRestorePreviews,
   pendingConfigPreview,
@@ -357,6 +358,8 @@ describe('environment-keyed matrix rows', () => {
 });
 
 describe('publish validation mapping', () => {
+  const publishEnvironments = [{ id: 'env_dev', name: 'EU' }, { id: 'env_prod', name: 'EU production' }];
+
   it('maps a safe named cell refusal to exactly one matrix cell', () => {
     const error = new ApiError(
       400,
@@ -365,7 +368,7 @@ describe('publish validation mapping', () => {
     );
 
     expect(
-      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], ['env_dev', 'env_prod']),
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], publishEnvironments),
     ).toEqual({
       keyId: 'key_log',
       environmentId: 'env_prod',
@@ -373,12 +376,72 @@ describe('publish validation mapping', () => {
     });
   });
 
+  it('marks no cell when the label fits two environments', () => {
+    const error = new ApiError(
+      400,
+      'request failed with 400',
+      'key "LOG_LEVEL" is `forbidden_in` environment env_prod and resolves to set: publish is vetoed',
+    );
+
+    expect(
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], [
+        { id: 'env_prod', name: 'EU production' },
+        { id: 'env_dev', name: 'env_prod' },
+      ]),
+    ).toBeNull();
+  });
+
+  it('does not take a shorter name that the longer one starts with', () => {
+    const error = new ApiError(
+      400,
+      'request failed with 400',
+      'key "LOG_LEVEL" is `forbidden_in` environment EU and resolves to west and resolves to set: publish is vetoed',
+    );
+
+    expect(
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], [
+        { id: 'env_dev', name: 'EU' },
+        { id: 'env_prod', name: 'EU and resolves to west' },
+      ])?.environmentId,
+    ).toBe('env_prod');
+  });
+
+  it('maps a refusal that names the environment, spaces included', () => {
+    const error = new ApiError(
+      400,
+      'request failed with 400',
+      'key "LOG_LEVEL" is `forbidden_in` environment EU production and resolves to set: publish is vetoed',
+    );
+
+    expect(
+      matrixPublishValidation(error, [{ id: 'key_log', name: 'LOG_LEVEL' }], publishEnvironments)?.environmentId,
+    ).toBe('env_prod');
+  });
+
   it('keeps authorization, conflict, network, and unparsed refusals mutation-level', () => {
     const keys = [{ id: 'key_log', name: 'LOG_LEVEL' }];
-    expect(matrixPublishValidation(new ApiError(403, 'forbidden'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new ApiError(409, 'stale'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new Error('offline'), keys, ['env_prod'])).toBeNull();
-    expect(matrixPublishValidation(new ApiError(400, 'bad request'), keys, ['env_prod'])).toBeNull();
+    expect(matrixPublishValidation(new ApiError(403, 'forbidden'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new ApiError(409, 'stale'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new Error('offline'), keys, publishEnvironments)).toBeNull();
+    expect(matrixPublishValidation(new ApiError(400, 'bad request'), keys, publishEnvironments)).toBeNull();
+  });
+});
+
+describe('publishCoveredRefusal', () => {
+  const refusal = new ApiError(
+    400,
+    'bad request',
+    'environment env_prod is covered by an approval policy and must be published on its own; publish the other environments separately',
+  );
+
+  it('names the covered environment of the refused batch', () => {
+    expect(publishCoveredRefusal(refusal, ['env_dev', 'env_prod'])).toBe('env_prod');
+  });
+
+  it('ignores other refusals and environments it did not send', () => {
+    expect(publishCoveredRefusal(refusal, ['env_dev'])).toBeNull();
+    expect(publishCoveredRefusal(new ApiError(400, 'bad request'), ['env_prod'])).toBeNull();
+    expect(publishCoveredRefusal(new Error('offline'), ['env_prod'])).toBeNull();
   });
 });
 
@@ -468,5 +531,17 @@ describe('key lifecycle impact boundary', () => {
     expect(
       matrixImpactReady(true, [{ values: { status: 'pending' }, signals: { status: 'ready' } }]),
     ).toBe(false);
+  });
+});
+
+describe('publish refusal advice', () => {
+  it('says to wait when throttled', () => {
+    expect(matrixMutationError(new ApiError(429, 'too many requests'), 'publish')).toContain('Wait a minute');
+  });
+
+  it('points at the row editor for a key refusal, whatever the key is called, and not for an approval one', () => {
+    const advice = 'Fix the named key';
+    expect(matrixMutationError(new ApiError(400, 'bad', 'key "APPROVAL_URL" is invalid'), 'publish')).toContain(advice);
+    expect(matrixMutationError(new ApiError(400, 'bad', 'environment staging is covered by an approval policy'), 'publish')).not.toContain(advice);
   });
 });

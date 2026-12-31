@@ -5,9 +5,12 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/awssm"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -29,6 +32,11 @@ func runAWSAdapterCommand(t *testing.T, handler http.HandlerFunc, args ...string
 func runAWSAdapterCommandWithInput(t *testing.T, handler http.HandlerFunc, input io.Reader, password func(string) (string, error), args ...string) (int, string, string) {
 	t.Helper()
 	server := newRevisionAwareFixtureServer(handler)
+	return runAWSAdapterCommandOn(t, server, input, password, args...)
+}
+
+func runAWSAdapterCommandOn(t *testing.T, server *httptest.Server, input io.Reader, password func(string) (string, error), args ...string) (int, string, string) {
+	t.Helper()
 	defer server.Close()
 	stateDir := t.TempDir()
 	state := &State{dir: stateDir}
@@ -311,6 +319,29 @@ func TestAWSAdapterPlanNamesAndRevokeDispatch(t *testing.T) {
 	}
 }
 
+// --abandon-cleanup reaches the server as the query parameter; without the flag
+// the revoke carries none (#1039).
+func TestCredentialRevokeAbandonCleanupFlag(t *testing.T) {
+	for name, args := range map[string][]string{
+		"adapter":          {"adapter", "credential", "revoke", "--adapter", "adp_one", "--abandon-cleanup"},
+		"dynamic-provider": {"dynamic-provider", "credential", "revoke", "--provider", "dpr_one", "--abandon-cleanup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			code, _, stderr := runAWSAdapterCommand(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != http.MethodDelete || r.URL.Query().Get("abandon_cleanup") != "true" {
+					t.Errorf("unexpected revoke request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}, args...)
+			if code != ExitOK || calls != 1 {
+				t.Fatalf("exit=%d requests=%d stderr=%s", code, calls, stderr)
+			}
+		})
+	}
+}
+
 // This is exact-artifact dispatch, not AWS consent validity: witness metadata
 // remains server-owned and is deliberately absent from the public CLI request.
 func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
@@ -323,6 +354,7 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 		{"ambiguous", "", "prod/config", false},
 		{"wrong exact name", "acf_one", "prod/CONFIG", false},
 		{"wrong artifact", "acf_absent", "prod/config", false},
+		{"no conflicts", "", "prod/config", false},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			name := "prod/config"
@@ -333,6 +365,21 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 			artifacts := []apigen.AdapterConflictArtifact{
 				{Id: "acf_one", TargetGeneration: 7, DestinationId: 123456789012, Entries: entries},
 				{Id: "acf_two", TargetGeneration: 8, DestinationId: 999999999999, Entries: entries},
+			}
+			// The whole refusal: the count, the advice and every pending artifact.
+			found := "0"
+			if scenario.name == "ambiguous" {
+				found = "2"
+			}
+			said := func(found, conflicts string) string {
+				return "adoption requires exactly one artifact whose entries are exactly the names given; found " + found + ". " +
+					"Give every name of one artifact, and --artifact <id> when several match. This target's conflicts: " + conflicts + "\n"
+			}
+			want := []string{said(found, "acf_one(secret:"+name+"), acf_two(secret:"+name+")")}
+			if scenario.name == "no conflicts" {
+				artifacts = nil
+				// The suggested command keeps the caller's targeting.
+				want = []string{said("0", "none (run `hikyo adapter plan --target tgt_one --instance local --org org_one --project prj_one` to see what a sync would do)")}
 			}
 			reads, mutations := 0, 0
 			args := []string{"adapter", "adopt", "--target", "tgt_one"}
@@ -370,9 +417,58 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 				if code != ExitOK || mutations != 1 || !strings.Contains(stdout, "job_adopt") {
 					t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 				}
-			} else if code != ExitRefused || mutations != 0 || stdout != "" || !strings.Contains(stderr, "eligible exact-match artifact") {
+			} else if code != ExitRefused || mutations != 0 || stdout != "" || !containsAll(stderr, want...) {
 				t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 			}
 		})
+	}
+}
+
+func containsAll(text string, parts ...string) bool {
+	for _, part := range parts {
+		if !strings.Contains(text, part) {
+			return false
+		}
+	}
+	return true
+}
+
+// A stray argument (Go reads "--abandon-cleanup false" as true) or a server too
+// old to record the abandon sends no revoke (#1039).
+func TestCredentialRevokeAbandonCleanupRefusedBeforeDispatch(t *testing.T) {
+	for name, args := range map[string][]string{
+		"adapter":          {"adapter", "credential", "revoke", "--adapter", "adp_one", "--abandon-cleanup"},
+		"dynamic-provider": {"dynamic-provider", "credential", "revoke", "--provider", "dpr_one", "--abandon-cleanup"},
+	} {
+		for scenario, tc := range map[string]struct {
+			revision, exit int
+			extra          []string
+		}{
+			"stray argument": {revision: api.Revision, exit: ExitUsage, extra: []string{"false"}},
+			"older server":   {revision: abandonCleanupRevision - 1, exit: ExitRefused},
+		} {
+			t.Run(name+"/"+scenario, func(t *testing.T) {
+				calls := 0
+				server := newFixtureServerAt(tc.revision, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					calls++
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				code, _, stderr := runAWSAdapterCommandOn(t, server, strings.NewReader(""), nil, append(slices.Clone(args), tc.extra...)...)
+				if code != tc.exit || calls != 0 {
+					t.Fatalf("exit=%d requests=%d stderr=%s", code, calls, stderr)
+				}
+			})
+		}
+	}
+}
+
+// The CONFLICTS cell names what `adapter adopt` has to be told.
+func TestAdapterConflictNamesCarryTheArtifact(t *testing.T) {
+	got := adapterConflictNames([]apigen.AdapterConflictArtifact{
+		{Id: "acf_one", Entries: []apigen.AdapterConflictEntry{{Surface: "secret", EffectiveName: "A"}, {Surface: "variable", EffectiveName: "B"}}},
+		{Id: "acf_two", Entries: []apigen.AdapterConflictEntry{{Surface: "secret", EffectiveName: "C"}}},
+	})
+	if want := []string{"acf_one(secret:A variable:B)", "acf_two(secret:C)"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

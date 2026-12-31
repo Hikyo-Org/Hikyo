@@ -175,8 +175,21 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	runSelfConfig(t, s)
 	req := SelfConfigApplyRequest{Revision: 2, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, IdempotencyKey: "test-apply"}
+	// A lookup of a key that created nothing creates nothing (#2320).
+	lookup := req
+	lookup.LookupOnly = true
+	for range 2 {
+		if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("lookup of an unknown key = %v, want not found", err)
+		}
+	}
 	if _, err := s.Apply(t.Context(), actor, req); !errors.Is(err, ErrNoReauthWindow) {
 		t.Fatalf("got %v, want exact reauthentication requirement", err)
+	}
+	// A lookup of the unfinished job answers for it and advances nothing.
+	unfinished, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || unfinished.Job == nil || unfinished.Job.State != "preparing" || unfinished.Generation != 1 {
+		t.Fatalf("lookup of an unfinished apply = %+v, %v", unfinished.Job, err)
 	}
 	selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 2, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
 	if _, err := s.Apply(t.Context(), actor, req); err != nil {
@@ -204,6 +217,15 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	if status.Generation != 2 || status.Job == nil || status.Job.State != "completed" {
 		t.Fatalf("idempotent retry changed activation: %+v", status)
+	}
+	// The lookup answers for the finished job, under the same matching rules.
+	found, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || found.Job == nil || found.Job.ID != status.Job.ID || found.Job.State != "completed" {
+		t.Fatalf("lookup of a finished apply = %+v, %v", found.Job, err)
+	}
+	lookup.Revision = 3
+	if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("lookup with another revision = %v, want conflict", err)
 	}
 }
 
@@ -790,6 +812,142 @@ func TestSelfConfigFenced(t *testing.T) {
 			}
 			if err := s.Fenced(t.Context(), read); !errors.Is(err, ErrSelfConfigUnavailable) || errors.Is(err, ErrSelfConfigFenced) {
 				t.Errorf("failed read: got %v, want unavailable, not fenced", err)
+			}
+		})
+	}
+}
+
+// An abandoned preparation blocks the next apply until it expires (#1786):
+// someone who may apply can end it early, and only while it is preparing.
+func TestSelfConfigCancelPreparingApply(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "cancel.db")}
+			if engine == store.EnginePostgres {
+				cfg = selfConfigPostgres(t)
+			}
+			s, local := selfConfigFixtureConfig(t, cfg, map[string]string{"HIKYO_UPDATE_CHANNEL": "nightly"})
+			if err := s.LoadRuntime(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			actor, sessionID := selfConfigSession(t, s, local)
+			status, err := s.Status(t.Context(), actor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scope := domain.Scope{Org: domain.OrgID(status.Binding.OrgID), Project: domain.ProjectID(status.Binding.ProjectID), Env: domain.EnvID(status.Binding.EnvironmentID)}
+			begin := func(id string) error {
+				at, err := s.runtimeTimestamp(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+					caller, proof, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, scope, s.now())
+					if err != nil {
+						return err
+					}
+					snapshot, err := r.Snapshots().AtRevision(ctx, proof, 1)
+					if err != nil {
+						return err
+					}
+					_, err = r.SelfConfig().BeginJob(ctx, proof, store.SelfConfigJob{ID: id, IdempotencyKey: id, PrincipalID: string(caller.Principal), SnapshotID: snapshot.ID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1, CreatedAt: at, LocalNodeID: s.NodeID})
+					return err
+				})
+			}
+			if err := begin("scj_abandoned"); err != nil {
+				t.Fatal(err)
+			}
+			var reason interface{ SafeDetail() string }
+			if err := begin("scj_blocked"); !errors.Is(err, domain.ErrConflict) || !errors.As(err, &reason) || !strings.Contains(reason.SafeDetail(), "an apply is being prepared") {
+				t.Fatalf("second apply = %v", err)
+			}
+			if _, err := s.Cancel(t.Context(), Bearer("not-a-session"), "scj_abandoned"); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("cancel without a session = %v", err)
+			}
+			for range 2 { // repeating a cancel changes nothing
+				cancelled, err := s.Cancel(t.Context(), actor, "scj_abandoned")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cancelled.Generation != 1 || cancelled.Job == nil || cancelled.Job.State != "failed" || cancelled.Job.Error != "cancelled" {
+					t.Fatalf("cancelled = %+v job %+v", cancelled, cancelled.Job)
+				}
+			}
+			err = tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				_, proof, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, scope, s.now())
+				if err != nil {
+					return err
+				}
+				_, err = r.SelfConfig().CommitJob(ctx, proof, "scj_abandoned")
+				return err
+			})
+			if !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("commit after cancel = %v", err)
+			}
+			if err := begin("scj_next"); err != nil {
+				t.Fatalf("apply after cancel = %v", err)
+			}
+
+			// A signed-in account without apply authority cancels nothing.
+			now := time.Now()
+			if err := tx.Write(t.Context(), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				if err := az.CreateHumanPrincipal(ctx, "usr_other", now); err != nil {
+					return err
+				}
+				// Enough to read the status, not to apply: no publish.
+				if err := az.CreateGrant(ctx, "grant_other", "usr_other", domain.Grant{Capability: domain.CapInstanceConfig}, now); err != nil {
+					return err
+				}
+				return az.CreateGrant(ctx, "grant_other_read", "usr_other", domain.Grant{Capability: domain.CapRead, Scope: domain.Scope{Org: scope.Org}}, now)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			other, _ := selfConfigSession(t, s, Actor{principal: "usr_other"})
+			if _, err := s.Status(t.Context(), other); err != nil {
+				t.Fatalf("status with instance-config = %v", err)
+			}
+			if _, err := s.Cancel(t.Context(), other, "scj_next"); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("cancel without apply authority = %v", err)
+			}
+			if _, err := s.Cancel(t.Context(), actor, "scj_next"); err != nil {
+				t.Fatal(err)
+			}
+
+			// A restore also aborts committed jobs, so cancel does not pass for one.
+			if err := begin("scj_restored"); err != nil {
+				t.Fatal(err)
+			}
+			at, err := s.runtimeTimestamp(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				_, proof, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, scope, s.now())
+				if err != nil {
+					return err
+				}
+				return r.SelfConfig().FinishJob(ctx, proof, "scj_restored", "aborted", "restored", at)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Cancel(t.Context(), actor, "scj_restored"); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("cancel of a restored job = %v", err)
+			}
+
+			// A committed apply is never stopped.
+			selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
+			runSelfConfig(t, s)
+			committed, err := s.Apply(t.Context(), actor, SelfConfigApplyRequest{Revision: 1, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, IdempotencyKey: "committed"})
+			if err != nil || committed.Generation != 2 || committed.Job == nil {
+				t.Fatalf("apply = %+v %v", committed, err)
+			}
+			if _, err := s.Cancel(t.Context(), actor, committed.Job.ID); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("cancel of a committed apply = %v", err)
+			}
+			after, err := s.Status(t.Context(), actor)
+			if err != nil || after.Generation != 2 || after.Job == nil || after.Job.ID != committed.Job.ID || after.Job.State == "failed" {
+				t.Fatalf("committed apply changed: %+v %v", after, err)
 			}
 		})
 	}

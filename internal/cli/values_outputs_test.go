@@ -19,6 +19,7 @@ type valuesOutputServer struct {
 	pending   string // body of GET .../pending; "" answers 403
 	cellClass string
 	findings  string // JSON for the declare response's "findings" member, when set
+	copyFails int    // status of a copy that fails after its first destination committed
 
 	signalsQuery string // the raw query of the last signals read
 }
@@ -50,7 +51,15 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false},`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]`+s.findings+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/copy"):
-		_, _ = io.WriteString(w, `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"`+nameStageID+`"}]}`)
+		done := `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"` + nameStageID + `"}]`
+		if s.copyFails != 0 {
+			code := map[int]string{http.StatusConflict: "conflict", http.StatusNotFound: "not_found"}[s.copyFails]
+			w.WriteHeader(s.copyFails)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+code+`","message":"refused","partial_copy":`+done+
+				`,"findings":[{"rule_id":"aws-access-token","surface":"value_write","locator":"LOG_LEVEL"}]}}}`)
+			return
+		}
+		_, _ = io.WriteString(w, done+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments/clone"):
 		_, _ = io.WriteString(w, `{"environment":{"id":"`+nameStageID+`","name":"staging","display_order":2,"created_at":"2026-01-01T00:00:00Z"},`+
 			`"copied":["API_HOST","DB_URL"],"uncopied_secrets":["TOKEN"]}`)
@@ -204,6 +213,27 @@ func TestValuesCopyNamesDestinationsAndSaysLive(t *testing.T) {
 	}
 	if !strings.Contains(errText, "live now") || !strings.Contains(errText, "(development)") {
 		t.Fatalf("copy must say it is live and name the source: %s", errText)
+	}
+}
+
+func TestValuesCopyPartFailureSaysWhatIsLive(t *testing.T) {
+	for _, tc := range []struct{ status, exit int }{
+		{http.StatusConflict, cli.ExitRefused},
+		{http.StatusNotFound, cli.ExitNotFound},
+	} {
+		srv := &valuesOutputServer{cellClass: "config", copyFails: tc.status}
+		srv.names = newNameServer(t)
+		ios, out, errBuf := definitionsTestIO(t, srv)
+		code := cli.Run(t.Context(), ios, []string{"values", "copy", "--from", "development", "--to", "staging", "--keys", "LOG_LEVEL",
+			"--org", "acme", "--project", "shop", "--instance", "local"})
+		if code != tc.exit || out.Len() != 0 {
+			t.Fatalf("code=%d stdout=%q stderr=%s", code, out, errBuf)
+		}
+		for _, want := range []string{"1 value(s) were already copied and are live", "LOG_LEVEL in ", "(staging)", "aws-access-token"} {
+			if !strings.Contains(errBuf.String(), want) {
+				t.Errorf("status %d: stderr lacks %q:\n%s", tc.status, want, errBuf)
+			}
+		}
 	}
 }
 

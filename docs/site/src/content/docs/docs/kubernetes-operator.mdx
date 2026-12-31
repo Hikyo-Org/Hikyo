@@ -26,6 +26,58 @@ operator access to the protected instance project.
 
 ## Install the operator
 
+From the release after 1.2.0, the chart does not install the operator unless you
+set `operator.enabled: true`, and `server.enabled: false` installs it alone.
+
+### What the operator may do
+
+In each namespace it watches, which is every namespace when
+`operator.namespaces` is empty, the operator's service account can:
+
+- `get`, `create`, `update` and `patch` **any Secret**, and `delete` with
+  `operator.nativeSecretTypes`. It cannot `list` or `watch` Secrets.
+- `get`, `list`, `watch` and `patch` Deployments, StatefulSets and DaemonSets,
+  unless `operator.triggerRollouts` is false.
+- `get` ServiceAccounts, create events, and manage `HikyoSecret` finalizers and
+  status.
+
+Cluster-wide it also reads `HikyoInstance` objects, the two Hikyo CRDs and, with
+`operator.statusReporting`, the `kube-system` Namespace. `serviceaccounts/token`
+is granted only per namespace, for the names in
+`operator.designatedServiceAccounts`. In the release namespace it holds a lease
+for leader election and its stamp-root Secret; to create that Secret it can
+`create` any Secret there. List the namespaces in `operator.namespaces` to keep
+the other Secret and workload rights out of the namespaces you did not list.
+
+Secret rights reach further than they read: in Kubernetes, whoever can `create`
+and `get` Secrets in a namespace can obtain a token for any ServiceAccount there,
+through a `kubernetes.io/service-account-token` Secret. The
+`serviceaccounts/token` restriction does not prevent that. Keep privileged
+ServiceAccounts out of watched namespaces and of the release namespace. The
+default empty `operator.namespaces` watches every namespace, `kube-system`
+included, so the operator can reach tokens as powerful as cluster-admin: list the
+namespaces.
+
+### Install the operator without a server
+
+To deliver Secrets from a Hikyo that runs elsewhere, install the operator alone:
+
+```yaml
+server:
+  enabled: false
+operator:
+  enabled: true
+  namespaces:
+    - payments
+```
+
+Set `image.digest` as for any install from a source checkout; a packaged release
+chart already pins it. No database, root key, origin or upgrade claim is needed,
+and the chart refuses server settings such as `ha.enabled` or `mcp.enabled`.
+Each `HikyoInstance` then points at your server.
+
+### Install the server and the operator
+
 For a **fresh server installation from a signed nightly chart**, start with the
 [singleton PostgreSQL runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/kubernetes-singleton.md)
 and [artifact/topology matrix](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/deployment-support.md).
@@ -437,10 +489,27 @@ If `caBundle` contains only ML-DSA-65 root certificates, the operator requires
 the whole server chain to be ML-DSA-65 and refuses a classical one. Point `url`
 at a name the server's
 [ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication)
-covers. A purely classical bundle, or no bundle, keeps classical authentication,
-and the operator logs a `degraded` message once per `HikyoInstance`, and again if
-that name was post-quantum in between. This is a log line, not a status
-condition.
+covers. A purely classical bundle, or no bundle, keeps classical authentication.
+Delivery works, but trust is degraded: each `HikyoSecret` of that instance
+carries `TrustDegraded=True` with reason `ClassicalTrust`, and the operator logs
+a `degraded` message once per `HikyoInstance`, and again if that name was
+post-quantum in between. The condition does not change `Ready`. To clear it,
+delete the `HikyoInstance` and create it again under the same name with a
+`caBundle` of ML-DSA-65 roots only (`spec` and `instanceRef.name` are
+immutable). The condition is removed at the next reconcile.
+
+```sh
+kubectl get hikyosecrets -A \
+  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason,LASTFETCH:.status.lastFetch'
+```
+
+`TRUST` lists resources known to use classical trust. `<none>` is not proof of
+post-quantum trust: it also shows for an unresolved instance, a rejected
+`caBundle`, a resource this release has not reconciled, and after the condition
+was removed by hand following an operator rollback. Read it as post-quantum only while the operator runs this
+release or later, the resource is `Ready`, and `LASTFETCH` is later than both
+the last operator upgrade and the creation of its `HikyoInstance`
+(`kubectl get hikyoinstance <name> -o jsonpath='{.metadata.creationTimestamp}'`).
 
 The operator refuses a bundle that holds a damaged PEM block, a PEM block other
 than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
@@ -780,6 +849,7 @@ The operator uses this closed reason set:
 | `CredentialExpiry=True` | `Expired` | The finite credential expiry has passed. |
 | `PinExpired=True` | `PinExpired` | The revision pin has expired. Delivery continues while the revision remains available, but retention may collect it. Renew the pin, re-pin, or unpin. |
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
+| `TrustDegraded=True` | `ClassicalTrust` | The instance is authenticated by classical certificates, not an ML-DSA-65 chain. Delivery continues. See [Create a HikyoInstance](#create-a-hikyoinstance). |
 
 `Unauthenticated` and `TrustFailed` are operator-local: this release's status
 reporter sends them to the server as `FetchFailed`, which vocabulary 1 admits.
@@ -832,6 +902,24 @@ If the cluster must converge, remove grants while the credential still
 authenticates, or replace it and let the replacement identity reconcile. A
 scrub cannot remove values already copied into a running process environment;
 restart those pods.
+
+### Upgrade the server before the operator
+
+A server accepts `TrustDegraded` only if it advertises
+`delivery-target-report/2`. An operator never sends the condition to an older
+server, and never sends a report with a condition left out. So with an older
+server, **the status of secrets on an instance with classical trust stops
+updating in Hikyo until the server is upgraded**: the target reads `stale`.
+Delivery, conditions in the cluster and secrets on post-quantum instances are
+not affected. The operator emits a `StatusReportSkipped` Event, at most once an
+hour, and resumes reporting without a restart, at the first reconcile after its
+ten-minute capability cache expires (at the latest after `resyncInterval` more). A server rolled back while the operator still holds its
+answer refuses one report with 422; the operator then asks it again. A newer server keeps accepting reports from older operators.
+
+After rolling the operator back to a release without `TrustDegraded`, the
+condition stays on the CR, the older reporter does not know it, and that CR stops
+reporting. Remove the condition from the CR status. That restores reporting, not
+evidence: the older release never evaluates trust.
 
 ## Loader-control keys
 

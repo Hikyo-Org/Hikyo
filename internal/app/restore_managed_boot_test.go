@@ -436,7 +436,15 @@ func runRestoreExport(t *testing.T, cfg *config.Config, command, recipient strin
 // result. Only the cosign call is replaced, by the fixture's operator key.
 func freshRestoreEvidence(t *testing.T, cfg *config.Config, recipient, identity string, root []byte) {
 	t.Helper()
-	evidence, signer := t.TempDir(), trustfixture.New(t)
+	signer := trustfixture.New(t)
+	restoreEvidenceSignedBy(t, cfg, recipient, backup.Unlock{Identity: identity}, root, signer.PrimaryPublic, func(raw []byte) []byte {
+		return trustfixture.Sign(t, signer.PrimarySigner, raw)
+	})
+}
+
+func restoreEvidenceSignedBy(t *testing.T, cfg *config.Config, recipient string, unlock backup.Unlock, root, public []byte, sign func([]byte) []byte) {
+	t.Helper()
+	evidence := t.TempDir()
 	write := func(name string, raw []byte) string {
 		path := filepath.Join(evidence, name)
 		if err := os.WriteFile(path, raw, 0o600); err != nil {
@@ -444,7 +452,7 @@ func freshRestoreEvidence(t *testing.T, cfg *config.Config, recipient, identity 
 		}
 		return path
 	}
-	cfg.Upgrade.OperatorPublicKeyFile = write("operator.pub", signer.PrimaryPublic)
+	cfg.Upgrade.OperatorPublicKeyFile = write("operator.pub", public)
 	archive := runRestoreExport(t, cfg, "upgrade-export", recipient)
 	receipt, err := os.ReadFile(archive + ".receipt.json")
 	if err != nil {
@@ -475,12 +483,12 @@ func freshRestoreEvidence(t *testing.T, cfg *config.Config, recipient, identity 
 		t.Fatal(err)
 	}
 	defer func() { _ = ciphertext.Close() }()
-	drill, err := DrillUpgrade(t.Context(), UpgradeDrillRequest{Scratch: upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine)), Ciphertext: ciphertext, Receipt: receipt, Plan: plan, Operator: trust.OperatorPin, Unlock: backup.Unlock{Identity: identity}, RootKey: bytes.Clone(root), Now: time.Now().UTC(), Lifetime: time.Hour, AutoCredentialProof: true})
+	drill, err := DrillUpgrade(t.Context(), UpgradeDrillRequest{Scratch: upgradeDrillDatabase(t, store.Engine(cfg.Store.Engine)), Ciphertext: ciphertext, Receipt: receipt, Plan: plan, Operator: trust.OperatorPin, Unlock: unlock, RootKey: bytes.Clone(root), Now: time.Now().UTC(), Lifetime: time.Hour, AutoCredentialProof: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	write("receipt.json", receipt)
 	write("attestation.json", drill.Attestation)
-	write("attestation.sigstore.json", trustfixture.Sign(t, signer.PrimarySigner, drill.Attestation))
+	write("attestation.sigstore.json", sign(drill.Attestation))
 	cfg.Upgrade.EvidenceDirectory, cfg.Upgrade.CiphertextPath = evidence, archive
 }

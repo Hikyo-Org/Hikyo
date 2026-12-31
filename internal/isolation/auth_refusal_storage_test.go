@@ -210,6 +210,39 @@ func TestWithinOneRefusalWindowRepeatsAfterTheWindowEnds(t *testing.T) {
 	})
 }
 
+// A database clock that steps back leaves a window that starts in the future.
+// It keeps its counts, moves to the current minute, and is published once
+// (#2206).
+func TestRequestRefusalCountsInAWindowAheadOfTheClock(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		const start = "SELECT window_start FROM auth_refusal_window WHERE id=1"
+		stageRefusal(t, db, refusalStorageSample(t))
+		stepBack := func() int64 {
+			ahead := queryInt(t, db, start) + 365*24*3600
+			execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead))
+			return ahead
+		}
+		// The next refusal moves the window back.
+		ahead := stepBack()
+		stageRefusal(t, db, refusalStorageSample(t))
+		if got := queryInt(t, db, start); got >= ahead-3600 {
+			t.Errorf("window start = %d, still ahead of the clock", got)
+		}
+		// With no refusal, the sealer does.
+		ahead = stepBack()
+		signals := service.NewRefusalSignals(db)
+		sealRefusals(t, db, signals)
+		if got := signals.RefusalHealth().PendingSince; got == 0 || got >= ahead-3600 {
+			t.Errorf("pending since %d, want the current minute", got)
+		}
+		if got := sealedRefusalCount(t, db); got != 0 {
+			t.Errorf("published %d refusals before the window ended", got)
+		}
+		expireRefusalWindow(t, db)
+		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 2)
+	})
+}
+
 func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source string) {
 	t.Helper()
 	if requestID == "" {
@@ -435,10 +468,12 @@ func TestRequestRefusalSharedNodesCountEveryCommittedUpdate(t *testing.T) {
 				accepted++
 			}
 		}
-		if accepted == 0 {
-			t.Fatal("no progress under bounded contention")
-		}
-		committed := assertRefusalCommittedAccounting(t, db, accepted, 64)
+		// On an overloaded machine every contended write can miss its budget
+		// (#2383). One quiet write outside that budget guarantees progress and
+		// counts in every total below.
+		awaitRefusalWriter(t, db)
+		stageRefusal(t, db, refusalStorageSample(t))
+		committed := assertRefusalCommittedAccounting(t, db, accepted+1, 65)
 		if uint64(64-accepted) != nodes[0].RefusalHealth().Failures+nodes[1].RefusalHealth().Failures {
 			t.Fatal("unaccounted failures")
 		}

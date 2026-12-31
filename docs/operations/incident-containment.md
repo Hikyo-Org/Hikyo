@@ -23,8 +23,8 @@ Operators lose time by mistaking one of these for containment.
 | --- | --- | --- |
 | Reset issuance (`account reset-credential`, `admin reset-credential`) | Advances the target's generation, deletes its sessions, revokes its developer delegations, issues a one-time establishment authority | It does not replace the password. The old password and every enrolled factor or linked IdP still sign in until establishment completes, and even then they are not revoked |
 | Ordinary `logout` | Ends one session | Leaves developer delegations active until expiry or explicit revocation (a locked decision) |
-| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs |
-| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role, and leaves `revoking` or `unknown` leases unable to finish |
+| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs. Refused while a scrub job or route move is pending |
+| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role. Refused while a lease or rotation run still needs the credential |
 | `lease revoke` | Queues a revoke that a worker performs later | Is not immediate. `revoking` and `unknown` are pending, not revoked. A dropped PostgreSQL role does not end sessions already connected |
 | `remote remove` | Deletes the local stored credential for a peer | Does not revoke the credential on the serving instance |
 | `instance-config provider disable` | Stops new sign-in through that provider and revokes delegations minted through it | Does not log the user out of the provider, and does not end sessions minted through other methods |
@@ -454,8 +454,9 @@ items through the owner functions. They need a human session that passed
 multi-factor sign-in, with `credential-reset` at the incident's organisation, or at
 the instance for an incident that spans several organisations or none. An account
 incident's organisation comes from the account's footprint: every organisation that
-holds any row about the account (a grant, an access grant, a rule, its service account,
-its developer credential or its SCIM provisioning), not its grants alone. An account
+holds any row about the account (a grant, an access grant, a rule or its SCIM
+provisioning; for a machine principal also its service account or developer
+credential), not its grants alone. An account
 whose footprint is one organisation needs that organisation's authority; a footprint of
 several organisations, or none, needs the instance's. An account that holds an
 instance-scope grant is host-local: its incident is refused as one that does not exist,
@@ -466,12 +467,28 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
   the scope leaves behind, as items, and performs nothing. Opening a scope that
   already has an open incident adds only the missing objects.
+- `hikyo incident list --org <org>` lists that organisation's open incidents, and
+  `hikyo incident list --instance-wide` those no organisation owns. Each needs the
+  credential-reset that reading one of them needs. The web page lists both, as far
+  as you may read them.
 - `hikyo incident show <incident>` and `hikyo incident items <incident>` read the
-  ledger. The `items` table has the columns `ID`, `OBJECT`, `STATE`, `REASON`,
+  ledger. The `items` table has the columns `ID`, `OBJECT`, `NAME` (what your own
+  listings call a service account, dynamic provider or adapter; `-` when you may
+  not list it), `STATE`, `REASON`,
   `ROTATION`, `OWNER` (the owner function that acts on the item) and `ATTESTABLE`
   (`yes` or `no`); `-o json` carries the same fields as `owner_function` and
   `attestable`. An item its owner refused reads apart from one that has not yet run,
   and a rotation shows its own state as the server read it just now.
+- `hikyo incident open --scope account` answers "not found" both for an unknown
+  account and when you lack credential-reset where the account holds access: its
+  organisation, or the instance when it spans several.
+- A `delivered_plaintext` item is out of scope: nothing recalls a value already
+  delivered. Rotate it. List the keys of every environment in scope
+  (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
+  a new value at the system that accepts it and revoke the old one there. Store it
+  (`hikyo values set <KEY> --stdin`, then the `hikyo values publish --versions` command it prints), or run the key's
+  scheduled rotation (`hikyo rotation run-now`). Restart the consumers so they
+  fetch it.
 - `hikyo incident resume <incident> --yes` does the work. It lists the open items and
   stops unless you pass `--yes`, then asks for your authenticator code (or your
   password if you have no authenticator) and runs each open item through its owner
@@ -543,9 +560,24 @@ The incident commands above implement part of the accepted decisions:
   state, and `hikyo incident release` lifts it. Section 4.1 uses it; the grant sweep is
   its fallback.
 
-Not implemented yet:
+### Clearing a credential that cleanup still needs
 
-- A replace-before-clear guard for provider admin credentials.
+`adapter credential revoke` and `dynamic-provider credential revoke` refuse with a
+conflict while Hikyo still needs the credential to finish cleanup: a queued or running
+scrub job or an unfinished route move on the adapter, or a lease that is not yet
+revoked, expired or failed, or an unsettled rotation run, on the provider. The refusal
+names the counts. To replace a compromised credential, set the new one over it with
+`credential set`: that needs no clear. An adapter accepts a new credential only while it
+has an active target; with none, let the cleanup finish or abandon it.
+
+`--abandon-cleanup` (API: `abandon_cleanup=true`) clears it anyway and needs the same
+authority. Hikyo can then not remove the remote material or drop the database roles
+until a working credential is set again. The audit event of the revocation records who
+did it and the counts. Each open incident that already lists the adapter or provider
+gains an open `cleanup.abandoned` item in the same transaction: clean up at the
+provider by hand, then attest it, or close the incident with `--with-residuals`. With
+no such incident, the audit event is the only record. A script that revoked while
+cleanup was pending is now refused until it passes the flag.
 
 ## Evidence and limits
 

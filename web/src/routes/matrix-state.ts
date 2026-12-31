@@ -143,9 +143,77 @@ export function keysForMatrixFilter<T extends MatrixStateKey>(
   return keys.filter((key) => problemKeys.has(key.id));
 }
 
+/**
+ * The server takes an environment an approval policy covers only on its own, so
+ * the others publish first together and each covered one follows as its own.
+ * A batch the client will refuse before sending goes alone, so nothing lands
+ * ahead of its refusal.
+ */
+export function publishBatches(
+  selected: readonly string[],
+  covered: readonly string[],
+  refusedLocally: (batch: readonly string[]) => boolean = () => false,
+): readonly (readonly string[])[] {
+  const batches = [
+    selected.filter((id) => !covered.includes(id)),
+    ...selected.filter((id) => covered.includes(id)).map((id) => [id]),
+  ].filter((batch) => batch.length > 0);
+  const refused = batches.find(refusedLocally);
+  return refused === undefined ? batches : [refused];
+}
+
+/**
+ * Environments whose every pending draft is already under review. A new or
+ * replaced draft version releases the hold.
+ */
+export function underReview(
+  pending: ReadonlyMap<string, readonly { readonly versionId: string }[]>,
+  submittedVersionIds: readonly string[],
+): readonly string[] {
+  return [...pending].flatMap(([environmentId, entries]) =>
+    entries.length > 0 && entries.every((entry) => submittedVersionIds.includes(entry.versionId))
+      ? [environmentId]
+      : [],
+  );
+}
+
+/**
+ * Sends the batches in order and stops at the first refusal, keeping what had
+ * already landed so it is neither lost from the notice nor sent again. Nothing
+ * more goes out once `abandoned`: the view that asked for it is gone.
+ */
+export async function sendPublishBatches<Result>(
+  batches: readonly (readonly string[])[],
+  send: (batch: readonly string[]) => Promise<Result>,
+  abandoned: () => boolean = () => false,
+): Promise<{
+  readonly sent: readonly { readonly batch: readonly string[]; readonly result: Result }[];
+  readonly failure: { readonly batch: readonly string[]; readonly error: unknown } | null;
+}> {
+  const sent: { batch: readonly string[]; result: Result }[] = [];
+  for (const batch of batches) {
+    if (abandoned()) break;
+    try {
+      sent.push({ batch, result: await send(batch) });
+    } catch (error) {
+      return { sent, failure: { batch, error } };
+    }
+  }
+  return { sent, failure: null };
+}
+
+/** The first member of a linked group that someone else is editing: the group cannot publish. */
+export function linkedKeyHeldByOthers<T extends { readonly key_id: string; readonly pending_by_others: boolean }>(
+  cells: readonly T[],
+  keys: readonly { readonly id: string; readonly group_id: string }[],
+  groupId: string,
+): T | undefined {
+  return cells.find((cell) => cell.pending_by_others && keys.find((key) => key.id === cell.key_id)?.group_id === groupId);
+}
+
 /** Unsafe environments are excluded individually; clean selected environments remain publishable. */
 export function blockedPublishEnvironmentIds(
-  problems: readonly MatrixProblem[],
+  problems: readonly Pick<MatrixProblem, 'environmentId'>[],
   environmentIds: readonly string[],
 ): ReadonlySet<string> {
   const addressed = new Set(environmentIds);
@@ -413,3 +481,22 @@ export function templateReferenceHint(
   if (!masked && !values.some((value) => value.includes('${'))) return null;
   return 'Hikyo delivers ${…} literally, except where an environment with parameters substitutes its declared ${NAME} references.';
 }
+
+/**
+ * Draft versions filed for approval while this page has been open, kept across
+ * remounts (a visit to Change approvals and back). Ids only. Subscribed, so a
+ * request acknowledged after a remount still reaches the new matrix.
+ */
+let filedVersionIds: readonly string[] = [];
+const filedListeners = new Set<() => void>();
+export const filedDrafts = {
+  subscribe(listener: () => void) {
+    filedListeners.add(listener);
+    return () => filedListeners.delete(listener);
+  },
+  versionIds: () => filedVersionIds,
+  add(ids: readonly string[]) {
+    filedVersionIds = [...new Set([...filedVersionIds, ...ids])];
+    for (const listener of filedListeners) listener();
+  },
+};

@@ -89,9 +89,9 @@ type ClientConfig struct {
 	AllowedCIDRs     []netip.Prefix
 	Timeout          time.Duration
 	MaxResponseBytes int64
-	// RootCAs replaces the system roots for test and emulator wiring (as in
-	// the awssm client). Endpoint.ClientConfig never sets it, so the operator
-	// registry cannot widen trust: production always uses the system roots.
+	// RootCAs replaces the system roots for this one receiver, when the
+	// instance admin gave the target a CA bundle. Tests set it as well. The
+	// certificate must still name the host.
 	RootCAs *x509.CertPool
 }
 
@@ -189,7 +189,7 @@ func (c *Client) Deliver(ctx context.Context, d Delivery) (webhookenvelope.Ack, 
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBytes+1))
 	if err != nil {
-		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read", ErrNoAck)
+		return webhookenvelope.Ack{}, fmt.Errorf("%w: body could not be read: %w", ErrNoAck, sanitizeTransport(err))
 	}
 	if int64(len(raw)) > c.maxBytes {
 		return webhookenvelope.Ack{}, fmt.Errorf("%w: %w", ErrNoAck, ErrOversizedResponse)

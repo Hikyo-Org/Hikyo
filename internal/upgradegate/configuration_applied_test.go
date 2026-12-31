@@ -67,9 +67,11 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 				{"first start", func() error { return gate(upgradegate.Boot) }},
 				{"migrate", func() error { return gate(upgradegate.Migrate) }},
 			}
+			// The seeded row names another incarnation, as a restore leaves it.
+			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET incarnation=(SELECT incarnation FROM upgrade_control)")
 			for _, unapplied := range []struct{ want, make, undo string }{
 				{"has a published revision awaiting Apply", publishAhead, "DELETE FROM snapshots WHERE id='ahead'"},
-				{"start the source release, Apply", "UPDATE self_config_binding SET suspended=TRUE,incarnation=(SELECT incarnation FROM upgrade_control)", "UPDATE self_config_binding SET suspended=FALSE,incarnation='stale'"},
+				{"start the source release, Apply", "UPDATE self_config_binding SET suspended=TRUE", "UPDATE self_config_binding SET suspended=FALSE"},
 			} {
 				upgradegate.ExecForTest(t, x.cfg, unapplied.make)
 				for _, way := range ways {
@@ -90,8 +92,8 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 				upgradegate.ExecForTest(t, x.cfg, unapplied.undo)
 			}
 
-			// The seeded row names another incarnation, as a restore leaves it.
-			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET suspended=TRUE")
+			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'")
+			upgradegate.ExecForTest(t, x.cfg, publishAhead)
 			for _, way := range ways[:3] {
 				if err := way.run(); err != nil {
 					t.Fatalf("%s refused a restored configuration: %v", way.name, err)
