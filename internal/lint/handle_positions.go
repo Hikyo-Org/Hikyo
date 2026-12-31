@@ -87,6 +87,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/migrate.go":                          true,
 	"internal/store/migrate/pre_freeze_migration_test.go":        true,
 	"internal/store/migrate/principal_delete_indexes_test.go":    true, // migration-fixture handle reads plans to prove the 00114 principal delete indexes, both engines
+	"internal/store/migrate/incident_credential_indexes_test.go": true, // migration-fixture handle reads plans and inserts a colliding item to prove the 00120 indexes, both engines
 	"internal/store/migrate/saml_migration_test.go":              true,
 	"internal/store/migrate/upgrade_test.go":                     true,
 	"internal/store/pool_test.go":                                true,

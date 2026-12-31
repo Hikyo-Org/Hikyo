@@ -51,8 +51,12 @@ mode `0600` (no group or other access) on Unix. It can be produced with
 - Request `Content-Type: application/vnd.hikyo.sealed-envelope.v1+json` and
   `Accept: application/vnd.hikyo.sealed-ack.v1+json`; no other application
   header is sent (no credential, no idempotency header).
-- TLS 1.2 or newer, system roots, no proxy (ambient proxy variables are not
-  consulted), redirects refused.
+- TLS 1.2 or newer, no proxy (ambient proxy variables are not consulted),
+  redirects refused. The receiver's certificate must be valid for the host of
+  `origin` and chain to the system roots or, for a target with `ca_bundle_file`
+  in the operator's registry, only to the CA certificates in that file; no other
+  target is affected. The file is not part of the
+  fingerprint, because the receiver never sees it.
 - Every dial resolves the host and refuses the connection if **any** answer is
   private, loopback, link-local, metadata, or otherwise non-public, unless the
   operator's `HIKYO_ADAPTER_EGRESS_POLICY_FILE` grants that CIDR to this exact
@@ -467,7 +471,7 @@ Receiver first, as in the [migration policy](../security/pqc/migration.md):
    recipient or either acknowledgement key is a new generation (step 3).
 
 Residual limits: the webhook hop is TLS 1.2 or newer with the system trust
-store and the classical certificate; strict `tlspolicy` does not reach it
+store, or the target's own CA file (section 3), and the classical certificate; strict `tlspolicy` does not reach it
 (register row X19 of PR #1171), so the hop gives no post-quantum transport or
 authenticity claim and the payload's protection rests on the hybrid recipient.
 The age file key is 16 bytes (category 1 floor, DEC-04). Version 1 messages
@@ -700,9 +704,9 @@ SHA-256 of the **version 3** request body), `mac` (base64 of 32 bytes).
 - An **existing install** keeps protocol 1, logs a warning naming the targets at
   every activation, and reports the diagnostic
   `encrypted-webhook-protocol-1`: severity `warn`, then `error` with "degraded"
-  from 2027-06-02. DEC-05 counts 180 days from the first release that contains
-  the rule, for every install alike; the date is set no later than that and is
-  moved to the release date plus 180 days when the release is cut.
+  from 2027-06-02, for every install alike. The owner fixed this date on
+  2026-12-30; it does not move when the release is cut
+  ([DEC-05 amendment](../adr/post-quantum-migration.md#owner-decisions-of-2026-12-30)).
 
 ### 12.9 Published vectors
 

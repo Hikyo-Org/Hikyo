@@ -1030,28 +1030,43 @@ export function AccountEntry({
         setOpen(false);
       }
     };
+    // On the document too: WebKit can leave focus on the body while the menu is
+    // open. A press inside the entry is handled there and never reaches here.
+    const dismissEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
     document.addEventListener('pointerdown', dismissOutside);
-    return () => document.removeEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', dismissEscape);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', dismissEscape);
+    };
   }, [open]);
 
   return (
     <div
       className="account-entry"
       ref={entryRef}
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
-          setOpen(false);
-        }
-      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !open) {
           return;
         }
+        // Stopped here, or a panel behind the menu also takes the same press.
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);
         triggerRef.current?.focus();
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        // No target: WebKit blurs a button it disables or clicks. Outside presses
+        // close by pointerdown, and closing here would hide a failed sign-out.
+        if (next instanceof Node && !event.currentTarget.contains(next)) {
+          setOpen(false);
+        }
       }}
     >
       <button
@@ -1085,11 +1100,13 @@ export function AccountEntry({
             type="button"
             role="menuitem"
             className="menu__item"
-            onClick={() => logout.mutate()}
+            // A failure reopens the menu, which may have been closed meanwhile.
+            onClick={() => logout.mutate(undefined, { onError: () => setOpen(true) })}
             disabled={isDemo || logout.isPending}
           >
             Sign out
           </button>
+          {logout.isError ? <Alert>Sign-out failed. You may still be signed in; try again.</Alert> : null}
         </div>
       ) : null}
     </div>

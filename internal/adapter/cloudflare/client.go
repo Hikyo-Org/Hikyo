@@ -146,13 +146,13 @@ var (
 func validateCredential(token string) error {
 	switch {
 	case token == "":
-		return errors.New("cloudflare: a scoped API token is required")
+		return adapter.InputError("cloudflare: a scoped API token is required")
 	case globalAPIKey.MatchString(token):
-		return errors.New("cloudflare: Global API Key refused; create a scoped API token for one account")
+		return adapter.InputError("cloudflare: Global API Key refused; create a scoped API token for one account")
 	case strings.Contains(token, ":") || strings.Contains(token, "@"):
-		return errors.New("cloudflare: email/key credential pairs are refused; use a scoped API token")
+		return adapter.InputError("cloudflare: email/key credential pairs are refused; use a scoped API token")
 	case !apiToken.MatchString(token):
-		return errors.New("cloudflare: credential is not a Cloudflare API token")
+		return adapter.InputError("cloudflare: credential is not a Cloudflare API token")
 	}
 	return nil
 }
@@ -283,7 +283,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any) (e
 // 32 lowercase hexadecimal characters.
 func accountPath(d adapter.Destination) (string, error) {
 	if !accountID.MatchString(d.Owner) {
-		return "", errors.New("cloudflare: destination requires a 32-character hexadecimal account id")
+		return "", adapter.InputError("cloudflare: destination requires a 32-character hexadecimal account id")
 	}
 	return "/accounts/" + d.Owner, nil
 }
@@ -292,14 +292,14 @@ func accountPath(d adapter.Destination) (string, error) {
 // IDs, script names, non-Workers kinds, or a nonempty environment.
 func scriptPath(d adapter.Destination) (string, error) {
 	if d.Kind != adapter.WorkersScript {
-		return "", errors.New("cloudflare: destination is not a Workers script")
+		return "", adapter.InputError("cloudflare: destination is not a Workers script")
 	}
 	base, err := accountPath(d)
 	if err != nil {
 		return "", err
 	}
 	if !scriptName.MatchString(d.Name) || d.Environment != "" {
-		return "", errors.New("cloudflare: Workers destination requires a lowercase script name and no environment")
+		return "", adapter.InputError("cloudflare: Workers destination requires a lowercase script name and no environment")
 	}
 	return base + "/workers/scripts/" + url.PathEscape(d.Name), nil
 }
@@ -309,17 +309,17 @@ func scriptPath(d adapter.Destination) (string, error) {
 // production.
 func projectPath(d adapter.Destination) (string, error) {
 	if d.Kind != adapter.PagesProject {
-		return "", errors.New("cloudflare: destination is not a Pages project")
+		return "", adapter.InputError("cloudflare: destination is not a Pages project")
 	}
 	base, err := accountPath(d)
 	if err != nil {
 		return "", err
 	}
 	if !projectName.MatchString(d.Name) {
-		return "", errors.New("cloudflare: Pages destination requires a lowercase project name")
+		return "", adapter.InputError("cloudflare: Pages destination requires a lowercase project name")
 	}
 	if d.Environment != "preview" && d.Environment != "production" {
-		return "", errors.New("cloudflare: Pages destination environment must be preview or production")
+		return "", adapter.InputError("cloudflare: Pages destination environment must be preview or production")
 	}
 	return base + "/pages/projects/" + url.PathEscape(d.Name), nil
 }

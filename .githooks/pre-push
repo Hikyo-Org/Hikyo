@@ -33,6 +33,13 @@ case "${HIKYO_PREPUSH_GOTEST:-}" in
 		exit 1
 		;;
 esac
+case "${HIKYO_PREPUSH_REVIEW:-}" in
+	'' | skip) ;;
+	*)
+		printf 'pre-push: HIKYO_PREPUSH_REVIEW must be unset or "skip", got "%s"\n' "$HIKYO_PREPUSH_REVIEW" >&2
+		exit 1
+		;;
+esac
 # How long a push waits for another push to release the Go test tree. The
 # default outlasts a cold run of a widely depended-on change (about 25 minutes).
 gotest_wait=${HIKYO_PREPUSH_GOTEST_WAIT:-3600}
@@ -427,6 +434,22 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 	fi
 
 	merge_base=$(git merge-base "$range_base" "$local_oid")
+	# Text rules from recurring review findings, on added lines only. The rules
+	# come from this checkout; the lines come from the pushed commit.
+	"$repo_root/scripts/ci/review-lint.sh" "$merge_base" "$local_oid" || {
+		printf 'pre-push: review-lint refused %s; see the output above\n' "$local_ref" >&2
+		exit 1
+	}
+	# Before the slow suites: a missing review means the branch is not ready.
+	if [ "${HIKYO_PREPUSH_REVIEW:-}" = skip ]; then
+		printf 'pre-push: WARNING: skipping the review score for %s; CodeRabbit still reviews the pull request\n' "$local_ref" >&2
+	else
+		"$repo_root/scripts/git/review-score.sh" check "$merge_base" "$local_oid" || {
+			printf 'pre-push: review %s with the coderabbit-preflight skill and record the score, then push again (HIKYO_PREPUSH_REVIEW=skip skips it for WIP pushes)\n' "$local_ref" >&2
+			exit 1
+		}
+	fi
+
 	go_changed=$(git diff --no-renames --name-only --diff-filter=d "$merge_base" "$local_oid" -- '*.go') || exit 1
 	if [ -n "$go_changed" ]; then
 		require_goimports "$local_oid" "$merge_base" || exit 1

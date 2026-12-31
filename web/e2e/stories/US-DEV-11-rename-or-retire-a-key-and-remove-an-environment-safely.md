@@ -9,12 +9,10 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "A deprecated key is flagged where values are delivered: `values export` (and `run`) print a deprecation warning."
-    mode: known-gap
-    issue: 1805
+    mode: auto
   - id: AC2
     text: "Rename states which consumers and adapter targets reference the old name."
-    mode: known-gap
-    issue: 1805
+    mode: auto
   - id: AC3
     text: "Deleting an adapter-bound environment is refused, naming the blocking adapter (#1525)."
     mode: manual
@@ -24,8 +22,7 @@ criteria:
     mode: auto
   - id: AC5
     text: "Deleting an environment asks for confirmation naming what is lost."
-    mode: known-gap
-    issue: 1805
+    mode: auto
   - id: AC6
     text: "A deprecated key's declaration page, opened from the matrix, says that it is deprecated and why."
     mode: auto
@@ -43,7 +40,7 @@ As a maintainer cleaning up, I want to rename or deprecate a key and delete an e
 
 1. `hikyo key update API_URL --deprecated --deprecation-note "use API_HOST"`.
 2. `hikyo key rename OLD --name NEW`.
-3. `hikyo env delete qa`.
+3. `hikyo env delete qa --confirm qa`.
 4. `hikyo project delete legacy --confirm legacy`.
 
 ## Hands-on result (2026-12-12)

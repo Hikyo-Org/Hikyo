@@ -980,7 +980,9 @@ func parseOne(op PatchOp, res Resource) (ParsedPatch, *Error) {
 		return ParsedPatch{}, bad(TypeInvalidPath,
 			"The operation %q is not supported on the path %q by this service provider.", verb, op.Path)
 	}
-	if verb == "remove" && kind == PathPlain && isRequiredAttribute(attr) {
+	// displayName is required on a Group only.
+	if verb == "remove" && kind == PathPlain && isRequiredAttribute(attr) &&
+		(res != ResourceUser || !strings.EqualFold(attr, "displayName")) {
 		return ParsedPatch{}, bad(TypeInvalidPath, "The attribute %q is required and cannot be removed.", attr)
 	}
 	if verb != "remove" && len(op.Value) == 0 {
@@ -1306,6 +1308,8 @@ func Schemas(declared []ExtensionDecl) map[string]any {
 			attr("id", "string", "readOnly", "global", false, true, false),
 			attr("userName", "string", "readWrite", "server", true, false, false),
 			attr("externalId", "string", "readWrite", "none", false, true, false),
+			// Names the account when SCIM creates it.
+			attr("displayName", "string", "readWrite", "none", false, false, false),
 			attr("active", "boolean", "readWrite", "none", false, false, false),
 			map[string]any{
 				"name": "groups", "type": "complex", "multiValued": true,

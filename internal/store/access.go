@@ -158,9 +158,23 @@ type ActiveAccessRequest struct {
 	ExpiresAt     *time.Time
 }
 
-// AccessReader exposes only label-free operational counts to read transactions.
+// AccessReader is what read transactions may do: the request queue with its
+// policies and votes, and the label-free operational counts.
 type AccessReader interface {
 	OperationalCounts(ctx context.Context, p authz.Proof, now time.Time) (open, active int64, err error)
+	ListApprovers(ctx context.Context, p authz.Proof, policyID string) ([]ApprovalApprover, error)
+	IsBypasser(ctx context.Context, p authz.Proof, policyID, principalID string) (bool, error)
+	// ListRequests returns the bounded request queue; requester's own live
+	// requests are kept beyond the bound.
+	ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error)
+	ListVotes(ctx context.Context, p authz.Proof, requestID string) ([]AccessVote, error)
+	// ListVotesForRequests returns the listed requests' votes keyed by request,
+	// each in creation order.
+	ListVotesForRequests(ctx context.Context, p authz.Proof, requestIDs []string) (map[string][]AccessVote, error)
+	// ReadPolicy and ReadCoveringPolicy are GetPolicy and CoveringPolicy
+	// without the row lock, which a read transaction may not take.
+	ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error)
+	ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error)
 }
 
 // AccessRequestList is one bounded reading of an environment's request queue.
@@ -177,30 +191,25 @@ type AccessRequestList struct {
 // approver and bypasser rows reuse the #151 row shapes.
 type AccessRepo interface {
 	AccessReader
-	InsertPolicy(ctx context.Context, p authz.Proof, policy NewAccessPolicy) error
 	GetPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error)
 	// CoveringPolicy returns the policy governing requests to envID: the
 	// exact-environment policy if one exists, else the project-wide one,
 	// enabled or not. The bool is false when none exists.
 	CoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error)
+	InsertPolicy(ctx context.Context, p authz.Proof, policy NewAccessPolicy) error
 	ListPolicies(ctx context.Context, p authz.Proof) ([]AccessPolicy, error)
 	UpdatePolicy(ctx context.Context, p authz.Proof, update AccessPolicyUpdate) (bool, error)
 	DeletePolicy(ctx context.Context, p authz.Proof, id string) (bool, error)
 
 	InsertApprover(ctx context.Context, p authz.Proof, approver NewApprovalApprover) error
-	ListApprovers(ctx context.Context, p authz.Proof, policyID string) ([]ApprovalApprover, error)
 	ClearApprovers(ctx context.Context, p authz.Proof, policyID string) (int64, error)
 
 	InsertBypasser(ctx context.Context, p authz.Proof, bypasser NewApprovalBypasser) error
 	ListBypassers(ctx context.Context, p authz.Proof, policyID string) ([]ApprovalBypasser, error)
 	ClearBypassers(ctx context.Context, p authz.Proof, policyID string) (int64, error)
-	IsBypasser(ctx context.Context, p authz.Proof, policyID, principalID string) (bool, error)
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewAccessRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (AccessRequest, error)
-	// ListRequests returns the bounded request queue; requester's own live
-	// requests are kept beyond the bound.
-	ListRequests(ctx context.Context, p authz.Proof, requester string) (AccessRequestList, error)
 	// ActiveRequestsInOrg returns requester's open and granted requests in the
 	// proof's org.
 	ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error)
@@ -213,7 +222,6 @@ type AccessRepo interface {
 
 	InsertVote(ctx context.Context, p authz.Proof, vote AccessVote) error
 	GetVote(ctx context.Context, p authz.Proof, requestID, principalID string) (AccessVote, error)
-	ListVotes(ctx context.Context, p authz.Proof, requestID string) ([]AccessVote, error)
 
 	// SelectDue returns one bounded installation-wide sweep batch.
 	SelectDue(ctx context.Context, p authz.Proof, now time.Time) ([]DueAccessRequest, error)

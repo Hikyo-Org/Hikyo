@@ -142,7 +142,15 @@ var SpecYAML []byte
 // `TrustDegraded` condition (#1676).
 // Revision 27 bounds the access-request queue by liveness instead of age and
 // adds its optional `history_truncated` and `live_total`.
-const Revision = 27
+// Revision 28 pages the certificate and SSH certificate lists: optional
+// `limit` and `after`, `next_after` and `history_truncated`.
+// Revision 28 adds `lookup_only` to an instance configuration apply (#2320),
+// the list of open incidents and an incident item's `object_name` (#1835).
+// Revision 28 also adds the audit `key` filter and, on a query, the
+// newest-first `order` (#1828). Older servers ignore both.
+// Revision 28 adds `self_approval_refused` on a listed change-approval
+// request.
+const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

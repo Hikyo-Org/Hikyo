@@ -628,7 +628,7 @@ func (j *fakeJournal) ledger() []adapter.LedgerEntry {
 func TestVersionRefusalNeverQuotesTheOrigin(t *testing.T) {
 	for _, sent := range []string{"1.20.0+CANARY_TOKEN", "glpat-CANARY_TOKEN", "1.20-" + strings.Repeat("CANARY", 1000), "99999999999.CANARY", "CANARY.CANARY"} {
 		api := &fakeAPI{version: sent}
-		_, err := (&Module{API: api}).TestConnection(t.Context(), adapter.ConnectionRequest{Gate: func(context.Context) error { return nil }})
+		_, err := (&Module{API: api}).TestConnection(t.Context(), adapter.ConnectionRequest{Destination: testTargetNoPrefix().Destination, Gate: func(context.Context) error { return nil }})
 		if !errors.Is(err, adapter.ErrVersionFloor) || strings.Contains(err.Error(), "CANARY") || len(err.Error()) > 200 {
 			t.Errorf("%.40s: error = %.300v", sent, err)
 		}

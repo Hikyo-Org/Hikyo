@@ -126,7 +126,10 @@ stagger installations by a local hash of instance and manifest, so a publisher c
 stage a rollout and withdraw it without any cohort list or telemetry. Withdrawal
 reaches installations still waiting for their slot. Successive failures on one
 target back off from 5 minutes to 6 hours; a different target resets this. After
-three, the wait counts as a protection gap and fails the scheduled unit.
+three, the wait counts as a protection gap and fails the scheduled unit, also
+while a later run waits for a maintenance window or a rollout slot. A check keeps
+publishing the gap without failing. Such waits and checks report the last failure
+as their detail, until the catalog no longer offers that target.
 
 The durable status keeps the exact running release,
 covered advisory/component scope, selected target and impact, last verified

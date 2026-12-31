@@ -115,7 +115,9 @@ The effective limit is the smaller of the saved override (or inherited default)
 and the instance maximum. Lowering the maximum retains a larger saved override
 and caps its effective limit; raising the maximum can restore it. Lowering a
 limit preserves existing keys and delivery, while refusing additional growth
-above the limit. The separate 100,000-cell project budget still applies. See
+above the limit. The refusal names the limit and these settings; a caller whose
+access rule covers only some folders gets the general structural-bound message.
+The separate 100,000-cell project budget still applies. See
 [Change the project key limit](/docs/managed-configuration/#change-the-project-key-limit)
 for the workflow, rationale and behavior when reducing the limit.
 
@@ -276,6 +278,14 @@ receiver operator verified with you out of band. Unknown fields, a missing
 fingerprint, a timeout above 10 seconds, or a response bound above 64 KiB
 refuse startup. A private receiver address still needs an entry in
 `HIKYO_ADAPTER_EGRESS_POLICY_FILE`.
+
+A receiver whose certificate comes from a private CA needs `ca_bundle_file` in its
+target: the path (relative to this file) of a PEM file with that CA's
+certificates. This target then trusts only those, no public CA; every other target
+keeps the system roots. The file holds CA certificates only, up to 64 KiB, and an
+unreadable, empty or invalid file refuses startup. It is read at startup, so
+restart after you replace it. During a CA change, put the old and the new CA in
+the file. It does not change the fingerprint.
 
 Protocol 2 (hybrid post-quantum encryption and Ed25519 plus ML-DSA-65
 signatures), shown above, needs `"protocol": 2`, an `age1pq1...`

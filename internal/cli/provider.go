@@ -8,14 +8,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"runtime"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // runInstanceConfig owns instance-scoped configuration verbs. SAML provider
@@ -549,29 +548,9 @@ func (v *stringList) Set(raw string) error {
 	return nil
 }
 
-// shellQuote makes a value safe to paste into a printed command, in a POSIX
-// shell or, on Windows, in cmd.exe and PowerShell. Endpoint strings are
-// controlled by the IdP metadata and therefore untrusted; Go's %q uses double
-// quotes, which would still expand `$()` in a POSIX shell.
-func shellQuote(value string) string { return quoteFor(runtime.GOOS, value) }
+func shellQuote(value string) string { return freetext.ShellQuote(value) }
 
-// manualValue stands for a value the reader has to type. It holds no shell
-// metacharacter: `<value>` would be a redirection in cmd.exe.
-const manualValue = "TYPE-THE-VALUE"
-
-// quoteFor is shellQuote for one platform. cmd.exe and PowerShell agree only
-// inside double quotes, and only on text neither of them expands or ends the
-// string at. Anything else becomes manualValue.
-func quoteFor(goos, value string) string {
-	if goos != "windows" {
-		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
-	}
-	if value == "" || strings.ContainsAny(value, "\"%!$`\u201c\u201d\u201e") || strings.HasSuffix(value, `\`) ||
-		strings.IndexFunc(value, unicode.IsControl) >= 0 {
-		return manualValue
-	}
-	return `"` + value + `"`
-}
+const manualValue = freetext.ManualValue
 
 type optionalString struct {
 	value string

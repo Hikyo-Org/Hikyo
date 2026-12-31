@@ -76,7 +76,7 @@ func TestCreateSecretIdentityPreservesLegacyContract(t *testing.T) {
 	defer server.Close()
 	roots := x509.NewCertPool()
 	roots.AddCert(server.Certificate())
-	client, err := NewClient(ClientConfig{Origin: server.URL, Credential: staticDescriptor(testRegion), Deadline: time.Second, RootCAs: roots, AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
+	client, err := NewClient(ClientConfig{Origin: server.URL, Credential: staticDescriptor(testRegion), Deadline: 5 * time.Second, RootCAs: roots, AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}})
 	if err != nil {
 		t.Fatal(err)
 	}

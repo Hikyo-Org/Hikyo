@@ -22,7 +22,7 @@ SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,
 SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,prefix_hint,parent_session_id,provider_id,oauth2_provider_id,saml_provider_id,auth_method,authority_generation,credential_epoch,created_at,expires_at,revoked_at,personal_consent FROM developer_credentials WHERE authority_principal_id = sqlc.arg(authority) ORDER BY created_at,id;
 
 -- One project's delegations, revoked and expired included, so that another
--- project's row is never decoded. No index covers (org_id, project_id).
+-- project's row is never decoded (developer_credentials_project).
 -- hikyo:reason Project administration and revocation read one project's delegation metadata after the operation authorized that project; no bearer can be recovered.
 -- hikyo:authn-resolution
 -- name: ListDeveloperCredentialsByProject :many
