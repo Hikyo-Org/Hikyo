@@ -94,9 +94,9 @@ created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
 a machine that newly gains `read` on an environment, which delivers its config
 values, also needs `manage-identities` on the project, your recent reauthentication over it and your own `read`
-there, and for secret plaintext (`reveal` or `reveal-history`) the matching
-capability too. A machine that gains only another permission needs the
-confirmation alone. A new
+there. A machine that newly reaches secret plaintext (`reveal` or `reveal-history`)
+needs the same with the matching capability of your own, also when it could already
+read there. A machine that newly reaches neither needs the confirmation alone. A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change
 that only narrows access. Creating or cloning an environment whose name
