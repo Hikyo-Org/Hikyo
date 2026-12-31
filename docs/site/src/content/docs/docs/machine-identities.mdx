@@ -26,8 +26,9 @@ hikyo access grant add \
 Record the returned stable ID. List its grants before minting a credential.
 
 A grant that lets the machine `read` an environment it could not read before
-delivers that environment's config values. It needs `manage-identities` on the
-project, your own `read` on that environment, and a fresh reauthentication over it.
+delivers that environment's config values. As for every grant, you need
+`manage-members` on the project or above it. This one also needs `manage-identities` on
+the project, your own `read` on that environment, and a fresh reauthentication over it.
 If the machine already holds `reveal` or `reveal-history` there, you need the same
 capability too. These must be your own grants: one that you hold only through an
 access rule does not count.
@@ -39,7 +40,9 @@ access rule does not count.
   environment, Members → *Add access* for a whole project. Choose single capabilities
   there: a role template cannot ask for the passkey.
 - **A grant on a whole project** asks once for each environment that the machine cannot
-  read yet, and the CLI refuses it when one of those has a window of 0.
+  read yet, and the CLI refuses it when one of those has a window of 0. If you hold
+  `manage-members` on the project only, you must hold `read` on the whole project
+  yourself: `read` on its single environments is not enough.
 
 In the browser, Machine access offers the same acts: *Create service account*,
 *Add environment grant*, *Mint credential*, *Revoke*, and *Delete*
