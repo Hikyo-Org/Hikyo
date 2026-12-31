@@ -262,7 +262,7 @@ func TestK8sReportingBrowser(t *testing.T) {
 	w.createInstance(instanceName, "")
 	w.binary = filepath.Join(t.TempDir(), "hikyo")
 	build := exec.CommandContext(ctx, "go", "build", "-trimpath",
-		"-ldflags", "-X main.version="+reportingOperatorVersion, "-o", w.binary, "./cmd/hikyo")
+		"-ldflags", "-w -X main.version="+reportingOperatorVersion, "-o", w.binary, "./cmd/hikyo")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the operator binary: %v\n%s", err, out)
