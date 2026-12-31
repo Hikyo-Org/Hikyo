@@ -72,9 +72,6 @@ var (
 	// not grant every requested capability themselves: approval never grants
 	// what the approver could not.
 	ErrAccessApproverCannotGrant = fmt.Errorf("%w: service: an approver may approve only capabilities they could grant", domain.ErrUnauthorized)
-	// ErrAccessSelfApproval refuses a requester approving their own request
-	// under a policy that does not permit it.
-	ErrAccessSelfApproval = fmt.Errorf("%w: service: the requester cannot approve their own access under this policy", domain.ErrUnauthorized)
 	// ErrAccessNotBypasser refuses emergency access by a principal the policy
 	// does not name.
 	ErrAccessNotBypasser = fmt.Errorf("%w: service: not a named emergency-access principal of this policy", domain.ErrUnauthorized)
@@ -88,6 +85,8 @@ type Access struct {
 	DB   *store.DB
 	Auth *Auth
 	Now  func() time.Time
+
+	filings accessFilingGates
 }
 
 // now returns the injected or wall clock in UTC, truncated to microseconds.
@@ -178,6 +177,10 @@ type AccessRequestView struct {
 type AccessQueue struct {
 	Offer    *AccessOffer
 	Requests []AccessRequestView
+	// HistoryTruncated says older finished requests were left out.
+	HistoryTruncated bool
+	// LiveTotal is the number of live requests when not all are listed, else 0.
+	LiveTotal int
 }
 
 // AccessRequestInput is a request from the requester.
@@ -392,7 +395,8 @@ func (s *Access) ListPolicies(ctx context.Context, actor Actor, scope domain.Sco
 
 // --- requests ---
 
-// Queue returns up to 200 of an environment's requests, newest first, and its
+// Queue returns an environment's live requests, at most 1000 oldest first plus
+// the caller's own, the 200 most recently finished ones, newest first, and its
 // covering offer. Offer is nil when no policy covers the environment; a disabled
 // environment policy still takes precedence over a project-wide policy.
 // Approval counts are recomputed for open requests without resolving stale ones.
@@ -400,12 +404,13 @@ func (s *Access) ListPolicies(ctx context.Context, actor Actor, scope domain.Sco
 func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (AccessQueue, error) {
 	now := s.now()
 	var out AccessQueue
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		out = AccessQueue{} // a retried attempt starts over
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestRead, scope, now)
 		if err != nil {
 			return err
 		}
-		covering, ok, err := r.Access().CoveringPolicy(ctx, p, string(scope.Env))
+		covering, ok, err := r.Access().ReadCoveringPolicy(ctx, p, string(scope.Env))
 		if err != nil {
 			return err
 		}
@@ -421,29 +426,43 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 				CallerMayBypass: bypasser && covering.Enabled,
 			}
 		}
-		requests, err := r.Access().ListRequests(ctx, p)
+		listed, err := r.Access().ListRequests(ctx, p, string(caller.Principal))
 		if err != nil {
 			return err
 		}
+		requests := listed.Requests
+		out.HistoryTruncated, out.LiveTotal = listed.HistoryTruncated, listed.LiveTotal
 		out.Requests = make([]AccessRequestView, 0, len(requests))
-		views := newAccessRequestViews()
+		views := newAccessRequestViews(r.Access(), r.SCIM())
+		ids := make([]string, len(requests))
+		for i, req := range requests {
+			ids[i] = req.ID
+		}
+		if views.votes, err = r.Access().ListVotesForRequests(ctx, p, ids); err != nil {
+			return err
+		}
 		if ok {
 			views.policies[covering.ID] = &accessPolicyVotes{policy: covering, eligible: make(map[domain.PrincipalID]bool)}
 		}
 		for _, req := range requests {
-			view, err := views.view(ctx, r, az, p, scope, req)
+			view, err := views.view(ctx, az, p, scope, req)
 			if err != nil {
 				return err
 			}
+			// Past its time is expired whether or not the sweep has run.
+			if req.State == store.AccessStateOpen && !now.Before(req.ReviewExpiresAt) ||
+				req.State == store.AccessStateGranted && req.ExpiresAt != nil && !now.Before(*req.ExpiresAt) {
+				view.State = string(store.AccessStateExpired)
+			}
 			if req.State == store.AccessStateOpen && interactiveHuman(caller) && now.Before(req.ReviewExpiresAt) {
-				policy, err := views.policy(ctx, r, p, req.PolicyID)
+				policy, err := views.policy(ctx, p, req.PolicyID)
 				if err != nil {
 					return err
 				}
 				if policy != nil && policy.policy.Enabled && policy.policy.Version == req.PolicyVersion &&
 					ok && covering.ID == policy.policy.ID && covering.Version == policy.policy.Version &&
 					(req.RequesterPrincipalID != string(caller.Principal) || policy.policy.AllowSelfApproval) {
-					view.CanApprove, err = views.canApprove(ctx, r, az, p, scope, policy, caller, req.Capabilities)
+					view.CanApprove, err = views.canApprove(ctx, az, p, scope, policy, caller, req.Capabilities)
 					if err != nil {
 						return err
 					}
@@ -467,9 +486,27 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 // or duration choices wrap ErrAccessExceedsPolicy, and invalid reasons wrap
 // domain.ErrInvalid. Authorization, storage, and audit errors are propagated.
 func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	// One bound for the preflight, the queue and the write together.
+	ctx, cancel := context.WithTimeout(ctx, tx.CallDeadline)
+	defer cancel()
+	// Nobody who would be refused may hold a place in the queue or the lock.
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessRequestCreate, scope, false); err != nil {
+		return view, err
+	}
+	done, err := s.filings.queue(ctx, scope.Env)
+	if err != nil {
+		return view, err
+	}
+	defer done()
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessFilingWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		// Scans would lock the whole table under SERIALIZABLE and abort filings
+		// in other environments.
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		// Read after the queue, so nothing that expired while waiting passes.
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
 		if err != nil {
 			return err
@@ -576,9 +613,14 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 			return fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
 		}
 		if !now.Before(req.ReviewExpiresAt) {
-			return fmt.Errorf("%w: the request's review window has lapsed", domain.ErrConflict)
+			return &detailErr{
+				detail: "the request has expired; file a new one",
+				err:    fmt.Errorf("%w: the request's review window has lapsed", domain.ErrConflict),
+			}
 		}
-		policy, err := r.Access().GetPolicy(ctx, p, req.PolicyID)
+		// No row lock here: the covering lookup below locks the same row, shared,
+		// so a stalled vote cannot hold up emergency access.
+		policy, err := r.Access().ReadPolicy(ctx, p, req.PolicyID)
 		cause := ""
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
@@ -617,7 +659,7 @@ func (s *Access) Vote(ctx context.Context, actor Actor, scope domain.Scope, requ
 		if err != nil {
 			return err
 		}
-		eligible, err := approverEligible(ctx, r, az, p, approvers, caller.Principal)
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, caller.Principal)
 		if err != nil {
 			return err
 		}
@@ -833,9 +875,22 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 // a sliding window, and records a granted request, temporary grants, and an
 // access.bypassed event.
 func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	ctx, cancel := context.WithTimeout(ctx, tx.CallDeadline)
+	defer cancel()
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessBypass, scope, true); err != nil {
+		return view, err
+	}
+	done, err := s.filings.queueEmergency(ctx, scope.Env)
+	if err != nil {
+		return view, err
+	}
+	defer done()
+	err = tx.WriteContended(ctx, s.DB, accessFilingLock(scope.Env), accessEmergencyWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
 		if err != nil {
 			return err
@@ -1034,6 +1089,39 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 
 // --- helpers ---
 
+// preflightFiling refuses, before a filing queues, a caller the filing would
+// refuse for who they are (for emergency access, also the bypasser check). The
+// request's content is checked in the filing transaction, which rechecks all.
+func (s *Access) preflightFiling(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, bypass bool) error {
+	return tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())
+		if err != nil {
+			return err
+		}
+		if !interactiveHuman(caller) {
+			return ErrAccessHumanOnly
+		}
+		if !bypass {
+			return nil
+		}
+		policy, ok, err := r.Access().ReadCoveringPolicy(ctx, p, string(scope.Env))
+		if err != nil {
+			return err
+		}
+		if !ok || !policy.Enabled {
+			return ErrAccessNotRequestable
+		}
+		bypasser, err := r.Access().IsBypasser(ctx, p, policy.ID, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		if !bypasser {
+			return ErrAccessNotBypasser
+		}
+		return nil
+	})
+}
+
 // interactiveHuman reports whether the caller is a human in a session.
 // Temporary access is requested, decided and taken by people who can be held
 // to a reason; local host authority and machine identities are refused.
@@ -1213,7 +1301,7 @@ func countAccessApprovals(ctx context.Context, r store.Repos, az *authz.TxAuthor
 		return 0, err
 	}
 	return countAccessApprovalVotes(votes, req, policy, func(voter domain.PrincipalID) (bool, error) {
-		eligible, err := approverEligible(ctx, r, az, p, approvers, voter)
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, voter)
 		if err != nil || !eligible {
 			return false, err
 		}
@@ -1299,7 +1387,7 @@ func mayRevokeAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	if err != nil || manager {
 		return manager, err
 	}
-	if _, err := r.Access().GetPolicy(ctx, p, req.PolicyID); err != nil {
+	if _, err := r.Access().ReadPolicy(ctx, p, req.PolicyID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return false, nil
 		}
@@ -1309,7 +1397,7 @@ func mayRevokeAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	if err != nil {
 		return false, err
 	}
-	return approverEligible(ctx, r, az, p, approvers, caller.Principal)
+	return approverEligible(ctx, r.SCIM(), az, p, approvers, caller.Principal)
 }
 
 // --- views ---
@@ -1393,15 +1481,22 @@ func accessRequestView(req store.AccessRequest) AccessRequestView {
 // not invalidate requests whose policy version or review deadline has changed.
 func accessRequestViewWithVotes(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
 	scope domain.Scope, req store.AccessRequest) (AccessRequestView, error) {
-	return newAccessRequestViews().view(ctx, r, az, p, scope, req)
+	return newAccessRequestViews(r.Access(), r.SCIM()).view(ctx, az, p, scope, req)
 }
 
 // accessRequestViews lives only within one Queue transaction and environment.
 // Mutation responses get a fresh instance, so decisions never reuse old authority.
 type accessRequestViews struct {
+	access   store.AccessReader
+	scim     store.SCIMMembershipReader
 	names    *principalNames
 	policies map[string]*accessPolicyVotes
 	voters   map[domain.PrincipalID]accessVoterAuthority
+	// caller is the acting session's own authority, which may be less than the
+	// principal's: it is kept apart from voters.
+	caller *accessVoterAuthority
+	// votes holds every listed request's votes once preloaded, else nil.
+	votes map[string][]store.AccessVote
 }
 
 type accessPolicyVotes struct {
@@ -1416,17 +1511,17 @@ type accessVoterAuthority struct {
 	grants    []authz.GrantRow
 }
 
-func newAccessRequestViews() *accessRequestViews {
-	return &accessRequestViews{names: newPrincipalNames(), policies: make(map[string]*accessPolicyVotes), voters: make(map[domain.PrincipalID]accessVoterAuthority)}
+func newAccessRequestViews(access store.AccessReader, scim store.SCIMMembershipReader) *accessRequestViews {
+	return &accessRequestViews{access: access, scim: scim, names: newPrincipalNames(), policies: make(map[string]*accessPolicyVotes), voters: make(map[domain.PrincipalID]accessVoterAuthority)}
 }
 
-func (b *accessRequestViews) policy(ctx context.Context, r store.Repos, p authz.Proof, id string) (*accessPolicyVotes, error) {
+func (b *accessRequestViews) policy(ctx context.Context, p authz.Proof, id string) (*accessPolicyVotes, error) {
 	entry, loaded := b.policies[id]
 	if loaded && (entry == nil || entry.approversLoaded) {
 		return entry, nil
 	}
 	if !loaded {
-		policy, err := r.Access().GetPolicy(ctx, p, id)
+		policy, err := b.access.ReadPolicy(ctx, p, id)
 		if errors.Is(err, domain.ErrNotFound) {
 			b.policies[id] = nil
 			return nil, nil
@@ -1436,7 +1531,7 @@ func (b *accessRequestViews) policy(ctx context.Context, r store.Repos, p authz.
 		}
 		entry = &accessPolicyVotes{policy: policy, eligible: make(map[domain.PrincipalID]bool)}
 	}
-	approvers, err := r.Access().ListApprovers(ctx, p, id)
+	approvers, err := b.access.ListApprovers(ctx, p, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1445,13 +1540,13 @@ func (b *accessRequestViews) policy(ctx context.Context, r store.Repos, p authz.
 	return entry, nil
 }
 
-func (b *accessRequestViews) canApprove(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
+func (b *accessRequestViews) canApprove(ctx context.Context, az *authz.TxAuthorizer, p authz.Proof,
 	scope domain.Scope, policy *accessPolicyVotes, identity authz.Identity, caps []string) (bool, error) {
 	voter := identity.Principal
 	eligible, ok := policy.eligible[voter]
 	if !ok {
 		var err error
-		eligible, err = approverEligible(ctx, r, az, p, policy.approvers, voter)
+		eligible, err = approverEligible(ctx, b.scim, az, p, policy.approvers, voter)
 		if err != nil {
 			return false, err
 		}
@@ -1460,26 +1555,9 @@ func (b *accessRequestViews) canApprove(ctx context.Context, r store.Repos, az *
 	if !eligible {
 		return false, nil
 	}
-	// The cache holds principal-wide authority; the acting caller's session may
-	// hold less, so it is never read from or written to the cache.
-	session := identity.SessionID != ""
-	authority, ok := b.voters[voter]
-	if !ok || session {
-		authority = accessVoterAuthority{}
-		var err error
-		authority.holdsVote, err = az.CallerHolds(ctx, identity, authz.OpAccessVote, scope)
-		if err != nil {
-			return false, err
-		}
-		if authority.holdsVote {
-			authority.grants, err = az.CallerGrantRows(ctx, identity)
-			if err != nil {
-				return false, err
-			}
-		}
-		if !session {
-			b.voters[voter] = authority
-		}
+	authority, err := b.authority(ctx, az, scope, identity)
+	if err != nil {
+		return false, err
 	}
 	if !authority.holdsVote {
 		return false, nil
@@ -1487,7 +1565,38 @@ func (b *accessRequestViews) canApprove(ctx context.Context, r store.Repos, az *
 	return canGrantAccessCapabilities(authority.grants, caps, scope), nil
 }
 
-func (b *accessRequestViews) view(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
+// authority reads identity's authority once. The voters cache holds
+// principal-wide authority; a session may hold less, so the acting caller's is
+// never read from or written to it.
+func (b *accessRequestViews) authority(ctx context.Context, az *authz.TxAuthorizer, scope domain.Scope, identity authz.Identity) (accessVoterAuthority, error) {
+	session := identity.SessionID != ""
+	if session && b.caller != nil {
+		return *b.caller, nil
+	}
+	if cached, ok := b.voters[identity.Principal]; ok && !session {
+		return cached, nil
+	}
+	var authority accessVoterAuthority
+	var err error
+	authority.holdsVote, err = az.CallerHolds(ctx, identity, authz.OpAccessVote, scope)
+	if err != nil {
+		return accessVoterAuthority{}, err
+	}
+	if authority.holdsVote {
+		authority.grants, err = az.CallerGrantRows(ctx, identity)
+		if err != nil {
+			return accessVoterAuthority{}, err
+		}
+	}
+	if session {
+		b.caller = &authority
+	} else {
+		b.voters[identity.Principal] = authority
+	}
+	return authority, nil
+}
+
+func (b *accessRequestViews) view(ctx context.Context, az *authz.TxAuthorizer, p authz.Proof,
 	scope domain.Scope, req store.AccessRequest) (AccessRequestView, error) {
 	view := accessRequestView(req)
 	var err error
@@ -1495,9 +1604,11 @@ func (b *accessRequestViews) view(ctx context.Context, r store.Repos, az *authz.
 	if err != nil {
 		return AccessRequestView{}, err
 	}
-	votes, err := r.Access().ListVotes(ctx, p, req.ID)
-	if err != nil {
-		return AccessRequestView{}, err
+	votes := b.votes[req.ID]
+	if b.votes == nil {
+		if votes, err = b.access.ListVotes(ctx, p, req.ID); err != nil {
+			return AccessRequestView{}, err
+		}
 	}
 	for _, v := range votes {
 		name, err := b.names.get(ctx, az, domain.PrincipalID(v.PrincipalID))
@@ -1508,14 +1619,14 @@ func (b *accessRequestViews) view(ctx context.Context, r store.Repos, az *authz.
 			Decision: string(v.Decision), CreatedAt: v.CreatedAt})
 	}
 	if req.State == store.AccessStateOpen {
-		policy, err := b.policy(ctx, r, p, req.PolicyID)
+		policy, err := b.policy(ctx, p, req.PolicyID)
 		if err != nil {
 			return AccessRequestView{}, err
 		}
 		if policy != nil {
 			view.MinApprovals = policy.policy.MinApprovals
 			view.Approvals, err = countAccessApprovalVotes(votes, req, policy.policy, func(voter domain.PrincipalID) (bool, error) {
-				return b.canApprove(ctx, r, az, p, scope, policy, authz.Identity{Principal: voter}, req.Capabilities)
+				return b.canApprove(ctx, az, p, scope, policy, authz.Identity{Principal: voter}, req.Capabilities)
 			})
 			if err != nil {
 				return AccessRequestView{}, err

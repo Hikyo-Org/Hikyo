@@ -68,14 +68,15 @@ var AccessReauthEnumLocations = map[string]string{
 // FrozenClassChange is one permitted change of a frozen x-hikyo-class value.
 type FrozenClassChange struct{ From, To string }
 
-// DynamicClassAmendment is the api-cli-surface ADR banner of 2026-12-13
-// (#1569): credential reset moves from `unauthenticated` to `dynamic`, the
-// tenant-isolation ADR's dynamic-authority class. One document coordinate and
-// one value pair; every other class change is refused. oasdiff reports nothing
-// for extensions, so this exception exists only at this layer. Adding to it is
-// an ADR amendment, not a code edit.
-var DynamicClassAmendment = map[string]FrozenClassChange{
+// ProbeClassAmendments are the frozen class changes the api-cli-surface ADR
+// declares: credential reset to `dynamic` (2026-12-13, #1569) and the
+// organisation image read to `tenant` (2026-12-30, #1863). One document
+// coordinate and one value pair each; every other class change is refused.
+// oasdiff reports nothing for extensions, so these exceptions exist only at
+// this layer. Adding to them is an ADR amendment, not a code edit.
+var ProbeClassAmendments = map[string]FrozenClassChange{
 	"/paths/~1api~1v1~1accounts~1{principal}~1credential-reset/post/x-hikyo-class": {From: "unauthenticated", To: "dynamic"},
+	"/paths/~1api~1v1~1orgs~1{org}~1identity~1image/get/x-hikyo-class":             {From: "unauthenticated", To: "tenant"},
 }
 
 // contractCtx records whether a schema is read by clients (response), written
@@ -558,9 +559,9 @@ func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 	}, nil)
 }
 
-// probeClass is strict apart from the exact changes of DynamicClassAmendment.
+// probeClass is strict apart from the exact changes of ProbeClassAmendments.
 func (w *contractWalker) probeClass(l loc, b, r any, hb, hr bool) {
-	if want, ok := DynamicClassAmendment[l.String()]; ok && hb && hr && b == want.From && r == want.To {
+	if want, ok := ProbeClassAmendments[l.String()]; ok && hb && hr && b == want.From && r == want.To {
 		return
 	}
 	w.strict(l, b, r, hb, hr)

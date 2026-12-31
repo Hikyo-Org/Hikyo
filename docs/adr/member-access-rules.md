@@ -289,7 +289,7 @@ request merges.
   listing counts projects × (1 + folders). A create that would list more than 500 is refused with
   `limit_exceeded`. A project creation that would list any existing all-projects rule past 500 is
   refused with a conflict naming the blocking rule ids to a member manager, as the last-project
-  deletion is (a `limit_exceeded` body carries no detail). The project creation takes the same
+  deletion is (a `limit_exceeded` body for this bound carries no detail). The project creation takes the same
   project-row lock as a deletion, within the same serializable transaction, so it cannot race a rule
   create. A listing is never truncated and never leaves a rule out.
 - **Authority (D7).** Creating or revoking an all-projects rule needs Manage access over the

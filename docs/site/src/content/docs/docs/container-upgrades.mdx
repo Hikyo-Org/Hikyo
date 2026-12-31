@@ -129,6 +129,28 @@ If any of these may be false, or you are not sure, stop here and keep everything
 3. Create the empty directories again with the same owner and mode, keep the root
    key and the other inputs, and start.
 
+## When a newer image refuses to upgrade
+
+A newer image checks the installation before it changes anything. When it refuses,
+for example because a published configuration revision was not applied yet, its log
+says why and the server does not start. Set the previous image back, remove the
+reason in the running server, and then start the newer image again. The previous
+image starts from the release it already verified; it downloads nothing.
+
+This needs a newer image from after 1.2.0. An image up to and including 1.2.0
+records itself first, and the previous image then stops with `stable rollback or
+equivocation refused` or `nightly rollback or equivocation refused`. The
+[operations guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#interruption-and-browser-behavior)
+has the way back. Three cases still refuse the previous image:
+
+- the newer image already began the migration, or was stopped just before it, see
+  below;
+- the previous image is 1.0.0, and the newer one failed while it made its backup;
+- strict release trust with `HIKYO_PQ_EVIDENCE_DIR` is on, and the newer image
+  recorded a newer trust list.
+
+Once an upgrade has finished, the previous image never starts again.
+
 ## If recovery is required
 
 An uncertain or failed schema write keeps the instance fenced. Preserve its

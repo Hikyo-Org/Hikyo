@@ -413,7 +413,8 @@ open_merge_pr() {
 	fi
 	git fetch origin main
 	git merge --no-edit --signoff origin/main
-	git push -u origin HEAD
+	# The merge commit is made here, so nobody can have scored it.
+	HIKYO_PREPUSH_REVIEW=skip git push -u origin HEAD
 	if [ -z "$pr_number" ]; then
 		gh pr create --repo "$repository" --base main --head "$branch" \
 			--title "$title" --body "$body"

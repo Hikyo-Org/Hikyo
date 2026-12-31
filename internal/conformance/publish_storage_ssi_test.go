@@ -143,12 +143,13 @@ func testOverlappingPublishes(t *testing.T, changed, fillerDrafts int, byRule bo
 		// Ordinary reads on every connection, often enough that PostgreSQL caches a
 		// plan for the statements they share with a publish. While there are few
 		// drafts, that plan scans the table.
+		revisions := revisionSvc(t, db)
 		for range 12 {
 			var readers sync.WaitGroup
 			for i := range 10 {
 				tn := tenants[i%len(tenants)]
 				readers.Go(func() {
-					if _, err := revisionSvc(t, db).Signals(t.Context(), tn.actor, tn.env); err != nil {
+					if _, err := revisions.Signals(t.Context(), tn.actor, tn.env); err != nil {
 						t.Error(err)
 					}
 				})

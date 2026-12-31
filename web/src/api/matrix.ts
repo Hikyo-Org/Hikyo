@@ -44,6 +44,7 @@ import {
 } from './advisory.ts';
 import { approvalRequestsKey } from './approvals.ts';
 import { ApiError, ok, parsed } from './client.ts';
+import { recordCopyOutcome } from './copyOutcomes.ts';
 import { callerSafeRefusal } from './history.ts';
 import {
   invalidateAfterCopy,
@@ -526,26 +527,45 @@ export function pendingConfigPreview(
   return draft.value;
 }
 
+/**
+ * The environment a combined publish was refused for because an approval policy
+ * covers it, so the next attempt sends it on its own. A reader who cannot read
+ * the policies learns coverage no other way. The wording is the server's
+ * `errMultiEnvFor`.
+ */
+export function publishCoveredRefusal(error: Error, environmentIds: readonly string[]): string | null {
+  if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
+    return null;
+  }
+  const environmentId = /^environment (\S+) is covered by an approval policy /.exec(error.detail)?.[1];
+  return environmentId !== undefined && environmentIds.includes(environmentId) ? environmentId : null;
+}
+
 export function matrixPublishValidation(
   error: Error,
   keys: readonly { readonly id: string; readonly name: string }[],
-  environmentIds: readonly string[],
+  environments: readonly { readonly id: string; readonly name: string }[],
 ): { readonly keyId: string; readonly environmentId: string; readonly message: string } | null {
   if (!(error instanceof ApiError) || error.status !== 400 || error.detail === undefined) {
     return null;
   }
-  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment ([^ ]+) /.exec(
+  const match = /^key "([^"]+)" is `(?:required_in|forbidden_in)` environment (.+)$/.exec(
     error.detail,
   );
   if (match === null) {
     return null;
   }
-  const [, keyName, environmentId] = match;
+  const [, keyName, rest = ''] = match;
   const key = keys.find((candidate) => candidate.name === keyName);
-  if (key === undefined || environmentId === undefined || !environmentIds.includes(environmentId)) {
+  // The server names the environment for who may see it, and sends the id otherwise.
+  // The whole suffix, so a name that itself holds "and resolves to" still matches alone.
+  const label = /^(.*) and resolves to (?:absent|set): publish is vetoed$/.exec(rest)?.[1];
+  // A label that is one environment's name and another's id marks no cell.
+  const [environment, ambiguous] = environments.filter(({ id, name }) => id === label || name === label);
+  if (key === undefined || environment === undefined || ambiguous !== undefined) {
     return null;
   }
-  return { keyId: key.id, environmentId, message: error.detail };
+  return { keyId: key.id, environmentId: environment.id, message: error.detail };
 }
 
 // SSE fan-out is per node (ops-spec section 13). A quiet healthy connection
@@ -805,6 +825,19 @@ function useWriteMatrixDraft(ref: MatrixRef, initialValue: boolean) {
       }),
     onSuccess: (_result, input) => refreshStagedCell(queries, ref, input.environment),
   });
+}
+
+/**
+ * The version of the caller's draft in one cell, read now. The write API takes
+ * no precondition, so this read is the check before an old value is written
+ * again: undefined means the cell has no draft any more.
+ */
+export function useCurrentDraftVersion(ref: MatrixRef) {
+  const transport = useTransport();
+  return async (environment: string, key: string): Promise<string | undefined> => {
+    const drafts = await parsed(listPendingDraftsOp, { path: { ...ref, environment }, ...transport });
+    return drafts.items.find((draft) => draft.name === key)?.version_id;
+  };
 }
 
 /**
@@ -1432,17 +1465,26 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
           },
           ...transport,
         }),
-    onSuccess: (result, input) =>
-      invalidateAfterCopy(queries, ref, [
-        ...new Set([
-          ...input.destinationEnvironments,
-          ...result.copied.map((copied) => copied.destination_environment_id),
-        ]),
-      ]),
-    onSettled: (_result, _error, input) =>
-      queries.invalidateQueries({
-        queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
-      }),
+    // Recorded here, not in the caller's callbacks: those are skipped once the
+    // matrix has unmounted.
+    onSuccess: (result, input) => recordCopyOutcome(queries, ref, input.key, false, result),
+    onError: (error, input) => {
+      if (error instanceof ApiError && error.partialCopy !== undefined) {
+        recordCopyOutcome(queries, ref, input.key, true, error.partialCopy);
+      }
+    },
+    // A copy that fails part-way leaves destinations written, and a lost
+    // response says nothing, so every requested destination is read again.
+    onSettled: (_result, error, input) => {
+      const refreshed = Promise.all([
+        invalidateAfterCopy(queries, ref, input.destinationEnvironments),
+        queries.invalidateQueries({
+          queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
+        }),
+      ]);
+      // A failure is reported at once: what is already live must not wait on the reads.
+      return error === null ? refreshed : undefined;
+    },
   });
 }
 

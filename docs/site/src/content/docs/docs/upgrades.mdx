@@ -7,6 +7,28 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Helm chart operator default upgrade notes
+
+**Operator action if you run the Kubernetes operator from the chart, before you
+upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
+defaults to `false`. A release
+that relied on the old default loses the operator Deployment, its service
+account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
+syncing. Their Secrets stay until you delete the `HikyoSecret`: with the default
+`creationPolicy: Owner` Kubernetes then removes its Secret too, and with
+`Orphan` the deletion waits on the operator's finalizer until an operator runs
+again. Add this to your values:
+
+```yaml
+operator:
+  enabled: true
+```
+
+`helm upgrade --reuse-values` keeps your earlier `true`;
+`--reset-then-reuse-values` takes the new default and removes the operator
+unless your values set `true`. See
+[what the operator may do](/docs/kubernetes-operator/#what-the-operator-may-do).
+
 ## PostgreSQL row-level security upgrade notes
 
 These apply only to PostgreSQL. The upgrade adds row-level security to
@@ -181,6 +203,66 @@ trust. With an older server, the status of those secrets stops updating in
 Hikyo until the server is upgraded. Delivery itself goes on. Rollback is covered
 in [the operator guide](/docs/kubernetes-operator/#upgrade-the-server-before-the-operator).
 
+## ECS and host-run Kubernetes release trust upgrade notes
+
+A security-maintenance coordinator on ECS, or on a separate host for Kubernetes,
+now compares its release trust with what the server's ECS task definition or
+Deployment pod template declares. It refuses to prepare a release when it is
+weaker than the server or their pins differ. A server that declares nothing runs
+as `compat`, so a `compat` coordinator keeps updating it.
+
+**Check this first if the server container uses `envFrom`** (Kubernetes). The
+coordinator cannot read what such a source sets, so updates, security updates
+included, stop until you list all five release trust variables under `env`, even
+if the source sets none of them. Set each explicitly: an empty value, or `compat` for `HIKYO_RELEASE_TRUST`, when the
+server uses the default. After that the two are compared. If the server uses its
+own setting, put that value there instead.
+
+```yaml
+# Kubernetes: the server container
+env:
+  - name: HIKYO_RELEASE_TRUST
+    value: "compat"
+  - name: HIKYO_PQ_ROOT_FILE
+    value: ""
+  - name: HIKYO_PQ_ROOT_SHA256
+    value: ""
+  - name: HIKYO_PQ_EVIDENCE_DIR
+    value: ""
+  - name: HIKYO_RELEASE_APPROVED_SHA256
+    value: ""
+```
+
+On ECS the task definition contract already refuses `environmentFiles` and
+secrets other than the two database ones, so declare these settings under
+`environment`. A strict server with an approved digest looks like this:
+
+```json
+"environment": [
+  { "name": "HIKYO_RELEASE_TRUST", "value": "strict" },
+  { "name": "HIKYO_RELEASE_APPROVED_SHA256", "value": "<manifest SHA-256>" }
+]
+```
+
+Then:
+
+1. Make sure `/etc/hikyo/security-maintenance.env` is at least as strict as the
+   server: strict if the server is strict, the same PQ root fingerprint if the
+   server pins one, and, under strict trust, no approved digest that the server
+   does not also list.
+2. Declare each release trust variable that the server uses as a literal value.
+   A value from a secret, a ConfigMap, another reference or containing `$`
+   cannot be compared and is refused. An `envFrom` source with a `prefix` that
+   cannot name these variables needs nothing.
+
+You do not have to wait for an update to find out. Every
+`security-maintenance run` logs a warning with the reason
+(`journalctl -u hikyo-security-maintenance.service` for the shipped unit). When
+there is an update to prepare, the refusal also appears in
+`security-maintenance status` and the published status, and happens before the
+server is stopped. After you correct a setting, the next attempt can be up to
+6 hours away.
+
 ## Instance-admin step-up upgrade notes
 
 Upgraded instances keep their previous behaviour (`compat`) and log a warning at
@@ -331,10 +413,10 @@ Finish the rollout, or remove the padding from the environment and files first.
 
 For the mail password specifically: restoring an older revision re-publishes its
 password trimmed. If your relay password intentionally begins or ends with
-whitespace, change it to one without before upgrading. On an upgraded
-instance the configuration page may still describe the password as preserved
-byte-for-byte; that description is stale, and the trim applies
-([#1562](https://github.com/Hikyo-Org/Hikyo/issues/1562)). See
+whitespace, change it to one without before upgrading. On an instance
+upgraded to 1.2.0 or earlier the configuration page may still describe the
+password as preserved byte-for-byte; that description is stale, and the trim
+applies. A later upgrade replaces the text. See
 [Mail](/docs/signup-mail/).
 
 ## Dynamic provider and SSH CA upgrade notes
@@ -442,7 +524,9 @@ independent attestation key and root escrow, wrapped with a secret derived from
 rewrapped the next time `sudo hikyo upgrade` runs from a terminal; it asks for
 the passphrase once more and never again. This explicitly chosen local custody
 model does not provide an off-host recovery copy. Preserve the encrypted vault
-together with the root key through your recovery process. The server cannot reach
+together with the root key through your recovery process. It does not bring a lost
+host back: that needs
+[other copies](/docs/backup-and-restore/#what-to-keep-besides-the-archives) too. The server cannot reach
 this root-only vault, so `hikyo rotate-root-key` does not re-encrypt it: after a
 root rotation `sudo hikyo upgrade` reports that custody did not open under the
 root key in use. Keep the retired root key until a host re-encryption procedure is
@@ -459,6 +543,29 @@ journal and systemd startup fence survive reboot. Proven pre-write attempts and 
 or schema-applied targets can continue. An uncertain or failed schema change
 leaves the service stopped and requires explicit operator recovery; the command
 never automatically rolls back the database or starts an older binary.
+
+#### If the upgrade fails before the database change
+
+The service stays stopped, and the command says why. Usually you remove the cause
+and run `sudo hikyo upgrade` again. Sometimes only the installed release can remove
+it: a configuration revision that was published during the upgrade has to be applied
+first, and only the running server can do that.
+
+Run in a terminal, the command therefore asks whether to start the installed release
+again. Answer `y`, remove the cause, and run `sudo hikyo upgrade` again. The command
+starts the installed release only if all of this is proven, and otherwise leaves the
+service stopped and says what is not:
+
+- this upgrade did not reach its database change, and the database is still the one of
+  the installed release;
+- the program in `/usr/bin/hikyo` is the signed program of that release. The command
+  may download that release for the comparison.
+
+The command does not ask when it runs without a terminal, or after you answered an
+earlier question with no. It also does not ask once the backup is proven, because the
+database change starts right after that, or when the upgrade belongs to security
+maintenance, which starts the installed release again by itself. Then follow what it
+prints.
 
 ### Upgrade the CLI on macOS or Windows
 
@@ -681,7 +788,9 @@ to prepare a release when its own environment sets any release trust variable, a
 Compose commands never inherit them: set them in the deployment's environment
 file. Write them there literally. A coordinator refuses a release trust value that
 contains `$`, because Compose would expand it and the coordinator would not. The coordinator does not copy the server's settings on ECS or Kubernetes:
-state them for both. Every `security-maintenance run` logs a warning while its posture
+state them for both. It does read what the server's task definition or pod
+template declares and refuses to prepare a release when it is weaker (see the
+[upgrade notes](#ecs-and-host-run-kubernetes-release-trust-upgrade-notes)). Every `security-maintenance run` logs a warning while its posture
 is `compat` or cannot be read.
 
 `install.sh` and the nightly bridge compare an approved digest with the releases

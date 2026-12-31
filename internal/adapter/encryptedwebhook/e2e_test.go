@@ -4,10 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -788,4 +793,115 @@ func TestConnectionTestNamesAnUnusableReceiver(t *testing.T) {
 			t.Fatalf("refusal = %v", err)
 		}
 	})
+}
+
+// A target's own CA bundle takes the place of the system roots for that target
+// only, and the certificate must still name the host (#1820).
+func TestEndpointTrustsOnlyItsOwnCABundle(t *testing.T) {
+	h := newHarness(t)
+	own := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: h.server.Certificate().Raw}))
+	issue := func(ca bool) string {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour), IsCA: ca, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	endpoint := func(origin, bundle string) (*Endpoint, error) {
+		t.Helper()
+		fingerprint, err := webhookenvelope.Fingerprint(origin, h.recip, h.ackPub.String(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewEndpoint(EndpointConfig{
+			ID: "payments", InstanceID: "hikyo-test", Origin: origin, RecipientKey: h.recip, AckKey: h.ackPub.String(), Generation: 1,
+			Timeout: 5 * time.Second, MaxResponseBytes: 4096, ConfirmedFingerprint: fingerprint, Signer: h.signer, CABundlePEM: bundle,
+		})
+	}
+	const untrusted = "receiver unreachable or untrusted: its certificate is not trusted"
+	for name, test := range map[string]struct{ origin, bundle, refusal string }{
+		"own CA":                  {h.origin, own, ""},
+		"system roots":            {h.origin, "", untrusted},
+		"another CA":              {h.origin, issue(true), untrusted},
+		"own CA for another host": {strings.Replace(h.origin, "example.com", "other.test", 1), own, untrusted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, err := endpoint(test.origin, test.bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.roots = e.ClientConfig().RootCAs
+			m := h.newModule(e, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
+			destination := adapter.Destination{Kind: adapter.Organization, Owner: namespace, NumericID: e.DestinationID(namespace)}
+			_, err = m.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: destination, Gate: func(context.Context) error { return nil }})
+			if got := fmt.Sprint(err); (err != nil || test.refusal != "") && got != test.refusal {
+				t.Fatalf("refusal = %v, want %q", err, test.refusal)
+			}
+		})
+	}
+	for name, bundle := range map[string]string{
+		"no certificate": "junk", "not a CA": issue(false), "a private key as well": own + "-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n",
+	} {
+		if _, err := endpoint(h.origin, bundle); err == nil || !strings.Contains(err.Error(), "endpoint payments: ca_bundle_file must contain only PEM CA certificates") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The three answers an encrypted-webhook probe can fail with are each named
+// (#2333).
+func TestConnectionTestNamesAReceiverThatAnswersAndRefuses(t *testing.T) {
+	answer := func(t *testing.T, h *harness, sign func(digest, key string) ([]byte, error)) {
+		h.override = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			e, err := webhookenvelope.ParseEnvelope(body)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ack, err := sign(webhookenvelope.Digest(body), e.IdempotencyKey)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Header().Set("Content-Type", webhookenvelope.AckContentType)
+			_, _ = w.Write(ack)
+		})
+	}
+	for want, arrange := range map[string]func(*testing.T, *harness){
+		"its acknowledgement failed verification; check the endpoint's acknowledgement key and pre-shared key": func(t *testing.T, h *harness) {
+			other, err := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer(t, h, func(digest, key string) ([]byte, error) {
+				return other.SignAck(digest, key, webhookenvelope.AckApplied, "")
+			})
+		},
+		"the receiver refused the binding": func(_ *testing.T, h *harness) { h.module.Binding = "not-the-binding" },
+		"the receiver rejected the probe": func(t *testing.T, h *harness) {
+			answer(t, h, func(digest, key string) ([]byte, error) {
+				return h.receiverSigner().SignAck(digest, key, webhookenvelope.AckRejected, "receiver_controlled")
+			})
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			h := newHarness(t)
+			arrange(t, h)
+			_, err := h.module.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: h.target().Destination, Gate: func(context.Context) error { return nil }})
+			if err == nil {
+				t.Fatal("probe passed")
+			}
+			got := adapter.ConnectionRefusal(adapter.EncryptedWebhookProvider, err)
+			if got.Error() != "connection test refused: "+want || !errors.Is(got, adapter.ErrConnectionRefused) {
+				t.Fatalf("refusal = %v (from %v)", got, err)
+			}
+		})
+	}
 }

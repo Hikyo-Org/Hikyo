@@ -36,6 +36,7 @@ export function MachineRules({
   world,
   unavailable,
   ready,
+  topologyOnly = false,
 }: {
   org: string;
   project: string;
@@ -46,6 +47,8 @@ export function MachineRules({
   unavailable: string | null;
   /** The rules and the environments are read, so an edit starts from the current state. */
   ready: boolean;
+  /** The environments could not be listed (no See): rule names are typed (#1712). */
+  topologyOnly?: boolean;
 }) {
   const mutations = useRuleMutations(org);
   const [editing, setEditing] = useState<{ readonly before: Rule | null; readonly draft: Rule } | null>(null);
@@ -123,6 +126,7 @@ export function MachineRules({
           projects={[project]}
           machine={account.kind}
           showReach={false}
+          topologyOnly={topologyOnly}
           busy={busy}
           failure={editorFailure}
           onCancel={() => setEditing(null)}

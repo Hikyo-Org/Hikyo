@@ -1516,7 +1516,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 				return copyPrepared{}, err
 			}
 			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, &projectedStorage); err != nil {
-				return copyPrepared{}, err
+				return copyPrepared{}, nameRefusedEnvironment(ctx, r, az, caller, destScope, err)
 			}
 		}
 		// The per-request findings cap is a request refusal too. Copy findings
@@ -1628,7 +1628,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			}
 			if _, err := resolvePublish(ctx, r, p, sealer, destScope, copyApplies(material),
 				tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, new(int64)); err != nil {
-				return copyDestinationResult{}, err
+				return copyDestinationResult{}, nameRefusedEnvironment(ctx, r, az, caller, destScope, err)
 			}
 			result.copied, result.findings, err = applyMaterial(ctx, r, az, caller, sealer, s.Keyring, s.Scan, destScope,
 				req.SourceEnvironmentID, material, operation, &result.findingCount)

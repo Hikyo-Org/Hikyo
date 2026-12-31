@@ -38,6 +38,9 @@ var vetFixtures = []vetFixture{
 		flags: []string{"-txresult.service=" + fixtureImportRoot + "badtxresult"},
 	},
 	{
+		name: "parentt", analyzer: "parentt", patterns: []string{fixtureRoot + "badparentt"},
+	},
+	{
 		name: "fence", analyzer: "fence", patterns: []string{fixtureRoot + "badseal"},
 		// badline belongs to TestVetDriverIgnoresLineDirectives. That test passes
 		// these same flags, so go vet reuses the results for the packages both import.

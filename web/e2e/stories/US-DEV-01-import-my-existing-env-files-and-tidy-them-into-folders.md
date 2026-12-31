@@ -24,8 +24,7 @@ criteria:
     mode: auto
   - id: AC6
     text: "Web and CLI agree on the default classification of new keys, or a key left as `TODO: classify` cannot be applied as config without an explicit acknowledgement."
-    mode: known-gap
-    issue: 1797
+    mode: auto
   - id: AC7
     text: "Cleanup does not strip a prefix when keys have no shared namespace."
     mode: auto

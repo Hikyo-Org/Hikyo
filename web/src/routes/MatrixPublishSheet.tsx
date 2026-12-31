@@ -87,7 +87,7 @@ export function MatrixPublishSheet({
   pendingByEnvironment: ReadonlyMap<string, readonly MatrixPendingEntry[]>;
   problems: readonly MatrixProblem[];
   protectedEnvironmentIds: readonly string[];
-  /** Environments an approval policy covers, when the caller may read policies. */
+  /** Environments known to be covered by an approval policy: read, or named by a refusal. */
   approvalEnvironmentIds?: readonly string[];
   /** Environments whose drafts are already under review: unticked until asked for again. */
   submittedEnvironmentIds?: readonly string[];

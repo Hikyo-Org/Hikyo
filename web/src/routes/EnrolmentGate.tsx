@@ -12,6 +12,7 @@ import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { useLogout } from '../api/session.ts';
 import { passkeysAvailable, stepUpFailureText } from '../api/stepup.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
+import { Alert } from '../ui/Alert.tsx';
 import { Button } from '../ui/Button.tsx';
 import { SecondFactorSetup, type SetupStep } from '../ui/auth/SecondFactorSetup.tsx';
 
@@ -115,6 +116,7 @@ export function EnrolmentGate() {
       <Button type="button" disabled={logout.isPending} onClick={() => logout.mutate()}>
         {logout.isPending ? 'Signing out…' : 'Sign out'}
       </Button>
+      {logout.isError ? <Alert>Sign-out failed. You may still be signed in; try again.</Alert> : null}
     </main>
   );
 }

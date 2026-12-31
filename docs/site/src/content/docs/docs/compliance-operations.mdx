@@ -129,7 +129,9 @@ trail; tenant audit views do not include them.
   its summary can hold refusals from before the step, under times earlier than
   the clock showed when they happened.
 - Each window yields at most five summaries, one per stage: `artifact`,
-  `credential-conflict`, `proof`, `csrf` and `admission`. Each carries the
+  `credential-conflict`, `proof`, `csrf` and `admission`. After the database
+  clock steps back, a minute that was already published can be published again,
+  so tell summaries apart by event id. Each carries the
   `count` of updates committed to the window, plus an `unsampled_count` for
   requests beyond the shared limit of 32 samples per window. The first 32
   samples of a window win, so an early flood can crowd out a later source.

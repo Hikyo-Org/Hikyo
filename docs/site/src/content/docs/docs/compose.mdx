@@ -183,7 +183,8 @@ values, and membership in the Docker group is effectively root-equivalent.
 
 This build does not include `compose adopt`; author the project file by hand.
 To start from an existing `.env`, run `hikyo definitions scaffold --from .env`
-to draft the key declarations, apply them, then run
+to draft the key declarations, review each one (`plan` refuses unreviewed
+keys), apply them, then run
 `hikyo values import --from-dotenv .env`. The import publishes the values
 immediately (see [value workflows](/docs/values-workflows/)).
 `render` and `sync` are machine-credential-only; `run --use-human-session` is

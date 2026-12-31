@@ -29,7 +29,7 @@ or authorization semantics change.
 upgrades a schema-52 database containing 10,000 audit events, verifies all rows
 survive, and checks that project/environment pages and ceilings use the matching
 ordered index without a separate sort on SQLite and PostgreSQL.
-[Browser regressions](../../internal/cli/browser_test.go) construct commands
+[Browser regressions](../../internal/clientauth/browser_test.go) construct commands
 without launching a browser.
 
 ## Validation boundaries
