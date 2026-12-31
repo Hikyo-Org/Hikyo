@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -135,11 +136,15 @@ func refuseForAllUnderIncident(ctx context.Context, az *authz.TxAuthorizer, make
 	return nil
 }
 
-// grantsWhenReleased is what one person's grants give when nothing suspends them. The
-// subject of an incident may be contained now and hold them again after a release.
+// grantsWhenReleased is what one person's grants and temporary access give when nothing
+// suspends them. The subject of an incident may be contained now and hold them again after a release.
 func grantsWhenReleased(ctx context.Context, az *authz.TxAuthorizer, p domain.PrincipalID, covers func(domain.Grant) bool) (bool, error) {
 	grants, err := az.GrantsForResetTarget(ctx, p)
-	return slices.ContainsFunc(grants, covers), err
+	if err != nil || slices.ContainsFunc(grants, covers) {
+		return err == nil, err
+	}
+	temporary, err := az.LiveAccessGrants(ctx, p, time.Now().UTC())
+	return slices.ContainsFunc(temporary, func(g authz.AccessGrant) bool { return covers(g.Grant) }), err
 }
 
 // signupHeld reports whether an open incident holds the access a sign-up under

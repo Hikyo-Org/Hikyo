@@ -107,8 +107,8 @@ Held are:
   credentials, database leases, SSH certificates and PKI certificates;
 - turning on machine reveal for a project, and widening the networks a service
   account may use;
-- adding a key to a file target, pinning a workload that may reveal history to a
-  revision whose secrets it does not get now, and making a secret readable as config;
+- adding a key to a file target, pinning a workload to a revision that can show it
+  secrets it does not get now, and making a secret readable as config;
 - letting somebody do more with a transit key: a wider or empty list of callers,
   enabling the key, or accepting an older version.
 
@@ -124,8 +124,8 @@ Not held are:
 - a change to an environment, a key or a list of callers that gives nobody access, such
   as a rename that no rule selects or a shorter list that is not empty;
 - copying, restoring, editing and publishing values, which change a value and not who may
-  read an environment. Renewing a pin that still delivers, and returning a workload to the current
-  revision;
+  read an environment;
+- renewing a pin that still delivers, and releasing a pin;
 - a new and still empty project, environment or key that existing access already
   covers, and policies for access and sign-up, which give nothing by themselves;
 - an invitation of a new account without a role, and a new service account, until

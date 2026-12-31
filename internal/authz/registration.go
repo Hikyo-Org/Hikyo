@@ -30,8 +30,8 @@ type NewRegistrationSignup = authn.NewRegistrationSignup
 // d4): does the recorded authority principal's CURRENT grant set satisfy op's
 // formula at scope? It is a pure evaluation. It records no operation and no
 // denial, because it runs where no caller is acting as that principal (the
-// Members panel render, the public sign-up door); the principal comes from the
-// policy row, never from the request, so it is not the unaudited "what can
+// Members panel render, the public sign-up door); the principal comes from a
+// stored row (a policy, a pin, a credential's maker), never from the request, so it is not the unaudited "what can
 // THEY do?" oracle CallerHolds refuses to be. A sign-up that acts on the
 // answer records its own refusal cause.
 //

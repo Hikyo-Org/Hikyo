@@ -222,6 +222,8 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 			{"reads the project, contained now", `'read', 'org_a', 'PROJECT', NULL`, "", true, true},
 			{"reads the org", `'read', 'org_a', NULL, NULL`, "", false, true},
 			{"reads by a rule", "", domain.CapRead, false, true},
+			{"reads by temporary access", `'read', 'org_a', 'PROJECT', 'ENV'`, "", false, true},
+			{"reads by temporary access, contained now", `'read', 'org_a', 'PROJECT', 'ENV'`, "", true, true},
 			{"reads another project", `'read', 'org_a', 'prj_a1', NULL`, "", false, false},
 			{"pins only", `'pin', 'org_a', 'PROJECT', NULL`, "", false, false},
 			{"edits by a rule only", "", domain.CapEdit, false, false},
@@ -231,8 +233,13 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 			id := "usr_class_" + strconv.Itoa(i)
 			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
 			if c.grant != "" {
-				execRaw(t, db, `INSERT INTO grants (id, principal_id, created_at, capability, org_id, project_id, env_id) VALUES ('g_`+id+`', '`+id+`', `+ts+`, `+
-					strings.NewReplacer("PROJECT", string(f.project), "ENV", f.env).Replace(c.grant)+`)`)
+				at := strings.NewReplacer("PROJECT", string(f.project), "ENV", f.env).Replace(c.grant)
+				if strings.Contains(c.name, "temporary") {
+					execRaw(t, db, `INSERT INTO access_requests (id, org_id, project_id, environment_id, policy_id, policy_version, requester_principal_id, capabilities, duration_seconds, reason, state, created_at, review_expires_at) VALUES ('ar_`+id+`', 'org_a', '`+string(f.project)+`', '`+f.env+`', 'pol_a', 1, '`+id+`', '["read"]', 3600, 'org a', 'granted', `+ts+`, `+ts+`)`)
+					execRaw(t, db, `INSERT INTO access_grants (id, principal_id, request_id, created_at, expires_at, capability, org_id, project_id, env_id) VALUES ('g_`+id+`', '`+id+`', 'ar_`+id+`', `+ts+`, '2099-01-01T00:00:00.000000Z', `+at+`)`)
+				} else {
+					execRaw(t, db, `INSERT INTO grants (id, principal_id, created_at, capability, org_id, project_id, env_id) VALUES ('g_`+id+`', '`+id+`', `+ts+`, `+at+`)`)
+				}
 			}
 			if c.rule != "" {
 				if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: c.rule, Org: orgA,
@@ -356,6 +363,12 @@ func TestIncidentHoldsClonesForWhoeverGains(t *testing.T) {
 			}
 			gaining = append(gaining, id)
 		}
+		// An incident without an org is about its own subject only.
+		uninvolved := openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_absent", "org_gone")
+		if _, _, err := envs.CloneConfirming(t.Context(), service.LocalPrincipal(alice), f.scope(), "uninvolved", f.env, nil, nil); err != nil {
+			t.Errorf("a clone during the incident of somebody uninvolved: %v", err)
+		}
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+uninvolved+`'`)
 		for _, id := range gaining {
 			closeIncidentRows(t, db)
 			openIncidentRow(t, db, domain.IncidentScopeAccount, id, "org_a")
@@ -446,6 +459,31 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 			{"pinning an earlier revision", func() error { return pin(historian.Principal, 1) }},
 			{"pinning a revision whose secrets show once it is no longer current", func() error { return pin(historian.Principal, 3) }},
 		})
+
+		// Somebody without reveal-history pins the current revision: delivery stops showing its
+		// secrets once it is no longer current, until somebody who has it sets the pin again.
+		if _, err := pins.Release(t.Context(), service.LocalPrincipal(identAdmin), envScope(envA1), historian.Principal); err != nil {
+			t.Fatal(err)
+		}
+		execRaw(t, db, `UPDATE grants SET env_id = 'env_prod' WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
+		wantFree(t, []heldChange{{"pinning the current revision without reveal-history", func() error {
+			_, err := pins.Set(t.Context(), service.LocalPrincipal(author), envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: 3})
+			return err
+		}}})
+		if err := pin(historian.Principal, 3); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("setting that pin again with reveal-history = %v, want ErrIncidentHold", err)
+		}
+		execRaw(t, db, `UPDATE grants SET env_id = 'env_a1' WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
+
+		// A value that was config then and is secret now.
+		if _, err := pins.Release(t.Context(), service.LocalPrincipal(identAdmin), envScope(envA1), plain.Principal); err != nil {
+			t.Fatal(err)
+		}
+		execRaw(t, db, `UPDATE keys SET classification = 'secret' WHERE name = 'DATABASE_URL' AND project_id = 'prj_a1'`)
+		if err := pin(plain.Principal, 2); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("pinning a revision in which a secret was config = %v, want ErrIncidentHold", err)
+		}
+		execRaw(t, db, `UPDATE keys SET classification = 'config' WHERE name = 'DATABASE_URL' AND project_id = 'prj_a1'`)
 
 		// Delivery refuses a pin whose author lost what setting it needs, so setting the same
 		// one again starts it.
