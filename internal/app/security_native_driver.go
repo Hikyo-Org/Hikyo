@@ -19,6 +19,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -146,6 +147,8 @@ type nativeSecurityObservation struct {
 	Installation nativeSecurityInstallation
 	State        upgrade.State
 	BinarySHA256 releaseidentity.Digest
+	// SourceBundle proved the source. It can be one in the download cache.
+	SourceBundle string
 }
 
 type nativeSecurityPreparation struct {
@@ -155,10 +158,11 @@ type nativeSecurityPreparation struct {
 }
 
 type nativeSecurityDriver struct {
-	configuration  string
-	out            io.Writer
-	load           func(context.Context) (nativeSecurityInstallation, error)
-	prepareRelease func(context.Context, releaseidentity.Identity, string) (preparedSecurityRelease, error)
+	configuration string
+	out           io.Writer
+	load          func(context.Context) (nativeSecurityInstallation, error)
+	// prepareRelease keeps the retained bundle in the download cache that it prepares in.
+	prepareRelease func(ctx context.Context, identity releaseidentity.Identity, directory, retain string) (preparedSecurityRelease, error)
 	verifySource   func(context.Context, nativeSecurityInstallation, upgrade.State) (preparedSecurityRelease, error)
 	runUpgrade     func(context.Context, releaseidentity.Identity, string, nativeSecurityAuthorization, io.Writer) error
 	executeHandoff func(context.Context, *AutomaticHandoff, io.Writer) error
@@ -180,7 +184,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 	if _, err := hostupgrade.New(c); err != nil {
 		return nil, err
 	}
-	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	prepare := func(ctx context.Context, identity releaseidentity.Identity, directory, retain string) (preparedSecurityRelease, error) {
 		host, err := hostupgrade.New(c)
 		if err != nil {
 			return preparedSecurityRelease{}, err
@@ -192,7 +196,7 @@ func newNativeSecurityDriver(configuration string, out io.Writer) (securitymaint
 		if err != nil {
 			return preparedSecurityRelease{}, err
 		}
-		return prepareSecurityRelease(ctx, identity, directory, trust)
+		return prepareSecurityRelease(ctx, identity, directory, trust, retain)
 	}
 	if out == nil {
 		out = io.Discard
@@ -268,7 +272,8 @@ func (d *nativeSecurityDriver) observe(ctx context.Context) (nativeSecurityObser
 	}
 	observed.Engine = installation.Database.Engine
 	// Authenticate local source evidence independently of the checker build's
-	// application version and migrations. No installed-version request is sent.
+	// application version and migrations. No installed-version request is sent: at most
+	// the release trust list is read again, see VerifyInstalledRelease.
 	source, err := d.verifySource(ctx, installation, state)
 	if err != nil {
 		return result, err
@@ -314,7 +319,7 @@ func (d *nativeSecurityDriver) observe(ctx context.Context) (nativeSecurityObser
 	if err != nil || !current.Equal(state) {
 		return result, errors.Join(err, errors.New("native source changed during identity and readiness observation"))
 	}
-	return nativeSecurityObservation{Observation: observed, Installation: installation, State: state, BinarySHA256: source.Target.BinarySHA256}, nil
+	return nativeSecurityObservation{Observation: observed, Installation: installation, State: state, BinarySHA256: source.Target.BinarySHA256, SourceBundle: source.Target.BundleDirectory}, nil
 }
 
 func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurityInstallation, state upgrade.State) (preparedSecurityRelease, error) {
@@ -345,13 +350,24 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if err != nil {
 		return result, err
 	}
+	result, err = proveNativeSource(ctx, installer, pinned, installation, state)
+	result.Installer = installer
+	return result, err
+}
+
+// proveNativeSource takes only VerifyInstalledRelease from the installer: the installed
+// release must stay provable after a target brought a newer trust list.
+func proveNativeSource(ctx context.Context, installer interface {
+	VerifyInstalledRelease(context.Context, selfupdate.PreparedNightly, releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error)
+}, pinned releasetrust.PinnedTrust, installation nativeSecurityInstallation, state upgrade.State) (preparedSecurityRelease, error) {
+	var result preparedSecurityRelease
 	identity := state.Applied.Release
 	directory := selfupdate.CachedReleaseDirectory(installation.SourceCache, identity)
-	prepared, err := installer.VerifyCachedRelease(ctx, selfupdate.PreparedNightly{Identity: identity, Directory: directory, BundleDirectory: installation.SourceBundle}, state.Floor)
+	prepared, err := installer.VerifyInstalledRelease(ctx, selfupdate.PreparedNightly{Identity: identity, Directory: directory, BundleDirectory: installation.SourceBundle}, state.Floor)
 	if err != nil {
 		return result, fmt.Errorf("native source proof unavailable: local signed bundle/archive verification failed; run %s: %w", nativeSourceEvidenceCommand(identity), err)
 	}
-	bundle, err := upgradebundle.Load(ctx, installation.SourceBundle, pinned, state.Floor)
+	bundle, err := upgradebundle.Load(ctx, prepared.BundleDirectory, pinned, state.Floor)
 	if err != nil {
 		return result, err
 	}
@@ -359,7 +375,7 @@ func verifyNativeSecuritySource(ctx context.Context, installation nativeSecurity
 	if err != nil {
 		return result, err
 	}
-	return preparedSecurityRelease{Installer: installer, Pinned: pinned, Target: prepared, Bundle: bundle, Release: release}, nil
+	return preparedSecurityRelease{Pinned: pinned, Target: prepared, Bundle: bundle, Release: release}, nil
 }
 
 // Reconcile refuses while the host upgrade journal is unfinished, so neither the
@@ -474,7 +490,8 @@ func (d *nativeSecurityDriver) Prepare(ctx context.Context, target securitymaint
 	}
 	// Share the privileged host coordinator's verified cache. Staging is real
 	// before the stop, without downloading a second copy during target handoff.
-	prepared, err := d.prepareRelease(ctx, target.Identity, downloadCache(before.Installation.Host.Config().StateDirectory))
+	// What proved the source there must survive a preparation that fails.
+	prepared, err := d.prepareRelease(ctx, target.Identity, downloadCache(before.Installation.Host.Config().StateDirectory), before.SourceBundle)
 	if err != nil {
 		return result, err
 	}

@@ -178,8 +178,8 @@ func approvalPolicyTable(policies []apigen.ApprovalPolicy, environmentLabel func
 			strconv.FormatBool(p.Enabled), strconv.Itoa(len(p.Approvers)), strconv.Itoa(len(p.Bypassers))})
 	}
 	return Table{
-		Columns: []string{"ID", "ENVIRONMENT", "MIN", "SELF", "TTL", "ENABLED", "APPROVERS", "BYPASSERS"},
-		Rows:    rows, JSON: apigen.ApprovalPolicyList{Items: policies},
+		Columns: []string{"ID", "ENVIRONMENT", "MIN", "SELF", "TTL", "ENABLED", "APPROVERS", "BYPASSERS"}, KeepBackslashes: []string{"ENVIRONMENT"},
+		Rows: rows, JSON: apigen.ApprovalPolicyList{Items: policies},
 	}
 }
 
@@ -333,7 +333,7 @@ func approvalRequestTable(list apigen.ApprovalRequestList) Table {
 			r.ExpiresAt.UTC().Format(time.RFC3339)})
 	}
 	return Table{
-		Columns: []string{"ID", "REQUESTER", "STATE", "APPROVALS", "CHANGES", "EXPIRES"},
-		Rows:    rows, JSON: list,
+		Columns: []string{"ID", "REQUESTER", "STATE", "APPROVALS", "CHANGES", "EXPIRES"}, KeepBackslashes: []string{"REQUESTER"},
+		Rows: rows, JSON: list,
 	}
 }

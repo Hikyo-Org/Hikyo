@@ -185,7 +185,7 @@ export function errorClassText(cause: AdapterTarget['last_error_class']): string
     case 'provider_ambiguous':
       return 'the provider gave an indeterminate answer or the destination moved';
     case 'refused':
-      return 'the recorded authority or generation no longer holds';
+      return 'the recorded authority or generation no longer holds, or the destination or credential can never be accepted';
   }
 }
 

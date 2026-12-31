@@ -50,7 +50,7 @@ func (m *devAWSModule) ValidateConfig(config adapter.Config) error {
 
 func (m *devAWSModule) module(destination adapter.Destination) (*awssm.Module, error) {
 	if err := adapter.ValidateAWSSecretsManagerDestination(destination); err != nil {
-		return nil, err
+		return nil, adapter.InputError("aws-secrets-manager: destination refused by shape")
 	}
 	account, err := strconv.ParseInt(destination.Owner, 10, 64)
 	if err != nil || account <= 0 {

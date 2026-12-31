@@ -413,10 +413,10 @@ Finish the rollout, or remove the padding from the environment and files first.
 
 For the mail password specifically: restoring an older revision re-publishes its
 password trimmed. If your relay password intentionally begins or ends with
-whitespace, change it to one without before upgrading. On an upgraded
-instance the configuration page may still describe the password as preserved
-byte-for-byte; that description is stale, and the trim applies
-([#1562](https://github.com/Hikyo-Org/Hikyo/issues/1562)). See
+whitespace, change it to one without before upgrading. On an instance
+upgraded to 1.2.0 or earlier the configuration page may still describe the
+password as preserved byte-for-byte; that description is stale, and the trim
+applies. A later upgrade replaces the text. See
 [Mail](/docs/signup-mail/).
 
 ## Dynamic provider and SSH CA upgrade notes
@@ -524,7 +524,9 @@ independent attestation key and root escrow, wrapped with a secret derived from
 rewrapped the next time `sudo hikyo upgrade` runs from a terminal; it asks for
 the passphrase once more and never again. This explicitly chosen local custody
 model does not provide an off-host recovery copy. Preserve the encrypted vault
-together with the root key through your recovery process. The server cannot reach
+together with the root key through your recovery process. It does not bring a lost
+host back: that needs
+[other copies](/docs/backup-and-restore/#what-to-keep-besides-the-archives) too. The server cannot reach
 this root-only vault, so `hikyo rotate-root-key` does not re-encrypt it: after a
 root rotation `sudo hikyo upgrade` reports that custody did not open under the
 root key in use. Keep the retired root key until a host re-encryption procedure is
@@ -541,6 +543,29 @@ journal and systemd startup fence survive reboot. Proven pre-write attempts and 
 or schema-applied targets can continue. An uncertain or failed schema change
 leaves the service stopped and requires explicit operator recovery; the command
 never automatically rolls back the database or starts an older binary.
+
+#### If the upgrade fails before the database change
+
+The service stays stopped, and the command says why. Usually you remove the cause
+and run `sudo hikyo upgrade` again. Sometimes only the installed release can remove
+it: a configuration revision that was published during the upgrade has to be applied
+first, and only the running server can do that.
+
+Run in a terminal, the command therefore asks whether to start the installed release
+again. Answer `y`, remove the cause, and run `sudo hikyo upgrade` again. The command
+starts the installed release only if all of this is proven, and otherwise leaves the
+service stopped and says what is not:
+
+- this upgrade did not reach its database change, and the database is still the one of
+  the installed release;
+- the program in `/usr/bin/hikyo` is the signed program of that release. The command
+  may download that release for the comparison.
+
+The command does not ask when it runs without a terminal, or after you answered an
+earlier question with no. It also does not ask once the backup is proven, because the
+database change starts right after that, or when the upgrade belongs to security
+maintenance, which starts the installed release again by itself. Then follow what it
+prints.
 
 ### Upgrade the CLI on macOS or Windows
 
@@ -991,7 +1016,10 @@ floor, so a binary pinning another root can replace the stored list but not this
 floor, and this root then refuses until it fetches a list at or above its floor.
 
 Before it stops the service, `hikyo upgrade` also reads the service's own list and floor in
-the service folder, and refuses if the service's check would refuse after the stop. Root's own
+the service folder, and refuses if the service's check would refuse after the stop. It reads
+both under the service's lock, so it waits while the service is saving. If the lock stays held
+or cannot be opened it refuses and changes nothing else. After a held lock, run the command
+again when the service's check has finished. Root's own
 files that a pre-release build left there are handled first:
 
 - Native security maintenance, the root timer that runs `hikyo upgrade --maintenance-source`,

@@ -26,20 +26,7 @@ func put(t *testing.T, directory, name string, raw []byte) {
 // pinFiles lays out an operator's pinned root and evidence directory.
 func pinFiles(t *testing.T, fx *testfixture.PQFixture, release releasetrust.VerifiedRelease) releasetrust.ReleaseTrustSettings {
 	t.Helper()
-	root, evidence := t.TempDir(), t.TempDir()
-	put(t, root, "root.json", fx.RootV2)
-	for name, raw := range fx.KeyFiles {
-		put(t, root, name, raw)
-		put(t, evidence, "keys/"+name, raw)
-	}
-	snapshot := "snapshots/" + string(releaseidentity.Hash(fx.Material.Metadata)) + "/"
-	put(t, evidence, "keyset.json", fx.Sets.Keyset)
-	put(t, evidence, "keyset.sigset.json", fx.Sets.KeysetSet)
-	put(t, evidence, snapshot+"metadata.sigset.json", fx.Sets.MetadataSet)
-	put(t, evidence, snapshot+"catalog.sigset.json", fx.Sets.CatalogSet)
-	put(t, evidence, snapshot+"stable-policy.sigset.json", fx.Sets.StablePolicySet)
-	put(t, evidence, "releases/"+string(release.Identity().ManifestSHA256)+".sigset.json", fx.ManifestSet)
-	return releasetrust.ReleaseTrustSettings{PQRootFile: filepath.Join(root, "root.json"), PQRootSHA256: string(releaseidentity.Hash(fx.RootV2)), PQEvidenceDir: evidence}
+	return fx.TrustSettings(t, t.TempDir(), t.TempDir(), release.Identity().ManifestSHA256)
 }
 
 func admission(t *testing.T, fx *testfixture.PQFixture, statePath string) releasetrust.ReleaseAdmission {

@@ -16349,19 +16349,31 @@ paths:
     get:
       operationId: listSshCertificates
       tags: [ssh]
-      summary: List an environment's most recent certificates with derived status.
+      summary: List an environment's certificates with derived status.
       x-hikyo-class: tenant
       x-hikyo-operation: ssh-cert.inspect
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -16879,13 +16891,25 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -19113,6 +19137,8 @@ components:
         certificates:
           type: array
           items: {$ref: "#/components/schemas/Certificate"}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     CertificateIssueRequest:
       type: object
@@ -19622,7 +19648,15 @@ components:
           type: [integer, "null"]
           format: int64
           description: The revision the most recent attempt loaded, successful or not.
-        last_attempted_at: {type: [string, "null"], format: date-time}
+        last_attempted_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When the most recent attempt for this target started or, for most
+            outcomes, had its result recorded. A route move that stops for
+            attention also sets it on each of its targets that is still
+            moving. Until a result is recorded, `last_attempted_revision` and
+            `last_error_class` can still be from an earlier attempt.
         last_error_class:
           type: string
           enum: ["", auth, network, conflict, provider_limit, provider_ambiguous, refused]
@@ -20368,6 +20402,8 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/SSHCertificate"}}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     IssueSSHCertificateRequest:
       type: object
@@ -22488,6 +22524,7 @@ components:
         created_at: {$ref: "#/components/schemas/Timestamp"}
         expires_at: {$ref: "#/components/schemas/Timestamp"}
         resolved_at: {$ref: "#/components/schemas/Timestamp"}
+        self_approval_refused: {type: boolean, description: "True in the list on the caller's own live request when its policy does not let them approve it."}
     ApprovalRequestList:
       type: object
       required: [items]

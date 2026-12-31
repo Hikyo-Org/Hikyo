@@ -24,7 +24,7 @@ import (
 // and root-key paths. Supplying absolute fixture paths hid this regression.
 func TestActualDefaultDevCLIStartsAndRestarts(t *testing.T) {
 	binary := filepath.Join(t.TempDir(), "hikyo")
-	build := exec.CommandContext(t.Context(), "go", "build", "-p", "1", "-o", binary, "../../cmd/hikyo")
+	build := exec.CommandContext(t.Context(), "go", "build", "-p", "1", "-ldflags=-w", "-o", binary, "../../cmd/hikyo")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build actual CLI: %v\n%s", err, output)
 	}

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 # The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST
+unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT HIKYO_PREPUSH_REVIEW
 
 repo=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-signature-fixture.XXXXXX")
 trap 'rm -rf "$repo"' EXIT HUP INT TERM
@@ -49,7 +49,10 @@ cp "$(dirname "$0")/../git/install-hooks.sh" "$repo/scripts/git/"
 # module, and scripts/git/pre-push_test.sh covers that step, so a stub records
 # that the hook reached it.
 printf '#!/bin/sh\ntouch "%s/gotest-ran"\n' "$repo" >"$repo/scripts/ci/go-affected-test.sh"
-chmod +x "$repo/scripts/ci/go-affected-test.sh"
+# The text rules and the review score have their own fixtures too.
+printf '#!/bin/sh\n' >"$repo/scripts/ci/review-lint.sh"
+printf '#!/bin/sh\n' >"$repo/scripts/git/review-score.sh"
+chmod +x "$repo/scripts/ci/go-affected-test.sh" "$repo/scripts/ci/review-lint.sh" "$repo/scripts/git/review-score.sh"
 chmod +x "$repo/.githooks/pre-push" "$repo/scripts/ci/check-commit-signatures.sh" "$repo/scripts/git/install-hooks.sh"
 (cd "$repo" && scripts/git/install-hooks.sh >/dev/null)
 [ "$(git -C "$repo" config core.hooksPath)" = .githooks ] || {

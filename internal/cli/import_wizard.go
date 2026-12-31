@@ -296,7 +296,7 @@ func (p *terminalPrompter) Confirm(question string, def bool) (bool, error) {
 func (p *terminalPrompter) Choose(question string, options []string, def int) (int, error) {
 	fmt.Fprintf(p.out, "%s\n", question)
 	for i, o := range options {
-		fmt.Fprintf(p.out, "  %d) %s\n", i+1, o)
+		_, _ = fmt.Fprintf(p.out, "  %d) %s\n", i+1, cleanName(o))
 	}
 	fmt.Fprintf(p.out, "choice [%d]: ", def+1)
 	line, err := p.readLine()
@@ -377,7 +377,7 @@ func writeProjectArtifacts(ios IO, outDir string, plan *importer.ProjectPlan) (v
 		deliver := disclose.Options{OutputFile: vt.path, Stdout: ios.Stdout}
 		sink, err := ios.prepareDisclosure(deliver)
 		if err != nil {
-			return nil, failf(ExitRefused, "the values file for %s has nowhere to go: %v", vt.envRef, err)
+			return nil, failf(ExitRefused, "the values file for %s has nowhere to go: %v", importer.QuoteName(vt.envRef), err)
 		}
 		vt.sink = sink
 		defer sink.AbortOnReturn(&returnErr)
@@ -443,11 +443,11 @@ func writeProjectArtifacts(ios IO, outDir string, plan *importer.ProjectPlan) (v
 			cleanup()
 			return nil, failf(ExitRefused,
 				"the values file for %s would be %d bytes, exceeding the %d-byte per-file cap; split the import",
-				vt.envRef, len(body), importer.MaxFileBytes)
+				importer.QuoteName(vt.envRef), len(body), importer.MaxFileBytes)
 		}
-		if _, err := vt.sink.WriteOnce("values for "+vt.envRef, strings.TrimRight(string(body), "\n")); err != nil {
+		if _, err := vt.sink.WriteOnce("values for "+cleanName(vt.envRef), strings.TrimRight(string(body), "\n")); err != nil {
 			cleanup()
-			return nil, failf(ExitRefused, "writing the values file for %s: %v", vt.envRef, err)
+			return nil, failf(ExitRefused, "writing the values file for %s: %v", importer.QuoteName(vt.envRef), err)
 		}
 		// Track the emitted plaintext file so a LATER values-file failure removes
 		// it too — a half-authored migration must not leave one environment's
@@ -479,7 +479,7 @@ func reportProject(ios IO, plan *importer.ProjectPlan, outDir string, sourceFile
 		if env.Create {
 			verb = "to create"
 		}
-		fmt.Fprintf(w, "environment %s (%s): %d new, %d already set\n", ref, verb, len(env.New), len(env.Set))
+		_, _ = fmt.Fprintf(w, "environment %s (%s): %d new, %d already set\n", cleanName(ref), verb, len(env.New), len(env.Set))
 	}
 
 	if err := reportImportArtifacts(ios.Stdout, outDir, valuesPaths); err != nil {

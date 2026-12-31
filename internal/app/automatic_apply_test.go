@@ -194,7 +194,7 @@ func TestAutomaticRouteMaintainsFenceAcrossHopsAndPersistsExactIntent(t *testing
 	}
 }
 
-// Both coordinators print the kept backup and no way back; a migration that
+// Both coordinators print the kept backup, and only a container names a restore; a migration that
 // stopped before the schema write is run again, so it prints neither.
 func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 	for phase, written := range map[upgrade.Phase]bool{upgrade.SchemaWriteStarted: true, upgrade.Prepared: false} {
@@ -208,9 +208,12 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 		if written && !strings.Contains(err.Error(), "https://hikyo.app/docs/upgrades/#if-the-database-change-fails ") {
 			t.Fatalf("a host is not sent to its guide: %v", err)
 		}
+		if strings.Contains(err.Error(), "Restore an unattended container") {
+			t.Fatalf("a host got the advice for a container: %v", err)
+		}
 	}
 	container := &automaticJournal{Format: containerJournalFormat}
-	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") {
+	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") || !strings.Contains(text, "Restore an unattended container") {
 		t.Fatalf("a container is not sent to its guide: %s", text)
 	}
 }
@@ -418,6 +421,16 @@ func TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof(t *testing.T) {
 
 }
 
+func TestContainerHealthFailureNamesTheRestoreGuide(t *testing.T) {
+	route, journal, host, _ := automaticApplyFixture(t, 1)
+	journal.Format, journal.Phase = containerJournalFormat, "schema-applied"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaApplied)
+	if err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable")); err == nil || !strings.Contains(err.Error(), containerRestoreAdvice) {
+		t.Fatalf("container health failure: %v", err)
+	}
+}
+
 func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T) {
 	for _, phase := range []upgrade.Phase{upgrade.SchemaApplied, upgrade.Healthy} {
 		t.Run(string(phase), func(t *testing.T) {
@@ -429,6 +442,9 @@ func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T)
 			err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable"))
 			if err == nil || host.running || journal.Phase != "restore-required" {
 				t.Fatalf("health failure was not terminal: %v", err)
+			}
+			if strings.Contains(err.Error(), containerRestoreAdvice) {
+				t.Fatalf("a host got the advice for a container: %v", err)
 			}
 			want := upgrade.RestoreRequired
 			if phase == upgrade.Healthy {

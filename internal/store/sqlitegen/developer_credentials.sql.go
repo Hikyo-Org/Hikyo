@@ -339,7 +339,7 @@ type ListDeveloperCredentialsByProjectParams struct {
 }
 
 // One project's delegations, revoked and expired included, so that another
-// project's row is never decoded. No index covers (org_id, project_id).
+// project's row is never decoded (developer_credentials_project).
 // hikyo:reason Project administration and revocation read one project's delegation metadata after the operation authorized that project; no bearer can be recovered.
 // hikyo:authn-resolution
 func (q *Queries) ListDeveloperCredentialsByProject(ctx context.Context, arg ListDeveloperCredentialsByProjectParams) ([]DeveloperCredential, error) {

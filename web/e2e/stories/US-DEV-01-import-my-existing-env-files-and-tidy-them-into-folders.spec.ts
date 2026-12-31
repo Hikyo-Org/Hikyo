@@ -9,13 +9,15 @@ import { removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zP
 
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
-const zBundle = z.object({ keys: z.array(z.object({ name: z.string(), classification: z.string() })) });
+const zBundle = z.looseObject({
+  keys: z.array(z.looseObject({ name: z.string(), classification: z.string(), description: z.string().optional() })),
+});
 const zPlan = /(dpl_[0-9a-f-]+)/;
 
 let seed: StorySeed;
 let home: CliHome;
 let developer: Cookie[] = [];
-// Setup for the known-gap criteria, computed in beforeAll so each runs alone.
+// Setup for the CLI criteria, computed in beforeAll so each runs alone.
 let pem: CliResult;
 /** What `values export` holds for the PEM key after declaring and importing it; the refusal text while the scaffold is refused (AC1). */
 let pemExported = '';
@@ -42,7 +44,14 @@ const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.bo
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
   const scaffold = await hikyoOk(home, ['definitions', 'scaffold', '--from', file]);
-  const bundle = secretFile(scaffold.stdout);
+  // Test shortcut for the review `plan` demands: every key becomes config, as the
+  // story's later steps read the values, and the unreviewed marker is dropped.
+  const scaffolded = zBundle.parse(JSON.parse(scaffold.stdout));
+  for (const key of scaffolded.keys) {
+    key.classification = 'config';
+    delete key.description;
+  }
+  const bundle = secretFile(JSON.stringify(scaffolded));
   const plan = await hikyoOk(home, ['definitions', 'plan', '--file', bundle, ...scope(project)]);
   const planId = zPlan.exec(plan.stdout)?.[1];
   if (planId === undefined) throw new Error(`no plan id in:\n${plan.stdout}`);
@@ -253,7 +262,7 @@ criterion('US-DEV-01/AC5', async () => {
 });
 
 criterion('US-DEV-01/AC6', async () => {
-  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
+  expect(stripeClassification, 'scaffold classifies a credential as secret, as the web wizard does').toBe('secret');
 });
 
 criterion('US-DEV-01/AC10', async () => {

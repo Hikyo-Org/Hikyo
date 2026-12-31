@@ -16,7 +16,7 @@ import (
 // one test: testIO has NO trust store and NO session, so any client
 // construction would refuse — a clean exit is the proof the verb never touched a
 // server. The stdout bytes are byte-pinned to a fixture, and every key must be
-// config with the TODO marker.
+// secret with the unreviewed marker.
 func TestDefinitionsScaffoldIsOfflineAndAdditive(t *testing.T) {
 	env := "# a comment\nexport DATABASE_URL=postgres://x\nAPI_KEY=\"s3cr3t\"\nLOG_LEVEL=info\n"
 	dir := t.TempDir()
@@ -31,7 +31,7 @@ func TestDefinitionsScaffoldIsOfflineAndAdditive(t *testing.T) {
 	golden(t, "definitions-scaffold.json", stdout.Bytes())
 
 	out := stdout.String()
-	for _, want := range []string{`"classification": "config"`, `"description": "TODO: classify"`, `"type": "string"`} {
+	for _, want := range []string{`"classification": "secret"`, `"description": "TODO: classify"`, `"type": "string"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("scaffold bundle missing %q:\n%s", want, out)
 		}
@@ -40,8 +40,30 @@ func TestDefinitionsScaffoldIsOfflineAndAdditive(t *testing.T) {
 	if strings.Contains(out, "base_revision") {
 		t.Errorf("scaffold bundle is not additive — it carries a base_revision:\n%s", out)
 	}
-	if !strings.Contains(stderr.String(), "3 keys emitted as config") {
+	if !strings.Contains(stderr.String(), "3 keys emitted as secret") {
 		t.Errorf("missing the classify-before-apply stderr line: %s", stderr.String())
+	}
+}
+
+func TestDefinitionsScaffoldNamesCredentialShapedValues(t *testing.T) {
+	// Built at run time so the repository holds no token-shaped literal.
+	token := "ghp_" + strings.Repeat("a1", 18)
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("GH="+token+"\nAPI_HOST=db\nDATABASE_URL=postgres://app:pw@db:5432/app\nREDIS_URL=redis://:a/b#c@cache:6379\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ios, stdout, stderr := testIO(t, nil)
+	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", path}); code != cli.ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "consider config after checking the value: API_HOST (name ends _HOST)") {
+		t.Errorf("missing the config hint: %s", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "DATABASE_URL") || strings.Contains(stderr.String(), "REDIS_URL") {
+		t.Errorf("a URL holding a password was called a setting: %s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "keep them secret: GH (github-pat)") || strings.Contains(stderr.String()+stdout.String(), token) {
+		t.Errorf("stderr must name the key and rule, never the value: %s", stderr.String())
 	}
 }
 

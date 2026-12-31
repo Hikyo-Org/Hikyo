@@ -641,6 +641,27 @@ func definitionsPlanLifecycle(t *testing.T, db *store.DB) {
 	}
 }
 
+// A new key still carrying the scaffold's marker is refused by Plan itself (#1797).
+func TestDefinitionsPlanRefusesUnreviewedKeys(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := seedDefinitionsProject(t, db, "unreviewed", false)
+		svc := definitionsService(t, db)
+		bundle := func(description string) []byte {
+			return []byte(`{"format_version":1,"keys":[{"name":"NEW_KEY","classification":"secret","description":"` + description +
+				`","folder_path":"","group":"","deprecated":false,"deprecation_note":"","declaration":{"rule":{"type":"string"}},` +
+				`"required_in":{"mode":"none","environments":[]},"forbidden_in":{"mode":"none","environments":[]}}],"environments":[],"key_groups":[]}`)
+		}
+		_, err := svc.Plan(t.Context(), service.LocalPrincipal(alice), f.scope(), bundle(definitions.UnreviewedMarker), nil)
+		if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(safeError(err), "NEW_KEY") {
+			t.Fatalf("unreviewed plan = %v", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM definitions_plans WHERE project_id='"+string(f.project)+"'"); n != 0 {
+			t.Fatalf("a refused plan persisted %d rows", n)
+		}
+		planDefinitions(t, svc, f, bundle("reviewed"))
+	})
+}
+
 type definitionsFixture struct {
 	project domain.ProjectID
 	env     string

@@ -255,15 +255,6 @@
     }
   },
   "engine_queries": {
-    "LockStorageForSnapshot": {
-      "authority": "The retention sweep, under scheduler authority, takes the storage row of the snapshot it is about to mark, in the order an environment delete takes it; no payload is returned. SQLite has one writer and no row locks.",
-      "sql_hash": {
-        "postgres": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c"
-      },
-      "api_hash": {
-        "postgres": "e864dd3fbaba472c662b8907e08f1837e20f7754360f5ed76c6fda8770b6eb13"
-      }
-    },
     "AdmissionSerializedLock": {
       "authority": "Runtime admission takes the caller-selected installation session lock on one held connection before its serializable transaction; no tenant data is read.",
       "sql_hash": {
@@ -343,6 +334,15 @@
       },
       "api_hash": {
         "postgres": "8f528edd0e5b37fd212cb0465750c14047bf93831158043585d4780e501359c4"
+      }
+    },
+    "LockStorageForSnapshot": {
+      "authority": "The retention sweep, under scheduler authority, takes the storage row of the snapshot it is about to mark, in the order an environment delete takes it; no payload is returned. SQLite has one writer and no row locks.",
+      "sql_hash": {
+        "postgres": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c"
+      },
+      "api_hash": {
+        "postgres": "e864dd3fbaba472c662b8907e08f1837e20f7754360f5ed76c6fda8770b6eb13"
       }
     },
     "RestoreAuthRefusalSeedOccupied": {
@@ -1162,10 +1162,6 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
-    "internal/store/admission.go:PostgresTransaction.planForValues": {
-      "hash": "f32bb185a6cc56f3925acb3ea834c019f787b28412fe9bca4e91744515a6147f",
-      "reason": "A paged audit read keeps PostgreSQL from running a generic plan for the rest of its transaction, because a generic plan reads the time index of every org for an open time range. SET LOCAL reads no data and ends with the transaction; SQLite has no such setting."
-    },
     "internal/store/admission.go:PostgresTransaction.PreferIndexes": {
       "hash": "d8191d7fd96630d77075a9f83e2504769f2811f8daae64f8b0c716863e998d8f",
       "reason": "A serializable runtime write turns sequential scans off for its own duration before authorization reads drafts, values or approvals, so that a scan of a small table does not lock it against other orgs' writes. SET LOCAL reads no data and ends with the transaction; SQLite has one writer and no such setting."
@@ -1190,6 +1186,10 @@
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
+    },
+    "internal/store/admission.go:PostgresTransaction.planForValues": {
+      "hash": "f32bb185a6cc56f3925acb3ea834c019f787b28412fe9bca4e91744515a6147f",
+      "reason": "A paged audit read keeps PostgreSQL from running a generic plan for the rest of its transaction, because a generic plan reads the time index of every org for an open time range. SET LOCAL reads no data and ends with the transaction; SQLite has no such setting."
     },
     "internal/store/admission.go:SQLiteTransaction.ExecContext": {
       "hash": "8d45d6ba03fd226ea56b167f644b17f3db0df7f8182226a52e2b2a8765b8dc6e",
@@ -2078,7 +2078,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.CheckConfigurationApplied": {
-      "hash": "e1949d9b1104af10cb90a24996b9ab5e7e494de1b2727dd29919ba4b2ab877b1",
+      "hash": "dbbad41fd3b3a0446b9336cbd7fa91401e0b16b985c68f98166434de20d2f885",
       "reason": "Read-only question to a healthy source before an upgrade writes: it probes historical columns that no current named query can assume, under the migration lock and the exact control state, and selects neither project nor snapshot.",
       "dependencies": [
         "internal/runtimeconfig/migrations.go:Migrations",
@@ -2090,7 +2090,6 @@
         "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
-        "internal/store/upgrade/state.go:Incarnation.MarshalText",
         "internal/store/upgrade/storage.go:Session.Read",
         "internal/store/upgrade/storage.go:Session.Resume",
         "internal/store/upgrade/storage.go:equalRecord"
@@ -2111,7 +2110,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "d19217b901dfad249cbee7deec34ca211041fbb204fc87d8fd3c70e10c2fae58",
+      "hash": "6c809cf24d78986b77be108929cf6c33c90ec5434c42f26dfab9b35546713bbc",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",
@@ -2198,6 +2197,7 @@
         "internal/schema/validate.go:instancePointer",
         "internal/schema/validate.go:jsonSchemaFailures",
         "internal/schema/validate.go:keywordSuffix",
+        "internal/schema/validate.go:listMembers",
         "internal/schema/validate.go:runWithDeadline",
         "internal/schema/validate.go:schemaLocation",
         "internal/schema/validate.go:trimRunes",
@@ -2213,7 +2213,6 @@
         "internal/store/upgrade/configuration_migrations.go:planConfigurationMigrationsWith",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
-        "internal/store/upgrade/state.go:Incarnation.MarshalText",
         "internal/store/upgrade/storage.go:Session.Read",
         "internal/store/upgrade/storage.go:Session.Resume",
         "internal/store/upgrade/storage.go:equalRecord"
@@ -2234,13 +2233,26 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.configurationBinding": {
-      "hash": "5cabcecd3a55435f1c0f77b62beb34b5efe280b94cd7214d5ecc270145d3ac24",
-      "reason": "Reads the owner-bound managed configuration row, its newest revision and open Apply count in one statement under migration exclusion, against source schemas older than the runtime queries. It returns no secret value and writes nothing."
+      "hash": "b2c9f0e0fc635edf3a681746f4ffe1940267eb9514c7868bc6edd023ef995712",
+      "reason": "Reads the owner-bound managed configuration row, its newest revision, its open Apply count, the commit and migration audit events and the committed Apply jobs that tell whether the last committed Apply completed, against source schemas older than the runtime queries. It returns no secret value and writes nothing.",
+      "dependencies": [
+        "internal/store/upgrade/state.go:Incarnation.MarshalText"
+      ]
     },
     "internal/store/upgrade/configuration_migrate.go:Session.configurationVersionCAS": {
       "hash": "e58ff54a72af28045a49e744a85b97f6bd509116574d56cf994547c3c32f0cfa",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
+        "internal/store/upgrade/configuration_migrate.go:configurationOneRow"
+      ]
+    },
+    "internal/store/upgrade/configuration_migrate.go:Session.refreshDescriptions": {
+      "hash": "a56e8d924ef52a48190b8abe3e525384b9d0417d0b577e11babfa993e55f026c",
+      "reason": "Part of the managed configuration migration and called only by it, in its transaction under migration exclusion: replaces the description text of the catalogue's own keys in the managed owner project with this release's text and raises that project's schema revision once. It reads and writes no value and touches no other key.",
+      "dependencies": [
+        "internal/config/managed_owner.go:ManagedOwnerKeys",
+        "internal/config/variables.go:VariableInventory",
+        "internal/runtimeconfig/catalogue.go:Catalogue",
         "internal/store/upgrade/configuration_migrate.go:configurationOneRow"
       ]
     },
@@ -3489,12 +3501,13 @@
     "internal/schema/validate.go:Verdict.fail": "79a88ab528a22d647f6c0d14e13a1cd4ae43ff2c31b6900e136cc9919b4c0362",
     "internal/schema/validate.go:canonicalInteger": "fb88e71edf8651239fe02f860fe8783fda35f26dd25a3bebd8f90ca66522c70c",
     "internal/schema/validate.go:capFailures": "848aa782f5fc8042f5f6b98d8dc641c5e2a2dd2a2a52d2dcc55c5e78e74c2b57",
-    "internal/schema/validate.go:compiledRule.validate": "82a44db12e1f8b17f873eacdc62d709365016d2b68c6f50c85838ff0a31740f4",
+    "internal/schema/validate.go:compiledRule.validate": "8d39e8c2bff2b76cc1912c111a9475cfbb1416a775fe5f64c1271e034581e2a8",
     "internal/schema/validate.go:encodedSize": "bd9239ac76a44e64495f39585b5dfba9944b8a8c8a1f0c1fadd70a9e03b3dea7",
     "internal/schema/validate.go:flattenValidationError": "96ef31699585ad463f7508e74bd7a32a93f2178b663b631a5c6627c032fcbf0b",
     "internal/schema/validate.go:instancePointer": "03b9e767074717bec0b02c9eef70f1c01c6473f7560208e9860e87d122196ace",
     "internal/schema/validate.go:jsonSchemaFailures": "1c517424bd627955e00049b53f64413ead69b4a108893b87c3a62edda3e24353",
     "internal/schema/validate.go:keywordSuffix": "ed198a9bb295cd71e94fe9f95d23bca9257cb589a18bb99d14eedf0953b0e133",
+    "internal/schema/validate.go:listMembers": "7229b1bb49bd5c9ae7def0b1ae46bda8e4a58ab9c33390f54552c35e4f35d2f2",
     "internal/schema/validate.go:runWithDeadline": "59a62c676a253b6d1322b79083d6c82d4b7bf476e81950ae0d5b30406649ff4a",
     "internal/schema/validate.go:schemaLocation": "60bff19e71a1cec552a4efaf18c5bcd68b47493fa135431f6dfaef73263dc77a",
     "internal/schema/validate.go:trimRunes": "dee7829513b28c677bf890abfa73a583c105720d4575dd9113a7429bee0be096",
@@ -3570,8 +3583,8 @@
     "internal/store/upgrade/candidate_keys.go:Session.existingKeys": "876f6796e3cdf48ae4fc8701b7d973296fb7a8b8309a1eb14f29fdab5e75522d",
     "internal/store/upgrade/candidate_keys.go:candidateKeys.check": "2918aeee5433c048386b641cccaf92c94e431da7568d8d6f5749247e8bdcaa8e",
     "internal/store/upgrade/configuration_migrate.go:addsConfiguration": "cfcca0b52c08581ffe4e1142bdb329468d41cbb56b2acea02194ec422f0c5994",
-    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkApplied": "05ac83410b35bf54740b6681d30849a01aad07b46c55c1d95b90b8a228e40534",
-    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended": "41e6981c2fa06c3893cce6ed3a079c8b422f5a564d9855398d6920d687ddbd43",
+    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkApplied": "13c257f56a129983c11cac1a480255da043fc00e79b0c8efcaf3b9b0f38f7489",
+    "internal/store/upgrade/configuration_migrate.go:configurationBinding.checkSuspended": "deec71c1a424150a03cde68bbf5c3aeac68665d845dcbafcc03fb69cfc382b91",
     "internal/store/upgrade/configuration_migrate.go:configurationID": "de8c3eacfbd8e674bd079ac773feaad59d96ede8ff7c83809f324bc345ef0f51",
     "internal/store/upgrade/configuration_migrate.go:configurationOneRow": "deab83c007cbea3468ddd4ce45d31ce18e8119e01d1966db7404afcdee096e50",
     "internal/store/upgrade/configuration_migrations.go:planConfigurationMigrations": "04042a7e2c360acbaae2197943e3b9aef61de5fe5c4c8143be624a00bc3e79ff",

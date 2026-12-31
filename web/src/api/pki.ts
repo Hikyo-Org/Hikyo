@@ -27,6 +27,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import type { z } from 'zod';
 
 import { commonRefusalText, statusText, withDetail } from './statusText.ts';
+import { certificatePages } from './certificatePages.ts';
 import { ok, parsed, parsedPick } from './client.ts';
 import { type TransportOptions, useTransport } from './transport.tsx';
 
@@ -270,7 +271,7 @@ export type CertificateRow = { readonly environmentId: string; readonly environm
 
 /**
  * useCertificates lists certificates across a project's environments, the
- * `useLeases` fan-out, with up to 500 records per environment. Pending or
+ * `useLeases` fan-out: every valid record and the most recently ended ones. Pending or
  * failed queries contribute no rows unless cached data is available; the
  * combined flags indicate that the listing may be incomplete. Metadata and
  * public certificates only: a private key is never stored, so it is never listed.
@@ -281,19 +282,24 @@ export function useCertificates(p: ProjectRef, environments: readonly EnvRef[]) 
     queries: environments.map((env) => ({
       queryKey: certificatesKey(p.org, p.project, env.id),
       queryFn: () =>
-        parsed(listCertificatesOp, {
-          path: { org: p.org, project: p.project, environment: env.id },
-          ...transport,
+        certificatePages<Certificate>(async (after) => {
+          const page = await parsed(listCertificatesOp, {
+            path: { org: p.org, project: p.project, environment: env.id },
+            ...(after === undefined ? {} : { query: { after } }),
+            ...transport,
+          });
+          return { ...page, rows: page.certificates };
         }),
     })),
     combine: (results) => ({
       rows: environments.flatMap((env, index) =>
-        (results[index]?.data?.certificates ?? []).map(
+        (results[index]?.data?.rows ?? []).map(
           (certificate): CertificateRow => ({ environmentId: env.id, environmentName: env.name, certificate }),
         ),
       ),
       isPending: results.some((r) => r.isPending),
       isError: results.some((r) => r.isError),
+      historyTruncated: results.some((r) => r.data?.historyTruncated === true),
     }),
   });
 }

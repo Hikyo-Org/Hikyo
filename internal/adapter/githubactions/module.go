@@ -132,20 +132,23 @@ func validateManifest(prefix string, entries []adapter.ManifestEntry, values boo
 }
 
 func validateDestination(destination adapter.Destination) error {
+	if _, err := destinationPath(destination); err != nil {
+		return err
+	}
 	if destination.Kind != adapter.Organization {
 		return nil
 	}
 	switch destination.Visibility {
 	case "all", "private":
 		if len(destination.SelectedRepositoryIDs) != 0 {
-			return errors.New("github-actions: selected repository ids require selected visibility")
+			return adapter.InputError("github-actions: selected repository ids require selected visibility")
 		}
 	case "selected":
 		if len(destination.SelectedRepositoryIDs) == 0 {
-			return errors.New("github-actions: selected visibility requires immutable repository ids")
+			return adapter.InputError("github-actions: selected visibility requires immutable repository ids")
 		}
 	default:
-		return errors.New("github-actions: organization destination requires all, private, or selected visibility")
+		return adapter.InputError("github-actions: organization destination requires all, private, or selected visibility")
 	}
 	return nil
 }
