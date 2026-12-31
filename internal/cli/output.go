@@ -74,7 +74,8 @@ func Render(w io.Writer, format Format, t Table) error {
 			if i < len(t.Columns) && slices.Contains(t.Verbatim, t.Columns[i]) {
 				cells[i] = cell
 			} else {
-				cells[i] = cleanName(cell)
+				// A line break would end the row, so it becomes a space.
+				cells[i] = cleanName(strings.ReplaceAll(cell, "\n", " "))
 			}
 		}
 		_, _ = fmt.Fprintln(tw, strings.Join(cells, "\t"))

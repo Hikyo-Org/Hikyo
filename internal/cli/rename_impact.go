@@ -47,12 +47,12 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 					continue
 				}
 				found++
-				env := names[target.EnvironmentId]
+				env := cleanName(names[target.EnvironmentId])
 				if env == "" {
 					env = target.EnvironmentId
 				}
 				_, _ = fmt.Fprintf(stderr, "  adapter target %s: %s %s/%s from %s; it blocks the rename until the key is removed from it\n",
-					target.Id, adapter.Provider, cleanName(target.DestinationOwner), cleanName(target.DestinationName), cleanName(env))
+					target.Id, adapter.Provider, cleanName(target.DestinationOwner), cleanName(target.DestinationName), env)
 			}
 		}
 	}

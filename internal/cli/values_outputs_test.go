@@ -104,7 +104,7 @@ func TestValuesGetShowsThePendingDraft(t *testing.T) {
 	}
 }
 
-// A draft is a stored value: its lines and tabs print as they are stored.
+// A draft is a stored value: Render does not clean it, so its line break stays.
 func TestValuesGetKeepsAMultiLineDraftExact(t *testing.T) {
 	srv := &valuesOutputServer{cellClass: "config", pending: draftBody("set", true, `one\n\ttwo`)}
 	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")

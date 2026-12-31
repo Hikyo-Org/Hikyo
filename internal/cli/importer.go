@@ -739,7 +739,7 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 				return failf(ExitRefused,
 					"the run manifest does not name the created environment %s; it records %v — pair the values "+
 						"file with the manifest from the same run",
-					importer.QuoteName(values.EnvironmentName), manifest.Target.CreatedEnvironments)
+					importer.QuoteName(values.EnvironmentName), cleanName(fmt.Sprint(manifest.Target.CreatedEnvironments)))
 			}
 			_, _ = fmt.Fprintf(ios.Stderr,
 				"note: %s is a created environment and is tokenless; the run manifest's precondition does not apply to it\n",

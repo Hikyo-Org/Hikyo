@@ -189,7 +189,7 @@ func (r Resolved) Echo() string {
 	var parts []string
 	for _, d := range []Dimension{DimInstance, DimOrg, DimProject, DimEnv} {
 		if v := r.Values[d]; v != "" {
-			parts = append(parts, fmt.Sprintf("%s=%s (%s)", d, v, r.Sources[d]))
+			parts = append(parts, fmt.Sprintf("%s=%s (%s)", d, cleanName(v), r.Sources[d]))
 		}
 	}
 	return strings.Join(parts, " ")
