@@ -173,7 +173,8 @@ started later reads those records back and passes the same signed-release, build
 migration and custody gate as the server. It does not enroll, download, select or
 replace a release, take the coordinator lock, migrate, or start an updater. It
 asserts no backup evidence or legacy-writer claim and exposes no private key.
-Repeated calls leave the selected release and the state files unchanged.
+Repeated calls leave the selected release and the state files unchanged. `backup keygen`
+and `backup rewrap` read no records and pass no gate: the list below is not for them.
 
 The command refuses, with a distinct message and no change to state, when:
 

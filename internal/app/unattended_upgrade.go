@@ -601,8 +601,8 @@ func readUnattendedImage(directory string) (selfupdate.PreparedNightly, error) {
 // target still names it.
 //
 // The database decides, not the record: an image from before this rule recorded
-// itself before it was admitted. Only an unfinished upgrade or restore leaves the
-// record in charge (installedImageStays). Without this installation's own database the image
+// itself before it was admitted. Only a restore, or an upgrade that began to write,
+// leaves the record in charge (installedImageStays). Without this installation's own database the image
 // cannot go on, so it stops before anything is recorded. Only the security
 // coordinator may be replacing that database, and its journal names the image that
 // it puts back.
@@ -640,20 +640,20 @@ func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory
 		return image, true, nil
 	}
 	// A stop right after "complete" leaves the record behind. The journal still names the
-	// installed image: as its target, or as the source once the next target prepares.
+	// installed image: as its target, or as the source of the next upgrade.
 	if journal != nil && journal.Phase == "complete" && state.Applied == (releaseidentity.Source{Release: journal.Target}) {
 		return selfupdate.PreparedNightly{Identity: journal.Target, BundleDirectory: journal.Runtime.BundleDirectory}, true, nil
 	}
-	if journal != nil && journal.Phase == "preparing" && state.Applied.IsRelease() && state.Applied == journal.Source.Identity {
-		return selfupdate.PreparedNightly{Identity: state.Applied.Release}, true, nil
+	if journal != nil && journal.Phase != "complete" && journal.Source.Identity.IsRelease() && (journal.Phase != "preparing" || state.Applied == journal.Source.Identity) {
+		return selfupdate.PreparedNightly{Identity: journal.Source.Identity.Release}, true, nil
 	}
 	return image, false, nil
 }
 
 // installedImageStays also holds in the middle of an upgrade of several steps and of
 // a restore: the database then names another release, but only this image can restore
-// or prove, and the target has not finished. A "preparing" journal wrote nothing yet,
-// so there the database alone decides.
+// or prove, and the target has not finished. A "preparing" journal has not changed the
+// applied release, so without a restore the database alone decides there.
 func installedImageStays(state upgrade.State, journal *automaticJournal, image releaseidentity.Identity) bool {
 	return state.Applied == (releaseidentity.Source{Release: image}) || restoreUnfinished(state, journal) || journal != nil && journal.Phase != "complete" && journal.Phase != "preparing" && journal.sourceIs(image)
 }

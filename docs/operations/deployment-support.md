@@ -163,7 +163,7 @@ They never enroll, migrate, take the coordinator lock or start an updater, and
 refuse a missing, malformed, stale or replaced record, another release, or an
 unfinished upgrade. There are two exceptions. `backup keygen` and `backup rewrap` need
 none of this and do not refuse. `restore run` and `restore prove` take the coordinator
-lock and accept an unfinished upgrade, and `restore prove` can migrate. See [local operator
+lock and accept an unfinished upgrade, but not a rollback, and `restore prove` can migrate. See [local operator
 commands](unattended-container-upgrades.md#local-operator-commands).
 
 Real-container acceptance (`scripts/ci/unattended-operator.sh`) covers the first

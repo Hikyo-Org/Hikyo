@@ -997,6 +997,17 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 			t.Fatalf("a %q journal named an image that is not installed: %+v %t %v", other.Phase, image, keep, err)
 		}
 	}
+	// Once the target may have written, the journal alone names the source.
+	for _, phase := range []string{"write-intent", "schema-applied", "hop-healthy", "restore-required"} {
+		begun := *journal
+		begun.Phase, begun.Aborted = phase, ""
+		if err := writeAutomaticJournal(journalPath, &begun); err != nil {
+			t.Fatal(err)
+		}
+		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || !keep || image.Identity != identities[0] {
+			t.Fatalf("a %q journal did not name its source: %+v %t %v", phase, image, keep, err)
+		}
+	}
 	if err := writeAutomaticJournal(journalPath, journal); err != nil {
 		t.Fatal(err)
 	}

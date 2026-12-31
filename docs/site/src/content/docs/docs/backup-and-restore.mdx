@@ -776,8 +776,8 @@ Go on as a manual installation instead when one of these is true. Follow the
 
 - **State directory.** While you still have it, use it as `HIKYO_UPGRADE_INSTALLATION_DIR`
   as it is, do not empty it, and leave `--custody` out.
-- **Bundle.** For an older backup, a backup that needs more than one step, or a newer
-  image, the bundle that `image.json` names is not enough.
+- **Bundle.** For an older backup, a backup that needs more than one step, a newer image,
+  or a server that stopped right after an upgrade had finished, the bundle that `image.json` names is not enough.
   [Assemble one](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
   that holds the release of the backup, every release between, and the one that you start.
 - **More than one step.** Follow the rule for multiple hops in the
@@ -801,10 +801,10 @@ The cases are:
 - The backup is older than the release that the installed image replaced.
   `restore run` then usually stops with `archive source has no authenticated embedded
   schema route`, because the installation keeps only the releases of its last upgrade.
-- The server stopped right after an upgrade had finished, and a newer image started before
-  it came back. Both commands then refuse the installed image, because the record still
-  names the release before it. Their message names that older release: do not use it. Go on
-  with the image that made the backup.
+- The server stopped right after an upgrade had finished, and the installed image never
+  started again. Both commands then refuse that image, because the record still names the
+  release before it. Do not follow their message, which asks for that older release: start
+  the installed image as a manual installation.
 - The installed image cannot upgrade the backup in one step. `restore prove` then names
   both releases.
 - The operator key was rotated. The new key is not in the vault. The operator's public

@@ -46,6 +46,7 @@ func TestRestoreUnfinishedStates(t *testing.T) {
 	}{
 		"restored":                             {phase: upgrade.RestoreRequired, invalidated: true, unproved: true, unfinished: true, imageStays: true},
 		"restored after an upgrade failed":     {phase: upgrade.RestoreRequired, invalidated: true, journal: journal("write-intent"), unproved: true, unfinished: true, imageStays: true},
+		"restored after a stopped preparation": {phase: upgrade.RestoreRequired, invalidated: true, journal: journal("preparing"), unproved: true, unfinished: true, imageStays: true},
 		"proof accepted":                       {phase: upgrade.Prepared, unfinished: true, imageStays: true},
 		"proof writes the schema":              {phase: upgrade.SchemaWriteStarted, journal: journal("complete"), unfinished: true, imageStays: true},
 		"proof wrote the schema":               {phase: upgrade.SchemaApplied, journal: journal("complete"), unfinished: true, imageStays: true},
