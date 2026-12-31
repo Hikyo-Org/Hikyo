@@ -251,7 +251,13 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	cmd.Dir = moduleRoot()
 	// PWD makes vet name files under the same spelling of the root when a symlink leads here.
 	cmd.Env = append(append(ctx.Env(), env...), rootEnv+"="+moduleRoot(), "PWD="+moduleRoot())
-	command := rootEnv + "=" + moduleRoot() + " go " + strings.Join(args, " ")
+	command := "cd " + moduleRoot() + " && env"
+	for _, kv := range cmd.Env {
+		if name, _, _ := strings.Cut(kv, "="); slices.Contains([]string{"GOFLAGS", "GOOS", "CGO_ENABLED", rootEnv}, name) {
+			command += " '" + kv + "'"
+		}
+	}
+	command += " go " + strings.Join(args, " ")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

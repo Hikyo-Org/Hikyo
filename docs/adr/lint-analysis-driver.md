@@ -424,8 +424,9 @@ changes.
 ### Results shared between checkouts (owner-accepted, 2026-12-31)
 
 Checkouts on one developer machine share their vet results. This weakens no
-required check; the local run carries the accepted limit below. Reviewers of the
-author's own provider read it; no cross-model review ran.
+required check; the local run carries the accepted limit below.
+`claude-opus-5-6` wrote the change and `claude-opus-5-5` reviewed it: another
+model of the same provider. No other provider was available.
 
 - **Problem.** The vet cache key held the checkout's directory: in the compile
   action of every package, in the vet tool's own build and in the literal
@@ -447,10 +448,12 @@ author's own provider read it; no cross-model review ran.
   with a developer machine, so the required checks are not affected.
 - **Reported paths.** `gofile` summaries are relative to the root. A finding
   replayed from another checkout is reported at this checkout's path, in its
-  position and in its message: the package path tells where that checkout is.
-- **Same findings (local, #2430, 2026-12-30).** The previous driver and this one
-  reported the same 15,385 findings and summaries over the four contexts, byte
+  position and in its message, when it lies in its package's directory: the
+  package path tells where that checkout is. A `//line` directive that points
+  elsewhere keeps the other path; the repository has none outside `testdata`.
+- **Same findings (local, measured at `731fff272`).** The previous driver and the
+  one of that commit reported the same 15,385 findings and summaries over the four contexts, byte
   for byte, and so did a second worktree that replayed the first one's results. A planted `encoding/json`
   import was reported in both, each at its own path.
-- **Measured time.** On a loaded 12-core laptop, the four contexts took 1,596 s
+- **Measured time (same commit).** On a loaded 12-core laptop, the four contexts took 1,596 s
   (1,736 s of CPU) in the first worktree and 64 s (35 s of CPU) in the second.

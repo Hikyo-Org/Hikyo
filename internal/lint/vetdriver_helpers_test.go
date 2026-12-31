@@ -213,9 +213,11 @@ func TestDecodeVetOutputRebasesAReplayedFinding(t *testing.T) {
 func TestSharedRootFlags(t *testing.T) {
 	fixture := "-b.root=" + filepath.Join(moduleRoot(), "testdata")
 	flags := []string{"-a.root=" + moduleRoot(), fixture, "-a.inputs=1"}
-	t.Setenv("GITHUB_ACTIONS", "")
-	if got, want := sharedRootFlags(flags), []string{"-a.root=env", fixture, "-a.inputs=1"}; !slices.Equal(got, want) {
-		t.Errorf("local flags = %q, want %q", got, want)
+	for _, local := range []string{"", "false"} {
+		t.Setenv("GITHUB_ACTIONS", local)
+		if got, want := sharedRootFlags(flags), []string{"-a.root=env", fixture, "-a.inputs=1"}; !slices.Equal(got, want) {
+			t.Errorf("local flags = %q, want %q", got, want)
+		}
 	}
 	t.Setenv("GITHUB_ACTIONS", "true")
 	if got := sharedRootFlags(flags); !slices.Equal(got, flags) {
@@ -228,6 +230,9 @@ func TestSharedRootFlags(t *testing.T) {
 func TestResolveRoot(t *testing.T) {
 	a := &analysis.Analyzer{Name: "a"}
 	provider := flagInputs(a)
+	if err := a.Flags.Set("inputs", "digest"); err != nil { // so that only the root can be missing
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ flag, env, want string }{
 		{rootFromEnv, "/repo", "/repo"},
 		{"/flag", "/repo", "/flag"},
