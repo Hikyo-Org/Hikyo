@@ -3371,7 +3371,7 @@ var isolationTestSeconds = map[string]float64{
 	"TestSCIMLockoutRetention":                                              0.455,
 	"TestSCIMMakesNoOutboundCalls":                                          0.03,
 	"TestSCIMManualRemainderWording":                                        0.459,
-	"TestSCIMDeactivationInOneOfTwoBindings":                                0.415,
+	"TestSCIMManualRemainsMeansManual":                                      0.415,
 	"TestSCIMMappingNarrowingWithoutAuthorityDeltaDoesNotAdvance":           0.521,
 	"TestSCIMMappingReconciliation":                                         0.525,
 	"TestSCIMMappingWidenAndNarrow":                                         0.464,

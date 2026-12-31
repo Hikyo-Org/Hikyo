@@ -1083,10 +1083,10 @@ func runSCIMGroupDisplayNameIsNotUnique(t *testing.T, db *store.DB) {
 	}
 }
 
-// TestSCIMDeactivationInOneOfTwoBindings: a user provisioned by TWO bindings and
+// TestSCIMManualRemainsMeansManual: a user provisioned by TWO bindings and
 // deactivated in one loses every grant given by hand, and keeps what the other
 // identity provider still asserts. Neither raises "manual grants remain".
-func TestSCIMDeactivationInOneOfTwoBindings(t *testing.T) {
+func TestSCIMManualRemainsMeansManual(t *testing.T) {
 	forEngines(t, runSCIMDeactivationInOneOfTwoBindings)
 }
 
