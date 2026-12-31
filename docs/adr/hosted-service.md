@@ -260,6 +260,8 @@ Hikyo's documentation and hosted marketing MUST state this, and may not imply mo
 
 **Never claimed:** zero knowledge. The server sees plaintext during requests. The approved wording is "sealed at rest; we store no key that opens your secret values, except for environments you enable or have enabled for unattended sync or workload identity, and the destination credentials you give us for them". The exception may not be dropped where a customer can have such an environment. "We cannot access your data" is not approved. Keys must not be presented as a tenant access control. Isolation is authorization first, and for Sealed orgs keys add a second, independent requirement on values.
 
+**Later additions ([#2456](https://github.com/Hikyo-Org/Hikyo/issues/2456)):** three sentences under "Not protected in a Sealed org" came with weakening amendments to other ADRs, and are recorded there: host recovery commands ([tenant-isolation](./tenant-isolation.md), [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313)), an incident against whoever controls a responder's identity provider ([incident-containment](./incident-containment.md), [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590)), and a password and authenticator code typed for `hikyo login --local` ([human-auth](./human-auth.md), [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783)). None of them changes a decision of this ADR.
+
 ## Rejected alternatives
 
 - **One instance per customer.** Simpler to isolate. Rejected by the owner because of the fleet it creates. It stays available to anyone, since an org can have an instance to itself.

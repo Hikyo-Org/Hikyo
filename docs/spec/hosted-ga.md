@@ -836,6 +836,9 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H29 | An import into a Sealed org encrypts the values at rest under keys that only your key holders have, unless you turn on unattended access. The server still sees values while it handles a request. Your old instance and its backups could read them. | IM9 |
 | H50 | Another org on your instance can have the same name as yours, or a similar one. A name does not prove who is behind an org. When an account that is in your org is about to join an org whose name our rules find similar, we show a warning first, unless an admin of your org made that org. The person can go on anyway. We do not warn anyone else. | SY27, GL170 |
 | H51 | Anyone who copies a service account token can use it until it expires, at most 90 days, or until you revoke it. It works from any network, unless you limit the networks for that service account. That limit does not stop someone inside an allowed network. | DU6, [allowed networks](../adr/machine-identities.md#amendment-allowed-networks) |
+| H52 | Someone at Hikyo with access to our servers and our root key can list which machine access an account of your org left behind, and stop the scheduled rotations that run under it. The product does not check a permission for that, and we do not have to ask your admins. The command never prints a value. | [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313), [tenant isolation](../adr/tenant-isolation.md) |
+| H53 | If someone who may respond to incidents in your org has no password, authenticator or passkey here, whoever controls their identity provider can sign in as them, open an incident and resume it. Nobody else has to approve. | [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590), [incident containment](../adr/incident-containment.md) |
+| H54 | If you sign in with `hikyo login --local`, you type your password and authenticator code into a terminal. Whoever controls that machine can capture both. | [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783), [human authentication](../adr/human-auth.md) |
 
 ### 8.4 What Hikyo can do to your org
 
@@ -895,7 +898,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 - H17 and H19 claimed slightly more than the protocol draft gives. The owner accepted one addition to H17 and two to H19 on 2026-12-22.
 - An early draft of the routing ticket said Hikyo's clients withstand a domain takeover. They protect only what is in the envelope, so H21 says what a relay still sees.
 
-H1 to H51 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
+H1 to H54 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
 
 ## 9. Undecided, and not verified
 
