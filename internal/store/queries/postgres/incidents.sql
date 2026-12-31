@@ -54,7 +54,7 @@ WHERE grants.principal_id = sqlc.arg(principal_id) AND grants.capability = 'cred
 -- hikyo:authn-resolution
 -- name: SuspicionsSince :one
 SELECT COUNT(*) FROM incidents
-WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= sqlc.arg(since)) AND (
+WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= sqlc.arg(made_at)) AND (
     (incidents.scope_kind = 'account' AND incidents.scope_id = sqlc.arg(principal_id))
     OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
         AND incident_items.object_id = sqlc.arg(principal_id) AND incident_items.outcome = 'done')

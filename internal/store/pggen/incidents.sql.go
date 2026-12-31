@@ -607,14 +607,14 @@ WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= $1) AND (
 `
 
 type SuspicionsSinceParams struct {
-	Since       pgtype.Timestamptz
+	MadeAt      pgtype.Timestamptz
 	PrincipalID string
 }
 
 // hikyo:reason Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count.
 // hikyo:authn-resolution
 func (q *Queries) SuspicionsSince(ctx context.Context, arg SuspicionsSinceParams) (int64, error) {
-	row := q.db.QueryRow(ctx, suspicionsSince, arg.Since, arg.PrincipalID)
+	row := q.db.QueryRow(ctx, suspicionsSince, arg.MadeAt, arg.PrincipalID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

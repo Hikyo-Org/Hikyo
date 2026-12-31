@@ -268,9 +268,9 @@ func (r *Resolver) SuspectedSince(ctx context.Context, p domain.PrincipalID, sin
 	var n int64
 	var err error
 	if r.sq != nil {
-		n, err = r.sq.SuspicionsSince(ctx, sqlitegen.SuspicionsSinceParams{Since: sql.NullString{String: encodeTime(since), Valid: true}, PrincipalID: string(p)})
+		n, err = r.sq.SuspicionsSince(ctx, sqlitegen.SuspicionsSinceParams{MadeAt: encodeTime(since), PrincipalID: string(p)})
 	} else {
-		n, err = r.pg.SuspicionsSince(ctx, pggen.SuspicionsSinceParams{Since: pgTimestamp(since), PrincipalID: string(p)})
+		n, err = r.pg.SuspicionsSince(ctx, pggen.SuspicionsSinceParams{MadeAt: pgTimestamp(since), PrincipalID: string(p)})
 	}
 	return n > 0, err
 }
