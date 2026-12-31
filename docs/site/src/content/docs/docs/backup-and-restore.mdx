@@ -448,12 +448,12 @@ hikyo restore run \
 `<archive>` is a file from `hikyo backup export`. The command refuses an archive
 from `hikyo backup upgrade-export`, which only proves that an upgrade can be undone.
 
-Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
-If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
-
 **A container with unattended upgrades, on the same host**, has shorter steps of its own:
 [Restore an unattended container](#restore-an-unattended-container). Use those instead of
 this section.
+
+Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
+If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
 
 ### When the host is lost
 

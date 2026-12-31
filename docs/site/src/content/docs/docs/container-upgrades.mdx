@@ -154,12 +154,17 @@ has the way back. Three cases still refuse the previous image:
 
 Once an upgrade has finished, the previous image never starts again.
 
+## Restore your own backup
+
+After an upgrade that failed: if you have an archive from `hikyo backup export`, you can
+[restore it into an empty database](/docs/backup-and-restore/#restore-an-unattended-container),
+also without a copy of the database. That guide says with which image. The backup that
+the upgrade made itself is not accepted. If security maintenance is rolling the upgrade
+back, let it finish first.
+
 ## If recovery is required
 
 An uncertain or failed schema write keeps the instance fenced. Preserve its
-journal and backup, and
-[restore your last backup](/docs/backup-and-restore/#restore-an-unattended-container)
-from `hikyo backup export` into an empty database. The backup that the upgrade made
-itself is not accepted. The guide says with which image. If security maintenance
-is rolling the upgrade back, let it finish first. There is no automatic
-database restore or old-image rollback. Removing the flag or deleting upgrade state cannot safely bypass recovery.
+journal and backup for [operator recovery](/docs/backup-and-restore/). There is no
+automatic database restore or old-image rollback. Removing the flag or deleting
+upgrade state cannot safely bypass recovery.

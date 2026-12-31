@@ -307,13 +307,15 @@ that point the volume briefly holds two encrypted backups; no capacity check run
 beforehand, and a full volume fails the attempt, which then removes only its own
 copies.
 
-If a schema write fails or its outcome is uncertain, preserve the journal and backup.
-Unless the security coordinator rolls back, as described above, use explicit operator
-recovery. The service remains fenced and can show recovery-required status. Never
-delete the state directory, switch to an older image or restore the database
-automatically to make readiness green. Once the target has written its journal, an
-older image has a use in three cases only. The source of a journal still at `preparing`
-starts, as described above. So does the source that the security coordinator put back in a
-rollback. The source of a failed upgrade can [restore your own
-backup](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
-into an empty database, and starts after that.
+With an archive of your own from `hikyo backup export`, there is one more way after a
+failed upgrade than the next paragraph names: the image from before it can [restore that
+archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container)
+into an empty database, and starts after that. You need no copy of the database for it.
+
+If a schema write fails or its outcome is uncertain, preserve the journal and
+backup. Unless the security coordinator rolls back, as described above, use explicit
+operator recovery. The service remains fenced and can
+show recovery-required status. Never delete the state directory, switch to an
+older image or restore the database automatically to make readiness green. The one
+older image that may start is the source of a journal still at `preparing`, as
+described above.
