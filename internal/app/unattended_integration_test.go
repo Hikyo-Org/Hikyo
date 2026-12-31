@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
@@ -30,6 +32,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
@@ -45,9 +48,15 @@ type unattendedChildFixture struct {
 	Inspect string
 	// Operator selects an operator-command step: "record" starts the target as
 	// the server does and records its image; "resolve" only resolves its
-	// installed inputs and passes the gate. The first administrator is created
-	// by the container acceptance script, which runs a real server first.
+	// installed inputs and passes the gate; "lost-host" and
+	// "lost-unattended-host" also restore the installation on an empty host, the
+	// second one without a usable operator key. The first administrator is created by the
+	// container acceptance script, which runs a real server first.
 	Operator string
+	// Image starts Target the way a container does, from finding its own release on.
+	Image bool
+	// Offline is a container start that cannot reach the release source.
+	Offline bool
 }
 
 type unattendedFixtureInstaller struct{ releases []selfupdate.PreparedNightly }
@@ -110,6 +119,18 @@ func TestUnattendedCoordinatorChild(t *testing.T) {
 	installer := unattendedFixtureInstaller{fixture.Releases}
 	// As the server does. This installation never saved a managed configuration.
 	options := UnattendedUpgradeOptions{PreparedConfiguration: func(*config.Config) error { return nil }}
+	if fixture.Image {
+		claim, declaration, err := buildcompat.Current()
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := runningImage{claim: claim, version: declaration.Version, sha256: fixture.Target.BinarySHA256}
+		images := unattendedFixtureImages{installer, filepath.Join(filepath.Dir(fixture.Directory), "newest.json"), fixture.Offline}
+		if err := runUnattendedImage(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, running, images, images); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	if err := runPreparedUnattended(t.Context(), &fixture.Config, options, fixture.Directory, fixture.Root, fixture.Pinned, installer, installer, fixture.Target); err != nil {
 		t.Fatal(err)
 	}
@@ -151,6 +172,9 @@ func unattendedOperatorChild(t *testing.T, fixture unattendedChildFixture) {
 	// bundle, operator pin and custody directory.
 	if _, err := databaseGate(t.Context(), &cfg, fixture.Root, upgradegate.Boot); err != nil {
 		t.Fatalf("an admitted installation refused its own operator command: %v", err)
+	}
+	if fixture.Operator == "lost-host" || fixture.Operator == "lost-unattended-host" {
+		lostHostChild(t, cfg, fixture)
 	}
 }
 
@@ -244,7 +268,10 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			fixture := unattendedChildFixture{Config: *cfg, Directory: directory, Root: legacy.root, Pinned: pinned}
 			for _, identity := range identities {
-				fixture.Releases = append(fixture.Releases, route.Executables[identity])
+				release := route.Executables[identity]
+				release.Directory = filepath.Join(stateDir, "release-"+identity.Version)
+				route.Executables[identity] = release
+				fixture.Releases = append(fixture.Releases, release)
 			}
 			runChild := func(index int) error {
 				fixture.Target = route.Executables[identities[index]]
@@ -350,6 +377,16 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if after, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: releaseidentity.Engine(engine), Path: live.Path, DSN: live.DSN}); err != nil || after.Applied.Release != identities[0] || after.Pending.Phase != upgrade.Healthy || after.Maintenance {
 				t.Fatalf("policy refusal changed the healthy source: %v", err)
 			}
+			previousImage := unattendedPreviousImage{directory: directory, record: filepath.Join(stateDir, "newest.json"), start: func(index int) error {
+				fixture.Image = true
+				defer func() { fixture.Image = false }()
+				return runChild(index)
+			}}
+			previousImage.startsAgainAfterARefusal(t, identities, func(refused func() error) error {
+				fixture.Config = *hybridConfig
+				defer func() { fixture.Config = plain }()
+				return refused()
+			})
 			// A refused host still starts on its CURRENT image, under the hybrid
 			// policy and under the plain one, because nothing was written.
 			fixture.Config = *hybridConfig
@@ -419,9 +456,52 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if engine == store.EngineSQLite {
 				unattendedRestartNamesTheRecoverySteps(t, live, directory, runChild)
 			}
+			// From "write-intent" on, the source may not start again, so the target must
+			// finish without the release source: image.json still names the source.
+			installed, record := previousImage.state(t)
+			if installed.Identity != identities[0] {
+				t.Fatalf("an interrupted upgrade replaced the installed image: %+v", installed)
+			}
+			record.Retained = ""
+			if err := record.write(previousImage.record); err != nil {
+				t.Fatal(err)
+			}
+			interrupted, err := readAutomaticJournal(filepath.Join(directory, "operation.json"))
+			if err != nil || interrupted.Phase != "write-intent" {
+				t.Fatalf("interrupted journal: %+v %v", interrupted, err)
+			}
+			// The fixture's releases share one bundle; a container's do not.
+			resumed := filepath.Join(stateDir, "resumed-bundle")
+			if err := os.CopyFS(resumed, os.DirFS(interrupted.Runtime.BundleDirectory)); err != nil {
+				t.Fatal(err)
+			}
+			interrupted.Runtime.BundleDirectory = resumed
+			// Before "write-intent" the source may start, so the target asks for the
+			// current revocations again. An aborted one only idles, also offline.
+			for aborted, want := range map[string]string{"": "release source unreachable", "stopped": ErrPreparationAborted.Error()} {
+				preparing := *interrupted
+				preparing.Phase, preparing.Aborted = "preparing", aborted
+				if err := writeAutomaticJournal(filepath.Join(directory, "operation.json"), &preparing); err != nil {
+					t.Fatal(err)
+				}
+				fixture.Image, fixture.Offline = true, true
+				if err := runChild(1); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("offline start while preparing, aborted %q: %v", aborted, err)
+				}
+			}
+			if err := writeAutomaticJournal(filepath.Join(directory, "operation.json"), interrupted); err != nil {
+				t.Fatal(err)
+			}
+			if err := record.write(previousImage.record); err != nil {
+				t.Fatal(err)
+			}
+			fixture.Image, fixture.Offline = true, true
 			// The server is killed once the migration is complete, before its health check.
 			if err := runCandidate("'" + original.BinaryPath + "' \"$@\" && kill -9 $PPID"); err == nil {
 				t.Fatal("the killed server finished the upgrade")
+			}
+			if _, record := previousImage.state(t); record.Retained != installed.BundleDirectory+"\n"+resumed {
+				t.Fatalf("bundles kept for the source and the journal: %q", record.Retained)
 			}
 			interruptedAt(upgrade.SchemaApplied)
 			journalPath := filepath.Join(directory, "operation.json")
@@ -436,6 +516,17 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
+			}
+			// As if it was killed between the completed journal and the image record.
+			if err := recordUnattendedImage(directory, installed); err != nil {
+				t.Fatal(err)
+			}
+			if err := runChild(1); err != nil {
+				t.Fatalf("offline start after the completed upgrade: %v", err)
+			}
+			fixture.Image, fixture.Offline = false, false
+			if image, _ := previousImage.state(t); image.Identity != identities[1] {
+				t.Fatalf("installed image after the resumed upgrade: %+v", image)
 			}
 			if upgraded, err := readAutomaticJournal(filepath.Join(directory, "operation.json")); err != nil {
 				t.Fatal(err)
@@ -457,6 +548,7 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err != nil || state.Applied.Release != identities[1] || state.Maintenance {
 				t.Fatalf("replacement did not finish: %v", err)
 			}
+			previousImage.staysRefusedAfterTheUpgrade(t, identities)
 			unattendedOperatorCommands(t, engine, live, directory, identities[1], &fixture, runChild)
 			if err := runChild(0); err == nil {
 				t.Fatal("older image silently rolled back")
@@ -628,6 +720,12 @@ func unattendedOperatorCommands(t *testing.T, engine store.Engine, live store.Co
 	if err := operator("resolve"); err != nil {
 		t.Fatalf("repeated resolve: %v", err)
 	}
+	// Two programs, because each one has its own time limit.
+	for _, lost := range []string{"lost-host", "lost-unattended-host"} {
+		if err := operator(lost); err != nil {
+			t.Fatalf("%s: %v", lost, err)
+		}
+	}
 	if snapshot() != admitted {
 		t.Fatal("operator commands changed the installation's state files")
 	}
@@ -781,8 +879,9 @@ func attemptCopies(t *testing.T, directory string) []string {
 	return found
 }
 
-// `sudo hikyo upgrade` stops the service before its export would refuse an
-// unapplied configuration, so it asks first. A container does not ask.
+// The export refuses an unapplied configuration only after `sudo hikyo upgrade`
+// stopped the service, or after a container wrote its journal. Both ask first; the
+// name is from before the container did, and the race shards know the test by it.
 func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	source := upgradeDrillDatabase(t, store.EngineSQLite)
 	database, root := backupGateConfig(source), bytes.Repeat([]byte{61}, 32)
@@ -820,17 +919,39 @@ func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
 	container := func() error {
 		return requireUnattendedCustodyMatchesPolicy(t.Context(), devConfig(t), database, bytes.Clone(root), "")
 	}
-	if err := errors.Join(host(), container()); err != nil {
+	// The stored policy is empty and the environment's is hybrid, which staging must not use.
+	staging := bootstrapConfig(t, hybridRecipients(t, 1)[0])
+	staging.Store.Path = source.Path
+	staging.RootKeyFile = filepath.Join(t.TempDir(), "root-key")
+	if err := os.WriteFile(staging.RootKeyFile, []byte(hex.EncodeToString(root)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := upgrade.InspectControl(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault, err := upgradecustody.CreateLocal(filepath.Join(directory, "custody"), bytes.Clone(root), state.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vault.Close()
+	stage := func() error {
+		return requireStagedCustodyMatchesPolicy(t.Context(), staging, directory, state.InstanceID)
+	}
+	if err := errors.Join(host(), container(), stage()); err != nil {
 		t.Fatalf("an applied configuration was refused: %v", err)
 	}
 	drillExec(t, db, `INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org_config','prj_config','env_config',2,1,'operator',`+at+`)`)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := host(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
-		t.Fatalf("host upgrade: %v, want a refusal", err)
-	}
-	if err := container(); err != nil {
-		t.Fatalf("a container must keep its late refusal (#2245): %v", err)
+	for name, check := range map[string]func() error{"host": host, "container": container, "staged": stage} {
+		if err := check(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
+			t.Fatalf("%s upgrade: %v, want a refusal", name, err)
+		}
 	}
 }

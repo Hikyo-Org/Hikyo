@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
+	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/filedurability"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
@@ -224,24 +225,37 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if *securityRollback {
 		return runNativeSecurityRollback(ctx, host, c, *configuration, journalPath, previous, expected, *handoff)
 	}
+	prepareSource := func(ctx context.Context, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+		trust, err := hostReleaseTrust(host)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		source, err := newAutomaticReleaseSource()
+		if err != nil {
+			return selfupdate.PreparedNightly{}, err
+		}
+		return prepareExactAutomaticRelease(ctx, source, installer, identity)
+	}
 	if previous != nil && previous.Phase == "rolling-back" {
 		return refetchNativeRollbackSource(ctx, c.StateDirectory, expected, func(ctx context.Context, identity releaseidentity.Identity) error {
-			trust, err := hostReleaseTrust(host)
-			if err != nil {
-				return err
-			}
-			installer, err := newSecurityImageInstaller(downloadCache(c.StateDirectory), pinned, trust)
-			if err != nil {
-				return err
-			}
-			source, err := newAutomaticReleaseSource()
-			if err != nil {
-				return err
-			}
-			_, err = prepareExactAutomaticRelease(ctx, source, installer, identity)
+			_, err := prepareSource(ctx, identity)
 			return err
 		}, out)
 	}
+	defer func() {
+		var next *AutomaticHandoff
+		if err == nil || sourceGuard != nil || errors.As(err, &next) {
+			return
+		}
+		// A configuration that cannot be read is in err already, and could not start the service.
+		if database, configErr := nativeDatabase(c, host.Environment()); configErr == nil {
+			err = offerInstalledRelease(ctx, host, automaticStore{database}, journalPath, prepareSource, confirm, out, err)
+		}
+	}()
 	if previous != nil && previous.Phase == "restore-required" {
 		if err := authorizeMutation(); err != nil {
 			return err
@@ -676,6 +690,64 @@ func restoreNativeSource(ctx context.Context, host nativeSourceHost, database au
 	// The source is serving, so only the reason is left to record; the caller still
 	// reports the failure as a refusal.
 	return true, errors.Join(cause, recordAbandonedPreparation(stateDirectory, "the source service was restarted after its preparation failed before the live database was written", journal))
+}
+
+type installedReleaseHost interface {
+	nativeSourceHost
+	Maintenance() (bool, error)
+	CheckInstalled(string) error
+}
+
+// offerInstalledRelease asks the person at the terminal whether to start the installed release
+// again after an upgrade that ended before the live database was written (#2247). Running the
+// upgrade again can refuse forever, for example at a revision that only the stopped release can
+// apply. It returns cause in every case: the upgrade did not happen.
+func offerInstalledRelease(ctx context.Context, host installedReleaseHost, database automaticInspection, journalPath string, prepareSource func(context.Context, releaseidentity.Identity) (selfupdate.PreparedNightly, error), confirm func(string) (bool, error), out io.Writer, cause error) error {
+	journal, err := readAutomaticJournal(journalPath)
+	if err != nil || journal == nil || journal.Phase != "preparing" || !journal.Source.Identity.IsRelease() {
+		return cause
+	}
+	if stopped, err := host.Maintenance(); err != nil || !stopped {
+		return errors.Join(cause, err)
+	}
+	// The security coordinator puts its own attempt back, and counts it.
+	stateDirectory := filepath.Dir(journalPath)
+	record, err := readNativeSourceRecord(stateDirectory)
+	if err != nil || record != nil && record.bind(journal) == nil {
+		return errors.Join(cause, err)
+	}
+	source := journal.Source.Identity.Release
+	stays := fmt.Errorf("the service stays stopped. When the upgrade fails in a terminal, it can start Hikyo %s again: run it there and answer y", source.Version)
+	if confirm == nil || ctx.Err() != nil {
+		return errors.Join(cause, stays)
+	}
+	_, _ = fmt.Fprintf(out, "The upgrade did not start its database change: %v\n", cause)
+	yes, err := confirm(fmt.Sprintf("The service is stopped. Start Hikyo %s again now (no keeps it stopped)?", source.Version))
+	if errors.Is(err, disclose.ErrNoDestination) {
+		err = nil // An earlier "no" closed the terminal session, so this is one too.
+	}
+	if err != nil || !yes {
+		return errors.Join(cause, err, stays)
+	}
+	_, _ = fmt.Fprintf(out, "Checking the installed program against the signed release %s.\n", source.Version)
+	signed, err := prepareSource(ctx, source)
+	if err == nil {
+		err = host.CheckInstalled(string(signed.BinarySHA256))
+	}
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("the service stays stopped: the installed program is not proven to be Hikyo %s: %w", source.Version, err))
+	}
+	// The attempt can have been killed between its fence and its stop.
+	if err := host.FenceAndStop(ctx); err != nil {
+		return errors.Join(cause, err)
+	}
+	restored, err := restoreNativeSource(ctx, host, database, journal, stateDirectory, signed.BinarySHA256, cause)
+	if !restored {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "Hikyo %s is running again and nothing was migrated. Remove the cause of the failure, then run sudo hikyo upgrade again.\n", source.Version)
+	// shortcut: the attempt's public bundle and backup stay on disk until an upgrade completes, because runtime.env can name evidence of an earlier one; prune them here if that disk space matters.
+	return errors.Join(err, clearNativeAttempt(journalPath, nil, stateDirectory))
 }
 
 // nativeSourceEvidence is what the source boots from. A host enrolled from nothing

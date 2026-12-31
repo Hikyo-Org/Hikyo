@@ -166,7 +166,8 @@ target is saved. The refusal is one of a fixed list:
   not found or the credential lacks permission for it, the credential's type, scope or reach is not accepted, the provider version is
   below the supported minimum, the destination
   is not the one this target is bound to, the provider is rate limiting
-  requests, or the provider did not accept the test. An encrypted-webhook
+  requests, or the provider did not accept the test. After a credential revoke
+  or a restore, it says that the adapter has no stored credential: set one first. An encrypted-webhook
   receiver can also refuse the binding, reject the probe, or send an
   acknowledgement that fails verification (check the endpoint's acknowledgement
   key and pre-shared key).
@@ -196,10 +197,19 @@ target, or when you change the visibility or repositories of a GitHub
 organization target: HTTP `409`, `connection test refused`, because the
 credential's type, scope or reach is not accepted.
 
-A malformed AWS access descriptor follows the same rule, but every one of these
-answers is `400`: `adapter credential set` without `--move` stores it, and the
-next test or plan, or adding a target, refuses it. The reason names the problem
-and can quote the region.
+A malformed AWS access descriptor gets the same answers. One that uses the server's
+own AWS identity while the instance administrator does not allow that is refused
+with the same statuses and names that reason.
+The reason of the `400` can quote the region.
+
+A destination or origin that can never work is refused in the same way, before any
+request: `selected` visibility without repository ids on GitHub, an invalid mount or
+path on Vault, an invalid account id on Cloudflare, or an encrypted-webhook origin
+that the instance administrator did not configure, for example. Creating an adapter,
+adding a target, moving a target or replacing its pending route then answers `400`
+with the reason, before anything is scrubbed. Moving a target therefore needs the
+adapter's stored credential. A pending route that an earlier release accepted stops
+at activation in `attention_required`; replace it or cancel the move.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,

@@ -28,25 +28,60 @@ keep the secrets apart from each other as described above:
 | Keep | Why |
 | --- | --- |
 | The archives from `hikyo backup export` | The data. `hikyo restore run` accepts only this kind of archive, never one from `hikyo backup upgrade-export`. |
-| The backup identity and the original root key | Opening an archive, and reading its values. |
-| **One** current copy of the `HIKYO_UPGRADE_STATE_DIR` directory, on another machine | It ties the installation to its operator key. Without it, `restore run` and the server refuse. |
+| The backup identity and the original root key (the one in use when the backup was made) | Opening an archive, and reading its values. |
+| **One** current custody bundle from `hikyo backup custody-export`, on another machine | It ties the installation to its operator key. Without it, or the original state directory, `restore run` and the server refuse. |
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-:::caution[Never keep or use an older state directory]
-The state directory also records which operator key is valid, which old
+Releases up to and including 1.2.0 cannot make a custody bundle. While you run one of
+them, keep a private copy of the whole `HIKYO_UPGRADE_STATE_DIR` instead. Make a new copy
+after every upgrade, restore and operator key rotation, and destroy the old one: these
+releases do not notice an old copy. Make the bundle after your next upgrade.
+
+Make the bundle on the server host, as the user the server runs as and with the server's
+settings, in a directory where that user can write. The server may keep running:
+
+```bash
+hikyo backup custody-export --out /srv/backup/hikyo-custody.json
+```
+
+- **On a Linux host** that uses `sudo hikyo upgrade` or the automatic security updates,
+  run it with `sudo`. The command then finds the settings and changes to the service user
+  itself.
+- **With the Compose files**, run it in the running server with
+  `docker compose exec server`, and write to the data directory:
+  `/usr/local/bin/hikyo backup custody-export --out /var/lib/hikyo/hikyo-custody.json`.
+  Then move the file to another machine.
+
+It packs the public part of the server's `HIKYO_UPGRADE_STATE_DIR` in one file and
+never replaces an existing one. The file holds no secret, but Hikyo cannot see
+whether someone changed it: keep it where nobody else can write, or compare the
+SHA-256 that both commands print. The root key, the backup identity and the
+operator keys are not in it: keep those yourself, as the table says.
+
+:::caution[Never keep or use an older custody bundle]
+The bundle also records which operator key is valid, which old
 credentials may never come back, and, unless you configured another directory for
-it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
-rotation**, and destroy the old one. An older copy forgets those decisions: it can
-make a rotated-out key valid again. If the server still has its state directory,
-always use that one and not a copy.
+it, which upgrade bridges were revoked. Make a new one after **every upgrade, every
+restore and every operator key rotation**, once the server runs again, and destroy
+the old one. Until then `custody-export` refuses. An older bundle
+forgets those decisions: it can make a rotated-out key valid again. Hikyo refuses a
+bundle from before an upgrade, restore or rotation that the archive knows about. It
+cannot see what happened after both were made, a bridge revoked between two
+upgrades, or the order after you restored an older archive. If the server still has
+its state directory, always use that one and not a bundle.
 :::
 
-With unattended container upgrades the directory also holds the operator's keys,
-encrypted with the root key. Protect the copy like a secret. A Linux host that uses
-`sudo hikyo upgrade` keeps those keys elsewhere, by default in
-`/etc/hikyo/upgrade-keys`: keep a private copy of that directory too, never beside
-the root key.
+With unattended container upgrades the state directory also holds the operator's
+keys, encrypted with the root key, in `unattended`. A Linux host that uses
+`sudo hikyo upgrade` or the automatic security updates keeps those keys elsewhere, by
+default in `/etc/hikyo/upgrade-keys`. Neither is in the bundle: keep a private copy of that
+directory too, never beside the root key. Copy `unattended` again after every image change,
+because it also holds the upgrade bundle of the image. The keys repair the same host, but
+they do not bring a lost one back. For that, also keep a copy of two public things from the
+Linux host, by default at these paths: `/var/lib/hikyo-upgrade/operator.pub`, and the
+directory that `HIKYO_UPGRADE_BUNDLE` names in `/var/lib/hikyo-upgrader/runtime.env`.
+Copy that directory again after every upgrade, also an automatic one.
 
 ## 1. Generate a backup identity
 
@@ -414,9 +449,234 @@ hikyo restore run \
 from `hikyo backup upgrade-export`, which only proves that an upgrade can be undone.
 
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
-Only when the host is lost, put your current copy there first, owned by the
-service user and with mode 0700. If it is missing, the command names
-`HIKYO_UPGRADE_STATE_DIR` and stops.
+If it is missing, the command names `HIKYO_UPGRADE_STATE_DIR` and stops.
+
+### When the host is lost
+
+Only then, restore on a new host with your custody bundle. Use one list of steps:
+
+- You upgraded the server by hand: the [three steps](#servers-that-you-upgraded-by-hand).
+- A container with unattended upgrades: the
+  [steps for containers](#containers-that-upgraded-themselves).
+- A Linux host with `sudo hikyo upgrade` or the automatic security updates: the
+  [steps for a Linux host](#linux-hosts-that-upgraded-themselves).
+
+**If the lost server ran 1.0.0, 1.1.0 or 1.2.0**, you have no bundle, but a copy of its
+state directory. Use the same list, with these differences:
+
+- **Release.** After 1.2.0, install 1.2.0. After 1.0.0 or 1.1.0, install 1.2.0 if its
+  release notes list your release as a supported source, because
+  [those two cannot start a restored server](#backups-from-100-and-110). Its upgrade
+  bundle must then hold both releases:
+  [assemble it](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline),
+  also where a step says to use your copy of the bundle.
+- **State directory.** Do not leave it empty: put the content of your latest copy in it.
+  The service user must own everything. The directory needs mode 0700, and the files
+  directly in it need mode 0600.
+- **Restore.** Leave out `--custody`.
+- **Rotation**, where a step asks for one. These releases have no
+  `upgrade operator statement`. Write the statement by hand, as the
+  [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation)
+  shows.
+- **Afterwards.** Where a step makes a new custody bundle, make a new copy of the state
+  directory instead.
+
+With neither the bundle nor that copy, `restore run` refuses.
+
+Hikyo refuses, before it writes anything, a bundle of another installation than the
+archive, a bundle that is older than the archive, a bundle that pins another
+operator key than yours, and a state directory that is not empty.
+
+If the restore stops later on, look at the message first:
+
+- It says that the data is restored, written or published: keep the target and the state
+  directory, and do not restore again. Solve what the message names. For
+  `the data is restored, do not restore it again`, see
+  [the first start](#6-prove-the-restore-and-start-the-server).
+- It says only `predates the durable operator epoch floor`, in 1.2.0 and older: the data is
+  restored too, so do the same as for that message.
+- Any other message: empty the target and run the same command again. Empty the state
+  directory too, but only when you used `--custody`. Without `--custody`, never empty it: it
+  holds the only custody of the installation.
+
+### Servers that you upgraded by hand
+
+1. Install the release you ran, with its verified upgrade bundle, and configure it
+   as before. `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` names your own copy of the
+   operator's public key.
+2. Create an empty directory for `HIKYO_UPGRADE_STATE_DIR`, owned by the service
+   user and with mode 0700.
+3. Run the `restore run` command above, as the service user, with
+   `--custody /srv/backup/hikyo-custody.json`.
+
+Then [reconcile](#5-reconcile-identities) and do the
+[first start](#6-prove-the-restore-and-start-the-server).
+
+**With `install/compose/server.yaml`**, configure the server as in step 1, and then do
+steps 3, 4 and 6 of the [steps for containers](#containers-that-upgraded-themselves)
+instead of the rest. The container can use only the directories that they name. You have
+your own operator key, so skip the rotation in step 5, and sign with that key where step 6
+says your new one.
+
+### Containers that upgraded themselves
+
+With unattended container upgrades, `restore run` refuses an empty target, and the
+operator key exists only in the server's encrypted vault, where no command signs with it.
+Go on as a manual installation, with `HIKYO_UPGRADE_UNATTENDED` unset from now on. These are
+the steps for Docker Compose. On Kubernetes the same steps apply, but there are no
+ready-made commands for it yet.
+
+1. Use `install/compose/server.yaml` in place of `server-unattended.yaml`, with the image
+   that you ran, and set its variables as in the
+   [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes).
+   `HIKYO_DB` is `sqlite:/var/lib/hikyo/hikyo.db`, and the root key is the one that was in
+   use when the backup was made.
+2. Fill `HIKYO_UPGRADE_PUBLIC_DIR` from your copy of `unattended`. Copy `operator.pub`, and
+   copy the upgrade bundle as `bundle`: `BundleDirectory` in `image.json` names its
+   directory, under `downloads`. User 65532 must be able to read both.
+3. Make empty directories for `HIKYO_UPGRADE_INSTALLATION_DIR` and `HIKYO_SERVER_DATA_DIR`,
+   and one for the files that the commands need. Put the archive, the backup identity and
+   the custody bundle in the last one. User 65532 must own all three directories and
+   everything in them, and each directory needs mode 0700.
+4. Define this function, with your own paths, and restore:
+
+   ```bash
+   in_container() {
+     docker compose --env-file /etc/hikyo/compose.env -f install/compose/server.yaml \
+       run --rm --no-deps -v /srv/restore:/srv/restore \
+       -e HIKYO_ROOT_KEY_FILE=/run/hikyo-root/root-key server "$@"
+   }
+   in_container restore run --from /srv/restore/<archive> \
+     --identity-file /srv/restore/hikyo-backup-identity \
+     --custody /srv/restore/hikyo-custody.json
+   ```
+
+5. Put your own operator key in place of the one in the vault, with a
+   [break-glass rotation](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation).
+   Make the new key with `cosign generate-key-pair` on another machine, and sign there. Use
+   `in_container` in place of `hikyo`, keep the public files in `/srv/restore`, owned by user
+   65532, and give `rotate` the option `--root-key-file /run/hikyo-root/root-key`. Then replace
+   `operator.pub` by your new public key.
+6. [Reconcile](#5-reconcile-identities) your administrator, after the rotation, which blocks
+   every principal again. Then do the
+   [first start](#6-prove-the-restore-and-start-the-server). Use `in_container` in place of
+   `hikyo` in both, with these differences:
+
+   - Skip the two directories, and export with `--out /srv/restore/export`.
+   - The drill needs your new private key, so run it on another machine, as the
+     [offline drill](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade)
+     in the runbook.
+   - Put the evidence in `HIKYO_UPGRADE_PUBLIC_DIR`, as `evidence` and `backup.age`, readable
+     for user 65532. Set `HIKYO_UPGRADE_EVIDENCE=/run/hikyo-upgrade/evidence` and
+     `HIKYO_UPGRADE_BACKUP=/run/hikyo-upgrade/backup.age` in `compose.env`.
+   - Start the server with `docker compose`, the same two options and `up -d server`.
+
+   When the server runs, make a new custody bundle with
+   `in_container backup custody-export --out /srv/restore/new-custody.json`. Move it to
+   another machine and destroy the old one.
+
+   Remove `/srv/restore` when your administrator can sign in. The backup identity does not
+   stay on the server.
+
+### Linux hosts that upgraded themselves
+
+With `sudo hikyo upgrade` or the automatic security updates, the operator key exists only
+in an encrypted vault. No command signs a restore with it, so a copy of the vault does not
+help. Go on as a manual installation. As root on the new host:
+
+1. Do steps 1 to 4 of the
+   [native recipe](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md#native),
+   with **the release that the lost host ran**, because your copy of the bundle belongs
+   to it, and with the root key that the lost host used when the backup was made, instead
+   of a new one. Do not run its ceremony.
+2. Put your copies of `operator.pub` and of the bundle directory in
+   `/srv/hikyo-public`, readable for everyone, and add these lines to
+   `/etc/hikyo/hikyo.env`. The service unit can write only in `/var/lib/hikyo`, so the
+   state directory is in there:
+
+   ```text
+   HIKYO_UPGRADE_BUNDLE=/srv/hikyo-public/bundle
+   HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/srv/hikyo-public/operator.pub
+   HIKYO_UPGRADE_STATE_DIR=/var/lib/hikyo/installation
+   ```
+
+3. Make the state directory, and a directory for the files that the commands need.
+   Put the archive, the custody bundle and the backup identity in the second one,
+   owned by `hikyo`:
+
+   ```bash
+   install -d -m 0700 -o hikyo -g hikyo /var/lib/hikyo/installation /srv/restore
+   ```
+
+4. Define this function. It runs one command as the service does:
+
+   ```bash
+   as_service() {
+     systemd-run --quiet --pipe --wait --collect --uid=hikyo --gid=hikyo \
+       --property=EnvironmentFile=/etc/hikyo/hikyo.env \
+       --property=LoadCredential=hikyo-root-key:/etc/hikyo/root.key \
+       /usr/bin/env 'HIKYO_ROOT_KEY_FILE=${CREDENTIALS_DIRECTORY}/hikyo-root-key' \
+       /usr/bin/hikyo "$@"
+   }
+   as_service restore run --from /srv/restore/<archive> \
+     --identity-file /srv/restore/hikyo-backup-identity \
+     --custody /srv/restore/hikyo-custody.json
+   ```
+
+5. On another machine, make your own operator key with `cosign generate-key-pair`, and
+   copy only its public key to `/srv/hikyo-public/new-operator.pub`. Write the statement:
+
+   ```bash
+   as_service upgrade operator statement --local-break-glass \
+     --new-public-key /srv/hikyo-public/new-operator.pub --out /srv/restore/rotation.json
+   ```
+
+   Sign it on that other machine, as in the runbook. Put the signature in
+   `/srv/restore`, owned by `hikyo`, and apply it:
+
+   ```bash
+   as_service upgrade operator rotate --local-break-glass \
+     --root-key-file '${CREDENTIALS_DIRECTORY}/hikyo-root-key' \
+     --statement /srv/restore/rotation.json --signature /srv/restore/rotation.sigstore.json \
+     --new-public-key /srv/hikyo-public/new-operator.pub
+   ```
+
+6. Replace `/srv/hikyo-public/operator.pub` by your new public key. Then
+   [reconcile](#5-reconcile-identities) your administrator. Do it after the rotation,
+   which blocks every principal again:
+
+   ```bash
+   as_service restore status
+   as_service restore reconcile --principal <principal-id>
+   ```
+
+7. Go on with the [first start](#6-prove-the-restore-and-start-the-server). Use
+   `as_service` in place of `hikyo` in its commands, with these differences:
+
+   - Make only `/srv/restore-evidence`, and export with `--out /srv/restore`.
+   - The drill needs your private key, so it does not run on this server. Run it on the
+     other machine, as the
+     [offline drill](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade)
+     in the runbook.
+   - Add both settings of its step 3 to `/etc/hikyo/hikyo.env`, with
+     `HIKYO_UPGRADE_BACKUP=/srv/restore/<archive>`. That is the archive that this export
+     wrote, not the one that you restored, which is in the same directory.
+   - Start the server with `systemctl enable --now hikyo.service`.
+   - Give `admin reset-credential` the option `--output-file /srv/restore/new-password`:
+     it finds no terminal to show the authority on.
+
+   When the server runs, make a new custody bundle with
+   `as_service backup custody-export --out /srv/restore/new-custody.json`. Move it to another
+   machine and destroy the old one. Do this again after every upgrade: this host has no
+   settings that `sudo hikyo backup custody-export` can find.
+
+   Remove `/srv/restore` and `/srv/restore-evidence` when your administrator can sign in
+   and the server starts without these two settings. The backup identity does not stay on the server.
+
+This host stays on the manual procedure: `sudo hikyo upgrade` and the automatic
+security updates refuse it, because your operator key is not in a vault on the host.
+
+### What a restore checks
 
 Hikyo authenticates the complete archive before touching the target. It refuses
 engine mismatches, unsupported schema versions, and non-empty targets.
@@ -445,6 +705,12 @@ never reactivated.
 The restored server does not start until it has fresh evidence for the restored
 data. Evidence from before the restore is not accepted.
 
+Make both directories for the steps below first, owned by the service user, here `hikyo`:
+
+```bash
+sudo install -d -m 0700 -o hikyo -g hikyo /srv/restore-export /srv/restore-evidence
+```
+
 1. Export the restored datastore:
 
    ```bash
@@ -456,12 +722,19 @@ data. Evidence from before the restore is not accepted.
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and
    signature to `attestation.json` and `attestation.sigstore.json`, in one
-   directory. Then start the server with that directory and the archive from step 1:
+   directory. The commands write these files with mode 0600, so give them to the service
+   user: `chown -R hikyo:hikyo /srv/restore-evidence`. Then start the server with that
+   directory and the archive from step 1, within 24 hours of the drill. If it takes
+   longer, run the drill again.
 
    ```text
    HIKYO_UPGRADE_EVIDENCE=/srv/restore-evidence
    HIKYO_UPGRADE_BACKUP=/srv/restore-export/<archive>
    ```
+
+   If the server runs with `--auto-migrate=false`, as in `install/compose/server.yaml`, and
+   you restored with a later release than the one that made the backup, run `hikyo migrate`
+   with these settings first.
 
 4. Give your administrator a new password on the server host, then sign in and
    enrol a new second factor:
@@ -469,6 +742,9 @@ data. Evidence from before the restore is not accepted.
    ```bash
    hikyo admin reset-credential --principal <principal-id>
    ```
+
+   This command needs the root key: set `HIKYO_ROOT_KEY_FILE` to the file that the server
+   uses. The `--root-key-file` option of the server does not count for other commands.
 
 5. Open the instance configuration, review the restored credentials, and **Apply**
    the configuration with the confirmation for restored credentials. Hikyo asks
@@ -478,15 +754,19 @@ data. Evidence from before the restore is not accepted.
    upgrade: an upgrade refuses a configuration that is still suspended.
 6. Remove both settings from step 3. Later starts need no evidence.
 
-An operator key rotation needs these steps as well.
+An operator key rotation needs these steps as well, and [step 5](#5-reconcile-identities)
+before them: it blocks every principal again.
 
-A backup from before an operator key rotation can be refused with `predates durable
-operator epoch floor` or `predates the durable operator epoch floor`. That is the
-protection against old credentials, so do not answer it with an older state
-directory. The supported way on is a local break-glass rotation with the original
-root key, described in the
+With a backup from before an operator key rotation, `restore run` can end with
+`the data is restored, do not restore it again` (1.2.0 and older do not print this), and the server then refuses the
+database with `predates the durable operator epoch floor`. That is the protection
+against old credentials, so do not answer it with an older state directory. The
+supported way on is a local break-glass rotation with the original root key, described
+in the
 [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation).
-Take a new backup after every rotation.
+When neither message appears, the age of the backup is no reason to rotate. A restore
+drill of such a backup can fail too. That says nothing about the installation itself:
+drill a newer backup, and do not rotate. Take a new backup after every rotation.
 
 An installation enrolled for
 [controlled configuration rollouts](/docs/configuration-rollouts/) must enroll
@@ -497,13 +777,28 @@ Until then the server does not start.
 
 These two releases refuse step 3 with `managed configuration recovery is
 unfinished`. Their backups are intact. Restore them with a later release that has
-this fix, and use that release for all steps.
+this fix and lists yours as a supported source, and use that release for all steps. For a
+lost host, see [the differences for these releases](#when-the-host-is-lost).
 
-One case is still refused: a backup that was taken while a published
-configuration revision had not been applied yet, or during an Apply, restored
-into a release that adds a managed setting
-([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply or discard such a
-change before you make a backup you want to rely on.
+### Backups with a pending configuration change
+
+A backup can hold a published configuration revision that nobody had applied yet,
+or an Apply that was under way. When the release you restore it into adds a
+managed setting, Hikyo goes on with the applied configuration: it publishes that
+again as the newest revision, with the new setting added, and step 5 applies it.
+An unfinished Apply ends with the error `restored`. If that Apply had already
+committed its target, the target is the applied configuration. An upgrade
+straight after an operator key rotation does the same.
+
+The pending revision stays in the history. To use it after all, finish step 5
+first. Then restore that revision under **History and rollback** and publish all
+its drafts together. One of them unsets the setting the release added, because
+the pending revision did not have it. Set that setting again, publish, and apply
+the newest revision.
+
+Releases up to and including 1.2.0 refuse such a backup with `has a published
+revision awaiting Apply` or `Apply is unfinished`. The backup is intact: restore
+it with a later release.
 
 ## 7. Recurring restore drill
 

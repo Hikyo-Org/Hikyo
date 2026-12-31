@@ -683,7 +683,10 @@ server:
   sudo hikyo upgrade [--target VERSION] [--config FILE]
                                         verified in-place upgrade on a Linux systemd host (nightly channel, SQLite systemd installs only)
   hikyo upgrade                         macOS/Windows: install the newest verified CLI release
+  hikyo upgrade operator statement --new-public-key FILE --out FILE [--local-break-glass]
+                                        write the unsigned statement for an operator key rotation
   hikyo upgrade operator rotate --statement FILE --signature FILE --new-public-key FILE
+                                [--local-break-glass --root-key-file PATH]
 
 kubernetes operator (separate deployable; HIKYO_OPERATOR_* env only):
   hikyo operator
@@ -717,9 +720,10 @@ local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] config status|recover
   hikyo backup [--dev] export --out DIR ((--recipient R)... | --passphrase-file PATH)
   hikyo backup [--dev] keygen [--hybrid]
+  hikyo backup custody-export --out FILE
   hikyo backup [--dev] upgrade-export|upgrade-drill
   hikyo escrow [--dev] verify --root-key-file FILE --assert-separate-custody
-  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
+  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH) [--custody FILE]
   hikyo restore [--dev] status
   hikyo restore [--dev] reconcile --principal ID
   hikyo restore [--dev] drill --from ARCHIVE

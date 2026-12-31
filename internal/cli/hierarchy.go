@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -192,7 +193,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 
-	var format, name, cloneFrom, acknowledge string
+	var format, name, cloneFrom, acknowledge, confirm string
 	var confirmWidening stringList
 	st, flags, err := parseCommon("env "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
@@ -203,6 +204,10 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		if sub == "create" || sub == "rename" || sub == "delete" {
 			fs.Var(&confirmWidening, "confirm-widening",
 				"repeatable: a principal id the change gives access through their access rules; name exactly the refusal's set")
+		}
+		if sub == "delete" {
+			fs.StringVar(&confirm, "confirm", "",
+				"the environment's name, required unless it is known to hold no values, drafts or history")
 		}
 		if sub == "create" {
 			fs.StringVar(&cloneFrom, "clone-from", "",
@@ -346,12 +351,38 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		// Read the name before the delete: afterwards there is nothing to ask.
 		label := environmentLabeler(ctx, client, project, f)(id)
 		target := base + "/" + url.PathEscape(id)
+		if confirm != "" {
+			var env apigen.Environment
+			err := client.Do(ctx, http.MethodGet, target, nil, &env)
+			switch {
+			case err != nil && readRefused(err) && confirm == id:
+				// Deleting needs no read access; without it the id is the only
+				// name the caller can confirm.
+			case err != nil:
+				return err
+			case confirm != env.Name:
+				return failf(ExitRefused,
+					"--confirm %q does not name environment %s, which is called %q. Refusing rather than deleting something you did not name",
+					confirm, id, env.Name)
+			}
+		}
 		if len(confirmWidening) > 0 {
 			target += "?" + url.Values{"confirm_widening": {strings.Join(confirmWidening, ",")}}.Encode()
 		}
 		// Deleting the last environment an `all` rule excepts widens it and needs
 		// --confirm-widening; the ceremony runs only if the server asks.
-		attempt := func() error { return client.Do(ctx, http.MethodDelete, target, nil, nil) }
+		// Checked before every attempt: the ceremony waits for a person, and a
+		// draft saved meanwhile must not be deleted unconfirmed.
+		attempt := func() error {
+			if confirm == "" {
+				if reason := environmentHolds(ctx, client, base+"/"+url.PathEscape(id)); reason != "" {
+					return failf(ExitRefused,
+						"deleting an environment is irreversible, and %s. Re-run with --confirm <environment-name>, naming the environment you mean (its id if you cannot read it)",
+						reason)
+				}
+			}
+			return client.Do(ctx, http.MethodDelete, target, nil, nil)
+		}
 		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true}, attempt); err != nil {
 			return err
 		}
@@ -361,6 +392,68 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 	}
 	// Unreachable: subverb() above admits only the cases enumerated here.
 	return failf(ExitInternal, "hikyo env: unhandled subverb %q", sub)
+}
+
+// environmentHolds says why deleting an environment needs confirmation, or ""
+// when it has no shared value, draft, publication history or personal value. A
+// read that fails counts as holding something.
+//
+// shortcut: checked before the delete, not inside it, so a value written in
+// between is not seen; move it into the delete request if that ever matters.
+func environmentHolds(ctx context.Context, client *Client, envBase string) string {
+	const unknown = "this credential cannot check whether it holds values or history"
+	var values apigen.ValueList
+	if client.Do(ctx, http.MethodGet, envBase+"/values", nil, &values) != nil {
+		return unknown
+	}
+	if slices.ContainsFunc(values.Items, func(c apigen.ValueCell) bool { return c.Set }) {
+		return "it holds values"
+	}
+	var drafts apigen.PendingDraftList
+	if client.Do(ctx, http.MethodGet, envBase+"/pending", nil, &drafts) != nil {
+		return unknown
+	}
+	if len(drafts.Items) > 0 {
+		return "it holds unpublished drafts"
+	}
+	// The draft list holds only the caller's own; signals mark everyone else's.
+	var signals apigen.EnvironmentSignals
+	if client.Do(ctx, http.MethodGet, envBase+"/signals", nil, &signals) != nil {
+		return unknown
+	}
+	if slices.ContainsFunc(signals.Cells, func(c apigen.CellSignal) bool { return c.PendingByOthers }) {
+		return "other members hold unpublished drafts in it"
+	}
+	var revisions apigen.RevisionList
+	if client.Do(ctx, http.MethodGet, envBase+"/revisions?limit=500", nil, &revisions) != nil {
+		return unknown
+	}
+	if revisions.NextBefore != nil || slices.ContainsFunc(revisions.Items, func(r apigen.Revision) bool { return len(r.ChangedKeys) > 0 }) {
+		return "it has value history"
+	}
+	// Counting other members' personal values needs manage-members, which
+	// deleting does not; only that refusal (404) is passed over. A 403 means the
+	// caller holds it and this session needs a step-up, so it counts as unknown.
+	var personal apigen.PersonalValueCounts
+	switch err := client.Do(ctx, http.MethodGet, envBase+"/personal-value-counts", nil, &personal); {
+	case err != nil && !notVisible(err):
+		return unknown
+	case slices.ContainsFunc(personal.Items, func(c apigen.PersonalValueCount) bool { return c.Holders > 0 }):
+		return "members hold personal values in it"
+	}
+	return ""
+}
+
+// notVisible is the server's 404 for what the caller may not see.
+func notVisible(err error) bool {
+	var refusal *Error
+	return errors.As(err, &refusal) && refusal.Code == ExitNotFound
+}
+
+// readRefused reports an authorization refusal, as opposed to a failed request.
+func readRefused(err error) bool {
+	var refusal *Error
+	return notVisible(err) || errors.As(err, &refusal) && refusal.Status == http.StatusForbidden
 }
 
 // runFolder is the folder family: namespace and display grouping only.

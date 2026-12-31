@@ -261,3 +261,17 @@ func TestPasswordPolicySentinelsCarryEstablishmentDetail(t *testing.T) {
 		}
 	}
 }
+
+// Refusing one's own approval stays a 403 and, unlike others, says why.
+func TestSelfApprovalRefusalNamesItself(t *testing.T) {
+	for _, refusal := range []error{service.ErrApprovalSelfApproval, service.ErrAccessSelfApproval} {
+		policy := wireErrorFor(fmt.Errorf("wrapped: %w", refusal))
+		body := policy.body(refusal)
+		if policy.status != http.StatusForbidden || body.Error.Detail == nil || !strings.Contains(*body.Error.Detail, "your own") {
+			t.Errorf("%v: status=%d body=%+v", refusal, policy.status, body.Error)
+		}
+	}
+	if body := wireErrorFor(domain.ErrUnauthorized).body(service.ErrAccessNotApprover); body.Error.Detail != nil {
+		t.Errorf("another forbidden gained a detail: %q", *body.Error.Detail)
+	}
+}

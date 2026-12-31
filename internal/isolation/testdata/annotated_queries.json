@@ -1983,7 +1983,7 @@
     "engine": "postgres",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
@@ -2802,7 +2802,7 @@
     "engine": "postgres",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "hash": "0b7663acfb11d8dbea7062b44c2d2183b5a454892460fc5b1da4499a981f8d58",
     "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {
@@ -2860,7 +2860,7 @@
     "engine": "postgres",
     "name": "LockPrincipalRow",
     "annotation": "authn-resolution",
-    "hash": "dc379a18027f0fc520065a13023ee7b1ccd38935199770bc8143d1ca39859a6a"
+    "hash": "88ff88afcdc4e348bbf9d2af64692f414eb699b6c1cb0b70981ef95b84eaafb9"
   },
   {
     "engine": "postgres",
@@ -6301,7 +6301,7 @@
     "engine": "sqlite",
     "name": "InsertIncidentItem",
     "annotation": "authn-resolution",
-    "hash": "eb09e91d26ea7b9d63590ad7034243ca951cefa4a8a1f86f8ce00e80ed3f8f3a",
+    "hash": "352d6417e3f798da19b6ffbdc286710b9adc9125c0386c48942002570f7429f1",
     "reason": "Enumeration writes one pending or out-of-scope row per affected object after the operation authorized credential-reset at the incident scope; the unique key makes a repeat insert nothing and keeps the recorded outcome."
   },
   {
@@ -7120,7 +7120,7 @@
     "engine": "sqlite",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "hash": "0b7663acfb11d8dbea7062b44c2d2183b5a454892460fc5b1da4499a981f8d58",
     "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {

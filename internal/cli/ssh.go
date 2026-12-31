@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -513,10 +514,24 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := flags.checkNoPositionals("ssh-cert list"); err != nil {
 			return err
 		}
-		var out apigen.SSHCertificateList
-		if err := target.client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.SSHCertificateList
+			if err := target.client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Items = append(out.Items, page.Items...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Items = latestByID(out.Items, func(c apigen.SSHCertificate) string { return c.Id })
+		slices.SortStableFunc(out.Items, func(a, b apigen.SSHCertificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, sshCertificateTable(out))
 	case "show", "revoke":
 		id, err := sshOnePositional(flags, "ssh-cert "+sub, "certificate id")

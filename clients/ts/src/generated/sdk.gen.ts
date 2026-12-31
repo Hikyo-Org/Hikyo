@@ -6895,7 +6895,7 @@ export const updateSshProfile = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
- * List an environment's most recent certificates with derived status.
+ * List an environment's certificates with derived status.
  */
 export const listSshCertificates = <ThrowOnError extends boolean = false>(options: Options<ListSshCertificatesData, ThrowOnError>): RequestResult<ListSshCertificatesResponses, ListSshCertificatesErrors, ThrowOnError> => (options.client ?? client).get<ListSshCertificatesResponses, ListSshCertificatesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

@@ -40,6 +40,13 @@ unchanged.
 Any of these missing or inconsistent is a boot refusal, never a silent
 single-node fallback.
 
+Every node keeps to the PostgreSQL database it started on. A promoted physical
+standby is the same database. After a move to another database or server, for
+example with `pg_upgrade`, restart every node. To copy the data to a new server, use
+`hikyo backup export` and `hikyo restore run`: Hikyo does not start on a copy that
+`pg_dump` made, also not as the start of a logical replica. Such a copy numbers the
+columns differently, so it is not the schema that the release was signed with.
+
 ## Topology
 
 ```

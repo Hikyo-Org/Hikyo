@@ -5876,9 +5876,12 @@ type ApprovalRequest struct {
 	RequesterName *string `json:"requester_name,omitzero"`
 
 	// ResolvedAt RFC 3339 UTC, microsecond precision.
-	ResolvedAt *Timestamp           `json:"resolved_at,omitzero"`
-	State      ApprovalRequestState `json:"state"`
-	Votes      []ApprovalVote       `json:"votes"`
+	ResolvedAt *Timestamp `json:"resolved_at,omitzero"`
+
+	// SelfApprovalRefused True in the list on the caller's own live request when its policy does not let them approve it.
+	SelfApprovalRefused *bool                `json:"self_approval_refused,omitzero"`
+	State               ApprovalRequestState `json:"state"`
+	Votes               []ApprovalVote       `json:"votes"`
 }
 
 // ApprovalRequestInvalidatedCause defines model for ApprovalRequest.InvalidatedCause.
@@ -6537,6 +6540,12 @@ type CertificateIssueResult struct {
 // CertificateList defines model for CertificateList.
 type CertificateList struct {
 	Certificates []Certificate `json:"certificates"`
+
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
+	HistoryTruncated *bool `json:"history_truncated,omitzero"`
+
+	// NextAfter Set when more certificates follow: pass it as `after`.
+	NextAfter *string `json:"next_after,omitzero"`
 }
 
 // CertificateProfile defines model for CertificateProfile.
@@ -12071,7 +12080,12 @@ type SSHCertificateIssue struct {
 
 // SSHCertificateList defines model for SSHCertificateList.
 type SSHCertificateList struct {
-	Items []SSHCertificate `json:"items"`
+	// HistoryTruncated True on the page with the ended certificates when older ones exist that no page lists.
+	HistoryTruncated *bool            `json:"history_truncated,omitzero"`
+	Items            []SSHCertificate `json:"items"`
+
+	// NextAfter Set when more certificates follow: pass it as `after`.
+	NextAfter *string `json:"next_after,omitzero"`
 }
 
 // SSHExtension defines model for SSHExtension.
@@ -14978,6 +14992,15 @@ type ExportEnvAuditParamsOutcomes string
 // ExportEnvAuditParamsReceipt defines parameters for ExportEnvAudit.
 type ExportEnvAuditParamsReceipt string
 
+// ListCertificatesParams defines parameters for ListCertificates.
+type ListCertificatesParams struct {
+	// Limit Most valid certificates on this page. A page never holds more than 500 certificates in all.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
+}
+
 // FetchDeliveryParams defines parameters for FetchDelivery.
 type FetchDeliveryParams struct {
 	// Cursor The opaque cursor a previous fetch returned. Absent means a full
@@ -15089,6 +15112,15 @@ type GetEnvironmentSignalsParams struct {
 	// present. Added in API revision 23; an older server ignores it and
 	// returns every cell, so a caller must accept both forms.
 	Sparse *bool `form:"sparse" json:"sparse,omitzero"`
+}
+
+// ListSshCertificatesParams defines parameters for ListSshCertificates.
+type ListSshCertificatesParams struct {
+	// Limit Most valid certificates on this page. A page never holds more than 500 certificates in all.
+	Limit *int `form:"limit" json:"limit,omitzero"`
+
+	// After The `next_after` a previous page returned. Absent reads the first page.
+	After *string `form:"after" json:"after,omitzero"`
 }
 
 // DeleteSshProfileParams defines parameters for DeleteSshProfile.
@@ -17637,7 +17669,7 @@ type ServerInterface interface {
 	ListCertificateProfiles(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// ListCertificates List an environment's certificates: metadata and public certificates only.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
-	ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams)
 	// IssueCertificate Issue a certificate through a bound profile; a generated key is disclosed exactly once.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
 	IssueCertificate(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17824,9 +17856,9 @@ type ServerInterface interface {
 	// GetSshTrustedKeys The CA's host trust bundle in sshd TrustedUserCAKeys format.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas/{sshCA}/trusted-keys)
 	GetSshTrustedKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, sshCA SSHCAID)
-	// ListSshCertificates List an environment's most recent certificates with derived status.
+	// ListSshCertificates List an environment's certificates with derived status.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
-	ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams)
 	// IssueSshCertificate Issue one short-lived SSH user certificate through a profile.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
 	IssueSshCertificate(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -19783,7 +19815,7 @@ func (_ Unimplemented) ListCertificateProfiles(w http.ResponseWriter, r *http.Re
 
 // ListCertificates List an environment's certificates: metadata and public certificates only.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/certificates)
-func (_ Unimplemented) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20159,9 +20191,9 @@ func (_ Unimplemented) GetSshTrustedKeys(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListSshCertificates List an environment's most recent certificates with derived status.
+// ListSshCertificates List an environment's certificates with derived status.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
-func (_ Unimplemented) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -29540,8 +29572,37 @@ func (siw *ServerInterfaceWrapper) ListCertificates(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCertificatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListCertificates(w, r, org, project, environment)
+		siw.Handler.ListCertificates(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -32855,8 +32916,37 @@ func (siw *ServerInterfaceWrapper) ListSshCertificates(w http.ResponseWriter, r 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSshCertificatesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSshCertificates(w, r, org, project, environment)
+		siw.Handler.ListSshCertificates(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -71084,6 +71174,7 @@ type ListCertificatesRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      ListCertificatesParams
 }
 
 type ListCertificatesResponseObject interface {
@@ -71100,6 +71191,20 @@ func (response ListCertificates200JSONResponse) VisitListCertificatesResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificates400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListCertificates400JSONResponse) VisitListCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -78500,6 +78605,7 @@ type ListSshCertificatesRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      ListSshCertificatesParams
 }
 
 type ListSshCertificatesResponseObject interface {
@@ -78516,6 +78622,20 @@ func (response ListSshCertificates200JSONResponse) VisitListSshCertificatesRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSshCertificates400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListSshCertificates400JSONResponse) VisitListSshCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -94922,7 +95042,7 @@ type StrictServerInterface interface {
 	// GetSshTrustedKeys The CA's host trust bundle in sshd TrustedUserCAKeys format.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas/{sshCA}/trusted-keys)
 	GetSshTrustedKeys(ctx context.Context, request GetSshTrustedKeysRequestObject) (GetSshTrustedKeysResponseObject, error)
-	// ListSshCertificates List an environment's most recent certificates with derived status.
+	// ListSshCertificates List an environment's certificates with derived status.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-certificates)
 	ListSshCertificates(ctx context.Context, request ListSshCertificatesRequestObject) (ListSshCertificatesResponseObject, error)
 	// IssueSshCertificate Issue one short-lived SSH user certificate through a profile.
@@ -102914,12 +103034,13 @@ func (sh *strictHandler) ListCertificateProfiles(w http.ResponseWriter, r *http.
 }
 
 // ListCertificates operation middleware
-func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListCertificatesParams) {
 	var request ListCertificatesRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListCertificates(ctx, request.(ListCertificatesRequestObject))
@@ -104924,12 +105045,13 @@ func (sh *strictHandler) GetSshTrustedKeys(w http.ResponseWriter, r *http.Reques
 }
 
 // ListSshCertificates operation middleware
-func (sh *strictHandler) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) ListSshCertificates(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params ListSshCertificatesParams) {
 	var request ListSshCertificatesRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListSshCertificates(ctx, request.(ListSshCertificatesRequestObject))

@@ -1,9 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/binary"
+	"errors"
 	"fmt"
 	mathrand "math/rand/v2"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -175,37 +177,40 @@ func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer clone.Close(t.Context())
-	// A real byte-equivalent TEMPLATE clone passes owner/schema/incarnation
-	// admission. Demonstrate why those checks alone cannot authorize a rollout.
-	checked, err := db.beginPostgresOn(t.Context(), clone, pgx.TxOptions{AccessMode: pgx.ReadOnly})
-	if err != nil {
-		t.Fatalf("fixture clone did not preserve exact admitted identity: %v", err)
+	// A TEMPLATE clone repeats the owner, schema and incarnation, but it is another
+	// database. Neither an open server nor a new pool accepts it in place of the first.
+	if _, err := db.beginPostgresOn(t.Context(), clone, pgx.TxOptions{AccessMode: pgx.ReadOnly}); !errors.Is(err, upgrade.ErrConflict) || !strings.Contains(err.Error(), "restart Hikyo to admit it") {
+		t.Fatalf("clone admitted: %v", err)
 	}
-	defer checked.Rollback(t.Context())
+	cloneConfig := cfg
+	cloneConfig.DSN = cloneURL.String()
+	if _, err := Open(t.Context(), cloneConfig, admission); !errors.Is(err, upgrade.ErrConflict) {
+		t.Fatalf("clone opened: %v", err)
+	}
+	// The name of the database gives this clone away. A byte copy of the whole server
+	// repeats that too, and then only the locks tell the two apart.
 	source, err := db.BeginPostgres(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer source.Rollback(t.Context())
-	var nonce [16]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
+	defer func() { _ = source.Rollback(context.Background()) }()
+	same, err := db.BeginPostgres(t.Context(), pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for index := range 2 {
-		first := int32(binary.BigEndian.Uint32(nonce[index*8 : index*8+4]))
-		second := int32(binary.BigEndian.Uint32(nonce[index*8+4 : index*8+8]))
-		var acquired bool
-		if err := source.QueryRow(t.Context(), "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", first, second).Scan(&acquired); err != nil || !acquired {
-			t.Fatalf("source challenge: %v", err)
-		}
-		if err := checked.QueryRow(t.Context(), "SELECT pg_catalog.pg_try_advisory_xact_lock($1,$2)", first, second).Scan(&acquired); err != nil || !acquired {
-			t.Fatalf("clone should have independent locks: %v", err)
-		}
-	}
-	if err := checked.Rollback(t.Context()); err != nil {
+	defer func() { _ = same.Rollback(context.Background()) }()
+	onClone, err := clone.Begin(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := source.Rollback(t.Context()); err != nil {
+	defer func() { _ = onClone.Rollback(context.Background()) }()
+	if err := proveSharedPostgresLocks(t.Context(), source, same, bytes.Repeat([]byte{1}, 16)); err != nil {
+		t.Fatalf("the same database: %v", err)
+	}
+	if err := proveSharedPostgresLocks(t.Context(), source, &PostgresTransaction{tx: onClone}, bytes.Repeat([]byte{2}, 16)); !errors.Is(err, errPostgresSourceProof) {
+		t.Fatalf("a clone has the locks of its source: %v", err)
+	}
+	if err := errors.Join(onClone.Rollback(t.Context()), same.Rollback(t.Context()), source.Rollback(t.Context())); err != nil {
 		t.Fatal(err)
 	}
 	if proof, err := db.VerifyPostgresSource(t.Context(), cloneURL.String()); err == nil || proof != nil {

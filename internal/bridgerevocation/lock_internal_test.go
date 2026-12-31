@@ -26,7 +26,7 @@ func TestPersistenceLockIsExclusiveAndIgnoresALeftoverFile(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
-			release, err := checker.lock()
+			release, err := checker.Lock()
 			if err != nil {
 				t.Error(err)
 				return
@@ -49,13 +49,13 @@ func TestPersistenceLockIsExclusiveAndIgnoresALeftoverFile(t *testing.T) {
 // While one run holds the lock the next waits; it does not take it over.
 func TestPersistenceLockHeldByAnotherRunMakesTheNextRunWait(t *testing.T) {
 	checker := Checker{Directory: t.TempDir()}
-	release, err := checker.lock()
+	release, err := checker.Lock()
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		next, err := checker.lock()
+		next, err := checker.Lock()
 		if err == nil {
 			next()
 		}
@@ -78,12 +78,12 @@ func TestPersistenceLockHeldByAnotherRunMakesTheNextRunWait(t *testing.T) {
 // A run that cannot get the lock within its wait refuses; it never proceeds unlocked.
 func TestPersistenceLockTimeoutRefuses(t *testing.T) {
 	directory := t.TempDir()
-	release, err := (Checker{Directory: directory}).lock()
+	release, err := (Checker{Directory: directory}).Lock()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, err := (Checker{Directory: directory, lockWait: 50 * time.Millisecond}).lock(); err == nil {
+	if _, err := (Checker{Directory: directory, lockWait: 50 * time.Millisecond}).Lock(); err == nil {
 		t.Fatal("a second holder must be refused once its wait passes")
 	}
 }

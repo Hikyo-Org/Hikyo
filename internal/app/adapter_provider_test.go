@@ -89,12 +89,66 @@ func TestAdapterFactoryNamesInputRefusedByShape(t *testing.T) {
 		"vault trust pin":           {adapter.VaultKVProvider, vault, `{"method":"token","token":"` + leak + `","spki_sha256":"short"}`},
 		"gitlab pin":                {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", SPKIPin: leak}, "glpat-fixture"},
 		"gitlab CA bundle":          {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", CABundlePEM: leak}, "glpat-fixture"},
+		"webhook unlisted origin":   {adapter.EncryptedWebhookProvider, adapter.Config{Origin: "https://receiver.example"}, leak},
 		"gitlab oversize CA bundle": {adapter.GitLabProvider, adapter.Config{Origin: "https://gitlab.example", CABundlePEM: strings.Repeat(leak, 10_000)}, "glpat-fixture"},
 	} {
 		_, err := factory.Build(c.provider, c.config, c.credential)
 		var input adapter.InputError
 		if !errors.As(err, &input) || input.SafeDetail() == "" || strings.Contains(err.Error(), leak) {
 			t.Errorf("%s: Build() = %v, want a fixed input refusal", name, err)
+		}
+	}
+}
+
+// A destination the provider module refuses before its first request is named the
+// same way (#2386).
+func TestAdapterModulesNameDestinationRefusedByShape(t *testing.T) {
+	const cloudflareOrigin, vaultOrigin, gitlabOrigin = "https://api.cloudflare.com", "https://vault.example:8200", "https://gitlab.example"
+	fine, account := "github_pat_fine", strings.Repeat("a", 32)
+	factory := newAdapterModuleFactory(nil, nil, adapterProviderPolicy{})
+	for name, c := range map[string]struct {
+		provider           adapter.Provider
+		origin, credential string
+		destination        adapter.Destination
+		create             bool
+	}{
+		"github selected without ids":      {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme", Visibility: "selected"}},
+		"github ids without selected":      {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme", Visibility: "all", SelectedRepositoryIDs: []int64{1}}},
+		"github without visibility":        {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme"}},
+		"github without a repository":      {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Repository, Owner: "acme"}},
+		"github organization with a name":  {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme", Name: "app", Visibility: "all"}},
+		"github without an environment":    {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.Environment, Owner: "acme", Name: "app"}},
+		"github kind":                      {provider: adapter.GitHubActionsProvider, origin: "https://api.github.com", credential: fine, destination: adapter.Destination{Kind: adapter.WorkersScript, Owner: "acme", Name: "app"}},
+		"forgejo without a repository":     {provider: adapter.ForgejoProvider, origin: "https://forgejo.example", credential: "fixture", destination: adapter.Destination{Kind: adapter.Repository, Owner: "acme"}},
+		"forgejo organization with a name": {provider: adapter.ForgejoProvider, origin: "https://forgejo.example", credential: "fixture", destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme", Name: "app"}},
+		"forgejo kind":                     {provider: adapter.ForgejoProvider, origin: "https://forgejo.example", credential: "fixture", destination: adapter.Destination{Kind: adapter.Environment, Owner: "acme", Name: "app"}},
+		"gitlab group with a name":         {provider: adapter.GitLabProvider, origin: gitlabOrigin, credential: "glpat-fixture", destination: adapter.Destination{Kind: adapter.Organization, Owner: "acme", Name: "app", Scope: "*"}},
+		"gitlab scope":                     {provider: adapter.GitLabProvider, origin: gitlabOrigin, credential: "glpat-fixture", destination: adapter.Destination{Kind: adapter.Repository, Owner: "acme", Name: "app", Scope: " prod"}},
+		"vault reserved mount":             {provider: adapter.VaultKVProvider, origin: vaultOrigin, credential: "hvs.static", destination: adapter.Destination{Kind: adapter.Repository, Owner: "sys", Name: "app"}},
+		"vault path":                       {provider: adapter.VaultKVProvider, origin: vaultOrigin, credential: "hvs.static", destination: adapter.Destination{Kind: adapter.Repository, Owner: "secret", Name: "../app"}},
+		"vault without a path":             {provider: adapter.VaultKVProvider, origin: vaultOrigin, credential: "hvs.static", destination: adapter.Destination{Kind: adapter.Repository, Owner: "secret"}},
+		"cloudflare account":               {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.WorkersScript, Owner: "acme", Name: "app"}},
+		"cloudflare environment create":    {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.WorkersScript, Owner: account, Name: "app"}, create: true},
+		"cloudflare kind":                  {provider: adapter.CloudflareProvider, origin: cloudflareOrigin, credential: strings.Repeat("A", 40), destination: adapter.Destination{Kind: adapter.Repository, Owner: account, Name: "app"}},
+		"aws account":                      {provider: adapter.AWSSecretsManagerProvider, origin: "https://secretsmanager.eu-west-1.amazonaws.com", credential: `{"mode":"static","access_key_id":"AKIAHIKYOTEST0000001","secret_access_key":"fixture"}`, destination: adapter.Destination{Kind: adapter.PerKey, Owner: "12345678901"}},
+		"aws environment create":           {provider: adapter.AWSSecretsManagerProvider, origin: "https://secretsmanager.eu-west-1.amazonaws.com", credential: `{"mode":"static","access_key_id":"AKIAHIKYOTEST0000001","secret_access_key":"fixture"}`, destination: adapter.Destination{Kind: adapter.PerKey, Owner: "123456789012"}, create: true},
+	} {
+		lease, err := factory.Build(c.provider, adapter.Config{Origin: c.origin}, c.credential)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		_, err = lease.Module.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: c.destination, Access: adapter.Access{Credential: c.credential}, AllowEnvironmentCreate: c.create, Gate: func(context.Context) error {
+			t.Errorf("%s: a request was admitted", name)
+			return errors.New("fixture: gate closed")
+		}})
+		lease.Release()
+		// A move's shape check relies on this: a safe detail, before the gate.
+		var input interface {
+			error
+			SafeDetail() string
+		}
+		if !errors.As(err, &input) || input.SafeDetail() == "" || strings.Contains(err.Error(), c.credential) {
+			t.Errorf("%s: TestConnection() = %v, want a fixed input refusal", name, err)
 		}
 	}
 }
@@ -107,7 +161,7 @@ func TestAWSWorkloadIdentityFollowsNodePolicy(t *testing.T) {
 	_, err := newAdapterModuleFactory(nil, nil, adapterProviderPolicy{}).Build(adapter.AWSSecretsManagerProvider, origin, ambient)
 	// A caller-correctable 400 on the API, and terminal (never retried) for
 	// the outbox worker.
-	if !errors.Is(err, awssm.ErrWorkloadIdentityDisabled) || !errors.Is(err, domain.ErrInvalid) || !errors.Is(err, adapter.ErrProviderAuth) {
+	if !errors.Is(err, awssm.ErrWorkloadIdentityDisabled) || !errors.Is(err, adapter.ErrServerIdentityDisabled) || !errors.Is(err, domain.ErrInvalid) || !errors.Is(err, adapter.ErrProviderAuth) {
 		t.Fatalf("ambient without node opt-in = %v", err)
 	}
 	_, err = newAdapterModuleFactory(nil, nil, adapterProviderPolicy{}).Build(adapter.AWSSecretsManagerProvider, origin, `{"mode":"static","access_key_id":"short","secret_access_key":"fixture","region":"eu-west-1"}`)
