@@ -207,7 +207,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		}
 		if sub == "delete" {
 			fs.StringVar(&confirm, "confirm", "",
-				"the environment's name, required when it holds values or history")
+				"the environment's name, required unless it is known to hold no values, drafts or history")
 		}
 		if sub == "create" {
 			fs.StringVar(&cloneFrom, "clone-from", "",

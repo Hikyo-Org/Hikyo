@@ -112,13 +112,14 @@ func TestRetentionSweepDoesNotDeadlockWithPublish(t *testing.T) {
 		return queryString(t, db, `SELECT COALESCE(MIN(pid || ' ' || xact_start), '') FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
 	}
 	published := make(chan error, 1)
+	revisions := revisionSvc(t, db)
 	marks, publish := 0, ""
 	retention.AfterMarkCollected = func(ctx context.Context, _ string) error {
 		marks++
 		switch marks {
 		case 1:
 			go func() {
-				_, err := revisionSvc(t, db).PublishPlanned(t.Context(), service.LocalPrincipal(identAdmin), scopeEnv(orgA, prjA1, envA1), service.PublishRequest{VersionIDs: []string{staged.VersionID}})
+				_, err := revisions.PublishPlanned(t.Context(), service.LocalPrincipal(identAdmin), scopeEnv(orgA, prjA1, envA1), service.PublishRequest{VersionIDs: []string{staged.VersionID}})
 				published <- err
 			}()
 			for publish = waiting(); publish == ""; publish = waiting() {

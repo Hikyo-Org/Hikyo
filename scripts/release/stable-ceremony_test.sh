@@ -114,6 +114,8 @@ case "$*" in
     printf 'existing recovery signature\n' >"$directory/release/trust/stable-policy.sigstore.json"
     cp "$directory/release/trust/nightly/trusted-root.json" "$directory/release/trust/stable-trusted-root.json" ;;
   'worktree remove '*) ;;
+  # The real pre-push hook refuses a branch without a review score unless told to skip.
+  'push origin HEAD:refs/heads/'*) [ "${HIKYO_PREPUSH_REVIEW:-}" = skip ] && [ "$FIXTURE_MODE" != existing-push-fails ] ;;
   'push '*) [ "$FIXTURE_MODE" != existing-push-fails ] ;;
   *) printf 'unexpected git mutation: %s\n' "$*" >&2; exit 2 ;;
 esac

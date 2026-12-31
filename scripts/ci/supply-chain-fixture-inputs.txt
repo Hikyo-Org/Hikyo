@@ -132,6 +132,7 @@ scripts/ci/report-fuzz-finding_test.sh
 scripts/ci/report-issue.sh
 scripts/ci/report-macos-scan-status.sh
 scripts/ci/report-macos-scan-status_test.sh
+scripts/ci/review-lint.sh
 scripts/ci/run-go-tool.sh
 scripts/ci/run-job-steps/
 scripts/ci/select-supply-chain-fixtures.sh
@@ -151,6 +152,7 @@ scripts/compose-demo.sh
 scripts/deploy/
 scripts/deploy/render_gitops.py
 scripts/git/install-hooks.sh
+scripts/git/review-score.sh
 scripts/lib/release.sh
 scripts/mcp-compose-preflight.sh
 scripts/ops/audit-collector/

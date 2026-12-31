@@ -330,7 +330,7 @@ hybrid). With a hybrid `HIKYO_BACKUP_RECIPIENTS`, `sudo hikyo upgrade` and the
 container upgrade refuse before any backup because their custody identity is
 X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
-[Hybrid post-quantum recipients](/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
+[Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
 On the operator custody host, use the reported ciphertext and receipt paths,
 the same public trust and an independently empty scratch target:
@@ -550,4 +550,4 @@ attestations cannot reactivate it. Export and drill again for that current
 incarnation before boot admission, then reconcile principals individually. The
 restored server refuses tenant data until an administrator confirms the restored
 credentials with an Apply of the managed configuration.
-Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.
+Use [backup and restore](https://hikyo.app/docs/backup-and-restore/) for the recovery commands.
