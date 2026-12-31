@@ -423,8 +423,12 @@ func stageRefusesAHybridPolicy(t *testing.T, engine config.Engine) {
 			if (name == "hybrid") != errors.Is(err, ErrHybridPolicyClassicalCustody) || (name == "classical" && err != nil) {
 				t.Fatalf("staging under a %s policy: %v", name, err)
 			}
-			if info, err := output.Stat(); err != nil || info.Size() != 0 {
-				t.Fatalf("staging logged %d bytes: %v", info.Size(), err)
+			info, err := output.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Size() != 0 {
+				t.Fatalf("staging logged %d bytes", info.Size())
 			}
 		})
 	}
