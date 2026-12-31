@@ -772,6 +772,7 @@ echo 1 >"$logs/golangci-fail"
 expect_refused 'golangci-lint reported issues' gt-no-golangci-lint-new.sh
 rm "$logs/golangci-fail"
 expect_runs 15 14
+! grep -F "golangci-lint $(git rev-parse gt-no-golangci-lint-new.sh) " "$gitdir/hikyo-go-passes" >/dev/null || fail 'a pass of a script the commit does not have was recorded: golangci-lint'
 without go-affected-test.sh
 expect_ok gt-no-go-affected-test.sh
 expect_runs 16 15
@@ -781,6 +782,7 @@ echo 1 >"$logs/gotest-fail"
 expect_refused 'Go tests failed' gt-no-go-affected-test.sh
 rm "$logs/gotest-fail"
 expect_runs 16 17
+! grep -F "affected Go tests $(git rev-parse gt-no-go-affected-test.sh) " "$gitdir/hikyo-go-passes" >/dev/null || fail 'a pass of a script the commit does not have was recorded: affected Go tests'
 # Another commit, and another merge base for the same commit, are checked.
 expect_ok gt2
 expect_runs 17 18
