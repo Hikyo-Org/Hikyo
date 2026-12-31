@@ -124,7 +124,7 @@ a row proves. "Read" means the primary source was read for this document on
 7. **PostgreSQL 18's default `ssl_groups` is `X25519:prime256v1`**: no hybrid
    group unless the operator sets one. Measured on 2026-12-31 (F-07): the primary
    store and the dynamic-secret provider connect **classically by default**. They
-   use the hybrid group when the server lists it first, see [database result](#database-result-x13-f-07).
+   use the hybrid group when the server lists `X25519MLKEM768` first, see [database result](#database-result-x13-f-07).
 8. **OIDC also accepts PS256/384/512.** `internal/oidcrp/oidcrp.go:34-38`
    allows RS, ES and PS families; **inventory I18 omits PS** and is wrong by that
    much. The signature family is still classical.
@@ -325,7 +325,7 @@ or peer authenticity on this hop**.
 | X07 | Nothing if both ends negotiate the hybrid KEX; the classical exchange is accepted by default sshd | Forged host or user signatures | Operator-owned; Hikyo makes none |
 | X08 | Not applicable (no confidentiality) | The CA private key, once recovered, lets the holder choose principals, validity and extensions. Exposure lasts until the CA leaves every sshd `TrustedUserCAKeys`. Hikyo's issuance policy and short TTLs do not constrain a forger, and the KRL only stops revoked serials and keys | No PQ authenticity for SSH CA certificates (E-02) |
 | X09, X10, X12 | Not applicable | Forged assertions, tokens or WebAuthn signatures log in as any user | No PQ authenticity for federated or passkey login (E-04, E-05) |
-| X13 | The database session (queries, stored values) unless `ssl_groups` lists a hybrid group first; the default is classical | Impersonated server | No PQ confidentiality or peer authenticity on this hop (E-08) |
+| X13 | The database session (queries, stored values) if the server negotiates a classical group, which is the default; measured hybrid with TLS 1.3 and `X25519MLKEM768` first in `ssl_groups` | Impersonated server | No PQ confidentiality or peer authenticity on this hop (E-08) |
 | X14, X15 | X15: a SOPS file encrypted to age X25519 or PGP recipients, retained anywhere, is readable once those keys break; contact with a KMS or Vault Transit service exposes data keys if that hop is classical. X14 has no Hikyo exposure | Source-defined | No PQ claim covers import sources or their key services (E-13) |
 | X16 | Nothing secret | Forged Sigstore certificates or log entries, Kyverno or chart-policy bypass, forged Apple, OS package or commit signatures, so a malicious artifact or commit is accepted | No PQ authenticity for the artifact and source supply chain (E-03) |
 | X18 | Everything crossing the terminator: ingress bearer tokens and secret values sent to or from Hikyo, if the outer hop negotiates classical | Impersonated terminator | No PQ confidentiality or peer authenticity on this hop; outside the process (E-08) |

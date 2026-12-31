@@ -17,8 +17,8 @@ import (
 // internal/isolation measures the primary store the same way.
 func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 	provider, _ := targetProvider(t)
-	// One session makes every change. It outlives a reload, so the reset works even
-	// when the server refuses new connections from this client.
+	// One session makes every change, unless it is lost. It outlives a reload, so
+	// the reset works even when the server refuses new connections from this client.
 	setup, cancelSetup := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancelSetup()
 	admin, err := provider.connect(setup)
@@ -41,10 +41,12 @@ func TestProviderTLSGroupIsDecidedByTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if setGroups("ALTER SYSTEM RESET ssl_groups") == nil {
+		err := setGroups("ALTER SYSTEM RESET ssl_groups")
+		if err == nil {
 			return
 		}
-		// The session is lost, and its lock with it: try once with a new one.
+		t.Logf("reset through the first session: %v", err)
+		// The session may be lost, and its lock with it: try once with a new one.
 		_ = admin.Close(context.Background())
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()

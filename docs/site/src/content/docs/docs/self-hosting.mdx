@@ -220,10 +220,11 @@ PostgreSQL 18 negotiates a classical key exchange by default. When Hikyo connect
 to it over TLS, the connection can use the post-quantum hybrid group instead. The
 server needs TLS 1.3 and OpenSSL 3.5 or newer, as in the official `postgres:18`
 image. Put `X25519MLKEM768:` in front of the server's current `ssl_groups` value
-and reload its configuration. Then check the server with OpenSSL 3.5 or newer:
+and reload its configuration. Then check the server with OpenSSL 3.5 or newer,
+offering what Hikyo offers:
 
 ```sh
-openssl s_client -starttls postgres -connect db.example.com:5432 -groups X25519MLKEM768:X25519:prime256v1 </dev/null
+openssl s_client -starttls postgres -connect db.example.com:5432 -tls1_3 -groups '*X25519MLKEM768:*secp384r1:X25519:prime256v1' </dev/null
 ```
 
 The output must contain `Negotiated TLS1.3 group: X25519MLKEM768`. If it does not,
