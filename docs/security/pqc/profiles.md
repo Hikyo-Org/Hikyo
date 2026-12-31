@@ -187,14 +187,18 @@ is in [qualification](qualification.md#claim-statement-template).
 
 One table, one starting profile per hop (DEC-06). Strict starts only where both ends
 are Hikyo-controlled and the hop is opt-in; everything else starts at compatibility
-and moves only with peer evidence (exception E-08).
+and moves only with peer evidence (exception E-08). Pairing v2 does not
+follow this rule: its redemption and directory requests are always strict
+([channel requirement](pairing-v2.md#channel-requirement), which implements DEC-13
+(amended)).
 
 | Hop | IDs | Starting profile | Why |
 | --- | --- | --- | --- |
 | Native listener | I09 | strict (opt-in) | Owned server, managed generation |
 | CLI, operator and MCP clients calling Hikyo | I11 | strict (opt-in) | Owned client |
-| Pairing fetch to a remote Hikyo (leaf pin) | I11, I20 | compat | Pin read over a classical chain; no strict authenticity claim |
-| Pairing proxy hop (`remotefetch.go:303`) | I11, I20 | compat | TLS to a proxy with system roots; proxy outside the claim |
+| Pairing v2 redemption and directory requests | I11, I20 | strict (no setting) | [Channel requirement](pairing-v2.md#channel-requirement); not yet qualified, so no PQ claim |
+| Pairing fetch to a remote Hikyo (leaf pin): v1 connections and static credentials; the identity probe | I11, I20 | compat | Pin read over a classical chain; no strict authenticity claim |
+| Pairing proxy hop (`dialThroughProxy` in `internal/remotefetch/remotefetch.go`) | I11, I20 | compat | TLS to a proxy with system roots; proxy outside the claim |
 | Update check | I11 | compat | External peer |
 | Primary and dynamic PostgreSQL | I12, I13 | compat | Hikyo enforces `verify-full`, not the server's groups |
 | Provider adapters | I14 | compat | External peers |
