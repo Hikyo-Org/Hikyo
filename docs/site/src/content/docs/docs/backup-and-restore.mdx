@@ -783,9 +783,11 @@ Go on as a manual installation instead when one of these is true. Follow the
 - **More than one step.** Follow the rule for multiple hops in the
   [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade):
   before the export in step 6, set `HIKYO_UPGRADE_TARGET_MANIFEST` in `compose.env` to the
-  manifest SHA-256 of the last release. After the drill, run `in_container migrate` with
-  the image of each release after the one of the backup, in order. Start the server only
-  with the last one.
+  manifest SHA-256 of the last release, and give the drill on the other machine the same
+  value. After the drill, do this for each release after the one of the backup, in order:
+  set its image, run `in_container migrate`, and start the server. Every release but the
+  last then serves only a maintenance page, and its log says `upgrade route requires its
+  next exact binary`. That is expected: stop it and go on with the next release.
 - **Releases 1.0.0, 1.1.0 and 1.2.0.** The differences for them under
   [When the host is lost](#when-the-host-is-lost) hold here too.
 
