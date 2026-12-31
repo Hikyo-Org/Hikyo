@@ -421,7 +421,10 @@ changes.
   variants compiled. The test variants among those, and the roughly 200
   third-party packages only tests import, now compile inside the lint test.
 
-### Results shared between checkouts (proposed, 2026-12-30)
+### Results shared between checkouts (owner-accepted, 2026-12-31)
+
+Checkouts on one developer machine share their vet results. This weakens no
+required check; the local run carries the accepted limit below.
 
 - **Problem.** The vet cache key held the checkout's directory: in the compile
   action of every package, in the vet tool's own build and in the literal
