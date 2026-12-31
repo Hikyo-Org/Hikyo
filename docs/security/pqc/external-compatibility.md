@@ -295,26 +295,16 @@ Two tests read the group from finished handshakes of real connections:
 `primary store TLS group` case of `TestRotationExecutorRealPostgres` in
 `internal/isolation`. CI starts the TLS server for both.
 
-To make the key exchange hybrid, the server needs `ssl = on` and the DSN needs
-`sslmode=verify-full`: without TLS there is no key exchange, and the log check
-below shows nothing. Check that the server's OpenSSL is 3.5 or newer
-(`openssl version` in the official image), and note the current value of
-`SHOW ssl_groups`. Then run this as a database superuser:
+The [self-hosting guide](../../site/src/content/docs/docs/self-hosting.mdx) has the
+operator steps. Its `openssl s_client` check failed against the default and named
+`X25519MLKEM768` with the hybrid group first. Also measured on this image:
 
-```sql
-ALTER SYSTEM SET ssl_groups = 'X25519MLKEM768:X25519:prime256v1';
-SELECT pg_reload_conf();
-```
-
-The value keeps both default groups, because the setting applies to every client
-of the server. Then read the server log. With an OpenSSL that lacks the group both statements
-still succeed, the log says `SSL configuration was not reloaded`, the old groups
-stay in use, and the next server start fails. While the server still runs,
-`ALTER SYSTEM RESET ssl_groups` followed by a reload returns to the value in
-`postgresql.conf` or the default. If an earlier `ALTER SYSTEM` had set the noted
-value, set that value again instead. After a failed start, correct or remove the
-`ssl_groups` line in `postgresql.auto.conf`. Existing sessions keep their group
-until they reconnect, so restart Hikyo after a successful reload.
+- With a group that its OpenSSL does not know, `ALTER SYSTEM SET ssl_groups` and
+  `pg_reload_conf()` succeed, the log says `SSL configuration was not reloaded`,
+  the old groups stay in use and the next server start fails.
+  `ALTER SYSTEM RESET ssl_groups` and a reload undid it while the server ran.
+- With `ssl = off` the same change logs no SSL message, so a clean log does not
+  prove a hybrid connection.
 
 The limits stay: this is a test negotiation, not an observed production one.
 Hikyo does not require or report the group, and a server that also allows
