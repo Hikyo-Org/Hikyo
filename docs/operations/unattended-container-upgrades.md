@@ -319,6 +319,9 @@ This holds for a target from after 1.2.0, with any source. Limits:
   [when neither image starts](#when-neither-image-starts), and
   [after a failed database change](#after-a-failed-database-change) for the way back with
   your own copy of the database.
+- A 1.2.0 source that stopped after its own upgrade, before its final image record, can
+  lose the bundle that it starts from when a target downloads its release. It then stops
+  with `rollback or equivocation refused`. Start it as in the previous item.
 - A source that was revoked in the meantime starts, as at an ordinary restart, unless it
   has to download its release again.
 - After a failure later than that, the source starts only as described next. Once the
