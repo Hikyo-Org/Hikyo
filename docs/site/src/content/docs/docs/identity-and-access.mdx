@@ -493,8 +493,8 @@ instead of asking for the code: update it, or use `--device`. The CLI first send
 the password alone, so in the audit log each sign-in with a code also has one
 failed `auth.login` with cause `second-factor-required` just before the successful
 one. That is normal. Without a successful sign-in after it, somebody had the right
-password but gave no code. That can be you: you cancelled the prompt, the account has only
-passkeys, or the CLI is too old to ask. If it was not you, somebody knows the password:
+password but gave no valid code. That can be you: you cancelled the prompt or mistyped the
+code, the account has only passkeys, or the CLI is too old to ask. If it was not you, somebody knows the password:
 change it.
 
 With `--local` you type the password and the code on the machine that runs the CLI, so

@@ -679,3 +679,49 @@ func TestCLILocalPasswordCodeOfAReplacedAuthenticator(t *testing.T) {
 		}
 	})
 }
+
+// A crossing is reported once per budget, so it is recorded even when the refusal
+// that belongs to it cannot be written.
+func TestCLILocalPasswordCrossingSurvivesALostRefusal(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		admin := oidcAdmin(t, db)
+		auth := admin.auth
+		clock := time.Now().UTC()
+		auth.Now = func() time.Time { return clock }
+		limiter, err := admission.New(admission.Config{ArgonMemoryKiB: crypto.PasswordFloor.MemoryKiB, PerIPPerMinute: 1000, Now: func() time.Time { return clock }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		auth.Admission = limiter
+		uri, err := auth.EnrolTOTPStart(t.Context(), admin.token, admin.password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auth.EnrolTOTPConfirm(t.Context(), admin.token, totpCode(t, uri, clock)); err != nil {
+			t.Fatal(err)
+		}
+		wrong := totpCode(t, uri, clock.Add(-10*time.Minute))
+		pending, err := auth.LocalLogin(t.Context(), "oidc-admin", admin.password, service.ArtifactBrowser)
+		if err != nil || pending.Challenge == nil {
+			t.Fatalf("login challenge: %v", err)
+		}
+		for range admission.FailuresBeforeBackoff {
+			if _, err := auth.LoginChallengeTOTP(t.Context(), pending.Challenge.ID, wrong); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("wrong challenge code = %v", err)
+			}
+		}
+		// The client goes away while its code is checked, before the refusal is written.
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		auth.Now = func() time.Time { leave(); return clock }
+		if _, err := auth.LocalLoginWithCode(ctx, "oidc-admin", admin.password, service.ArtifactCLI, wrong); err == nil || errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("sign-in of a client that left = %v, want its own failure", err)
+		}
+		if n := loginFailures(t, db, "bad-second-factor"); n != 0 {
+			t.Fatalf("the refusal was written %d times, so this proves nothing", n)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.throttle_crossed'"); n != 1 {
+			t.Fatalf("%d crossing events, want 1", n)
+		}
+	})
+}
