@@ -377,7 +377,7 @@ func writeProjectArtifacts(ios IO, outDir string, plan *importer.ProjectPlan) (v
 		deliver := disclose.Options{OutputFile: vt.path, Stdout: ios.Stdout}
 		sink, err := ios.prepareDisclosure(deliver)
 		if err != nil {
-			return nil, failf(ExitRefused, "the values file for %s has nowhere to go: %v", vt.envRef, err)
+			return nil, failf(ExitRefused, "the values file for %s has nowhere to go: %v", importer.QuoteName(vt.envRef), err)
 		}
 		vt.sink = sink
 		defer sink.AbortOnReturn(&returnErr)
@@ -443,11 +443,11 @@ func writeProjectArtifacts(ios IO, outDir string, plan *importer.ProjectPlan) (v
 			cleanup()
 			return nil, failf(ExitRefused,
 				"the values file for %s would be %d bytes, exceeding the %d-byte per-file cap; split the import",
-				vt.envRef, len(body), importer.MaxFileBytes)
+				importer.QuoteName(vt.envRef), len(body), importer.MaxFileBytes)
 		}
-		if _, err := vt.sink.WriteOnce("values for "+vt.envRef, strings.TrimRight(string(body), "\n")); err != nil {
+		if _, err := vt.sink.WriteOnce("values for "+cleanName(vt.envRef), strings.TrimRight(string(body), "\n")); err != nil {
 			cleanup()
-			return nil, failf(ExitRefused, "writing the values file for %s: %v", vt.envRef, err)
+			return nil, failf(ExitRefused, "writing the values file for %s: %v", importer.QuoteName(vt.envRef), err)
 		}
 		// Track the emitted plaintext file so a LATER values-file failure removes
 		// it too — a half-authored migration must not leave one environment's

@@ -47,8 +47,8 @@ type Table struct {
 	// JSON is what `-o json` emits. It is the generated contract type, so the
 	// machine shape is the API's shape rather than a hand-written echo of it.
 	JSON any
-	// Verbatim names the columns that hold stored values, printed exactly as
-	// stored. Every other cell is cleaned of control characters.
+	// Verbatim names the columns that hold stored values, which are not cleaned
+	// (tabs and line breaks still act as table layout). Every other cell is.
 	Verbatim []string
 }
 

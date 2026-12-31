@@ -571,10 +571,11 @@ hikyo file-sync doctor --config FILE [-o table|json]
 
 ## Control characters in output
 
-Table cells, server error messages, the `target:` line and names that commands
-print are shown in a clean form: control characters, invisible formatting
+Table cells, server error messages, the `target:` line and names in command
+messages are shown in a clean form: control characters, invisible formatting
 characters and line separators are left out, or appear as escapes where the name
-is quoted. A line break inside a table cell shows as a space.
+is quoted. A line break inside a table cell shows as a space. Suggested
+commands, file paths and arguments you typed are kept as they are.
 
 Stored values and parameter patterns are not cleaned. In a table, tabs and line
 breaks inside them still affect the layout; use `-o json` for the exact value.
