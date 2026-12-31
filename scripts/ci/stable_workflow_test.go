@@ -196,8 +196,9 @@ type publicationWorkflow struct {
 
 // The build pushes the image and the chart by digest, so a failed build can be repeated and
 // nobody can pull a version before its release exists. This pins the one job that may write
-// packages and the names of its steps after the registry login. It checks their commands only
-// against a list of known words, and does not read the scripts they call.
+// packages and the names of its steps after the registry login, the used-version guard and the
+// two pushes. It checks the other commands only against a list of known words, and does not
+// read the scripts they call.
 func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
 	build, _ := decodeWorkflow[publicationWorkflow](t, "release.yml")
 	if build.Permissions["packages"] == "write" {
