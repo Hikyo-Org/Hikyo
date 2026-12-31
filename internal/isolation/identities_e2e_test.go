@@ -1145,6 +1145,8 @@ func windowedActor(t *testing.T, db *store.DB) service.Actor {
 	// Random: a fixture database can outlive this process.
 	sessionID := "ses_win_" + strings.ToLower(rand.Text())
 	token := namedSessionWithWindows(t, db, p, sessionID)
+	// Its grants are instance-wide, which a new installation holds back without this.
+	stampStepUp(t, db, sessionID)
 	// Single-decision windows hold whatever window an environment is set to.
 	for _, env := range envs {
 		openSingleDecisionWindowOn(t, db, sessionID, "raw_"+sessionID+"_"+string(env), env)
