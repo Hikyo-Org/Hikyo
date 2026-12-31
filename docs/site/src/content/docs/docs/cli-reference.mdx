@@ -489,6 +489,9 @@ not spell out.
   part of `HIKYO_UPGRADE_STATE_DIR`, for `hikyo restore run --custody FILE` on a
   host that replaces a lost one. See
   [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
+- **Restore proof.** `hikyo restore prove` lets a container with
+  `HIKYO_UPGRADE_UNATTENDED=true` start on a database that `hikyo restore run` wrote.
+  Stop the server first, and run both commands with the image that was installed.
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See

@@ -51,7 +51,8 @@ type unattendedChildFixture struct {
 	// the server does and records its image; "resolve" only resolves its
 	// installed inputs and passes the gate; "lost-host" and
 	// "lost-unattended-host" also restore the installation on an empty host, the
-	// second one without a usable operator key. The first administrator is created by the
+	// second one without a usable operator key; "restore-previous" and
+	// "restore-older" restore it in the container. The first administrator is created by the
 	// container acceptance script, which runs a real server first.
 	Operator string
 	// Image starts Target the way a container does, from finding its own release on.
@@ -167,8 +168,12 @@ func unattendedOperatorChild(t *testing.T, fixture unattendedChildFixture) {
 		}
 		return
 	}
+	if fixture.Operator == "restore-previous" || fixture.Operator == "restore-older" {
+		restoreProveChild(t, fixture, executable)
+		return
+	}
 	cfg := fixture.Config
-	if err := resolveUnattendedOperator(t.Context(), &cfg, executable); err != nil {
+	if err := resolveUnattendedOperator(t.Context(), &cfg, executable, false); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.AutoMigrate || cfg.Upgrade.OperatorPublicKeyFile != filepath.Join(fixture.Directory, "operator.pub") || cfg.Upgrade.TargetManifestSHA256 != string(fixture.Target.Identity.ManifestSHA256) {
@@ -321,6 +326,11 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := runChild(0); err != nil {
 				t.Fatalf("enrolled restart: %v", err)
 			}
+			fixture.Operator = "restore-previous"
+			if err := runChild(0); err != nil {
+				t.Fatalf("restore on the image from before a failed upgrade: %v", err)
+			}
+			fixture.Operator = ""
 			// A signed historical candidate may still predate platform bundles.
 			// The fixture installer supplies that candidate; refusal must happen
 			// before creating a journal, scratch backup, or durable maintenance.
@@ -539,10 +549,25 @@ func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing
 			if err := writeAutomaticJournal(journalPath, killed); err != nil {
 				t.Fatal(err)
 			}
+			// A complete journal always has its image record: without one, both restore
+			// commands would refuse the installed image once the database is lost.
+			imagePath := filepath.Join(directory, "image.json")
+			if err := errors.Join(os.Remove(imagePath), os.Mkdir(imagePath, 0700)); err != nil {
+				t.Fatal(err)
+			}
+			if err := runChild(1); err == nil {
+				t.Fatal("the upgrade finished without its image record")
+			}
+			if stopped, err := readAutomaticJournal(journalPath); err != nil || stopped.Phase != "hop-healthy" {
+				t.Fatalf("journal without an image record: %+v %v", stopped, err)
+			}
+			if err := errors.Join(os.Remove(imagePath), recordUnattendedImage(directory, installed)); err != nil {
+				t.Fatal(err)
+			}
 			if err := runChild(1); err != nil {
 				t.Fatalf("image replacement: %v", err)
 			}
-			// As if it was killed between the completed journal and the image record.
+			// As if an older target was killed between the completed journal and the image record.
 			if err := recordUnattendedImage(directory, installed); err != nil {
 				t.Fatal(err)
 			}
@@ -757,10 +782,10 @@ func unattendedOperatorCommands(t *testing.T, engine store.Engine, live store.Co
 	if err := operator("resolve"); err != nil {
 		t.Fatalf("repeated resolve: %v", err)
 	}
-	// Two programs, because each one has its own time limit.
-	for _, lost := range []string{"lost-host", "lost-unattended-host"} {
-		if err := operator(lost); err != nil {
-			t.Fatalf("%s: %v", lost, err)
+	// Separate programs, because each one has its own time limit.
+	for _, restored := range []string{"lost-host", "lost-unattended-host", "restore-older"} {
+		if err := operator(restored); err != nil {
+			t.Fatalf("%s: %v", restored, err)
 		}
 	}
 	if snapshot() != admitted {
@@ -985,6 +1010,20 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 		}
 		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || keep {
 			t.Fatalf("a %q journal named an image that is not installed: %+v %t %v", other.Phase, image, keep, err)
+		}
+	}
+	// Once the target may have written, the journal alone names the source: between two
+	// steps the database names neither that nor the recorded image.
+	source := identities[0]
+	source.ManifestSHA256 = releaseidentity.Hash([]byte("a source that the database does not name"))
+	for _, phase := range []string{"write-intent", "schema-applied", "hop-healthy", "restore-required"} {
+		begun := *journal
+		begun.Phase, begun.Aborted, begun.Source.Identity = phase, "", releaseidentity.Source{Release: source}
+		if err := writeAutomaticJournal(journalPath, &begun); err != nil {
+			t.Fatal(err)
+		}
+		if image, keep, err := installedUnattendedImage(t.Context(), &fixture.Config, directory); err != nil || !keep || image.Identity != source {
+			t.Fatalf("a %q journal did not name its source: %+v %t %v", phase, image, keep, err)
 		}
 	}
 	if err := writeAutomaticJournal(journalPath, journal); err != nil {

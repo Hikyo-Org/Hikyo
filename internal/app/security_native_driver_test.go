@@ -118,6 +118,7 @@ type nativeDriverFixture struct {
 	proofs     map[releaseidentity.Identity]preparedSecurityRelease
 	target     securitymaintenance.Target
 	fetched    []releaseidentity.Identity
+	retained   string
 	now        time.Time
 }
 
@@ -195,8 +196,8 @@ func newNativeDriverFixture(t *testing.T) *nativeDriverFixture {
 		}
 		return proof, nil
 	}
-	f.driver.prepareRelease = func(_ context.Context, identity releaseidentity.Identity, _ string) (preparedSecurityRelease, error) {
-		f.fetched = append(f.fetched, identity)
+	f.driver.prepareRelease = func(_ context.Context, identity releaseidentity.Identity, _, retain string) (preparedSecurityRelease, error) {
+		f.fetched, f.retained = append(f.fetched, identity), retain
 		proof, ok := f.proofs[identity]
 		if !ok {
 			return proof, errors.New("unknown independently verified release")
@@ -442,9 +443,13 @@ func TestNativeSecurityFirstUseRefusalRetainsRunningSourceProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	guard := &f.driver.prepared.SourceGuard
+	if proof := f.proofs[guard.Source.Identity].Target.BundleDirectory; f.retained != proof {
+		t.Fatalf("the target preparation retained %q, want the source proof %q", f.retained, proof)
+	}
 	cache := t.TempDir()
 	pinned := f.proofs[f.target.Identity].Pinned
-	installer, err := selfupdate.NewInstaller(selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)})
+	config := selfupdate.Config{StateDir: cache, TrustRootBase64: base64.StdEncoding.EncodeToString(pinned.Root), RecoveryKeyBase64: base64.StdEncoding.EncodeToString(pinned.RecoveryPublicKey)}
+	installer, err := selfupdate.NewInstaller(config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -470,12 +475,12 @@ func TestNativeSecurityFirstUseRefusalRetainsRunningSourceProof(t *testing.T) {
 	// First-use native enrollment has no previous host operation journal.
 	// Target preparation has advanced trust state, but the serving source
 	// remains an active consumer through both initial and refusal cleanup.
+	journal := filepath.Join(t.TempDir(), "operation.json")
 	for range 2 {
-		if err := installer.PruneNightlyCache(t.Context(), automaticRetainedReleases(nil, guard)...); err != nil {
+		if err := reclaimDownloads(t.Context(), f.inspection, installer, journal, nil, guard); err != nil {
 			t.Fatal(err)
 		}
 	}
-	journal := filepath.Join(t.TempDir(), "operation.json")
 	if err := os.WriteFile(journal, []byte("unstarted preparing attempt"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -490,6 +495,67 @@ func TestNativeSecurityFirstUseRefusalRetainsRunningSourceProof(t *testing.T) {
 	}
 	if _, err := os.Stat(journal); !os.IsNotExist(err) {
 		t.Fatal("unstarted attempt left a host recovery obligation", err)
+	}
+}
+
+type cleanupRecorder struct {
+	proof releaseidentity.Identity
+	live  bool
+	calls string
+	kept  []releaseidentity.Identity
+}
+
+func (r *cleanupRecorder) RetainProof(ctx context.Context, installed releaseidentity.Identity) {
+	r.proof, r.live, r.calls = installed, ctx.Err() == nil, r.calls+"proof "
+}
+func (r *cleanupRecorder) PruneNightlyScratch(context.Context) error {
+	r.calls += "scratch"
+	return nil
+}
+func (r *cleanupRecorder) PruneNightlyCache(_ context.Context, kept ...releaseidentity.Identity) error {
+	r.calls, r.kept = r.calls+"cache", kept
+	return nil
+}
+
+// Both cleanups first retain what proves the release in the database, with its archive, or the
+// source of an unfinished run. That needs no journal, and a cancelled run does it too.
+func TestDownloadCleanupRetainsTheProofOfTheInstalledRelease(t *testing.T) {
+	f := newNativeDriverFixture(t)
+	source, target := f.inspection.state.Applied.Release, f.target.Identity
+	guard := &nativeSecuritySourceGuard{Source: securitymaintenance.Observation{Identity: source}}
+	path := filepath.Join(t.TempDir(), "operation.json")
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, test := range []struct {
+		name, phase string
+		database    automaticInspection
+		guard       *nativeSecuritySourceGuard
+		want        cleanupRecorder
+	}{
+		{"no journal", "", f.inspection, nil, cleanupRecorder{source, true, "proof cache", []releaseidentity.Identity{source}}},
+		{"no journal, from the coordinator", "", f.inspection, guard, cleanupRecorder{source, true, "proof cache", []releaseidentity.Identity{source, source}}},
+		{"no database", "", unreadableControl{}, nil, cleanupRecorder{releaseidentity.Identity{}, true, "proof cache", nil}},
+		{"unfinished upgrade", "preparing", f.inspection, nil, cleanupRecorder{source, true, "proof scratch", nil}},
+		{"unfinished rollback without its database", "rolling-back", unreadableControl{}, nil, cleanupRecorder{source, true, "proof scratch", nil}},
+		{"journal of another release", "complete", f.inspection, nil, cleanupRecorder{source, true, "proof cache", []releaseidentity.Identity{target, target, source}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var journal *automaticJournal
+			if test.phase != "" {
+				journal = &automaticJournal{Format: hostJournalFormat, Phase: test.phase, Target: target, Route: releaseidentity.Hash([]byte("route")), Source: upgradecompat.InstalledSource{
+					Identity: releaseidentity.Source{Release: source}, Migrations: releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{}}, SchemaSHA256: releaseidentity.Hash([]byte("schema"))}}
+				if err := writeAutomaticJournal(path, journal); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got cleanupRecorder
+			if err := reclaimDownloads(cancelled, test.database, &got, path, journal, test.guard); err != nil {
+				t.Fatal(err)
+			}
+			if got.proof != test.want.proof || got.live != test.want.live || got.calls != test.want.calls || !slices.Equal(got.kept, test.want.kept) {
+				t.Fatalf("cleanup %+v, want %+v", got, test.want)
+			}
+		})
 	}
 }
 
@@ -513,6 +579,37 @@ func TestNativeSecuritySourceProofUnavailableDoesNotQueryReleaseDiscovery(t *tes
 	identity, _ := json.Marshal(state.Applied.Release, jsonwire.Stable)
 	if err == nil || !strings.Contains(err.Error(), "source proof unavailable") || !strings.Contains(err.Error(), "sudo hikyo upgrade --release-identity '"+string(identity)+"'") {
 		t.Fatal("did not name the exact local source-proof command", err)
+	}
+}
+
+type rebuiltBundleVerifier struct {
+	asked selfupdate.PreparedNightly
+	built string
+}
+
+func (v *rebuiltBundleVerifier) VerifyInstalledRelease(_ context.Context, prepared selfupdate.PreparedNightly, _ releaseidentity.SnapshotFloor) (selfupdate.PreparedNightly, error) {
+	v.asked = prepared
+	prepared.BundleDirectory = v.built
+	return prepared, nil
+}
+
+// The bundle of the installed release can be older than the trust list a target brought.
+// The proof then goes on with the bundle that verified, not with the configured one.
+func TestNativeSourceProofUsesTheBundleThatVerified(t *testing.T) {
+	f := newNativeDriverFixture(t)
+	source := f.inspection.state.Applied.Release
+	signed := f.proofs[source]
+	verifier := &rebuiltBundleVerifier{built: signed.Target.BundleDirectory}
+	configured := filepath.Join(t.TempDir(), "older bundle")
+	proof, err := proveNativeSource(t.Context(), verifier, signed.Pinned, nativeSecurityInstallation{SourceBundle: configured, SourceCache: "cache"}, f.inspection.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verifier.asked.BundleDirectory != configured || verifier.asked.Directory != selfupdate.CachedReleaseDirectory("cache", source) || verifier.asked.Identity != source {
+		t.Fatalf("asked for %+v", verifier.asked)
+	}
+	if proof.Target.BundleDirectory != signed.Target.BundleDirectory || proof.Release.Identity() != source || !proof.Bundle.Valid() {
+		t.Fatalf("proof %+v", proof.Target)
 	}
 }
 

@@ -96,15 +96,8 @@ func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Confi
 	return nil
 }
 
-// requireUnattendedCustodyMatchesPolicy is the check the container coordinator
-// runs before it writes anything for an export run: no journal, scratch or
-// fence. A refusal therefore leaves the source as it was, and the previous image
-// starts again (see installedUnattendedImage). It also asks for an Apply that the
-// export would miss. It reads the source's stored managed configuration
-// read-only and resolves it the way the server does; the gate repeats the
-// comparison under its own check before it fences.
-func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
-	check := func(ctx context.Context, projection *upgrade.CandidateConfiguration, values map[string]string) error {
+func unattendedPolicyCheck(cfg *config.Config, custodyRecipient string) upgradegate.ConfigurationCheck {
+	return func(ctx context.Context, projection *upgrade.CandidateConfiguration, values map[string]string) error {
 		effective, err := resolveCandidateConfiguration(ctx, cfg, projection, values)
 		if err != nil {
 			return fmt.Errorf("cannot determine the effective backup policy before the backup: %w", err)
@@ -114,6 +107,17 @@ func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Conf
 		}
 		return requireCustodyMatchesBackupPolicy(effective.BackupRecipients, custodyRecipient)
 	}
+}
+
+// requireUnattendedCustodyMatchesPolicy is the check the container coordinator
+// runs before it writes anything for an export run: no journal, scratch or
+// fence. A refusal therefore leaves the source as it was, and the previous image
+// starts again (see installedUnattendedImage). It also asks for an Apply that the
+// export would miss. It reads the source's stored managed configuration
+// read-only and resolves it the way the server does; the gate repeats the
+// comparison under its own check before it fences.
+func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
+	check := unattendedPolicyCheck(cfg, custodyRecipient)
 	if err := upgradegate.CheckSourceApplied(ctx, database); err != nil {
 		return err
 	}
