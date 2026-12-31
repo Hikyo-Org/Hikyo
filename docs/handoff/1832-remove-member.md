@@ -51,8 +51,9 @@ answer holds counts and the personal values left behind, by key, project and env
   project's grants were revoked.
 - Instance-scope grants are outside the operation, so an instance administrator keeps their inherited
   access.
-- A pending email invitation is not cancelled. The server never tells an administrator whether an
-  address matched an account, so linking the two here would disclose it.
+- Since the change after #1831, a removal unbinds the person's account from its pending email
+  invitations to the organisation, as a SCIM deactivation does. The rows stay listed and no answer
+  or event names them: the server never tells an administrator whether an address matched an account.
 - Sessions end on the whole instance, and developer credentials in other organisations stop working,
   because the human-auth ADR advances one session generation per person on any revocation. Grants in
   other organisations stay.

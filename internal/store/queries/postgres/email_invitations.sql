@@ -47,7 +47,7 @@ SELECT COUNT(*) FROM org_email_invitations WHERE id = sqlc.arg(id);
 -- name: DeleteOrgEmailInvitationInOrg :execrows
 DELETE FROM org_email_invitations WHERE id = $1 AND org_id = $2;
 
--- hikyo:reason SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate.
+-- hikyo:reason SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate.
 -- hikyo:authn-resolution
 -- name: UnbindOrgEmailInvitationsForAccount :exec
 UPDATE org_email_invitations SET account_id = NULL WHERE org_id = $1 AND account_id = $2;

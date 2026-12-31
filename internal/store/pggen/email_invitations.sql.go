@@ -233,7 +233,7 @@ type UnbindOrgEmailInvitationsForAccountParams struct {
 	AccountID pgtype.Text
 }
 
-// hikyo:reason SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate.
+// hikyo:reason SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate.
 // hikyo:authn-resolution
 func (q *Queries) UnbindOrgEmailInvitationsForAccount(ctx context.Context, arg UnbindOrgEmailInvitationsForAccountParams) error {
 	_, err := q.db.Exec(ctx, unbindOrgEmailInvitationsForAccount, arg.OrgID, arg.AccountID)

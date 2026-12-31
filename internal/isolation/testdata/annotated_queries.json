@@ -4314,7 +4314,7 @@
     "name": "UnbindOrgEmailInvitationsForAccount",
     "annotation": "authn-resolution",
     "hash": "08bab0be35f6b5ba6b130f6ad47857125c65016bfbadc8d1d20052fd3e36733a",
-    "reason": "SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate."
+    "reason": "SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate."
   },
   {
     "engine": "postgres",
@@ -8653,7 +8653,7 @@
     "name": "UnbindOrgEmailInvitationsForAccount",
     "annotation": "authn-resolution",
     "hash": "7660ef07ee7b6d8e013e385851b03a81766e1ceb63bfc6debc82405a251f6e83",
-    "reason": "SCIM deactivation unbinds the deactivated account from its own invitations to the binding's org after authorizing scim-provision there; the rows stay listed until they expire and can never validate."
+    "reason": "SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate."
   },
   {
     "engine": "sqlite",

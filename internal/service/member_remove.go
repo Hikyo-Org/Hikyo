@@ -48,8 +48,8 @@ type removableGrant struct {
 }
 
 // RemoveMember revokes every grant, access rule, temporary access and developer
-// credential target holds in org, closes their open access requests, and ends
-// their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
+// credential target holds in org, closes their open access requests, withdraws
+// their pending email invitations to it, and ends their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
 // operations that revoke them alone, so nobody removes a member whose authority
 // they could not revoke by hand. Developer credentials need no authority of
 // their own: any single grant, rule or temporary access revocation already ends
@@ -127,6 +127,15 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 			if req.State == store.AccessStateGranted {
 				out.TemporaryAccess++
 			}
+		}
+		// A pending email invitation would give access back. It stays listed and no event
+		// names it: either would show which account an address belongs to.
+		if account, err := az.AccountByPrincipal(ctx, target); err == nil {
+			if err := az.UnbindOrgEmailInvitationsForAccount(ctx, org, account.ID); err != nil {
+				return out, err
+			}
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return out, err
 		}
 		out.Grants, out.Rules = len(grants), len(rules)
 		if out.Grants+out.Rules+out.TemporaryAccess == 0 {
