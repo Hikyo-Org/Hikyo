@@ -329,5 +329,5 @@ Remaining:
 - `transport.tls_profile_downgraded` carries a `cause`; an unproven certificate
   and an unreadable previous policy are audited as `certificate_unproven`,
   unless the candidate's effective profile is `compat`, which is
-  `profile_selected`, or the candidate selects `strict`, which is no downgrade.
+  `profile_selected`.
 - Apply uses the origin review it checked instead of reading it a second time.
