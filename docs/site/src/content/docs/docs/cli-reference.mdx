@@ -482,6 +482,12 @@ not spell out.
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See
   [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
+- **Without a server.** `hikyo backup keygen` and `hikyo backup rewrap` use only the files
+  that you name. Run them on the machine that keeps the backup identity: they need no
+  server and no `HIKYO_DB`. A release up to and including 1.2.0 asks for `HIKYO_DB`: set it
+  to `sqlite:unused.db`. Neither command creates that file. On a Linux host that uses
+  `sudo hikyo upgrade`, root runs them as the user of the service, so that user needs
+  access to the files.
 - **Upgrade drill.** `hikyo backup upgrade-drill` needs `--principal` and `--project`,
   except when no organization exists besides the protected instance configuration. See the
   [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).

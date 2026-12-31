@@ -62,7 +62,7 @@ const MinRestoreSchemaVersion = 16
 
 // BackupUsage is the frozen help text for the export verb group.
 func BackupUsage(w io.Writer) {
-	fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only)
+	_, _ = fmt.Fprint(w, `hikyo backup - age-encrypted instance export (server host only, except keygen and rewrap)
 
   hikyo backup export --out DIR ((--recipient AGE-RECIPIENT)... | --passphrase-file PATH)
   hikyo backup keygen [--hybrid] [--output-file PATH | --dangerously-print]
@@ -100,6 +100,7 @@ hybrid identity (X25519 + ML-KEM-768) instead: its recipient is about 2000
 characters, an export takes at most 32 of them, and they cannot be mixed with
 X25519 recipients in one export. A hybrid archive needs a reader that knows the
 hybrid stanza; keep an X25519 identity for archives written before you switched.
+keygen and rewrap need no server, datastore or HIKYO_DB: run them on the custody host.
 
 rewrap re-encrypts one retained archive to hybrid recipients and writes it as
 NAME-hybrid.age in --out, leaving the original in place. It decrypts and
