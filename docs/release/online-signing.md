@@ -166,15 +166,19 @@ the commands in the latest version of that issue.
   - **`build-signed-draft` succeeded:** keep the draft, and re-run only the failed
     (desktop) jobs.
   - **Any other job failed, `build-signed-draft` included:** re-run the failed jobs. The
-    image and the chart get their version only after publication, so a failed build does not
-    use the version up. What it pushed stays in the registry by digest, without a version.
+    image and the chart get their version only after publication, so a failed build alone does
+    not use the version up. What it pushed stays in the registry by digest, without a version.
   - **`build-signed-draft` left a draft:** its re-run refuses to build a second one and prints
     the address of the first. Delete that draft as described below, then re-run the failed jobs.
   - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day):
     use **Re-run all jobs**. That is safe only while `apple-notarize` has never run; after
     that it loses the version. It also builds the desktop draft again: if only that part
     fails, re-run the failed jobs.
-  - **The run is older than 30 days:** GitHub does not re-run it, so the version is burned.
+  - **No re-run can finish it:** the version is burned. That is so when the cause is in the
+    tagged commit, because every re-run builds the same commit; when the build says that the
+    version `already exists` in the registry, which a tag from before the late
+    [version tags](#version-tags) can leave; and when the run is older than 30 days, because
+    GitHub does not re-run it.
 
   A burned version is replaced by a new one; the issue repeats this and names the failed
   run. Delete the draft that a burned version may have left, because an outstanding stable
@@ -424,7 +428,8 @@ builds from reusing the same release sequence. Publish and synchronize the
 existing draft before starting another version.
 
 An existing version tag is never recreated. If a build fails before all OCI
-and draft assets exist, inspect the original run and re-run its failed jobs. The build
+and draft assets exist, inspect the original run and follow "A failed tag build" under
+[Routine releases](#routine-releases). The build
 refuses a version that the registry already has, because then other bytes
 were released under it. If the original byte set cannot
 be completed safely, use a new version. Publication never rebuilds artifacts.
@@ -440,19 +445,25 @@ already holds the released bytes is left alone, and one that holds other bytes i
 Its job may read the repository and write packages, nothing else. It has no OIDC token, so it
 cannot sign, and it cannot change a release.
 
-If the workflow failed, re-run its failed job, then repeat `publish`, which changes nothing
-that is already public. If GitHub never started it, or the run is older than 30 days, log in to
-`ghcr.io` with a token that may write packages (`docker login ghcr.io`), and run this from the
-repository root. Do it only after `publish` failed at the version tags alone, because that
-command has then verified the release:
+If `publish` cannot confirm the tags, look at the line above its last message and at the
+`release-oci-tags` run of the release:
 
-```sh
-gh release download vX.Y.Z --repo Hikyo-Org/Hikyo --pattern release-manifest.json --dir /tmp/hikyo-X.Y.Z
-go run ./scripts/release/oci publish-tags /tmp/hikyo-X.Y.Z/release-manifest.json
-```
+- **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
+  and do not delete the tag before you know who wrote it.
+- **The run is not finished:** wait for it, then repeat `publish`. That changes nothing that is
+  already public.
+- **The run passed:** the registry did not answer this computer. Repeat `publish`.
+- **The run failed:** re-run its failed job, then repeat `publish`.
+- **There is no run, its re-run fails again, or it is older than 30 days:** add the tags from
+  this computer. `publish` has verified the release by then. Log in with a token that may write
+  packages, run this from the repository root, and log out again:
 
-If it says that a tag holds other bytes, stop: someone else wrote that version. Treat it as an
-incident and do not delete the tag before you know who wrote it.
+  ```sh
+  docker login ghcr.io
+  gh release download vX.Y.Z --repo Hikyo-Org/Hikyo --pattern release-manifest.json --dir /tmp/hikyo-X.Y.Z
+  go run ./scripts/release/oci publish-tags /tmp/hikyo-X.Y.Z/release-manifest.json
+  docker logout ghcr.io
+  ```
 
 Old binaries without stable-workflow policy support cannot validate this new
 profile. Update the verifier/runtime through an already authenticated path;
@@ -512,9 +523,9 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 [Apple signing](apple-signing.md#desktop-app)). A desktop job failure fails the
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
-jobs. Never use GitHub's **Re-run all jobs** for this and never delete the
-`vX.Y.Z` draft: Apple notarization refuses to run again for new bytes, so the version
-would be burned.
+jobs. Never use GitHub's **Re-run all jobs** for this: Apple notarization refuses to run
+again for new bytes, so the version would be burned. Never delete the `vX.Y.Z` draft: it is
+complete, and a new one would need a new review.
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the

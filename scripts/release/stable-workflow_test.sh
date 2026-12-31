@@ -220,8 +220,8 @@ for FIXTURE_MODE in public-mutable bad-signature bad-oci no-version-tag; do
   fi
   [ ! -e "$scratch/edited" ] || { printf 'stable fixture: public retry edited release\n' >&2; exit 1; }
 done
-grep -F 'look at the release-oci-tags run of v1.0.0, re-run its failed job' "$scratch/error" >/dev/null ||
-  { printf 'stable fixture: a release without version tags must name the workflow\n' >&2; exit 1; }
+grep -F 'v1.0.0 is public, but its image and chart version tags could not be confirmed.' "$scratch/error" >/dev/null ||
+  { printf 'stable fixture: a release without version tags must say so\n' >&2; exit 1; }
 export FIXTURE_MODE=valid
 if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$(printf '%064d' 0)" "$scratch" >"$scratch/error" 2>&1; then
   printf 'stable fixture: public retry accepted different reviewed hash\n' >&2; exit 1

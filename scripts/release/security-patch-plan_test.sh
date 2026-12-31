@@ -667,8 +667,9 @@ lacks 'tagged' 'ceremony.sh review'
 has 'tagged' 'a tag with no run at all is never skipped by this plan'
 has 'tagged' 'inspect the run first'
 has 'tagged' 'succeeded, keep the draft and re-run only the failed jobs'
-has 'tagged' 'so a failed build does not use the version up. If `build-signed-draft` failed, first delete a draft it left'
-has 'tagged' 'If the run is older than 30 days, GitHub does not re-run it and the version is burned'
+has 'tagged' 'so a failed build alone does not use the version up. If `build-signed-draft` failed, first delete a draft it left'
+has 'tagged' 'The version is burned when no re-run can finish it: the cause is in the tagged commit, so every re-run fails the same way; the registry already holds the version (`already exists`)'
+has 'tagged' 'or the run is older than 30 days. For a burned version, use a new version'
 lacks 'tagged' 'delete that draft before anything else'
 no_tag_commands 'tagged'
 plan 'published prerelease ahead of trust' 0 REL_EXTRA=v1.2.0-rc.1
@@ -729,12 +730,12 @@ expect_action 'burned' open
 has 'burned' '## Security patch v1.1.2 is ready to tag'
 has 'burned' 'the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed and no published release exists for it'
 has 'burned' 'If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs'
-has 'burned' 'so a failed build does not use the version up, and the skip clears once a re-run succeeds. If build-signed-draft failed, first delete a draft it left'
-has 'burned' 'The version is not lost while the run is younger than 30 days: re-run the failed jobs and do not start the version planned here. If its build-signed-draft job succeeded, keep the draft. If that job failed, first delete a draft it left.'
+has 'burned' 'so a failed build alone does not use the version up, and the skip clears once a re-run succeeds. If build-signed-draft failed, first delete a draft it left'
+has 'burned' 'or the run is older than 30 days. In every other case, re-run the failed jobs and do not start the version planned here. If its build-signed-draft job succeeded, keep the draft. If that job failed, first delete a draft it left.'
 lacks 'burned' 'delete that draft first'
 has 'burned' '**Skipped versions:** the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed'
 body | awk '/Skipped versions/ { skipped = NR } /### 1. Tag/ { step1 = NR } END { exit !(skipped > 0 && step1 > skipped) }' || fail 'the skipped version is said above step 1'
-[ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if `build-signed-draft` failed, or the run is older than 30 days:** in every other case the draft is complete, so keep it. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
+[ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if `build-signed-draft` failed or the version is burned:** in every other case the draft is complete, so keep it. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
 has 'burned' "For v1.1.1: check that \`gh release view v1.1.1 --repo o/r --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete v1.1.1 --repo o/r --yes\`. Never pass \`--cleanup-tag\`"
 has 'burned' 'That is safe only while `apple-notarize` has never run; after that it loses the version.'
 lacks 'burned' 'pushed the image'
@@ -755,7 +756,7 @@ for build in running none; do
 	plan "a tag whose build is $build is not burned" 0 TAGS_EXTRA=v1.1.1 BUILD=$build
 	has "build $build" 'v1.1.1 is tagged'
 	has "build $build" 'treat the version as burned'
-	has "build $build" 'delete it only once the version is lost, as described above, and never after `authorize`'
+	has "build $build" 'delete it only as described above, and never after `authorize`'
 	has "build $build" 'inspect the run first'
 	no_tag_commands "build $build"
 done

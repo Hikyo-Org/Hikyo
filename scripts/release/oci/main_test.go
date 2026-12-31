@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -50,18 +51,24 @@ func runTests(m *testing.M) int {
 // fakeHelm is this binary under the name helm. It answers `helm push PACKAGE
 // oci://HOST/local --plain-http` as Helm does, with an artifact under the version tag.
 func fakeHelm(args []string) error {
-	if len(args) != 4 || args[0] != "push" || args[1] != "dist/hikyo-1.2.0.tgz" || args[3] != "--plain-http" {
+	versions := map[string][]string{"dist/hikyo-1.2.0.tgz": {"1.2.0"}, "two-versions.tgz": {"1.2.0", "1.2.1"}}
+	if len(args) != 4 || args[0] != "push" || versions[args[1]] == nil || args[3] != "--plain-http" {
 		return fmt.Errorf("unexpected helm arguments %q", args)
 	}
-	tag, err := name.NewTag(strings.TrimPrefix(args[2], "oci://") + "/hikyo:1.2.0")
-	if err != nil {
-		return err
+	for _, version := range versions[args[1]] {
+		tag, err := name.NewTag(strings.TrimPrefix(args[2], "oci://") + "/hikyo:" + version)
+		if err != nil {
+			return err
+		}
+		chart, err := random.Image(64, 1)
+		if err != nil {
+			return err
+		}
+		if err := remote.Write(tag, chart); err != nil {
+			return err
+		}
 	}
-	chart, err := random.Image(64, 1)
-	if err != nil {
-		return err
-	}
-	return remote.Write(tag, chart)
+	return nil
 }
 
 type fixture struct {
@@ -69,7 +76,12 @@ type fixture struct {
 	manifest string
 	subjects []subject
 	writes   atomic.Int32
-	status   atomic.Int32
+	// status answers every read of a version tag when it is set.
+	status atomic.Int32
+	// dropTags accepts the write of a version tag without keeping it.
+	dropTags atomic.Bool
+	// login is set when a request carried credentials.
+	login atomic.Bool
 }
 
 // newFixture is a registry that holds the image and the chart by digest only.
@@ -78,12 +90,19 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{}
 	backend := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if status := f.status.Load(); status != 0 && strings.HasSuffix(r.URL.Path, "/manifests/1.2.0") {
-			w.WriteHeader(int(status))
-			return
+		if r.Header.Get("Authorization") != "" {
+			f.login.Store(true)
 		}
+		tag := strings.HasSuffix(r.URL.Path, "/manifests/1.2.0")
 		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/") {
 			f.writes.Add(1)
+			if tag && f.dropTags.Load() {
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+		} else if status := f.status.Load(); status != 0 && tag {
+			w.WriteHeader(int(status))
+			return
 		}
 		backend.ServeHTTP(w, r)
 	}))
@@ -217,21 +236,72 @@ func TestPublishTagsRefusesWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestVerifyTagsWaitsForPublicationAndRefusesOtherBytes(t *testing.T) {
+func TestPublishTagsReadsBackWhatItWrote(t *testing.T) {
 	f := newFixture(t)
-	err := verifyTags(t.Context(), f.subjects, 50*time.Millisecond, time.Millisecond, &bytes.Buffer{})
-	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, errUnused) {
-		t.Fatalf("missing tags: %v, want a timeout that names the missing tag", err)
+	f.dropTags.Store(true)
+	if err := publishTags(t.Context(), f.subjects, &bytes.Buffer{}); !errors.Is(err, errUnused) {
+		t.Fatalf("a tag that the registry did not keep: %v, want a refusal", err)
+	}
+}
+
+func TestVerifyTagsReadsBothAnonymouslyAndWritesNothing(t *testing.T) {
+	f := newFixture(t)
+	for _, s := range f.subjects {
+		err := verifyTags(t.Context(), f.subjects, 50*time.Millisecond, time.Millisecond, &bytes.Buffer{})
+		if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, errUnused) || !strings.Contains(err.Error(), s.tag.String()) {
+			t.Fatalf("%v, want a timeout that names the missing %s", err, s.tag)
+		}
+		if err := publishTags(t.Context(), []subject{s}, &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	done := make(chan error, 1)
+	config := t.TempDir()
+	login := fmt.Sprintf(`{"auths":{"%s":{"username":"maintainer","password":"fixture"}}}`, f.host)
+	if err := os.WriteFile(filepath.Join(config, "config.json"), []byte(login), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", config)
+	f.writes.Store(0)
 	var out bytes.Buffer
-	go func() { done <- verifyTags(t.Context(), f.subjects, time.Minute, time.Millisecond, &out) }()
+	if err := run(t.Context(), []string{"verify-tags", f.manifest}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if f.login.Load() || f.writes.Load() != 0 {
+		t.Fatalf("verification logged in (%t) or wrote %d manifests", f.login.Load(), f.writes.Load())
+	}
+	for _, s := range f.subjects {
+		if !strings.Contains(out.String(), s.tag.String()+" is "+s.digest.DigestStr()+"\n") {
+			t.Fatalf("output %q does not confirm %s", out.String(), s.tag)
+		}
+	}
+}
+
+func TestVerifyTagsWaitsForPublicationAndRefusesOtherBytes(t *testing.T) {
+	f := newFixture(t)
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := verifyTags(t.Context(), f.subjects, time.Minute, time.Millisecond, writer)
+		done <- errors.Join(err, writer.Close())
+	}()
+	// Publish only after the verification has found the first tag missing.
+	lines := bufio.NewScanner(reader)
+	if !lines.Scan() || lines.Text() != "waiting for "+f.subjects[0].tag.String() {
+		t.Fatalf("first line %q, want that it waits for the image", lines.Text())
+	}
 	if err := publishTags(t.Context(), f.subjects, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
+	last := ""
+	for lines.Scan() {
+		last = lines.Text()
+	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if want := f.subjects[1].tag.String() + " is " + f.subjects[1].digest.DigestStr(); last != want {
+		t.Fatalf("last line %q, want %q", last, want)
 	}
 
 	f = newFixture(t)
@@ -293,8 +363,10 @@ func TestPushChartWritesNoVersionTag(t *testing.T) {
 	if err := checkTag(f.subjects[1]); !errors.Is(err, errUnused) {
 		t.Fatalf("the version tag after the push: %v, want unused", err)
 	}
-	if err := run(t.Context(), []string{"push-chart", "other.tgz", repository}, &out); err == nil {
-		t.Fatal("a failed helm push was accepted")
+	for _, refused := range []string{"other.tgz", "two-versions.tgz"} {
+		if err := run(t.Context(), []string{"push-chart", refused, repository}, &out); err == nil {
+			t.Fatalf("push-chart accepted %s", refused)
+		}
 	}
 }
 

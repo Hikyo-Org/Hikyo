@@ -2,10 +2,12 @@ package ci_test
 
 import (
 	"errors"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -166,77 +168,152 @@ func TestStableSigningAndPublicationStaySeparate(t *testing.T) {
 	}
 }
 
-// The version tag appears only after publication: the build pushes digests, and one small
-// job with no signing or release authority names them.
-func TestReleaseVersionTagsFollowPublication(t *testing.T) {
-	type step struct {
-		ID   string            `yaml:"id"`
-		Run  string            `yaml:"run"`
-		Uses string            `yaml:"uses"`
-		With map[string]string `yaml:"with"`
-	}
-	type job struct {
-		If          string            `yaml:"if"`
-		Permissions map[string]string `yaml:"permissions"`
-		Steps       []step            `yaml:"steps"`
-	}
-	type releaseWorkflow struct {
-		On          map[string]map[string][]string `yaml:"on"`
-		Permissions map[string]string              `yaml:"permissions"`
-		Jobs        map[string]job                 `yaml:"jobs"`
-	}
-	type buildWorkflow struct {
-		Jobs map[string]job `yaml:"jobs"`
-	}
-	build, _ := decodeWorkflow[buildWorkflow](t, "release.yml")
-	var image *step
-	guarded := false
-	var runs strings.Builder
-	for i, candidate := range build.Jobs["build-signed-draft"].Steps {
-		runs.WriteString(candidate.Run + "\n")
-		if strings.Contains(candidate.Run, `check-oci-unused.sh "$IMAGE:$VERSION"`) &&
-			strings.Contains(candidate.Run, "select(.tag_name == env.TAG)") {
-			guarded = image == nil
+type publicationStep struct {
+	Run             string            `yaml:"run"`
+	If              string            `yaml:"if"`
+	Uses            string            `yaml:"uses"`
+	ContinueOnError bool              `yaml:"continue-on-error"`
+	With            map[string]string `yaml:"with"`
+	Env             map[string]string `yaml:"env"`
+}
+
+type publicationJob struct {
+	If              string            `yaml:"if"`
+	ContinueOnError bool              `yaml:"continue-on-error"`
+	Permissions     map[string]string `yaml:"permissions"`
+	Steps           []publicationStep `yaml:"steps"`
+}
+
+type publicationWorkflow struct {
+	On          map[string]yaml.Node      `yaml:"on"`
+	Permissions map[string]string         `yaml:"permissions"`
+	Jobs        map[string]publicationJob `yaml:"jobs"`
+}
+
+// The build pushes the image and the chart by digest, so a failed build can be repeated and
+// nobody can pull a version before its release exists.
+func TestReleaseBuildPushesNoVersionTag(t *testing.T) {
+	build, _ := decodeWorkflow[publicationWorkflow](t, "release.yml")
+	guard, image, chart := -1, -1, -1
+	steps := build.Jobs["build-signed-draft"].Steps
+	for i, step := range steps {
+		if step.If != "" || step.ContinueOnError {
+			t.Fatalf("step %d of the draft build must always run and always count: %+v", i, step)
 		}
-		if strings.HasPrefix(candidate.Uses, "docker/build-push-action@") {
-			image = &build.Jobs["build-signed-draft"].Steps[i]
+		for _, forbidden := range []string{"helm push", "imagetools", "docker push", "docker tag", "cosign copy", "publish-tags"} {
+			if strings.Contains(step.Run, forbidden) {
+				t.Fatalf("step %d of the draft build can create a version tag: %s", i, forbidden)
+			}
+		}
+		switch {
+		case strings.Contains(step.Run, `check-oci-unused.sh "$IMAGE:$VERSION"`):
+			guard = i
+		case strings.HasPrefix(step.Uses, "docker/build-push-action@"):
+			image = i
+		case strings.Contains(step.Run, "oci push-chart"):
+			chart = i
 		}
 	}
-	if image == nil || image.With["tags"] != "" || image.With["push"] != "" ||
-		image.With["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
-		t.Fatalf("the build must push the image by digest without a tag, got %+v", image)
+	if guard < 0 || image <= guard || chart <= image {
+		t.Fatalf("guard %d, image %d, chart %d: the guard must come before both pushes", guard, image, chart)
 	}
-	if !guarded {
-		t.Fatal("the build must refuse a used version and an existing release before it pushes")
+	with := steps[image].With
+	if with["tags"] != "" || with["push"] != "" ||
+		with["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
+		t.Fatalf("the build must push the image by digest without a tag, got %v", with)
 	}
-	if text := runs.String(); strings.Contains(text, "helm push") || strings.Contains(text, "publish-tags") ||
-		!strings.Contains(text, `check-oci-unused.sh "$chart:$version"`) || !strings.Contains(text, "./scripts/release/oci push-chart ") {
-		t.Fatal("the build must push the chart by digest without a tag")
+	unused := strings.Index(steps[chart].Run, `./scripts/release/check-oci-unused.sh "$chart:$version"`)
+	push := strings.Index(steps[chart].Run, `chart_digest=$(go run ./scripts/release/oci push-chart "dist/hikyo-$version.tgz" "$chart")`)
+	if unused < 0 || push <= unused {
+		t.Fatal("the build must refuse a used chart version before it pushes the chart by digest")
 	}
 
-	tags, _ := decodeWorkflow[releaseWorkflow](t, "release-oci-tags.yml")
-	if want := map[string]map[string][]string{"release": {"types": {"published"}}}; !reflect.DeepEqual(tags.On, want) {
-		t.Fatalf("version tags are triggered by %v, want %v", tags.On, want)
+	if got := steps[guard].Env["TAG"]; got != "${{ github.ref_name }}" {
+		t.Fatalf("the guard looks for a release of %q", got)
 	}
-	if want := map[string]string{"contents": "read"}; !reflect.DeepEqual(tags.Permissions, want) {
-		t.Fatalf("workflow permissions %v, want %v", tags.Permissions, want)
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o700); err != nil { // #nosec G306 -- An executable fixture in a private directory.
+			t.Fatal(err)
+		}
 	}
-	tagJob := tags.Jobs["tag"]
-	if want := map[string]string{"contents": "read", "packages": "write"}; len(tags.Jobs) != 1 || !reflect.DeepEqual(tagJob.Permissions, want) {
-		t.Fatalf("the one tag job has permissions %v, want %v", tagJob.Permissions, want)
+	write("scripts/release/check-oci-unused.sh", "#!/bin/sh\n[ \"$1\" = registry/image:1.2.0 ] && [ \"$USED\" != true ]\n")
+	write("bin/gh", `#!/bin/sh
+[ "$1 $2 $3 $4" = "api --paginate repos/owner/repo/releases?per_page=100 --jq" ] || exit 2
+[ "$RELEASES" != unreadable ] || exit 1
+printf '%s' "$RELEASES" | jq -r "$5"
+`)
+	for label, test := range map[string]struct {
+		releases, used string
+		passes         bool
+	}{
+		"other releases only":       {`[{"tag_name":"v1.1.0","html_url":"old"},{"tag_name":"desktop-v1.2.0","html_url":"app"}]`, "false", true},
+		"a draft of this tag":       {`[{"tag_name":"v1.2.0","draft":true,"html_url":"draft"}]`, "false", false},
+		"releases cannot be listed": {"unreadable", "false", false},
+		"a used image version":      {"[]", "true", false},
+	} {
+		command := exec.CommandContext(t.Context(), "bash", "-e", "-c", steps[guard].Run)
+		command.Dir = dir
+		command.Env = []string{"PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"), "GITHUB_REPOSITORY=owner/repo",
+			"TAG=v1.2.0", "IMAGE=registry/image", "VERSION=1.2.0", "RELEASES=" + test.releases, "USED=" + test.used}
+		if output, err := command.CombinedOutput(); (err == nil) != test.passes {
+			t.Errorf("%s: %v, want pass %t: %s", label, err, test.passes, output)
+		}
 	}
-	if tagJob.If != "${{ startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-nightly.') }}" {
-		t.Fatalf("nightlies and desktop releases must be skipped, got %q", tagJob.If)
+}
+
+// One job with no signing or release authority names the published digests.
+func TestReleaseVersionTagsFollowPublication(t *testing.T) {
+	workflow, _ := decodeWorkflow[publicationWorkflow](t, "release-oci-tags.yml")
+	var release struct {
+		Types []string `yaml:"types"`
+	}
+	trigger := workflow.On["release"]
+	if err := trigger.Decode(&release); err != nil || len(workflow.On) != 1 || !slices.Equal(release.Types, []string{"published"}) {
+		t.Fatalf("version tags must be triggered by a published release only: %v %v", release.Types, err)
+	}
+	if want := map[string]string{"contents": "read"}; !maps.Equal(workflow.Permissions, want) {
+		t.Fatalf("workflow permissions %v, want %v", workflow.Permissions, want)
+	}
+	job := workflow.Jobs["tag"]
+	if want := map[string]string{"contents": "read", "packages": "write"}; len(workflow.Jobs) != 1 || !maps.Equal(job.Permissions, want) {
+		t.Fatalf("the one tag job has permissions %v, want %v", job.Permissions, want)
+	}
+	if job.ContinueOnError || job.If != "${{ startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-nightly.') }}" {
+		t.Fatalf("nightlies and desktop releases must be skipped, got %q", job.If)
 	}
 	verified, loggedIn, tagged := -1, -1, -1
-	for i, candidate := range tagJob.Steps {
+	for i, step := range job.Steps {
+		if step.If != "" || step.ContinueOnError {
+			t.Fatalf("step %d must always run and always count: %+v", i, step)
+		}
 		switch {
-		case strings.Contains(candidate.Run, "./scripts/release/stable verify ") && strings.Contains(candidate.Run, `--commit "$GITHUB_SHA" --published`):
+		case strings.HasPrefix(step.Uses, "actions/checkout@"):
+			if step.With["ref"] != "${{ github.sha }}" || step.With["persist-credentials"] != "false" {
+				t.Fatalf("the job must run the released commit without credentials: %v", step.With)
+			}
+		case strings.Contains(step.Run, "stable verify"):
 			verified = i
-		case strings.HasPrefix(candidate.Uses, "docker/login-action@"):
+			if want := `release="$RUNNER_TEMP/release"
+mkdir "$release"
+gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$release"
+go run ./scripts/release/stable verify --trust release/trust --directory "$release" \
+  --version "${TAG#v}" --commit "$GITHUB_SHA" --published
+`; step.Run != want || step.Env["TAG"] != "${{ github.event.release.tag_name }}" {
+				t.Fatalf("the published release must be verified in full, got %q for %q", step.Run, step.Env["TAG"])
+			}
+		case strings.HasPrefix(step.Uses, "docker/login-action@"):
 			loggedIn = i
-		case strings.Contains(candidate.Run, "./scripts/release/oci publish-tags "):
+		case strings.Contains(step.Run, "publish-tags"):
 			tagged = i
+			if want := `go run ./scripts/release/oci publish-tags "$RUNNER_TEMP/release/release-manifest.json"`; step.Run != want {
+				t.Fatalf("the tags must come from the verified manifest, got %q", step.Run)
+			}
 		}
 	}
 	if verified < 0 || loggedIn <= verified || tagged <= loggedIn {

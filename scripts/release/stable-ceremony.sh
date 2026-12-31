@@ -175,7 +175,7 @@ cd "$repo_root"
 desktop_gate() { # VERSION
 	channel=$("$script_dir/release-channel.sh" "v$1") || fail "cannot tell the release channel of v$1"
 	[ "$channel" = stable ] || return 0
-	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft: that build is finished, and Apple notarization refuses to run again for new bytes"
+	advice="rerun the failed jobs, but never use Re-run all jobs, because Apple notarization refuses to run again for new bytes, and never delete the v$1 draft, because it is complete"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
 		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed ($advice); then retry"
 }
