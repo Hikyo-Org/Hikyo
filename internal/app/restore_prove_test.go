@@ -51,6 +51,7 @@ func TestRestoreUnfinishedStates(t *testing.T) {
 		"proof wrote the schema":               {phase: upgrade.SchemaApplied, journal: journal("complete"), unfinished: true, imageStays: true},
 		"proof failed its health check":        {phase: upgrade.RestoreRequired, journal: journal("complete"), unfinished: true, imageStays: true},
 		"second step of an unfinished upgrade": {phase: upgrade.SchemaWriteStarted, journal: journal("write-intent"), imageStays: true},
+		"preparation on another database":      {phase: upgrade.Healthy, serving: true, journal: journal("preparing")},
 		"upgrade makes its backup":             {phase: upgrade.BackupPreparing},
 		"failed upgrade":                       {phase: upgrade.RestoreRequired, journal: journal("write-intent"), imageStays: true},
 		"unfinished upgrade of another image":  {phase: upgrade.SchemaWriteStarted, journal: another},

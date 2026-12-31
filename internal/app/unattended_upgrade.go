@@ -652,9 +652,10 @@ func installedUnattendedImage(ctx context.Context, cfg *config.Config, directory
 
 // installedImageStays also holds in the middle of an upgrade of several steps and of
 // a restore: the database then names another release, but only this image can restore
-// or prove, and the target has not finished.
+// or prove, and the target has not finished. A "preparing" journal wrote nothing yet,
+// so there the database alone decides.
 func installedImageStays(state upgrade.State, journal *automaticJournal, image releaseidentity.Identity) bool {
-	return state.Applied == (releaseidentity.Source{Release: image}) || restoreUnfinished(state, journal) || journal != nil && journal.Phase != "complete" && journal.sourceIs(image)
+	return state.Applied == (releaseidentity.Source{Release: image}) || restoreUnfinished(state, journal) || journal != nil && journal.Phase != "complete" && journal.Phase != "preparing" && journal.sourceIs(image)
 }
 
 // cachedUnattendedImage reports whether prepared is the running image. prepared
