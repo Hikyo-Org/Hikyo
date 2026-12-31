@@ -15,7 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
-	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
+	"internal/service/transport_policy_test.go":                    true, // write-pool UPDATEs record the fixture instance as a new or existing TLS install; one PG() read counts the attempts of a retried downgrade event
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only
@@ -223,7 +223,7 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
-	"internal/service/sealer_test.go":                                    true, // pool statements delete a project's key row to recreate a first use and read denial rows
+	"internal/service/sealer_test.go":                                    true, // pool statements delete a project's key row to recreate a first use and read denial rows; the shared execService helper also sets up the host recovery test (install default, stopped nodes, refusal triggers)
 	"internal/service/tx_meter_test.go":                                  true, // SQLite driver wrapper and Postgres wire trace count the transactions and statements an operation sends
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors

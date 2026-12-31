@@ -90,17 +90,15 @@ a row proves. "Read" means the primary source was read for this document on
 3. **WebAuthn Level 3 is a W3C Recommendation (2026-08-25).** Its full text
    contains no mention of ML-DSA or post-quantum (0 matches, whole document
    read locally). ML-DSA credentials ride the generic COSE algorithm field.
-4. **The strict profile reaches no external hop, and not every selector is
-   deployable.** Each selector: the server reads `HIKYO_TLS_PROFILE`
-   (`internal/config/config.go:537`) for the listener only; the CLI uses the
-   per-origin trust entry field `tls_profile` (`internal/cli/trust.go:87`); the
-   operator client has a library option `WithTLSProfile` that its
-   `defaultClientFactory` (`internal/operator/clientadapter.go:22`) never
-   passes, so **no deployed operator can select strict** (as
-   [transport policy](../../operations/transport-policy.md) says). No adapter,
+4. **No external route has a strict setting.** Each selector: the server reads `HIKYO_TLS_PROFILE`
+   (`internal/config/config.go:657`) for the listener only; the CLI uses the
+   per-origin trust entry field `tls_profile` (`internal/cli/trust.go:91`); the
+   operator client reads `spec.tlsProfile` of its `HikyoInstance` (since
+   2026-12-31, #1127; see
+   [transport policy](../../operations/transport-policy.md)). No adapter,
    federation, mail, SAML metadata, PostgreSQL, update, pairing or SDK transport
-   reads any of them. This is by decision (hop table, E-08) but **no external
-   route is refused or protected by strict today**; see
+   reads any of them. This is by decision (hop table, E-08). Pairing v2 needs no
+   setting: its own requests always require the strict key exchange. See
    [strict-route refusal](#strict-route-refusal).
 5. **GitHub's SSH now offers `mlkem768x25519-sha256`.** The
    [GitHub changelog of 2026-09-22](https://github.blog/changelog/2026-09-22-security-improvements-for-ssh/)
@@ -373,8 +371,9 @@ What #1156 enforces: `Profile.Apply` on the native listener (server config
 A strict CLI trust entry refuses a classical-only or TLS 1.2 peer before any
 request byte or credential (`internal/cli/client_tls_profile_internal_test.go`
 `TestCLIStrictProfileAgainstRealPeers`; `internal/tlspolicy/profile_test.go`
-`TestHandshakeMatrix`). The operator client implements the same option, but no
-deployed operator selects it (fact 4). Those are the only routes with refusal.
+`TestHandshakeMatrix`). The operator client refuses the same way for an
+instance with `spec.tlsProfile: strict` (fact 4). No other
+route has a strict setting.
 
 What exists elsewhere and fails closed today for identity: the closed SSH
 algorithm set (`ErrUnsupportedKey`), the OIDC and SAML signature allowlists,
@@ -393,9 +392,9 @@ adapters, federation, mail, SAML metadata, PostgreSQL, update, pairing and SDK h
 - Owner: Marc Went. The nearest related work is #1127's hop table (E-08).
 - Recheck trigger: the owner decides to extend DEC-06 scope, or a route gains a
   peer-evidence row showing it can negotiate the strict group.
-- Residual risk: every external route stays at compat; strict neither protects
-  nor refuses any of them; operators name an exception by `Xnn` and `E-nn`, not
-  by a runtime control. Unrelated routes are unaffected by
+- Residual risk: every external route stays at compat, except the requests of
+  pairing v2 (fact 4); strict neither protects nor refuses any other route;
+  operators name an exception by `Xnn` and `E-nn`, not by a runtime control. Unrelated routes are unaffected by
   `HIKYO_TLS_PROFILE=strict`, and so are the unsafe ones.
 - Claim limit: no external route may be called strict, hybrid-enforced or
   PQ-protected (the same limit as E-07, E-08).
