@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -162,5 +163,83 @@ func TestStableSigningAndPublicationStaySeparate(t *testing.T) {
 	}
 	if !regexp.MustCompile(`(?m)^jq -e .*startswith\("Signed draft\."\)`).Match(guard) {
 		t.Fatal("publish-stable-draft.sh no longer refuses the staged placeholder prefix")
+	}
+}
+
+// The version tag appears only after publication: the build pushes digests, and one small
+// job with no signing or release authority names them.
+func TestReleaseVersionTagsFollowPublication(t *testing.T) {
+	type step struct {
+		ID   string            `yaml:"id"`
+		Run  string            `yaml:"run"`
+		Uses string            `yaml:"uses"`
+		With map[string]string `yaml:"with"`
+	}
+	type job struct {
+		If          string            `yaml:"if"`
+		Permissions map[string]string `yaml:"permissions"`
+		Steps       []step            `yaml:"steps"`
+	}
+	type releaseWorkflow struct {
+		On          map[string]map[string][]string `yaml:"on"`
+		Permissions map[string]string              `yaml:"permissions"`
+		Jobs        map[string]job                 `yaml:"jobs"`
+	}
+	type buildWorkflow struct {
+		Jobs map[string]job `yaml:"jobs"`
+	}
+	build, _ := decodeWorkflow[buildWorkflow](t, "release.yml")
+	var image *step
+	guarded := false
+	var runs strings.Builder
+	for i, candidate := range build.Jobs["build-signed-draft"].Steps {
+		runs.WriteString(candidate.Run + "\n")
+		if strings.Contains(candidate.Run, `check-oci-unused.sh "$IMAGE:$VERSION"`) &&
+			strings.Contains(candidate.Run, "select(.tag_name == env.TAG)") {
+			guarded = image == nil
+		}
+		if strings.HasPrefix(candidate.Uses, "docker/build-push-action@") {
+			image = &build.Jobs["build-signed-draft"].Steps[i]
+		}
+	}
+	if image == nil || image.With["tags"] != "" || image.With["push"] != "" ||
+		image.With["outputs"] != "type=image,name=${{ needs.build-artifacts.outputs.image }},push-by-digest=true,name-canonical=true,push=true" {
+		t.Fatalf("the build must push the image by digest without a tag, got %+v", image)
+	}
+	if !guarded {
+		t.Fatal("the build must refuse a used version and an existing release before it pushes")
+	}
+	if text := runs.String(); strings.Contains(text, "helm push") || strings.Contains(text, "publish-tags") ||
+		!strings.Contains(text, `check-oci-unused.sh "$chart:$version"`) || !strings.Contains(text, "./scripts/release/oci push-chart ") {
+		t.Fatal("the build must push the chart by digest without a tag")
+	}
+
+	tags, _ := decodeWorkflow[releaseWorkflow](t, "release-oci-tags.yml")
+	if want := map[string]map[string][]string{"release": {"types": {"published"}}}; !reflect.DeepEqual(tags.On, want) {
+		t.Fatalf("version tags are triggered by %v, want %v", tags.On, want)
+	}
+	if want := map[string]string{"contents": "read"}; !reflect.DeepEqual(tags.Permissions, want) {
+		t.Fatalf("workflow permissions %v, want %v", tags.Permissions, want)
+	}
+	tagJob := tags.Jobs["tag"]
+	if want := map[string]string{"contents": "read", "packages": "write"}; len(tags.Jobs) != 1 || !reflect.DeepEqual(tagJob.Permissions, want) {
+		t.Fatalf("the one tag job has permissions %v, want %v", tagJob.Permissions, want)
+	}
+	if tagJob.If != "${{ startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-nightly.') }}" {
+		t.Fatalf("nightlies and desktop releases must be skipped, got %q", tagJob.If)
+	}
+	verified, loggedIn, tagged := -1, -1, -1
+	for i, candidate := range tagJob.Steps {
+		switch {
+		case strings.Contains(candidate.Run, "./scripts/release/stable verify ") && strings.Contains(candidate.Run, `--commit "$GITHUB_SHA" --published`):
+			verified = i
+		case strings.HasPrefix(candidate.Uses, "docker/login-action@"):
+			loggedIn = i
+		case strings.Contains(candidate.Run, "./scripts/release/oci publish-tags "):
+			tagged = i
+		}
+	}
+	if verified < 0 || loggedIn <= verified || tagged <= loggedIn {
+		t.Fatalf("steps verify %d, login %d, tag %d: the release must be verified before the registry login", verified, loggedIn, tagged)
 	}
 }

@@ -129,6 +129,10 @@ case "$*" in
     if [ "$FIXTURE_MODE" = red-ci ]; then printf 'not-green\n' >"$class"; exit 1; fi
     exit 0 ;;
   'run ./scripts/release/stable verify '* | 'run ./scripts/release/stable verify-draft '*) ;;
+  'run ./scripts/release/oci verify-tags '*/release-manifest.json)
+    [ -f "$FIXTURE_SCRATCH/published" ] || { printf 'version tags read before publication\n' >&2; exit 2; }
+    [ "$FIXTURE_MODE" != no-version-tag ] || exit 1
+    touch "$FIXTURE_SCRATCH/tags-verified" ;;
   *) exit 2 ;;
 esac
 [ "$FIXTURE_MODE" != bad-signature ]
@@ -206,23 +210,25 @@ if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$(printf '%064d' 0)"
 fi
 [ ! -e "$scratch/published" ] || exit 1
 "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$digest" "$scratch" >/dev/null
-[ -e "$scratch/published" ] || exit 1
+[ -e "$scratch/published" ] && [ -e "$scratch/tags-verified" ] || { printf 'stable fixture: publication did not check the version tags\n' >&2; exit 1; }
 [ "$(cat "$scratch/published-notes")" = 'Release notes.' ] || { printf 'stable fixture: published notes differ from the checked notes\n' >&2; exit 1; }
 rm "$scratch/edited"
-for FIXTURE_MODE in public-mutable bad-signature bad-oci; do
+for FIXTURE_MODE in public-mutable bad-signature bad-oci no-version-tag; do
   export FIXTURE_MODE
   if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$digest" "$scratch" >"$scratch/error" 2>&1; then
     printf 'stable fixture: unsafe public retry accepted: %s\n' "$FIXTURE_MODE" >&2; exit 1
   fi
   [ ! -e "$scratch/edited" ] || { printf 'stable fixture: public retry edited release\n' >&2; exit 1; }
 done
+grep -F 'look at the release-oci-tags run of v1.0.0, re-run its failed job' "$scratch/error" >/dev/null ||
+  { printf 'stable fixture: a release without version tags must name the workflow\n' >&2; exit 1; }
 export FIXTURE_MODE=valid
 if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$(printf '%064d' 0)" "$scratch" >"$scratch/error" 2>&1; then
   printf 'stable fixture: public retry accepted different reviewed hash\n' >&2; exit 1
 fi
 "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$digest" "$scratch" >/dev/null
 [ ! -e "$scratch/edited" ] || { printf 'stable fixture: public retry edited release\n' >&2; exit 1; }
-for FIXTURE_MODE in post-wrong-id post-wrong-tag post-draft post-mutable; do
+for FIXTURE_MODE in post-wrong-id post-wrong-tag post-draft post-mutable no-version-tag; do
   export FIXTURE_MODE
   rm -f "$scratch/downloaded" "$scratch/published" "$scratch/edited"
   if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$digest" "$scratch" >"$scratch/error" 2>&1; then
