@@ -214,8 +214,9 @@ The command refuses, with a distinct message and no change to state, when:
   `HIKYO_UPGRADE_TARGET_MANIFEST`, `HIKYO_UPGRADE_EVIDENCE`, `HIKYO_UPGRADE_BACKUP`
   or `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` is also set, because an unattended installation has one source for them.
 
-`hikyo backup keygen` and `hikyo backup rewrap` are the exception. They use only the files
-that you name, so none of this stops them.
+From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
+exception. They use only the files that you name, so none of this stops them. In 1.2.0 and
+earlier they pass the same checks as the other commands.
 
 The Compose example sets `HIKYO_ROOT_KEY_FILE` in the container environment, and the
 chart already does, so `docker exec` and `kubectl exec` find the root key. The image

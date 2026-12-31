@@ -415,17 +415,19 @@ hikyo backup upgrade-drill \
   --out /srv/upgrade-attestations
 ```
 
-Leave out both `--principal` and `--project` when no organization exists besides the
+Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as a
+user exists. Without an organization, make one with a project on the running server before
+you export, or make a later release the target: then export, drill, migrate and start with
+that release, because the evidence counts only for the release it was made for. Its release
+notes must list your release as a supported source.
+
+From the release after 1.2.0, leave out both when no organization exists besides the
 protected instance configuration. Nobody can hold a machine credential then, and the
 drill reports `credential: authoritatively-no-credential-scope`, or
 `authoritatively-no-unreconciled-principal` when no user exists either. With any other
 organization it refuses without them. If that organization has no project, make one on
 the running server before you export. A backup that you already restored on a new host
-without one cannot pass this drill. A release up to and including 1.2.0 needs both as
-soon as a user exists. Without an organization, make one with a project on the running
-server before you export, or make a later release the target: then export, drill,
-migrate and start with that release, because the evidence counts only for the release
-it was made for. Its release notes must list your release as a supported source.
+without one cannot pass this drill.
 
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
