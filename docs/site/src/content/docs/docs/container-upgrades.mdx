@@ -190,8 +190,8 @@ Once an upgrade has finished, the previous image never starts again.
 
 After an upgrade that failed, first find out
 [which case you have](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts). At
-the phase `preparing` the database is unchanged, and at `write-intent` one more start of
-the same image can finish the upgrade: do not restore then.
+the phase `preparing` the database is unchanged: do not restore. At `write-intent`, first
+start the same image once more, because that can finish the upgrade.
 
 When the database change itself failed, or the phase is `restore-required`, you can
 [restore an archive](/docs/backup-and-restore/#restore-an-unattended-container) from
@@ -215,6 +215,8 @@ First find out which case you have:
 If the database change itself failed, you can upgrade again or go back with your
 own copy of the database from before the upgrade. Without a copy,
 [restore your own archive](#restore-your-own-backup). With neither there is no
-tested way back. A copy or an archive also brings back what you revoked, removed or erased
+tested way back. A copy also brings back what you revoked, removed or erased
 after you made it: see
 [after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+An archive brings back removed access and erased data too, but Hikyo makes every restored
+credential inert.

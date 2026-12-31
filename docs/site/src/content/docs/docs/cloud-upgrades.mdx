@@ -136,12 +136,14 @@ authorized Hikyo rollback.
 
 With `HIKYO_UPGRADE_UNATTENDED=true`, the image that was installed before the failed
 upgrade can restore your own `hikyo backup export` archive, if `hikyo restore --help`
-lists `prove` there:
+lists `prove` there. Everything that was written after the archive was made is lost, so restore only when the
+upgrade [cannot go on](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
 
 1. Stop the server. Let a rollback by security maintenance that is running finish
    first. Keep the root key and the upgrade state directory as they are.
 2. Set the old database aside, and point the server's settings to a new one: an empty
-   PostgreSQL database, or a SQLite path where no file exists.
+   PostgreSQL database, or a SQLite path where no file exists. Keep the old database until
+   you have checked the restored one.
 3. Run two one-off containers with that image and the server's own settings and volumes,
    with the archive and the backup identity mounted read-only and readable by the user of
    the container (65532). The image already starts `hikyo`, so these are the container
@@ -158,9 +160,7 @@ lists `prove` there:
 Then finish with steps 4 to 6 of
 [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container):
 a new administrator password, the Apply of the configuration, and a new custody bundle. That
-guide also has the commands for Docker Compose and Kubernetes. Everything that was written after
-the archive was made is lost, so restore only when the upgrade
-[cannot go on](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
+guide also has the commands for Docker Compose and Kubernetes.
 
 When a command says that the installation last admitted another release, use the image of
 the release that it names: the upgrade can have stopped after its last check. The archive

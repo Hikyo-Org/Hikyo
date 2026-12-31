@@ -490,8 +490,8 @@ image starts. A container finds a missing Apply only after the migration. Its lo
 
 **You need [your own copy of the database](#before-you-start-a-newer-image)** from before the 1.2.0
 image started. An archive from `hikyo backup export` helps only with a release after 1.2.0, because
-1.2.0 [refuses such a backup](https://hikyo.app/docs/backup-and-restore/#backups-from-100-and-110).
-Without a copy there is no tested way back. Keep the state directory and the volume, and ask for help in a
+1.2.0 [refuses such a backup](https://hikyo.app/docs/backup-and-restore/#backups-with-a-pending-configuration-change).
+Without a copy, and without such an archive and a later release, there is no tested way back. Keep the state directory and the volume, and ask for help in a
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
 
 Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so

@@ -895,11 +895,11 @@ then, go on as a manual installation.
 5. With security maintenance, start its timer or CronJob again if you stopped it, and
    run the `reconcile --confirm` command that its `status` prints. Automatic security
    updates stay blocked until then.
-6. Make a new custody bundle and a new copy of what else
-   [you keep](#what-to-keep-besides-the-archives), and destroy the old ones. Remove
-   `/srv/restore` from the server: the backup identity does not stay there. Delete the
-   database that you set aside when you no longer need it, because it holds secrets and
-   personal data.
+6. Make a new custody bundle and a new private copy of the `unattended` directory, and
+   destroy the old bundle and the old copy of that directory. Keep your archives, the backup
+   identity and the root key. Check that the archive and the identity are also stored
+   somewhere else, and then remove `/srv/restore` from the server. Delete the database that
+   you set aside when you no longer need it, because it holds secrets and personal data.
 
 When the backup is from the release that the installed image replaced, `restore prove`
 upgrades it as well.
@@ -943,10 +943,16 @@ run_in_pod restore prove
 When the wait times out or the same error keeps coming, the pod cannot start. Stop the
 command with Ctrl+C, look at `kubectl -n hikyo describe pod hikyo-restore`, remove the
 reason, delete that pod, and run the command again.
-Read the output of the first command before you run the second one. When `restore prove`
-says that the database is admitted, set `image.digest` to the same image and the deployment
-back to one replica, and go on with step 4 above. In step 6, delete the `hikyo-restore`
-volume in place of `/srv/restore`.
+Read the output of the first command before you run the second one.
+
+When `restore prove` says that the database is admitted, set `image.digest` to the same
+image. If security maintenance ever replaced the image, the chart ignores that value: add
+`--set securityMaintenance.keepLiveImage=false` to this one upgrade, and set it back to
+`true` afterwards, as in
+[Deliberate upgrades](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md#deliberate-upgrades-and-the-chart-image).
+Check that the deployment names the right image. If it still has no replica, scale it to
+one. Then go on with step 4 above. In step 6, delete the `hikyo-restore` volume in place of
+`/srv/restore`.
 
 ### After a key rotation, and with configuration rollouts
 
