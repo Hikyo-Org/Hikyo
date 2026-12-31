@@ -366,6 +366,14 @@ func TestAdapterOutcomeIsRecordedBesideAHangingWrite(t *testing.T) {
 			t.Fatal("the write does not wait for the held row")
 		}
 	}
+	// The outcome of "same" also fails to serialize three times, so only the last try records it.
+	execRaw(t, db, `CREATE SEQUENCE outcome_tries`)
+	execRaw(t, db, `CREATE FUNCTION refuse_outcome() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF nextval('outcome_tries') <= 3 THEN RAISE EXCEPTION 'try again' USING ERRCODE = '40001'; END IF;
+		RETURN NEW;
+	END $$`)
+	execRaw(t, db, `CREATE TRIGGER refuse_outcome BEFORE INSERT ON audit_tenant_events FOR EACH ROW
+		WHEN (NEW.type = 'adapter.push_outcome' AND NEW.org_id = 'same') EXECUTE FUNCTION refuse_outcome()`)
 	for _, org := range []string{"same", "other"} {
 		// The write hangs until the end of the test, so this limit only ends a failure.
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -377,6 +385,9 @@ func TestAdapterOutcomeIsRecordedBesideAHangingWrite(t *testing.T) {
 		if got := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='adapter.push_outcome' AND org_id='`+org+`'`); got != 1 {
 			t.Fatalf("recorded outcomes of %s = %d, want 1", org, got)
 		}
+	}
+	if tries := queryInt(t, db, `SELECT last_value FROM outcome_tries`); tries != 4 {
+		t.Fatalf("the outcome of same took %d tries, want 4", tries)
 	}
 	if len(hanging) != 0 {
 		t.Fatal("the hanging write ended before the outcomes were recorded")
