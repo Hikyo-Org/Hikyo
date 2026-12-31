@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -557,6 +558,23 @@ func TestCLILocalPasswordWithAuthenticatorCode(t *testing.T) {
 				t.Fatalf("wrong challenge code = %v", err)
 			}
 		}
+		// Here the CLI code crosses the factor budget alone.
+		clock = clock.Add(time.Hour)
+		pending, err = auth.LocalLogin(t.Context(), "oidc-admin", admin.password, service.ArtifactBrowser)
+		if err != nil || pending.Challenge == nil {
+			t.Fatalf("login challenge: %v", err)
+		}
+		crossed = queryInt(t, db, crossings)
+		expect("right code clears both budgets", withCode(totpCode(t, uri, clock)), 200, "")
+		for range admission.FailuresBeforeBackoff {
+			if _, err := auth.LoginChallengeTOTP(t.Context(), pending.Challenge.ID, wrong); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("wrong challenge code = %v", err)
+			}
+		}
+		expect("the code that crosses", withCode(wrong), 401, "bad-second-factor")
+		if n := queryInt(t, db, crossings) - crossed; n != 1 {
+			t.Fatalf("a code over the factor threshold alone left %d crossing events, want 1", n)
+		}
 		expect("no code while the factor is held", "", 400, "second-factor-required")
 		expect("right code while the factor is held", withCode(totpCode(t, uri, clock)), 429, "")
 
@@ -626,6 +644,38 @@ func TestCLILocalPasswordCodeBesideAPasskeyIsSingleUse(t *testing.T) {
 		}
 		if n := loginFailures(t, db, "second-factor-replayed"); n != 1 {
 			t.Fatalf("%d replay rows, want 1", n)
+		}
+	})
+}
+
+// An authenticator replaced between the check of the code and the sign-in's write
+// refuses it, and does not call the code used.
+func TestCLILocalPasswordCodeOfAReplacedAuthenticator(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		admin := oidcAdmin(t, db)
+		auth := admin.auth
+		clock := time.Now().UTC()
+		auth.Now = func() time.Time { return clock }
+		uri, err := auth.EnrolTOTPStart(t.Context(), admin.token, admin.password)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auth.EnrolTOTPConfirm(t.Context(), admin.token, totpCode(t, uri, clock)); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(30 * time.Second)
+		// The code is checked against the clock after the factor was read and before
+		// the write: the factor row changes there, once.
+		var replaced sync.Once
+		auth.Now = func() time.Time {
+			replaced.Do(func() { execRaw(t, db, "UPDATE totp_credentials SET row_version = row_version + 1") })
+			return clock
+		}
+		if _, err := auth.LocalLoginWithCode(t.Context(), "oidc-admin", admin.password, service.ArtifactCLI, totpCode(t, uri, clock)); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("code of a replaced authenticator = %v, want ErrUnauthenticated", err)
+		}
+		if n := loginFailures(t, db, "second-factor-changed"); n != 1 {
+			t.Fatalf("%d rows say that the authenticator changed, want 1", n)
 		}
 	})
 }

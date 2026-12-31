@@ -392,6 +392,11 @@ func (s *Auth) LocalLoginWithCode(ctx context.Context, username, password string
 		}
 		return LoginResult{}, err
 	default:
+		// The refusal itself was not written. A budget reports its crossing only
+		// once, so it is recorded here or never.
+		if throttle.factorCrossed {
+			s.recordThrottleCrossing(context.WithoutCancel(ctx), throttle.accountID)
+		}
 		return LoginResult{}, err
 	}
 }
@@ -481,9 +486,11 @@ type attemptThrottle struct {
 // the presented identifier's own. A held attempt tested no guess, so it only
 // touches the bucket: the same shared-store write as a tested failure, so its
 // timing does not reveal the hold, but no renewal of it. The result reports
-// whether the identifier's own bucket crossed the audit threshold, so the
-// response work depends on this identifier's history alone and not on failures
-// through another sign-in name of the same account.
+// whether the identifier's own bucket crossed the audit threshold, so for a wrong
+// password the response work depends on this identifier's history alone and not on
+// failures through another sign-in name of the same account. A wrong authenticator
+// code, which needs the right password first, also reports the crossing of the
+// account's factor budget.
 func (s *Auth) recordAttemptFailure(identifier string, t attemptThrottle) bool {
 	if t.held {
 		s.Admission.RecordHeldFailure(t.bucket)
