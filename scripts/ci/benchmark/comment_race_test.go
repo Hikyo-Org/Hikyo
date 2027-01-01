@@ -1,10 +1,12 @@
 package benchmark
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,10 +14,13 @@ import (
 )
 
 const controlWorkflowPath = "../../../.github/workflows/benchmark-control.yml"
-const commentGroup = "perf-control-comment-${{ github.event.pull_request.number || github.run_id }}"
+const commentGroup = "perf-control-comment-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}"
 
 type controlWorkflow struct {
-	Jobs map[string]struct {
+	Concurrency yaml.Node `yaml:"concurrency"`
+	Jobs        map[string]struct {
+		If          string    `yaml:"if"`
+		Needs       yaml.Node `yaml:"needs"`
 		Concurrency struct {
 			Group            string `yaml:"group"`
 			CancelInProgress bool   `yaml:"cancel-in-progress"`
@@ -83,11 +88,162 @@ func botCopy(t *testing.T, id int64, head string) comment {
 	return c
 }
 
+// staleClaim is a comment whose benchmark was admitted on an older head.
+func staleClaim(t *testing.T, id int64, head string) comment {
+	t.Helper()
+	c := testComment(t, head, request{head: head, run: 10, attempt: 2})
+	c.ID = id
+	return c
+}
+
+func TestPrepareEditsAnOlderHeadOnlyWhenItWasUsed(t *testing.T) {
+	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	ticked := func(box string) comment {
+		c := botCopy(t, 20, old)
+		c.Body = strings.Replace(c.Body, strings.Replace(box, "[x]", "[ ]", 1), box, 1)
+		if !checked(c.Body, box) {
+			t.Fatalf("fixture lacks %q", box)
+		}
+		return c
+	}
+	refused := botCopy(t, 20, old)
+	refused.Body = commentBody(pull{Number: 7}, request{head: old}, declined+"PR benchmark workflow must match main")
+	for name, test := range map[string]struct {
+		c     comment
+		reset bool
+	}{
+		"idle":             {botCopy(t, 20, old), false},
+		"claimed":          {staleClaim(t, 20, old), true},
+		"declined":         {refused, true},
+		"run ticked":       {ticked(checkbox), true},
+		"credit ticked":    {ticked(creditCheckbox), true},
+		"unreadable state": {comment{ID: 20, User: botCopy(t, 20, old).User, Body: marker + "broken -->"}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := sequenceGH(t, live, []string{encode(t, [][]comment{{test.c}})}, "none")
+			if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
+				t.Fatal(err)
+			}
+			line := patchLine(recorded(t, log), 20)
+			if (line != "") != test.reset || test.reset && !strings.Contains(line, "head="+live) {
+				t.Fatalf("reset=%t want %t:\n%s", line != "", test.reset, line)
+			}
+		})
+	}
+}
+
+// controlWith runs a mode through the entry point the workflow calls.
+func controlWith(t *testing.T, mode, name, event string) error {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "event.json")
+	if err := os.WriteFile(path, []byte(event), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_REPOSITORY", "o/r")
+	t.Setenv("GITHUB_EVENT_NAME", name)
+	t.Setenv("GITHUB_EVENT_PATH", path)
+	return Control(mode)
+}
+
+func TestPreparationIgnoresCommentsThatAreNotTickedByTheBot(t *testing.T) {
+	old := strings.Repeat("b", 40)
+	tick := botCopy(t, 20, old)
+	unticked := tick
+	tick.Body = strings.Replace(tick.Body, "- [ ] Run benchmark", checkbox, 1)
+	human := tick
+	human.User.ID = 123
+	for name, test := range map[string]struct {
+		c     comment
+		issue string
+	}{
+		"copied by a person": {human, `{"number":7,"pull_request":{}}`},
+		"not ticked":         {unticked, `{"number":7,"pull_request":{}}`},
+		"on a plain issue":   {tick, `{"number":7}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := fakeGH(t, map[string]string{})
+			raw := fmt.Sprintf(`{"action":"edited","issue":%s,"comment":%s,"changes":{"body":{"from":"before"}}}`, test.issue, encode(t, test.c))
+			if err := controlWith(t, "prepare", "issue_comment", raw); err != nil {
+				t.Fatal(err)
+			}
+			if calls, err := os.ReadFile(log); err == nil && len(calls) != 0 {
+				t.Fatalf("expected no GitHub call:\n%s", calls)
+			}
+		})
+	}
+	if err := controlWith(t, "prepare", "workflow_run", `{"number":7}`); err == nil || !strings.Contains(err.Error(), "requires trusted PR metadata or comment context") {
+		t.Fatalf("preparation must refuse other events: %v", err)
+	}
+}
+
+func TestTickIsResetOnlyOnAnOlderHeadAndNeverRunsIt(t *testing.T) {
+	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	for name, test := range map[string]struct {
+		head     string
+		followUp bool // A later edit of a comment that was already ticked.
+	}{"older head": {old, false}, "older head, later edit": {old, true}, "live head": {live, false}, "live head, later edit": {live, true}} {
+		t.Run(name, func(t *testing.T) {
+			head := test.head
+			c := botCopy(t, 20, head)
+			before := c.Body
+			c.Body = strings.Replace(c.Body, "- [ ] Run benchmark", checkbox, 1)
+			if test.followUp {
+				before = c.Body
+				c.Body = strings.Replace(c.Body, "- [ ] Use confirmed credit", creditCheckbox, 1)
+			}
+			var e controlEvent
+			raw := fmt.Sprintf(`{"action":"edited","issue":{"number":7,"pull_request":{}},"comment":%s,"changes":{"body":{"from":%s}},"sender":{"login":"maintainer"}}`, encode(t, c), encode(t, before))
+			if err := json.Unmarshal([]byte(raw), &e); err != nil {
+				t.Fatal(err)
+			}
+			log := fakeGH(t, map[string]string{
+				"repos/o/r/collaborators/maintainer/permission": `{"permission":"write"}`,
+				"repos/o/r/pulls/7":                             `{"number":7,"state":"open","head":{"sha":"` + live + `"}}`,
+				"repos/o/r/issues/7/comments?per_page=100":      encode(t, [][]comment{{c}}),
+				"repos/o/r/issues/comments/20":                  `{}`,
+			})
+			_, _, requested, err := authorizedRequest("o/r", e)
+			if requested != (head == live && !test.followUp) || (err == nil) != (head == live || test.followUp) {
+				t.Fatalf("only a new tick on the live head authorizes a run: requested=%t err=%v", requested, err)
+			}
+			if err := controlWith(t, "prepare", "issue_comment", raw); err != nil {
+				t.Fatal(err)
+			}
+			line := patchLine(recorded(t, log), 20)
+			if head == live && line != "" {
+				t.Fatalf("preparation must not remove a tick on the live head:\n%s", line)
+			}
+			if head == old {
+				body := recorded(t, filepath.Join(filepath.Dir(log), "latest-body"))
+				if !strings.Contains(body, "head="+live) || strings.Contains(body, "[x]") {
+					t.Fatalf("a tick on an older head must be reset to the live head:\n%s", body)
+				}
+			}
+		})
+	}
+}
+
+func TestATickReachesTheCommentJobWithoutTheWalltimeLease(t *testing.T) {
+	w := loadControlWorkflow(t)
+	jobs := w.Jobs
+	if needs := jobs["comment"].Needs; !w.Concurrency.IsZero() || !needs.IsZero() {
+		t.Fatal("the comment job must not wait for another job or a workflow-wide lease")
+	}
+	tick := "github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '" + checkbox + "')"
+	if got := jobs["request"].If; got != tick {
+		t.Fatalf("request condition=%q, want %q", got, tick)
+	}
+	want := "github.event_name == 'pull_request_target' || (" + tick + " && github.event.comment.user.id == " + strconv.Itoa(botID) + ")"
+	if got := jobs["comment"].If; got != want {
+		t.Fatalf("comment condition=%q, want %q", got, want)
+	}
+}
+
 func TestPrepareUpdatesAnExistingMarkerCommentInsteadOfCreating(t *testing.T) {
 	head, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	log := fakeGH(t, map[string]string{
 		"repos/o/r/pulls/7":                        `{"number":7,"state":"open","head":{"sha":"` + head + `"}}`,
-		"repos/o/r/issues/7/comments?per_page=100": encode(t, [][]comment{{botCopy(t, 20, old)}}),
+		"repos/o/r/issues/7/comments?per_page=100": encode(t, [][]comment{{staleClaim(t, 20, old)}}),
 		"repos/o/r/issues/comments/20":             `{}`,
 	})
 	if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
@@ -219,7 +375,7 @@ func TestPrepareFailsOnAForbiddenDuplicateDelete(t *testing.T) {
 
 func TestPrepareReconcilesARacedSurvivorFromAnOlderHead(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	survivor := botCopy(t, 20, old)
+	survivor := staleClaim(t, 20, old)
 	log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{survivor, botCopy(t, 21, live)}})}, "none")
 	if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
 		t.Fatal(err)
@@ -273,7 +429,7 @@ func TestPrepareDoesNotResetASurvivorOnceTheHeadMoved(t *testing.T) {
 		"closed": fmt.Sprintf(`echo '{"number":7,"state":"closed","head":{"sha":"%s"}}'`, live),
 	} {
 		t.Run(name, func(t *testing.T) {
-			log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{botCopy(t, 20, old), botCopy(t, 21, live)}})}, "none")
+			log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{staleClaim(t, 20, old), botCopy(t, 21, live)}})}, "none")
 			laterPullRead(t, log, live, later)
 			if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
 				t.Fatal(err)
@@ -287,7 +443,7 @@ func TestPrepareDoesNotResetASurvivorOnceTheHeadMoved(t *testing.T) {
 
 func TestPrepareReportsAFailedLiveHeadRead(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{botCopy(t, 20, old), botCopy(t, 21, live)}})}, "none")
+	log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{staleClaim(t, 20, old), botCopy(t, 21, live)}})}, "none")
 	laterPullRead(t, log, live, `echo 'gh: Server Error (HTTP 502)' >&2; exit 1`)
 	if err := prepare("o/r", controlEvent{Number: 7}); err == nil {
 		t.Fatal("a failed live-head read must fail prepare, not report success")
@@ -337,7 +493,7 @@ func failPatch(t *testing.T, log string, id int, message string) {
 
 func TestPrepareToleratesAResetOfAnAlreadyDeletedSurvivor(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{encode(t, [][]comment{{botCopy(t, 20, old)}})}, "none")
+	log := sequenceGH(t, live, []string{encode(t, [][]comment{{staleClaim(t, 20, old)}})}, "none")
 	failPatch(t, log, 20, "Not Found (HTTP 404)")
 	if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
 		t.Fatalf("a 404 resetting a comment another cleaner deleted must succeed: %v", err)
@@ -349,7 +505,7 @@ func TestPrepareToleratesAResetOfAnAlreadyDeletedSurvivor(t *testing.T) {
 
 func TestPrepareReconcilesTheNewSurvivorAfterA404Reset(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{encode(t, [][]comment{{botCopy(t, 20, old)}}), encode(t, [][]comment{{botCopy(t, 21, old)}})}, "none")
+	log := sequenceGH(t, live, []string{encode(t, [][]comment{{staleClaim(t, 20, old)}}), encode(t, [][]comment{{staleClaim(t, 21, old)}})}, "none")
 	failPatch(t, log, 20, "Not Found (HTTP 404)")
 	if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
 		t.Fatal(err)
@@ -361,7 +517,7 @@ func TestPrepareReconcilesTheNewSurvivorAfterA404Reset(t *testing.T) {
 
 func TestPrepareReportsAFailedResetPatch(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{encode(t, [][]comment{{botCopy(t, 20, old)}})}, "none")
+	log := sequenceGH(t, live, []string{encode(t, [][]comment{{staleClaim(t, 20, old)}})}, "none")
 	failPatch(t, log, 20, "Server Error (HTTP 502)")
 	if err := prepare("o/r", controlEvent{Number: 7}); err == nil || errors.Is(err, errNotFound) {
 		t.Fatalf("a 502 on the reset PATCH must fail prepare, got %v", err)
@@ -371,9 +527,9 @@ func TestPrepareReportsAFailedResetPatch(t *testing.T) {
 func TestPrepareRetriesTheResetOnlyOnceAfter404s(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	log := sequenceGH(t, live, []string{
-		encode(t, [][]comment{{botCopy(t, 20, old)}}),
-		encode(t, [][]comment{{botCopy(t, 21, old)}}),
-		encode(t, [][]comment{{botCopy(t, 22, old)}}),
+		encode(t, [][]comment{{staleClaim(t, 20, old)}}),
+		encode(t, [][]comment{{staleClaim(t, 21, old)}}),
+		encode(t, [][]comment{{staleClaim(t, 22, old)}}),
 	}, "none")
 	failPatch(t, log, 20, "Not Found (HTTP 404)")
 	gh := filepath.Join(filepath.Dir(log), "gh")
@@ -395,7 +551,7 @@ func TestPrepareRetriesTheResetOnlyOnceAfter404s(t *testing.T) {
 
 func TestPrepareReportsAFailedRelistAfterA404Reset(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{encode(t, [][]comment{{botCopy(t, 20, old)}})}, "none")
+	log := sequenceGH(t, live, []string{encode(t, [][]comment{{staleClaim(t, 20, old)}})}, "none")
 	failPatch(t, log, 20, "Not Found (HTTP 404)")
 	gh := filepath.Join(filepath.Dir(log), "gh")
 	script, err := os.ReadFile(gh)
@@ -414,7 +570,7 @@ func TestPrepareReportsAFailedRelistAfterA404Reset(t *testing.T) {
 
 func TestPrepareReconcilesTheSurvivorAfterItsOwnPost(t *testing.T) {
 	live, old := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{botCopy(t, 20, old)}}), encode(t, [][]comment{{botCopy(t, 21, old)}})}, "none")
+	log := sequenceGH(t, live, []string{`[[]]`, encode(t, [][]comment{{staleClaim(t, 20, old)}}), encode(t, [][]comment{{staleClaim(t, 21, old)}})}, "none")
 	failPatch(t, log, 20, "Not Found (HTTP 404)")
 	if err := prepare("o/r", controlEvent{Number: 7}); err != nil {
 		t.Fatal(err)

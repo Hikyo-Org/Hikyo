@@ -58,8 +58,12 @@ func TestWorkflowAdmissionRefusals(t *testing.T) {
 						}
 					}
 					log := fakeGH(t, responses)
+					summary := jobSummary(t)
 					err := runBenchmark("o/r", e, automatic)
 					wantSkip := automatic && failure == "mismatch"
+					if added := summary(); wantSkip != (strings.Contains(added, "not run") && strings.Contains(added, workflow)) || !wantSkip && added != "" {
+						t.Fatalf("only a skip reports its workflow on the job: %q", added)
+					}
 					if (err == nil) != wantSkip {
 						t.Fatalf("expected skip=%t, got error=%v", wantSkip, err)
 					}
@@ -71,10 +75,13 @@ func TestWorkflowAdmissionRefusals(t *testing.T) {
 					if strings.Contains(calls, "--method POST") || strings.Contains(calls, "workflows/codspeed.yml/runs") {
 						t.Fatal("refused workflow must not reserve budget or trigger a measurement")
 					}
-					status := "Benchmark declined:"
-					if wantSkip {
-						status = "Automatic benchmark **not run**:"
+					if automatic {
+						if strings.Contains(calls, "--method PATCH") {
+							t.Fatalf("an automatic refusal must not edit the comment:\n%s", calls)
+						}
+						return
 					}
+					status := "Benchmark declined:"
 					if !strings.Contains(calls, "--method PATCH") || !strings.Contains(calls, status) || !strings.Contains(calls, workflow) {
 						t.Fatalf("missing workflow refusal status:\n%s", calls)
 					}
