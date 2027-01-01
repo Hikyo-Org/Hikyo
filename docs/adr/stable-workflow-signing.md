@@ -188,9 +188,9 @@ apply-time revocation list (options (a) and (c) on
   operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https with an asset path not ending in `/`, without credentials, a query or a fragment).
   The default endpoint is the two assets `recovery-revocations.json` and
   `recovery-revocations.sigstore.json` of the fixed `trust` release in
-  `Hikyo-Org/Hikyo` (a stable GitHub release download URL). Publishing or
-  replacing those assets is part of the owner's signing step; agents never
-  publish them. GitHub serves release assets by redirect, so the fetcher follows
+  `Hikyo-Org/Hikyo` (a stable GitHub release download URL). The owner
+  signs the list offline, and the second person publishes or replaces those assets
+  (see the two-person rule below); agents never publish them. GitHub serves release assets by redirect, so the fetcher follows
   at most two redirects, each to https on `github.com`,
   `objects.githubusercontent.com` or `release-assets.githubusercontent.com`; any
   other redirect is a reachable but invalid answer. A 404 for the list asset
@@ -367,7 +367,7 @@ apply-time revocation list (options (a) and (c) on
 - Residual limits, accepted by the owner: an instance that never reaches the
   endpoint is bounded by the 30-day expiry, not recalled sooner; the check record
   is local and unsigned; the list endpoint is a GitHub release asset that only the
-  owner publishes; revocation does not recall bundles already distributed, but a
+  second person publishes, after the owner signs; revocation does not recall bundles already distributed, but a
   distributed bundle's bridge stops planning at `not_after` and when listed.
 - Each statement binds the stable policy digest for a workflow-signed release and
   the `root.json` digest for a legacy-signed one. Listing the statements in the
