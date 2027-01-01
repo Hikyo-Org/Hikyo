@@ -138,7 +138,9 @@ post-publication durability error identifies the retained output for inspection;
 do not assume that invocation completed successfully.
 
 For `nightly/v1`, pass `--nightly PATH` with the complete signed download,
-including every payload. See [signed nightlies](signed-nightlies.md) for trust
+including every payload. For an upgrade between a nightly and a stable release, give
+both the installed release and the target, each with its own flag. See
+[signed nightlies](signed-nightlies.md) for trust
 bootstrap, bundle assembly and the recovery-signed legacy bridge. The assembler
 does not inspect executable archive contents, sign operator evidence, or apply an
 upgrade. Continue to verify each executable/image before use. Provision the
