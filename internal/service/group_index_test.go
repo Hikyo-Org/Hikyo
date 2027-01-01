@@ -210,6 +210,9 @@ func (c *countingGroupIndexCatalogue) List(context.Context, authz.Proof) ([]stor
 	c.listCalls++
 	return c.keys, nil
 }
+func (c *countingGroupIndexCatalogue) DeprecatedIDs(context.Context, authz.Proof) ([]string, error) {
+	return nil, errors.New("unexpected DeprecatedIDs")
+}
 func (c *countingGroupIndexCatalogue) Count(context.Context, authz.Proof) (int64, error) {
 	return 0, errors.New("unexpected Count")
 }

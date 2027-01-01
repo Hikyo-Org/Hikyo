@@ -51,7 +51,7 @@
   "CallerGrantRowsByCapability": "func(ctx context.Context, caller Identity, capability domain.Capability) ([]GrantRow, error)",
   "CallerGrantRowsInOrg": "func(ctx context.Context, caller Identity, org domain.OrgID) ([]GrantRow, error)",
   "CallerHolds": "func(ctx context.Context, caller Identity,\n\top Operation, scope domain.Scope) (bool, error)",
-  "CallerHoldsKeys": "func(ctx context.Context, caller Identity,\n\top Operation, scope domain.Scope, keys []domain.RuleKey) ([]bool, error)",
+  "CallerHoldsKeys": "func(ctx context.Context, caller Identity,\n\tp Proof, keys []domain.RuleKey, ops ...Operation) ([][]bool, error)",
   "CallerHoldsApprovalKeys": "func(ctx context.Context, caller Identity, scope domain.Scope, ids []string) (bool, error)",
   "CallerMayListEnvironment": "func(ctx context.Context, caller Identity, scope domain.Scope, env domain.EnvID) (bool, error)",
   "CaptureAudit": "func(trail audit.Trail, scope domain.Scope, e audit.Event)",
