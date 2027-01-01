@@ -360,3 +360,5 @@ The owner then required adapter sync and workload identity on the hosted service
 **2026-12-22:** the bullet "A hostile Hikyo release" in [the honest statement](#the-honest-statement-documentation-requirement) was added with the weakening amendment to the [stable signing ADR](./stable-workflow-signing.md). It states a limit that already existed. The protections of a Sealed org do not change.
 
 **2026-12-24:** the bullet "The people who make Hikyo releases" in [the honest statement](#the-honest-statement-documentation-requirement) was added with the weakening amendment to the [stable signing ADR](./stable-workflow-signing.md) on the scope of the two-person rule. Its sentences on who must take part in a release are new with that amendment. That nothing technical ever enforced a second person, and that an installation can accept a release that is in no public signature log, were already true. The protections of a Sealed org do not change.
+
+**2027-01-01:** the bullet "A hostile Hikyo release" now limits the proof of the building workflow to signatures by the release workflow. The protections of a Sealed org do not change.

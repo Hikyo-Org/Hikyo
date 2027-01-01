@@ -190,7 +190,7 @@ apply-time revocation list (options (a) and (c) on
   `recovery-revocations.sigstore.json` of the fixed `trust` release in
   `Hikyo-Org/Hikyo` (a stable GitHub release download URL). The owner
   signs the list offline, and the second person publishes or replaces those assets
-  (see the two-person rule below); agents never publish them. GitHub serves release assets by redirect, so the fetcher follows
+  (see the two-person rule above); agents never publish them. GitHub serves release assets by redirect, so the fetcher follows
   at most two redirects, each to https on `github.com`,
   `objects.githubusercontent.com` or `release-assets.githubusercontent.com`; any
   other redirect is a reachable but invalid answer. A 404 for the list asset

@@ -1754,9 +1754,10 @@ scripts/release/recovery-bridge.sh reauthorize $W/cosign.key release/trust $W/le
 
 - Bridge for v1.0.0 (option B): tooling, independent verifier, rehearsal and
   ceremony runbook are in the bridge PR (`docs/operations/recovery-bridge-ceremony.md`).
-  Owner-only prerequisite, in order, before any bridge can be used (not a merge blocker,
-  agents do none of it): (1) rotate the root to `recovery-2`; (2) sign the legacy-nightly
-  v2 and recovery-bridge statements with `recovery-2`; (3) publish the trust asset. Until
+  Prerequisite, in order, before any bridge can be used (not a merge blocker,
+  agents do none of it): (1) rotate the root to `recovery-2`; (2) the owner signs the legacy-nightly
+  v2 and recovery-bridge statements with `recovery-2`; (3) a second person without the key
+  publishes the trust asset and merges the trust pull request. Until
   then the code refuses to route any bridge under the `recovery-1` root and says so
   (runbook section "Owner prerequisite: rotate to recovery-2"); load and security rollback are unaffected, resume is refused too.
   The ceremony itself (owner, #1560) is not done. The owner chose
