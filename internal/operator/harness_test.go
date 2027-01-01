@@ -35,6 +35,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 const (
@@ -270,7 +271,7 @@ func newHarness(t *testing.T, interceptors interceptor.Funcs, objs ...client.Obj
 		Recorder: rec,
 		Config:   Config{OwnNamespace: testOwnNS, TriggerRollouts: true, NativeSecretTypes: true},
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-		NewClientForURL: func(rawURL string, _ []byte) (deliveryClient, error) {
+		NewClientForURL: func(rawURL string, _ []byte, _ tlspolicy.Profile) (deliveryClient, error) {
 			return opclient.NewClient(srv.URL, ca, "hikyo-operator/test")
 		},
 		TokenMinter: minter,

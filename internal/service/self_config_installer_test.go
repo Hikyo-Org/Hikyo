@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,11 +24,14 @@ type installerProbe struct {
 	activateFailures map[string]int
 	activateHook     func(context.Context, string) error
 	active           string
+	origin           string // the external origin that the application serves
 }
 
 type installerActivationProbe struct {
 	installer   *installerProbe
 	value       string
+	served      string
+	next        string
 	activations int
 	closes      int
 }
@@ -39,7 +43,7 @@ func (p *installerProbe) Prepare(_ context.Context, bundle *runtimeconfig.Bundle
 	if value == p.prepareFailure {
 		return nil, errors.New("injected preparation failure")
 	}
-	prepared := &installerActivationProbe{installer: p, value: value}
+	prepared := &installerActivationProbe{installer: p, value: value, served: p.origin, next: servedOrigin(bundle)}
 	p.prepared = append(p.prepared, prepared)
 	return prepared, nil
 }
@@ -65,7 +69,23 @@ func (p *installerActivationProbe) Activate(ctx context.Context) error {
 	owner.mu.Lock()
 	defer owner.mu.Unlock()
 	owner.active = p.value
+	owner.origin = p.next
 	return nil
+}
+
+func (p *installerActivationProbe) Origins() (string, string) { return p.served, p.next }
+
+// servedOrigin is the origin that node "local" serves: the managed one, or else the one of
+// its listener. As in the parser, a managed origin that repeats the default does not count.
+func servedOrigin(bundle *runtimeconfig.Bundle) string {
+	const byDefault = "http://localhost:8080"
+	if origin := bundle.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]; origin != "" && origin != byDefault {
+		return origin
+	}
+	if node, err := bundle.NodeValues("local"); err == nil {
+		return "http://" + strings.Replace(node["HIKYO_LISTEN"], "127.0.0.1", "localhost", 1)
+	}
+	return byDefault
 }
 
 func (p *installerActivationProbe) Close() error {

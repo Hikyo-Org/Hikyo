@@ -20,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // Delivery-target condition reporting (k8s-condition-reporting ADR D3, D4,
@@ -379,13 +380,14 @@ func (r *HikyoSecretReconciler) reportEvent(cr *hikyov1.HikyoSecret, st *targetS
 	r.event(cr, corev1.EventTypeWarning, reason, format, args...)
 }
 
-// instanceClient builds the client for an instance's origin and trust anchors.
+// instanceClient builds the client for an instance's origin, trust anchors and
+// TLS profile.
 func (r *HikyoSecretReconciler) instanceClient(inst *hikyov1.HikyoInstance) (deliveryClient, error) {
 	caBundle, err := decodeCABundle(inst.Spec.CABundle)
 	if err != nil {
 		return nil, fmt.Errorf("instance caBundle: %w", err)
 	}
-	return r.clientFactory()(inst.Spec.URL, caBundle)
+	return r.clientFactory()(inst.Spec.URL, caBundle, tlspolicy.Profile(inst.Spec.TLSProfile))
 }
 
 // tombstone sends one best-effort tombstone for a deleted CR (D6). There is

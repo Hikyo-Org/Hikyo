@@ -8,7 +8,8 @@ both call it. Before, the CLI looped over single revocations: the first one ende
 session, so removing yourself stopped after one grant, and access rules were never touched.
 
 One removal revokes the member's grants at every scope in the organisation, access rules, temporary
-access and developer credentials, cancels their open access requests, and ends their sessions. The
+access and developer credentials, cancels their open access requests, withdraws their pending email
+invitations, and ends their sessions. The
 answer holds counts and the personal values left behind, by key, project and environment.
 
 ## Rules it follows
@@ -35,6 +36,10 @@ answer holds counts and the personal values left behind, by key, project and env
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
   `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
   item, all in the organisation's trail. `access.cancelled` gains an optional `target_principal`.
+- A removal unbinds the person's account from its pending email invitations to the organisation, as a
+  SCIM deactivation does (#1831), also when the person is contained or restricted. The rows stay
+  listed and no answer or event names them: the server never tells an administrator whether an
+  address matched an account.
 - Two reads span the organisation's projects, which the SQL predicate check cannot prove:
   `ListActiveAccessRequestsInOrg` and `PersonalValuesHeldInOrg`. Both bind the proof's `org_id`. As
   `docs/adr/generated-boundaries.md` prescribes, they carry no scope annotation and are pinned under
@@ -51,8 +56,6 @@ answer holds counts and the personal values left behind, by key, project and env
   project's grants were revoked.
 - Instance-scope grants are outside the operation, so an instance administrator keeps their inherited
   access.
-- A pending email invitation is not cancelled. The server never tells an administrator whether an
-  address matched an account, so linking the two here would disclose it.
 - Sessions end on the whole instance, and developer credentials in other organisations stop working,
   because the human-auth ADR advances one session generation per person on any revocation. Grants in
   other organisations stay.
@@ -73,8 +76,9 @@ Decided by the maintainer on 2026-12-22:
 
 - `go test ./internal/isolation -run 'TestRemoveMember|TestAccessMemberRemoveCLI$'` on SQLite and
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
-  on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
-  real CLI removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
+  on a failure before, at and after the withdrawal of the invitation, pending invitations withdrawn
+  without showing it, refusals, two managers leaving at once, temporary access, and the real CLI
+  removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
   person with data in two organisations, and fails for either read without its `org_id` bound.
   `TestRemoveMemberUnderRowLevelSecurity` removes a member over the restricted PostgreSQL login that
   row-level security binds.

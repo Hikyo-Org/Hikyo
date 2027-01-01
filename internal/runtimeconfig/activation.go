@@ -16,4 +16,7 @@ type RuntimeInstaller interface {
 type PreparedActivation interface {
 	Activate(context.Context) error
 	Close() error
+	// Origins returns the external origin that the application serves now and the one it
+	// serves after Activate. Both include an origin that a node derives from its listener.
+	Origins() (current, next string)
 }

@@ -331,10 +331,11 @@ validate_unsigned_draft() {
 	image_digest=$(tr -d '\n' <"$bundle/image-index.digest")
 	chart_ref=$(jq -r '.artifacts[] | select(.kind == "chart-digest") | .chart' "$manifest")
 	chart_digest=$(tr -d '\n' <"$bundle/chart-index.digest")
-	[ "$(live_oci_digest "$image_ref:$version")" = "$image_digest" ] || \
-		fail 'live GHCR image tag does not resolve to image-index.digest'
-	[ "$(live_oci_digest "$chart_ref:$version")" = "$chart_digest" ] || \
-		fail 'live GHCR chart tag does not resolve to chart-index.digest'
+	# The version tags follow after publication (release-oci-tags.yml).
+	[ "$(live_oci_digest "$image_ref@$image_digest")" = "$image_digest" ] || \
+		fail 'GHCR does not serve the image of image-index.digest'
+	[ "$(live_oci_digest "$chart_ref@$chart_digest")" = "$chart_digest" ] || \
+		fail 'GHCR does not serve the chart of chart-index.digest'
 	jq -e --arg image "$image_ref@$image_digest" --arg chart "$chart_ref@$chart_digest" '
 		([.artifacts[] | select(.kind == "oci-payload" and .subject_kind == "image" and .subject == $image)] | length) == 1 and
 		([.artifacts[] | select(.kind == "oci-payload" and .subject_kind == "chart" and .subject == $chart)] | length) == 1
@@ -817,7 +818,7 @@ verify_published_release_and_prepare_tap() {
 desktop_gate() {
 	[ "$("$script_dir/release-channel.sh" "$tag")" = stable ] || return 0
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$version" release/trust ||
-		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the $tag draft: its image is already pushed, so it cannot be built again); then retry"
+		fail "desktop-v$version draft is not ready: its jobs may still be running (wait for the $tag release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the $tag draft unless \"A failed tag build\" in the Online stable release guide says that the version is burned); then retry"
 }
 
 # This legacy path never publishes the desktop-v draft; the maintainer must.

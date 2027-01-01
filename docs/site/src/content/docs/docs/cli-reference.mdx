@@ -199,7 +199,7 @@ required or no code is possible. Two controls choose the browser regardless:
 
 With the browser chosen, every reauthentication window that has a browser handoff
 uses it, even where a code would have worked, and no code prompt is offered for
-it. A purpose without a handoff, such as a machine reveal grant, is refused with
+it. A purpose without a handoff, such as a grant that lets a machine read or reveal, is refused with
 the reason. So is a chosen browser where an authenticator code would otherwise have
 been offered (the environment's window is above 0) on a host with no graphical
 session: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set) on any platform, or, on any platform
@@ -407,8 +407,9 @@ artifact matches every requested name exactly. See
 prefixing, scopes, and teardown behavior.
 
 An `attention_required` move is always addressed explicitly with `--move`.
-Supplying the new route replaces its pending claims and resumes activation;
-credential set with `--move` replaces only that origin move's pending
+Supplying the new route replaces its pending claims and resumes activation. That is
+refused while the move still owns names on the old route: cancel it then.
+`adapter credential set` with `--move` replaces only that origin move's pending
 credential. `--cancel-move` atomically restores the old route and queues its
 reconverge. These forms cannot mutate the live credential by ambiguity.
 
@@ -491,7 +492,8 @@ not spell out.
   [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
 - **Restore proof.** `hikyo restore prove` lets a container with
   `HIKYO_UPGRADE_UNATTENDED=true` start on a database that `hikyo restore run` wrote.
-  Stop the server first, and run both commands with the image that was installed.
+  Stop the server first, and run both commands with the image that was installed. See
+  [Backup and restore](/docs/backup-and-restore/#restore-an-unattended-container).
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See

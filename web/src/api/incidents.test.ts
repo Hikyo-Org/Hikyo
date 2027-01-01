@@ -22,6 +22,9 @@ describe('incident item state', () => {
   it('tells a refused item from one that has not run yet', () => {
     expect(itemStateLabel(item({ refused: true, reason: 'owner_failed' }))).toBe('Refused by its owner');
     expect(itemStateLabel(item({}))).toBe('Not yet run');
+    expect(itemStateLabel(item({ outcome: 'unknown' }))).toBe('Unconfirmed');
+    expect(itemStateLabel(item({ outcome: 'unknown', owner_function: 'consumer.adopt' }))).toBe('Made by a responder, to be confirmed');
+    expect(itemStateLabel(item({ outcome: 'done', owner_function: 'consumer.adopt' }))).toBe('Done');
   });
 
   it('treats pending, unknown and blocked as open, and the rest as settled', () => {

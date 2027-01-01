@@ -21,7 +21,8 @@ Create an `automation` service account with project-scoped `read`, `edit`,
 `publish` and `definitions-edit`. To clone or export existing secrets, enable the
 project's machine-reveal opt-in and grant `reveal` separately. Both the source
 and destination must be covered. These are administrator operations described
-in [Machine identities](/docs/machine-identities/).
+in [Machine identities](/docs/machine-identities/). Grant `read` before the project has
+environments, or expect the same reauthentication for it as for `reveal` below.
 
 ```bash
 hikyo access grant add --principal <mch_...> --capability reveal --project <project-id>
@@ -31,7 +32,7 @@ The grant covers the whole project, future environments included, only when
 nothing else names an environment: unset `HIKYO_ENV` and use a pin file and
 context without one, and check the target line the command prints.
 
-The one command asks for a reauthentication over each environment the project
+The command asks for a reauthentication over each environment the project
 has, one authenticator code each (wait for a new code between them), and writes
 the grant only when all are covered. A window it opened stays open until it
 expires, also when the grant is then refused or you stop. An environment with no window the CLI can

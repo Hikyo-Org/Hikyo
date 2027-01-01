@@ -484,7 +484,8 @@ coordinator compares its own release with the running image's and, if older, pre
 that exact release through the same build-stamped root and floors as an update and
 atomically replaces its own file with the signed binary for its platform. It never
 downgrades, orders by version rather than channel, and replaces only a root-installed
-regular file it resolved itself. The running release is reported by the serving
+regular file it resolved itself. A nightly coordinator beside a stable image with the
+same version number is left alone, because the nightly can hold later code. The running release is reported by the serving
 container, so it is trusted only after the latest authenticated catalog is found not to
 withdraw it and the image the deployment owner observed is found in that release's
 independently signed inventory. It is on by default because the coordinator is part

@@ -27,8 +27,15 @@ authenticity claim. Since #1654 strict CLI entries also refuse a pin on a
 classical key; see [owned-client authentication](#owned-client-authentication-1654).
 
 Strict also does not cover a proxy or ingress terminator in front of Hikyo, the
-database, provider adapters, mail, federation, the update check or pairing. Those
+database, provider adapters, mail, federation or the update check. Those
 stay at `compat` (see the matrix in the handoff).
+
+No setting selects the TLS profile that an instance uses for its outgoing pairing
+requests. Redemption and directory requests of
+[pairing v2](../security/pqc/pairing-v2.md#channel-requirement) always use the strict
+profile. v1 connections, static remote credentials, the identity probe and the TLS
+connection to an egress proxy stay at `compat`. Pairing v2 is not yet qualified, so do
+not call pairing PQ-protected.
 
 ## Install default (DEC-05 amended, 2026-12-04)
 
@@ -57,23 +64,31 @@ stay at `compat` (see the matrix in the handoff).
 - Selecting `compat` below `strict` is audited as
   `transport.tls_profile_downgraded`: `source=managed_apply` with the deciding
   principal (judged on effective profiles, so removing the key counts where the
-  install default is `compat`, or where an Apply without the key may remove a
-  node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
+  install default is `compat`, or where `strict` is in effect and an Apply
+  without the key may remove a node's certificate, including by removing or introducing the node document), or `source=environment` (system actor) at each boot of an
   unadopted new install whose environment selects it. `cause` says what is
   known: `profile_selected` (the effective profile becomes or is selected
   `compat`), `certificate_removed` (a declared node loses its certificate while
-  the key is absent) or `certificate_unproven` (the certificate cannot be proven
-  kept: the node document was removed or introduced, or the previous policy
-  could not be read and the candidate's effective profile is not `compat`).
-  Host-authority recovery
-  and deployment restore that select an older `compat` revision (E-21) do not
-  emit it.
+  the key is absent) or `certificate_unproven` (the key is absent and the
+  certificate cannot be proven kept: the node document was removed or introduced,
+  or the previous policy could not be read and the candidate's effective profile
+  is not `compat`).
+  Host-authority recovery (`hikyo admin config recover`, E-21) follows the same
+  rules with `source=host_recovery`, the `break-glass` actor and the `cli`
+  origin, in the transaction that selects the revision. When the current revision
+  cannot be read, recovery to a `compat` revision is recorded as a downgrade even
+  if the profile was already `compat`. A deployment restore and a repair boot
+  that run an older `compat` snapshot do not emit it.
 - CLI trust entries: a new `https` entry is written `strict`
   (`--tls-profile compat` is the downgrade). An established entry, and a second
   name for an established origin, keeps what it records. The downgrade is local
   to the client and is not in the server audit trail.
-- The operator client still has no per-instance field, so its default is
-  unchanged.
+- Operator: `HikyoInstance` has an optional `spec.tlsProfile`. Manifests for new
+  instances set `strict`. An absent value is `compat`, so stored instances do not
+  change; the CRD has no schema default, because the API server would apply it to
+  stored objects too. A `compat` instance logs one warning per operator process,
+  when a `HikyoSecret` that uses it is first reconciled.
+  The choice is local to the cluster and is not in the server audit trail.
 
 ## The two profiles
 
@@ -180,8 +195,8 @@ few large responses that hold no secret.
 - **CLI.** The trust entry or provisioned bundle carries `"tls_profile":
   "strict"`. It is applied on top of the entry's trust mode (`system-ca` or
   `spki`; `pq-ca` since #1654) and never replaces it. Changing an established entry's profile needs
-  deliberate re-establishment, like a changed pin. There is no interactive
-  `--tls-profile` flag yet, so use a provisioned bundle. A CLI release since the system-CA
+  deliberate re-establishment, like a changed pin. For a new entry, `--tls-profile`
+  on `hikyo login` and `hikyo context create` selects the profile. A CLI release since the system-CA
   trust change (the nightlies from 2026-10-19 and `v1.0.0`) decodes the trust
   store with unknown fields disallowed, so it refuses the store rather than
   reading a strict entry as `compat`. **Earlier CLI builds decode with
@@ -192,8 +207,10 @@ few large responses that hold no secret.
   leg shares the policy, so strict also refuses a classical-only proxy.
 - **Operator client.** `client.NewClient(..., client.WithTLSProfile(...))`
   enforces the profile with the instance's CA bundle or system roots unchanged.
-  There is no per-instance CRD field yet, so no deployed operator selects
-  strict today.
+  The value comes from `spec.tlsProfile` of the `HikyoInstance`. The spec is
+  immutable, so a change needs a new object. An operator older than the field
+  ignores it and connects as `compat`, and an older CRD does not store it:
+  upgrade both first.
 - **MCP.** Hikyo serves MCP on the native listener, so MCP callers are covered
   by listener strictness. Hikyo contains no outbound MCP client.
 
@@ -224,7 +241,7 @@ exists:
 
 | Class | Where | Meaning |
 | --- | --- | --- |
-| Configured support | server log `native listener TLS policy ... evidence=configured` at each generation; `tls_profile` in the CLI trust entry | What the hop is set to enforce. Not proof any connection used it |
+| Configured support | server log `native listener TLS policy ... evidence=configured` at each generation; `tls_profile` in the CLI trust entry; `spec.tlsProfile` of a `HikyoInstance` for the operator | What the hop is set to enforce. Not proof any connection used it |
 | Test negotiation | `go test` evidence in the PR and handoff | A handshake in an isolated fixture. Not production |
 | Observed negotiation | server debug log `native listener TLS negotiation ... evidence=observed`; CLI `-vv` line `TLS hop=cli-client profile=... version=... group=... evidence=observed` | A handshake that reached verification in this process, which runs before the handshake finishes, so it may still fail afterwards. Recorded with TLS version and `ConnectionState.CurveID` mapped to closed names. An unmapped or missing group is `unknown`, never inferred |
 

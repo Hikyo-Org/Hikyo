@@ -260,9 +260,22 @@ func manifest(value string) []adapter.ManifestEntry {
 }
 
 func (h *harness) sync(j *fakeJournal, revision int64, entries []adapter.ManifestEntry, teardown bool) (adapter.SyncResult, error) {
-	return h.module.Sync(h.t.Context(), adapter.SyncRequest{
+	h.t.Helper()
+	before := len(j.completions)
+	result, err := h.module.Sync(h.t.Context(), adapter.SyncRequest{
 		Target: h.target(), Manifest: entries, Ledger: j.ledger(), Teardown: teardown, Source: source(revision),
 	}, j)
+	// Only a confirmed delivery closes the way back to an older protocol (R-1128-B).
+	for _, c := range j.completions[before:] {
+		var want adapter.ProtocolFloor
+		if protocol := h.module.Endpoint.Protocol(); c.Outcome == adapter.OutcomeSuccess && protocol > 1 {
+			want = adapter.ProtocolFloor{Origin: h.origin, Protocol: protocol}
+		}
+		if c.ProtocolFloor != want {
+			h.t.Errorf("a %s completion has the floor %+v, want %+v", c.Outcome, c.ProtocolFloor, want)
+		}
+	}
+	return result, err
 }
 
 // assertNoPlaintext scans every observable boundary: request URLs, headers,
@@ -462,9 +475,10 @@ func idemOf(t *testing.T, body []byte) string {
 }
 
 func TestForgedAcknowledgementsAreTerminal(t *testing.T) {
+	otherPEM := mustPEM(t)
 	for name, forge := range map[string]func(h *harness, body []byte) []byte{
 		"wrong key": func(h *harness, body []byte) []byte {
-			other, _ := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
+			other, _ := webhookenvelope.ParseSigningKeyPEM(otherPEM)
 			e, _ := webhookenvelope.ParseEnvelope(body)
 			ack, _ := other.SignAck(webhookenvelope.Digest(body), e.IdempotencyKey, webhookenvelope.AckApplied, "")
 			return ack
@@ -519,6 +533,10 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 			http.Redirect(w, r, webhookenvelope.SyncPath+"?redirected=1", http.StatusTemporaryRedirect)
 		},
 		"server error": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+		"not found": func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 8192)) // The page of a proxy.
+		},
 		"oversized": func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", webhookenvelope.AckContentType)
 			_, _ = w.Write(bytes.Repeat([]byte("a"), 8192))
@@ -532,19 +550,33 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 			_, _ = w.Write([]byte("<html>" + marker + "</html>"))
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		test := func(t *testing.T, teardown bool) {
 			h := newHarness(t)
 			h.override = handler
 			j := newJournal()
-			result, err := h.sync(j, 1, manifest(marker), false)
+			entries := manifest(marker)
+			if teardown {
+				entries = nil
+				j.states["secret:TOKEN"] = adapter.Owned
+			}
+			result, err := h.sync(j, 1, entries, teardown)
 			if !errors.Is(err, adapter.ErrIndeterminate) || !errors.Is(err, ErrNoAck) {
 				t.Fatalf("error = %v, want indeterminate no-ack", err)
 			}
-			if c := j.last(); c.Outcome != adapter.OutcomeUnknown {
-				t.Fatalf("completion = %+v, want unknown", c)
+			state := adapter.Dispatched
+			if teardown {
+				state = adapter.Owned
+			}
+			if c := j.last(); c.Outcome != adapter.OutcomeUnknown || c.State != state {
+				t.Fatalf("completion = %+v, want unknown with the state %s", c, state)
 			}
 			if len(h.log) != 1 {
 				t.Fatalf("requests = %d, want exactly one (no redirect follow)", len(h.log))
+			}
+			// A route move stops for these two.
+			var status adapter.HTTPStatusError
+			if name == "not found" && (!errors.As(err, &status) || status.HTTPStatus() != http.StatusNotFound) || errors.Is(err, adapter.ErrRedirectRefused) != (name == "redirect") {
+				t.Fatalf("error = %v does not name the refusal", err)
 			}
 			if name == "oversized" && !errors.Is(err, ErrOversizedResponse) {
 				t.Fatalf("oversized error = %v", err)
@@ -553,7 +585,9 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 				t.Fatal("response body leaked into the error")
 			}
 			_ = result
-		})
+		}
+		t.Run(name, func(t *testing.T) { test(t, false) })
+		t.Run(name+" to a removal", func(t *testing.T) { test(t, true) })
 	}
 }
 

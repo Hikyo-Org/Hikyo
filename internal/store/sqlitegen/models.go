@@ -686,6 +686,11 @@ type DynamicProvider struct {
 	CreatedAt                 string
 }
 
+type EncryptedWebhookProtocolFloor struct {
+	Origin   string
+	Protocol int64
+}
+
 type Environment struct {
 	ID                   string
 	OrgID                string

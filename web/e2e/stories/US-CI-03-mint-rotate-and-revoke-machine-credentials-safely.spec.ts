@@ -6,6 +6,7 @@ import { type EnrolledAccount } from '../fixtures/accounts.ts';
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
+import { grantMachineRead } from './helpers-deva.ts';
 import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
@@ -55,8 +56,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   const setup = await setupValue(setupOnce, 'us-ci-03', z.object({ target: zProject, account: zAccount, old: zCred, next: zCred, revokedRefusal: z.string() }), async () => {
     target = await publishedProject(admin, seed.org);
     account = await api('POST', `${target.path}/service-accounts`, zAccount, { name: 'deploy', kind: 'workload' });
-    await api('POST', `${target.path}/environments/${target.env}/grants`, zAny,
-      { principal: account.principal_id, capability: 'read' });
+    const granter = await storyAccount(setupOnce, browser, 'ci03-grant', 'org-admin', true);
+    await grantMachineRead(granter, target.path, target.env, account.principal_id);
     const first = await mint();
     const second = await mint();
     // Known-gap setup: a credential that worked, was revoked, and is then presented.
