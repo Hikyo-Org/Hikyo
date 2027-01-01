@@ -99,6 +99,44 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   await unmount();
 });
 
+// The warning describes the chosen grant, so the choice stands still until that grant is done.
+it('keeps the choice fixed while the grant is reauthenticated and sent', async () => {
+  let confirm: () => void = () => {};
+  let answer: (response: Response) => void = () => {};
+  passkey.mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve; }));
+  vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => {
+    const request = input instanceof Request ? input : new Request(input);
+    if (request.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
+    return Promise.resolve(jsonResponse(new URL(request.url, 'http://localhost').pathname === '/api/v1/meta'
+      ? { server_version: '1.4.0', api_revision: 5, protocol_capabilities: ['delivery-target-report/1'] }
+      : { items: [], count: 0, schema_revision: 1 }));
+  }));
+  document.cookie = '__Host-hikyo-csrf=token';
+  const env = { read: false, reveal: false, revealHistory: false, report: false, origins: [] };
+  const { container, unmount } = await renderForm(<GrantDialog
+    project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
+    scope={[{ ...env, id: 'env_123e4567-e89b-12d3-a456-426614174010', name: 'production' }, { ...env, id: 'env_123e4567-e89b-12d3-a456-426614174011', name: 'staging' }]}
+    ruleReads={[]} rulesUnread={false}
+    machineReveal mayGrantReporting liveCredentials={1} onClose={vi.fn()} onGranted={vi.fn()}
+  />);
+  await settleTask();
+  const choices = () => [...container.querySelectorAll<HTMLInputElement | HTMLSelectElement>('dialog[open] select, dialog[open] input')].map((field) => field.disabled);
+  expect(choices()).toEqual([false, false, false]);
+  const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Grant read');
+  if (button === undefined) throw new Error('no submit button');
+  await act(async () => button.click());
+  await settleTask();
+  expect(passkey).toHaveBeenCalledOnce();
+  expect(choices()).toEqual([true, true, true]);
+  await act(async () => confirm());
+  await settleTask();
+  expect(choices()).toEqual([true, true, true]);
+  await act(async () => answer(jsonResponse({ error: { code: 'conflict', message: 'conflict' } }, 409)));
+  await settleTask();
+  expect(choices()).toEqual([false, false, false]);
+  await unmount();
+});
+
 const KEY = {
   id: 'key_123e4567-e89b-12d3-a456-426614174050', org_id: 'org_123e4567-e89b-12d3-a456-426614174000', project_id: 'prj_123e4567-e89b-12d3-a456-426614174001',
   name: 'LOG_LEVEL', folder_path: '', classification: 'config', description: '', deprecated: false, deprecation_note: '',

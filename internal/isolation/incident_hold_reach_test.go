@@ -511,6 +511,26 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 			{"pinning a revision whose secrets show once it is no longer current", func() error { return pin(historian.Principal, 3) }},
 		})
 
+		// Nobody reauthenticates for a held pin.
+		pins.Auth = authWithWindow(db)
+		person := service.Bearer(mintStrongSession(t, db, identAdmin))
+		setAsPerson := func(workload domain.PrincipalID) error {
+			_, err := pins.Set(t.Context(), person, envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: workload, Revision: 1})
+			return err
+		}
+		if err := setAsPerson(historian.Principal); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("a held pin without reauthentication = %v, want ErrIncidentHold", err)
+		}
+		if err := setAsPerson(plain.Principal); !errors.Is(err, service.ErrNoReauthWindow) {
+			t.Errorf("a pin that is not held, without reauthentication = %v, want ErrNoReauthWindow", err)
+		}
+		pins.Auth = nil
+		execRaw(t, db, `UPDATE grants SET env_id = 'env_prod' WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
+		if _, err := pins.Set(t.Context(), service.LocalPrincipal(author), envScope(envA1), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: 1}); !errors.Is(err, domain.ErrUnauthorized) && !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("an earlier revision pinned without reveal-history = %v, want the refusal of the authority", err)
+		}
+		execRaw(t, db, `UPDATE grants SET env_id = 'env_a1' WHERE principal_id = 'usr_held_author' AND capability = 'reveal-history'`)
+
 		// Somebody without reveal-history pins the current revision: delivery stops showing its
 		// secrets once it is no longer current, until somebody who has it sets the pin again.
 		if _, err := pins.Release(t.Context(), service.LocalPrincipal(identAdmin), envScope(envA1), historian.Principal); err != nil {

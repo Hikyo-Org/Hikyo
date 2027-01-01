@@ -242,17 +242,6 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 			if err != nil {
 				return err
 			}
-			unit := make([]string, 0, len(disclosedSecrets))
-			for _, entry := range disclosedSecrets {
-				unit = append(unit, entry.KeyID)
-			}
-			intent, err := NewRevealReauthIntent(string(scope.Env), unit)
-			if err != nil {
-				return err
-			}
-			if err := requireCeremony(ctx, s.Auth, az, caller, intent); err != nil {
-				return err
-			}
 		}
 		gains, err := pinGains(ctx, az, workload, scope, historyGated)
 		if err != nil {
@@ -285,6 +274,20 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 		}
 		if gains {
 			if err := refuseUnderIncident(ctx, az, caller, request.WorkloadPrincipalID, scope); err != nil {
+				return err
+			}
+		}
+		// After the hold, so that nobody reauthenticates for a pin that is held.
+		if historyGated {
+			unit := make([]string, 0, len(disclosedSecrets))
+			for _, entry := range disclosedSecrets {
+				unit = append(unit, entry.KeyID)
+			}
+			intent, err := NewRevealReauthIntent(string(scope.Env), unit)
+			if err != nil {
+				return err
+			}
+			if err := requireCeremony(ctx, s.Auth, az, caller, intent); err != nil {
 				return err
 			}
 		}

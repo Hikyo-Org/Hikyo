@@ -44,10 +44,15 @@ func makeResponder(t *testing.T, db *store.DB, p domain.PrincipalID) {
 }
 
 // openIncidentOnInsert opens an incident on project A1 together with every row that
-// table gets: after the hold was asked for it and before the outside call it records.
-func openIncidentOnInsert(t *testing.T, db *store.DB, table string) {
+// table gets: after the hold was asked for it and before the outside call it records. also
+// are statements to run with it.
+func openIncidentOnInsert(t *testing.T, db *store.DB, table string, also ...string) {
 	t.Helper()
-	open := `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_during_' || NEW.id, 'project', 'prj_a1', 'org_a', 'usr_x', ` + ts + `)`
+	open := strings.Join(also, "; ")
+	if open != "" {
+		open += "; "
+	}
+	open += `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_during_' || NEW.id, 'project', 'prj_a1', 'org_a', 'usr_x', ` + ts + `)`
 	if db.Engine() == store.EngineSQLite {
 		execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` BEGIN `+open+`; END`)
 		return
@@ -657,6 +662,33 @@ func TestIncidentHoldsLeases(t *testing.T) {
 	})
 }
 
+// A person hears that a lease is held before they reauthenticate for it, and only when they
+// could mint one otherwise.
+func TestIncidentHoldsALeaseBeforeReauthentication(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f, _ := fakeRenewalFixture(t, db)
+		f.svc.Auth = authWithWindow(db)
+		person := service.Bearer(seedSessionFactors(t, db, alice, `["password"]`))
+		mint := func() error {
+			_, err := f.svc.MintLease(t.Context(), person, f.scope, service.MintLeaseRequest{ProviderID: f.lease.Lease.ProviderID, MaxTTLSeconds: 3600})
+			return err
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		if err := mint(); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("a lease for somebody without reveal = %v, want not found", err)
+		}
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_hold_lease_reveal', 'usr_alice', 'reveal', 'org_a', 'prj_a1', 'env_a1', `+ts+`)`)
+		seedOrigins(t, db)
+		if err := mint(); !errors.Is(err, service.ErrIncidentHold) {
+			t.Fatalf("a held lease without reauthentication = %v, want ErrIncidentHold", err)
+		}
+		closeIncidentRows(t, db)
+		if err := mint(); !errors.Is(err, service.ErrReauthRequired) {
+			t.Fatalf("a lease without reauthentication after the incident = %v, want ErrReauthRequired", err)
+		}
+	})
+}
+
 // An incident that opens while the provider creates the role holds the lease: nobody gets
 // the password, and the worker drops the role.
 func TestIncidentOpenedWhileALeaseIsMinted(t *testing.T) {
@@ -758,6 +790,47 @@ func TestIncidentOpenedWhileACertificateIsSigned(t *testing.T) {
 			t.Fatalf("incidents opened during the renewal = %d, want 1", n)
 		}
 	})
+}
+
+// A certificate that was moved while it was being signed keeps that state. The worker, which
+// moves it to unknown, records that itself. A revocation of the issuer does not name it.
+func TestIncidentKeepsTheStateACertificateWasMovedTo(t *testing.T) {
+	for _, c := range []struct{ state, set, want string }{
+		{"unknown", "", ""},
+		{"revoked", `, revocation_reason = 'unspecified', revoked_at = ` + ts, "failure revoked "},
+	} {
+		t.Run(c.state, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				ctx := t.Context()
+				svc, op := pkiSvc(t, db, &pkiClock{now: time.Now().UTC().Truncate(time.Second)}), service.LocalPrincipal(root)
+				if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "issuing", CommonName: "Root", TTL: 365 * 24 * time.Hour}); err != nil {
+					t.Fatal(err)
+				}
+				pkiGrant(t, db, "g_hold_pki", alice, domain.CapIssueCertificate, envA1)
+				if _, err := svc.CreateProfile(ctx, op, "web", pkiWebPolicy()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := svc.BindProfile(ctx, op, "web", string(orgA), string(prjA1), string(envA1)); err != nil {
+					t.Fatal(err)
+				}
+				openIncidentOnInsert(t, db, "pki_certificates", `UPDATE pki_certificates SET state = '`+c.state+`'`+c.set+` WHERE id = NEW.id`)
+				csr, _ := pkiCSR(t)
+				if _, err := svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", CSRPEM: csr, DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour}); !errors.Is(err, service.ErrIncidentHold) {
+					t.Fatalf("a certificate signed while an incident opened = %v, want ErrIncidentHold", err)
+				}
+				if got := queryString(t, db, `SELECT state FROM pki_certificates`); got != c.state {
+					t.Fatalf("certificate state = %s, want %s", got, c.state)
+				}
+				recorded := ""
+				for _, s := range []string{"issued", "failed", "unknown", "revoked"} {
+					recorded += queryStrings(t, db, `SELECT outcome || ' `+s+` ' FROM audit_tenant_events WHERE type = 'pki.certificate_transition_outcome' AND payload LIKE '%"state":"`+s+`"%'`)
+				}
+				if recorded != c.want {
+					t.Fatalf("recorded outcomes = %q, want %q", recorded, c.want)
+				}
+			})
+		})
+	}
 }
 
 func TestIncidentHoldsAccessVotes(t *testing.T) {

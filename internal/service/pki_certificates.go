@@ -353,7 +353,8 @@ func recordCertificateOutcome(ctx context.Context, r store.Repos, proof authz.Pr
 // re-apply the caller-class gate (without a second ceremony), fence on the
 // issuer row, then record the signed leaf. A nil DER, failed binding lookup
 // or caller gate, lost issuer fence, or an incident that now holds a new
-// certificate records `failed`; the last is returned as ErrIncidentHold. Authorization and
+// certificate records `failed`, unless the row was moved meanwhile: then it keeps
+// its state. The incident is returned as ErrIncidentHold. Authorization and
 // transaction errors are returned and can leave the row `issuing` for the
 // worker to mark `unknown`. The boolean reports issuance only when err is nil.
 func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, plan leafPlan, der []byte, kind string, generated bool, onSuccess, onFailure func(context.Context, store.Repos, authz.Proof) error) (CertificateView, bool, error) {
@@ -405,8 +406,18 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 			}
 		} else {
 			state, outcome = "failed", audit.OutcomeFailure
-			if _, err := r.PKI().FailCertificate(ctx, proof, plan.certID, now); err != nil {
+			failed, err := r.PKI().FailCertificate(ctx, proof, plan.certID, now)
+			if err != nil {
 				return err
+			}
+			if !failed {
+				// The row was moved while the leaf was signed: to unknown by the worker, or to
+				// revoked with its issuer.
+				moved, err := r.PKI().GetCertificate(ctx, proof, plan.certID)
+				if err != nil {
+					return err
+				}
+				state = moved.State
 			}
 			if onFailure != nil {
 				if err := onFailure(ctx, r, proof); err != nil {
@@ -414,8 +425,11 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 				}
 			}
 		}
-		if err := recordCertificateOutcome(ctx, r, proof, caller.Principal, plan.certID, kind, plan.serial, plan.issuer.Name, state, "", outcome); err != nil {
-			return err
+		// The worker recorded its own outcome when it moved the row to unknown.
+		if state != "unknown" {
+			if err := recordCertificateOutcome(ctx, r, proof, caller.Principal, plan.certID, kind, plan.serial, plan.issuer.Name, state, "", outcome); err != nil {
+				return err
+			}
 		}
 		if issued && generated {
 			event, err := domainEvent(ctx, audit.EventPKICertificateKeyDisclosed, caller.Principal,
