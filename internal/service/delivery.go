@@ -502,13 +502,13 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		}
 		if !current {
 			out.Keys = rows
-			catalogue, err := r.Catalogue().List(ctx, p)
+			ids, err := r.Catalogue().DeprecatedIDs(ctx, p)
 			if err != nil {
 				return err
 			}
-			deprecated := make(map[string]bool, len(catalogue))
-			for _, key := range catalogue {
-				deprecated[key.ID] = key.Deprecated
+			deprecated := make(map[string]bool, len(ids))
+			for _, id := range ids {
+				deprecated[id] = true
 			}
 			for i := range out.Keys {
 				out.Keys[i].Deprecated = deprecated[out.Keys[i].KeyID]

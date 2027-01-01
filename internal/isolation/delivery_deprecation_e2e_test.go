@@ -44,5 +44,10 @@ func TestDeprecationLeavesDeliveryIdentityUnchanged(t *testing.T) {
 		if after.Keys[0].KeyID != key.KeyID || !after.Keys[0].Deprecated {
 			t.Errorf("flag missing: %+v", after.Keys[0])
 		}
+		for _, other := range after.Keys[1:] {
+			if other.Deprecated {
+				t.Errorf("flag on a key that is not deprecated: %+v", other)
+			}
+		}
 	})
 }
