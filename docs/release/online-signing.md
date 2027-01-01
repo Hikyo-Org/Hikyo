@@ -339,9 +339,20 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
    computer from the trust on `main` and the reviewed manifest, and prints exactly
    what changes. **Compare that before you confirm.** Expected is one added
-   release with the reviewed manifest SHA-256, the new highest release, both
-   sequences one higher, the recovery key as signer, and the new metadata digest in
-   the catalog. Stop if a key, policy, bridge or earlier release changes. The
+   release with the reviewed manifest SHA-256, the new highest release, the
+   metadata and catalog sequences one higher, the recovery key as signer, and the
+   new metadata digest in the catalog.
+
+   `highest_release_sequence` does not simply go up by one. Nightlies and stable
+   releases share one sequence line: a nightly takes ten times its run number. It
+   should be one above the larger of the last stable sequence and ten times the
+   newest nightly run in the history of the release commit, so it jumps, for
+   example from 2 to 1751 after nightly run 175. `authorize` prints the expected
+   number. A lower one is right only if that nightly was tagged after the draft
+   was built; `authorize` then warns that installations of that nightly cannot go
+   to this release.
+
+   Stop if a key, policy, bridge or earlier release changes. The
    recovery key may change all of those, so never sign metadata that came from the
    workflow or the draft.
 

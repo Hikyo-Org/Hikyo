@@ -88,7 +88,7 @@ hierarchy:
       [-o table|json]
   hikyo project create --name <name>
   hikyo project rename <project> --name <new-name>
-  hikyo project delete <project> --confirm <project-name>   irreversible: shreds the key
+  hikyo project delete <project> --confirm <project-name>   irreversible
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
       [-o table|json]
   hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit] [-o table|json]
@@ -450,7 +450,7 @@ incident containment:
   retry. Human session only.
 
 ssh certificates:
-  hikyo ssh-ca create <name> --env E [--algorithm ed25519|ecdsa-p256|rsa-3072]
+  hikyo ssh-ca create <name> --env E [--algorithm rsa-3072|ed25519|ecdsa-p256]
       [--stdin | --key-file PATH]
   hikyo ssh-ca list|show <ca> --env E [-o table|json]
   hikyo ssh-ca delete <ca> --env E
@@ -611,7 +611,7 @@ access:
   hikyo access rule remove <rule>
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
-  hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
+  hikyo access member invite <name> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
   hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
@@ -710,9 +710,10 @@ oidc federation:
       [--lifetime 720h | --indefinite] [--replaces <credential-id>]
       [-o table|json]
 
-  a binding names ONE service account by byte-exact (issuer, subject). No
-  wildcards, no namespace patterns, no prefixes: a pattern rule would hand a
-  principal to everyone who can create a service account in that namespace.
+  a binding names ONE service account in its project by byte-exact
+  (issuer, subject). No wildcards, no namespace patterns, no prefixes: a
+  pattern rule would hand a principal to everyone who can create a service
+  account in that namespace.
   Bindings are immutable, so a change is --replaces, never an edit. A pinned
   claim is name=value for a string, name=#42 for an integer, name=?true for a
   boolean: 4242 and "4242" are different claim values and never match.
@@ -734,7 +735,7 @@ oidc federation:
 
   Bindings are listed and revoked through "sa credential".
 scim provisioning (org scope; the identity provider's own wire is not a CLI surface):
-  hikyo scim binding create --org O --provider <provider> --kind oidc|saml
+  hikyo scim binding create --org O --provider <provider> --kind oidc|saml   needs an instance administrator
       [--subject-source ATTR]                      default externalId; userName is refused
       [--nameid-format URI] [--nameid-qualifier Q] [--nameid-qualifier-present]
       [--nameid-sp-qualifier Q] [--nameid-sp-qualifier-present]   SAML only

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -258,11 +259,11 @@ func (s *Auth) StartCLIReauth(ctx context.Context, presented string, intent Reau
 				}
 				continue
 			}
-			chain, err := az.EnvironmentChainByID(ctx, environmentID)
-			if err != nil {
-				return captureCLIReauthFailure(ctx, az, "start", detail, "unauthorized", err)
+			scope, missing := environmentScope(ctx, az, environmentID)
+			if scope == (domain.Scope{}) {
+				return captureCLIReauthFailure(ctx, az, "start", detail, "unauthorized", missing)
 			}
-			if err := cliReauthAuthorizeStart(ctx, az, caller, purpose, operation, chain, environmentID); err != nil {
+			if err := cmp.Or(cliReauthAuthorizeStart(ctx, az, caller, purpose, operation, scope), missing); err != nil {
 				return captureCLIReauthFailure(ctx, az, "start", detail, "unauthorized", err)
 			}
 			// The reveal conjunct is re-evaluated by the real operation after
@@ -300,8 +301,8 @@ func (s *Auth) StartCLIReauth(ctx context.Context, presented string, intent Reau
 // operation admits. The bypasser designation is a policy-table check the
 // request makes when the access is taken, so it is not repeated here; a
 // non-bypasser who starts a handoff only earns a window the request then refuses.
-func cliReauthAuthorizeStart(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, purpose, operation string, chain authz.EnvironmentChain, environmentID string) error {
-	env := domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project), Env: domain.EnvID(environmentID)}
+func cliReauthAuthorizeStart(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, purpose, operation string, env domain.Scope) error {
+	environmentID := string(env.Env)
 	if purpose == string(PurposeDeveloperCredential) || purpose == string(PurposeReveal) || purpose == string(PurposeCopy) || purpose == string(PurposePublish) || purpose == string(PurposeMint) {
 		if _, err := az.Authorize(ctx, caller, authz.OpValueList, env); err != nil {
 			return fmt.Errorf("authorize read for %s: %w", environmentID, err)
@@ -314,7 +315,7 @@ func cliReauthAuthorizeStart(ctx context.Context, az *authz.TxAuthorizer, caller
 		}
 		return nil
 	}
-	project := domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project)}
+	project := domain.Scope{Org: env.Org, Project: env.Project}
 	if _, err := az.Authorize(ctx, caller, authz.Operation(operation), project); err != nil {
 		return fmt.Errorf("authorize %s for %s: %w", operation, environmentID, err)
 	}
@@ -389,18 +390,18 @@ func (s *Auth) CLIReauthTransaction(ctx context.Context, actor Actor, state stri
 			return recordCLIReauthSuccess(ctx, az, "inspect", detail)
 		}
 		for _, environmentID := range intent.EnvironmentIDs() {
-			chain, err := az.EnvironmentChainByID(ctx, environmentID)
-			if err != nil {
-				return captureCLIReauthFailure(ctx, az, "inspect", detail, "unauthorized", err)
+			scope, missing := environmentScope(ctx, az, environmentID)
+			if scope == (domain.Scope{}) {
+				return captureCLIReauthFailure(ctx, az, "inspect", detail, "unauthorized", missing)
 			}
-			if err := cliReauthAuthorizeStart(ctx, az, caller, string(binding.purpose), string(binding.operation), chain, environmentID); err != nil {
+			if err := cmp.Or(cliReauthAuthorizeStart(ctx, az, caller, string(binding.purpose), string(binding.operation), scope), missing); err != nil {
 				return captureCLIReauthFailure(ctx, az, "inspect", detail, "unauthorized", err)
 			}
 			effective, err := s.effectiveReauthWindow(ctx, az, environmentID)
 			if err != nil {
 				return err
 			}
-			out.Environments = append(out.Environments, CLIReauthEnvironmentPolicy{OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: environmentID, EffectiveWindowSeconds: int(effective / time.Second), RequiresWebAuthn: effective <= 0})
+			out.Environments = append(out.Environments, CLIReauthEnvironmentPolicy{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvironmentID: environmentID, EffectiveWindowSeconds: int(effective / time.Second), RequiresWebAuthn: effective <= 0})
 		}
 		return recordCLIReauthSuccess(ctx, az, "inspect", detail)
 	})

@@ -38,14 +38,14 @@ func personalFixture(t *testing.T, db *store.DB, username string) personalEnv {
 	ctx := t.Context()
 	f := ceremonyFixture(t, db, username)
 	invite, err := (&service.Grants{DB: db, Auth: f.admin.auth}).InviteMember(ctx, service.LocalPrincipal(f.admin.boot.PrincipalID),
-		service.InviteSpec{Scope: domain.Scope{Org: orgA}, Username: username + "-admin", Template: domain.TemplateAdmin, Delivery: "response"})
+		service.InviteSpec{Scope: domain.Scope{Org: orgA}, DisplayName: username + "-admin", Template: domain.TemplateAdmin, Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.admin.auth.EstablishCredential(ctx, invite.Authority, ceremonyPassword); err != nil {
 		t.Fatal(err)
 	}
-	login, err := f.admin.auth.LocalLogin(ctx, username+"-admin", ceremonyPassword, service.ArtifactCLI)
+	login, err := f.admin.auth.LocalLogin(ctx, invite.Username, ceremonyPassword, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +392,7 @@ func TestPersonalValueMovedToAnotherOwnerDoesNotOpen(t *testing.T) {
 		e := personalFixture(t, db, "personal-moved")
 		ctx := t.Context()
 		e.setOwn(t, ceremonySecretA, e.keyA, personalPlain)
-		adminPrincipal := queryString(t, db, `SELECT principal_id FROM accounts WHERE username='personal-moved-admin'`)
+		adminPrincipal := queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name='personal-moved-admin'`)
 		execRaw(t, db, `UPDATE personal_values SET owner_principal_id='`+adminPrincipal+`'`)
 		e.adminTok = personalReauth(t, e.admin.auth, e.adminTok, e.adminDev, e.keyA)
 		got, err := e.pv.Reveal(ctx, service.Bearer(e.adminTok), envScope(envA1), ceremonySecretA)

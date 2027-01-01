@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
@@ -59,7 +60,7 @@ func (f *automaticDiscoveryFixture) Releases(context.Context) ([]updatecheck.Rel
 func (f *automaticDiscoveryFixture) ReleaseByVersion(_ context.Context, version string) (updatecheck.Release, error) {
 	for _, identity := range f.identities {
 		if identity.Version == version {
-			return updatecheck.Release{Version: version, Prerelease: true, Immutable: true, Assets: []updatecheck.Asset{{Name: "release-manifest.sigstore.json"}}}, nil
+			return updatecheck.Release{Version: version, Prerelease: identity.Profile == releaseidentity.NightlyV1, Immutable: true, Assets: []updatecheck.Asset{{Name: "release-manifest.sigstore.json"}}}, nil
 		}
 	}
 	return updatecheck.Release{}, errors.New("unavailable historical release")
@@ -82,9 +83,12 @@ func (f *automaticDiscoveryFixture) AssembleNightlyRoute(ctx context.Context, ta
 	f.assembled++
 	options := f.options
 	options.OutputDirectory = filepath.Join(f.t.TempDir(), "bundle")
-	options.Nightlies = []string{target.Directory}
-	for _, source := range sources {
-		options.Nightlies = append(options.Nightlies, source.Directory)
+	for _, release := range append([]selfupdate.PreparedNightly{target}, sources...) {
+		if release.Identity.Profile == releaseidentity.NightlyV1 {
+			options.Nightlies = append(options.Nightlies, release.Directory)
+		} else {
+			options.Releases = append(options.Releases, release.Directory)
+		}
 	}
 	return options.OutputDirectory, upgradeassembly.Assemble(ctx, options)
 }
@@ -173,7 +177,7 @@ func TestAutomaticDiscoveryNoopDoesNotFetchHistoricalPredecessors(t *testing.T) 
 	for _, identity := range f.identities[:2] {
 		f.forbidden[identity] = true
 	}
-	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(2), releaseidentity.SQLite, nil)
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(2), releaseidentity.SQLite, nil)
 	if err != nil || len(result.Plan.Steps()) != 0 || len(f.fetched) != 0 || f.assembled != 0 {
 		t.Fatalf("same-release restart fetched historical artifacts: %v fetched=%v assemblies=%d", err, f.fetched, f.assembled)
 	}
@@ -183,7 +187,7 @@ func TestAutomaticDiscoveryRecentUpgradeDoesNotFetchAncientHistory(t *testing.T)
 	t.Parallel()
 	f := newAutomaticDiscoveryFixture(t)
 	f.forbidden[f.identities[0]] = true
-	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(1), releaseidentity.SQLite, nil)
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(1), releaseidentity.SQLite, nil)
 	if err != nil || len(result.Plan.Steps()) != 1 || !slices.Equal(f.fetched, []releaseidentity.Identity{f.identities[1]}) || f.assembled != 1 {
 		t.Fatalf("direct upgrade fetched unrelated predecessor: %v fetched=%v assemblies=%d", err, f.fetched, f.assembled)
 	}
@@ -218,7 +222,7 @@ func TestAutomaticDiscoveryLegacyAndInterruptedRouteKeepExactBridge(t *testing.T
 				inspection.installed.InstanceID = "must-not-inspect-new-source"
 				f.assembled = 0
 			}
-			result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, target, f.trust.Pinned, inspection, releaseidentity.SQLite, previous)
+			result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, target, f.trust.Pinned, inspection, releaseidentity.SQLite, previous)
 			if err != nil || len(result.Plan.Steps()) != 2 || len(result.Plan.BridgeDigests()) != 1 || !slices.Equal(f.fetched, []releaseidentity.Identity{f.identities[0]}) {
 				t.Fatalf("legacy bridge route unavailable: %v fetched=%v", err, f.fetched)
 			}
@@ -237,7 +241,7 @@ func TestAutomaticDiscoveryRejectsSnapshotBelowInstalledFloorBeforeFetching(t *t
 	f := newAutomaticDiscoveryFixture(t)
 	inspection := f.inspection(1)
 	inspection.state.Floor.CatalogSequence++
-	if _, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, inspection, releaseidentity.SQLite, nil); err == nil || len(f.fetched) != 0 {
+	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, inspection, releaseidentity.SQLite, nil); err == nil || len(f.fetched) != 0 {
 		t.Fatal("stale trust evidence caused historical downloads")
 	}
 }
@@ -249,7 +253,7 @@ func TestAutomaticDiscoveryResolvesShallowAlternativesBeforeLongerHistory(t *tes
 	// the unnecessary interior node of the longer branch.
 	f := newAutomaticDiscoveryGraph(t, [][]int{{}, {0}, {0}, {2}, {3, 1}})
 	f.forbidden[f.identities[2]] = true
-	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[4]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[4]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
 	if err != nil || len(result.Plan.Steps()) != 2 || result.Plan.Steps()[0].Target != f.identities[1] {
 		t.Fatalf("shortest authenticated branch was not selected: %v fetched=%v", err, f.fetched)
 	}
@@ -262,7 +266,7 @@ func TestAutomaticDiscoveryPreservesDeterministicRouteTieBreak(t *testing.T) {
 	t.Parallel()
 	f := newAutomaticDiscoveryGraph(t, [][]int{{}, {}, {0}, {0}, {3, 2}})
 	f.forbidden[f.identities[1]] = true
-	result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[4]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[4]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
 	if err != nil || len(result.Plan.Steps()) != 2 || result.Plan.Steps()[0].Target != f.identities[2] {
 		t.Fatalf("partial graph changed deterministic tie break: %v fetched=%v", err, f.fetched)
 	}
@@ -298,7 +302,7 @@ func TestAutomaticDiscoveryCompleteResumeBundleStillPreparesSelectedExecutables(
 			previous := &automaticJournal{Phase: "schema-applied", Target: target.Identity, Source: f.source, Instance: "actual-installation", Route: plan.Digest(), Hop: 1}
 			f.forbidden[f.identities[1]] = unavailable
 			inspection := f.inspection(0)
-			result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, target, f.trust.Pinned, inspection, releaseidentity.SQLite, previous)
+			result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, target, f.trust.Pinned, inspection, releaseidentity.SQLite, previous)
 			if unavailable {
 				if err == nil {
 					t.Fatal("resume accepted missing intermediate executable")
@@ -356,13 +360,13 @@ func TestAutomaticResumeRefusesARevokedBridge(t *testing.T) {
 	}{list, trustfixture.Sign(t, f.trust.RecoverySigner, list)}), 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = discoverAutomaticRoute(t.Context(), offConfig(state), f, f, target, f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, previous)
+	_, err = discoverReleaseRoute(t.Context(), offConfig(state), f, f, target, f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, previous)
 	if err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("a resume through a revoked bridge must be refused as revoked: %v", err)
 	}
 	// A later discovery step that fails keeps the revocation cause beside its own.
 	f.evidenced, f.forbidden = nil, map[releaseidentity.Identity]bool{f.identities[2]: true}
-	_, err = discoverAutomaticRoute(t.Context(), offConfig(state), f, f, target, f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, previous)
+	_, err = discoverReleaseRoute(t.Context(), offConfig(state), f, f, target, f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, previous)
 	if len(f.evidenced) == 0 || !f.forbidden[f.evidenced[len(f.evidenced)-1]] {
 		t.Fatalf("the failing evidence fetch was never reached: %v", f.evidenced)
 	}
@@ -414,8 +418,8 @@ func TestAutomaticDiscoveryMatchesTheFullGraphWithFewestFetches(t *testing.T) {
 		evidence  []int
 	}{
 		// The real 117 -> 144 shape: the target's window 2-5 misses the installed
-		// 1, which only 2 declares. Fetch 2, then 1 at once; 3-5 cannot win.
-		{"past the predecessor window", [][]int{{}, {0}, {1}, {2}, {2}, {2}, {5, 4, 3, 2}}, 1, []int{2, 1}},
+		// 1, which only 2 declares. Fetch the installed 1, then 2; 3-5 cannot win.
+		{"past the predecessor window", [][]int{{}, {0}, {1}, {2}, {2}, {2}, {5, 4, 3, 2}}, 1, []int{1, 2}},
 		// The fixture's legacy bridge targets 0, so the installed 0 is known first.
 		{"shorter branch beats lower branch", [][]int{{}, {0}, {0}, {2}, {3, 1}}, 0, []int{0, 1}},
 		{"three-hop tie goes to the lowest first hop", [][]int{{}, {0}, {0}, {1}, {2}, {4, 3}}, 0, []int{0, 3, 4, 1}},
@@ -425,7 +429,7 @@ func TestAutomaticDiscoveryMatchesTheFullGraphWithFewestFetches(t *testing.T) {
 			target := len(test.graph) - 1
 			want := f.fullGraphPlan(target, test.installed)
 			f.assembled = 0
-			result, err := discoverAutomaticRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[target]], f.trust.Pinned, f.inspection(test.installed), releaseidentity.SQLite, nil)
+			result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[target]], f.trust.Pinned, f.inspection(test.installed), releaseidentity.SQLite, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -539,5 +543,321 @@ func TestRouteEvidenceSourceReachesTheWrappedInstaller(t *testing.T) {
 	}
 	if _, ok := routeEvidenceSource(stagedSecurityInstaller{}); ok {
 		t.Fatal("cached security routes must keep full preparation")
+	}
+}
+
+// newSpanDiscoveryFixture holds releases that no declaration references. Each
+// target on the shared release line signs only the oldest database it upgrades.
+// 0 is a nightly under an older signing policy, 1 a nightly, 2 a stable release,
+// 3 a nightly target and 4 a stable target.
+func newSpanDiscoveryFixture(t *testing.T) *automaticDiscoveryFixture {
+	t.Helper()
+	f := &automaticDiscoveryFixture{t: t, root: t.TempDir(), prepared: map[releaseidentity.Identity]selfupdate.PreparedNightly{}, forbidden: map[releaseidentity.Identity]bool{}, evidence: map[releaseidentity.Identity]releasetrust.NightlyMaterial{}, noPayload: map[releaseidentity.Identity]bool{}}
+	migrations := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("actual SQL"))}}}
+	schema := releaseidentity.Hash([]byte("actual catalog"))
+	f.source = upgradecompat.InstalledSource{Identity: releaseidentity.Source{Genesis: releaseidentity.LegacyGenesisV1}, Migrations: migrations, SchemaSHA256: schema}
+	var older *trustfixture.Fixture
+	f.trust, _, _ = trustfixture.Nightly(t, []byte("unused"), false)
+	older, _, _ = trustfixture.Nightly(t, []byte("unused"), false)
+	f.trust.Catalog.NightlyPolicies = append(f.trust.Catalog.NightlyPolicies, releaseidentity.Hash(older.NightlyPolicy))
+	write := func(path string, raw []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for index, release := range []struct {
+		version  string
+		sequence uint64
+		target   bool
+	}{{"1.1.0-nightly.1", 1700, false}, {"1.2.0-nightly.1", 1740, false}, {"1.0.0", 1, false}, {"1.3.0-nightly.1", 1751, true}, {"1.2.0", 1752, true}} {
+		declaration := upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: release.version, Sequence: release.sequence, Commit: strings.Repeat("a", 40), Engines: []upgradecompat.EngineDeclaration{{Migrations: migrations, SchemaSHA256: schema, Sources: []upgradecompat.SourceEdge{}}}}
+		if strings.Contains(release.version, "nightly") {
+			declaration.Profile = releaseidentity.NightlyV1
+		}
+		if release.target {
+			declaration.Engines[0].Sources = []upgradecompat.SourceEdge{{Source: f.source.Identity, Migrations: migrations, SchemaSHA256: schema, Mode: upgradecompat.Maintenance}}
+		}
+		claim := trustfixture.JSON(t, declaration)
+		directory := filepath.Join(f.root, fmt.Sprintf("flat-%d", index))
+		var identity releaseidentity.Identity
+		if declaration.Profile == releaseidentity.StableV1 {
+			signed := f.trust.AddStable(t, release.version, int64(release.sequence), declaration.Commit, claim)
+			identity = signed.Identity
+			write(filepath.Join(directory, "release-manifest.json"), signed.Material.Manifest)
+			write(filepath.Join(directory, "release-manifest.sigstore.json"), signed.Material.ManifestSignature)
+			write(filepath.Join(directory, "release-candidate.json"), signed.Material.Candidate)
+			write(filepath.Join(directory, releasetrust.CompatibilityArtifact), claim)
+		} else {
+			signer := f.trust
+			if index == 0 {
+				signer = older
+			}
+			material := signer.SignNightly(claim, release.version, release.sequence)
+			identity = releaseidentity.Identity{Profile: declaration.Profile, Version: release.version, Sequence: release.sequence, Commit: declaration.Commit, CompatibilitySHA256: releaseidentity.Hash(claim), ManifestSHA256: releaseidentity.Hash(material.Manifest)}
+			for name, reader := range material.Artifacts {
+				raw, err := io.ReadAll(reader)
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(filepath.Join(directory, name), raw)
+			}
+			write(filepath.Join(directory, "release-manifest.json"), material.Manifest)
+			write(filepath.Join(directory, "release-manifest.sigstore.json"), material.Bundle)
+			f.evidence[identity] = releasetrust.NightlyMaterial{Manifest: material.Manifest, Bundle: material.Bundle, Policy: material.Policy, TrustedRoot: material.TrustedRoot, Compatibility: material.Compatibility}
+		}
+		f.identities = append(f.identities, identity)
+		f.prepared[identity] = selfupdate.PreparedNightly{Identity: identity, Directory: directory}
+	}
+	snapshot := f.trust.Material(t)
+	for name, raw := range map[string][]byte{"metadata.json": snapshot.Metadata, "metadata.sigstore.json": snapshot.MetadataSignature, "catalog.json": snapshot.Catalog, "catalog.sigstore.json": snapshot.CatalogSignature} {
+		write(filepath.Join(f.root, "snapshot", name), raw)
+	}
+	write(filepath.Join(f.root, "keys", "primary.pub"), f.trust.PrimaryPublic)
+	f.options = upgradeassembly.Options{Pinned: f.trust.Pinned, SnapshotDirectory: filepath.Join(f.root, "snapshot"), KeysDirectory: filepath.Join(f.root, "keys")}
+	for _, identity := range f.identities[3:] {
+		prepared := f.prepared[identity]
+		directory, err := f.AssembleNightlyRoute(t.Context(), prepared, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prepared.BundleDirectory = directory
+		f.prepared[identity] = prepared
+	}
+	f.assembled = 0
+	return f
+}
+
+// A declaration names none of these installed releases. Discovery still fetches
+// the installed one, and the final bundle plans the route on its own.
+func TestAutomaticDiscoverySpansFromAnUnreferencedInstalledRelease(t *testing.T) {
+	t.Parallel()
+	f := newSpanDiscoveryFixture(t)
+	for _, test := range []struct {
+		name              string
+		installed, target int
+		routed            bool
+	}{
+		{"nightly under an older signing policy to a nightly", 0, 3, true},
+		{"stable to a nightly", 2, 3, true},
+		{"nightly to a higher stable", 0, 4, true},
+		{"nightly to the stable with its own version number", 1, 4, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			installed, target := f.identities[test.installed], f.identities[test.target]
+			result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[target], f.trust.Pinned, f.inspection(test.installed), releaseidentity.SQLite, nil)
+			if !test.routed {
+				if err == nil || !strings.Contains(err.Error(), "no authenticated upgrade route") {
+					t.Fatalf("refused route: %v %v", result.Plan.Steps(), err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := result.Plan.Steps()
+			if len(steps) != 1 || steps[0].Source.Release != installed || steps[0].Target != target {
+				t.Fatalf("route %v", steps)
+			}
+			bundle, err := upgradebundle.Load(t.Context(), result.Directory, f.trust.Pinned, releaseidentity.SnapshotFloor{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := slices.IndexFunc(bundle.Sources(releaseidentity.SQLite), func(candidate upgradecompat.InstalledSource) bool {
+				return candidate.Identity == releaseidentity.Source{Release: installed}
+			})
+			if index < 0 {
+				t.Fatal("final bundle lacks the installed release")
+			}
+			again, err := bundle.Plan(bundle.Sources(releaseidentity.SQLite)[index], target)
+			if err != nil || again.Digest() != result.Plan.Digest() {
+				t.Fatalf("the final bundle alone does not plan the same route: %v", err)
+			}
+		})
+	}
+}
+
+func TestAutomaticDiscoveryRefusesWithoutTheInstalledReleaseEvidence(t *testing.T) {
+	t.Parallel()
+	f := newSpanDiscoveryFixture(t)
+	f.forbidden[f.identities[0]] = true
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[3]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
+	if err == nil || !strings.Contains(err.Error(), "authenticate the installed release 1.1.0-nightly.1") || result.Plan.Valid() {
+		t.Fatalf("route without the installed release evidence: %v", err)
+	}
+}
+
+// A fetch that fails for another release must not blame the installed one.
+func TestAutomaticDiscoveryNamesOnlyTheFailedInstalledRelease(t *testing.T) {
+	t.Parallel()
+	f := newAutomaticDiscoveryFixture(t)
+	f.forbidden[f.identities[1]] = true
+	_, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
+	if err == nil || !strings.Contains(err.Error(), "unrelated historical evidence unavailable") || strings.Contains(err.Error(), "authenticate the installed release") {
+		t.Fatalf("another release's failure: %v", err)
+	}
+	// A stable release is fetched in full, on the other failure path.
+	span := newSpanDiscoveryFixture(t)
+	span.forbidden[span.identities[2]] = true
+	_, err = discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), span, span, span.prepared[span.identities[3]], span.trust.Pinned, span.inspection(2), releaseidentity.SQLite, nil)
+	if err == nil || !strings.Contains(err.Error(), "authenticate the installed release 1.0.0") {
+		t.Fatalf("failed installed stable release: %v", err)
+	}
+}
+
+// hostInstaller is the installer as a host upgrade holds it: it prepares both
+// profiles, and does not embed the fixture, so the nightly-only methods stay hidden.
+type hostInstaller struct {
+	f        *automaticDiscoveryFixture
+	prepared []string
+}
+
+func (i *hostInstaller) PrepareRelease(_ context.Context, status updatecheck.Status) (selfupdate.PreparedNightly, error) {
+	i.prepared = append(i.prepared, "release "+status.LatestVersion)
+	return selfupdate.PreparedNightly{}, nil
+}
+func (i *hostInstaller) PrepareReleaseSource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+	i.prepared = append(i.prepared, "source "+expected.Version)
+	if i.f == nil {
+		return selfupdate.PreparedNightly{Identity: expected}, nil
+	}
+	return i.f.PrepareNightlySource(ctx, status, expected)
+}
+func (i *hostInstaller) AssembleReleaseRoute(ctx context.Context, target selfupdate.PreparedNightly, sources []selfupdate.PreparedNightly) (string, error) {
+	return i.f.AssembleNightlyRoute(ctx, target, sources)
+}
+
+func TestPrepareAutomaticTargetAcceptsEitherProfile(t *testing.T) {
+	t.Parallel()
+	releases := publishedReleases{{Version: "1.2.0", Immutable: true}}
+	target := releaseidentity.Identity{Profile: releaseidentity.StableV1, Version: "1.2.0", Sequence: 1751, Commit: strings.Repeat("a", 40), CompatibilitySHA256: releaseidentity.Hash([]byte("claim")), ManifestSHA256: releaseidentity.Hash([]byte("manifest"))}
+	for _, test := range []struct {
+		name     string
+		expected *releaseidentity.Identity
+		previous *automaticJournal
+		want     string
+	}{
+		{"selected version", nil, nil, "release 1.2.0"},
+		{"after a completed upgrade", nil, &automaticJournal{Phase: "complete", Target: target}, "release 1.2.0"},
+		{"unfinished upgrade", nil, &automaticJournal{Phase: "proved", Target: target}, "source 1.2.0"},
+		{"exact identity", &target, nil, "source 1.2.0"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			installer := &hostInstaller{}
+			if _, err := prepareAutomaticTarget(t.Context(), releases, installer, io.Discard, "1.2.0", test.expected, test.previous); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(installer.prepared, []string{test.want}) {
+				t.Fatalf("prepared %v, want %s", installer.prepared, test.want)
+			}
+		})
+	}
+}
+
+func TestDiscoverConfirmedRouteAsksOnlyForANewSelection(t *testing.T) {
+	t.Parallel()
+	f := newSpanDiscoveryFixture(t)
+	target := f.prepared[f.identities[3]]
+	asked := 0
+	discover := func(previous *automaticJournal, expected *releaseidentity.Identity) (automaticRoute, error) {
+		return discoverConfirmedRoute(t.Context(), offConfig(t.TempDir()), &hostInstaller{f: f}, f, target, f.trust.Pinned, f.inspection(2), releaseidentity.SQLite, previous, expected, "", func(string) (bool, error) {
+			asked++
+			return false, nil
+		})
+	}
+	route, err := discover(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "declined: nothing changed") || asked != 1 {
+		t.Fatalf("new selection: asked %d times, %v", asked, err)
+	}
+	unfinished := &automaticJournal{Phase: "preparing", Target: target.Identity, Route: route.Plan.Digest()}
+	if _, err := discover(unfinished, nil); err != nil || asked != 1 {
+		t.Fatalf("unfinished upgrade: asked %d times, %v", asked, err)
+	}
+	if _, err := discover(nil, &target.Identity); err != nil || asked != 1 {
+		t.Fatalf("exact identity: asked %d times, %v", asked, err)
+	}
+}
+
+type publishedReleases []updatecheck.Release
+
+func (p publishedReleases) Releases(context.Context) ([]updatecheck.Release, error) { return p, nil }
+func (p publishedReleases) ReleaseByVersion(_ context.Context, version string) (updatecheck.Release, error) {
+	for _, release := range p {
+		if release.Version == version {
+			return release, nil
+		}
+	}
+	return updatecheck.Release{}, errors.New("unknown release")
+}
+
+func TestSelectAutomaticReleaseByExactVersion(t *testing.T) {
+	t.Parallel()
+	signed := []updatecheck.Asset{{Name: "release-manifest.sigstore.json"}}
+	releases := publishedReleases{
+		{Version: "1.2.0", Immutable: true, Assets: signed, URL: "https://example.invalid/v1.2.0"},
+		{Version: "1.2.1"},
+		{Version: "1.3.0-nightly.1", Prerelease: true, Immutable: true, Assets: signed},
+	}
+	stable, err := selectAutomaticRelease(t.Context(), releases, "1.2.0")
+	if err != nil || stable.Channel != updatecheck.ChannelStable || stable.LatestVersion != "1.2.0" || stable.Prerelease || !slices.Equal(stable.Assets, signed) || stable.URL != releases[0].URL {
+		t.Fatalf("stable selection: %+v %v", stable, err)
+	}
+	nightly, err := selectAutomaticRelease(t.Context(), releases, "1.3.0-nightly.1")
+	if err != nil || nightly.Channel != updatecheck.ChannelNightly {
+		t.Fatalf("nightly selection: %+v %v", nightly, err)
+	}
+	if _, err := selectAutomaticRelease(t.Context(), releases, "1.2.1"); err == nil {
+		t.Fatal("mutable stable release selected")
+	}
+}
+
+func TestConfirmStableToNightly(t *testing.T) {
+	t.Parallel()
+	identity := func(profile releaseidentity.Profile, version string) releaseidentity.Identity {
+		digest := releaseidentity.Hash([]byte(version))
+		return releaseidentity.Identity{Profile: profile, Version: version, Sequence: 1751, Commit: strings.Repeat("a", 40), CompatibilitySHA256: digest, ManifestSHA256: digest}
+	}
+	stable := identity(releaseidentity.StableV1, "1.2.0")
+	nightly := identity(releaseidentity.NightlyV1, "1.3.0-nightly.1")
+	from := func(identity releaseidentity.Identity) releaseidentity.Source {
+		return releaseidentity.Source{Release: identity}
+	}
+	answer := func(yes bool, err error) func(string) (bool, error) {
+		return func(prompt string) (bool, error) {
+			if !strings.Contains(prompt, "1.2.0") || !strings.Contains(prompt, "1.3.0-nightly.1") {
+				t.Errorf("prompt names no releases: %s", prompt)
+			}
+			return yes, err
+		}
+	}
+	unasked := func(string) (bool, error) {
+		t.Error("asked for a move that needs no answer")
+		return false, nil
+	}
+	for _, test := range []struct {
+		name    string
+		source  releaseidentity.Source
+		target  releaseidentity.Identity
+		confirm func(string) (bool, error)
+		refusal string
+	}{
+		{"yes", from(stable), nightly, answer(true, nil), ""},
+		{"no", from(stable), nightly, answer(false, nil), "declined: nothing changed"},
+		{"no terminal", from(stable), nightly, nil, "from a terminal"},
+		{"closed terminal", from(stable), nightly, answer(false, disclose.ErrNoDestination), "from a terminal"},
+		{"nightly to nightly", from(nightly), nightly, unasked, ""},
+		{"nightly to stable", from(nightly), stable, unasked, ""},
+		{"stable to stable", from(stable), stable, unasked, ""},
+		{"unsigned installation", releaseidentity.Source{Genesis: releaseidentity.LegacyGenesisV1}, nightly, unasked, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := confirmStableToNightly(test.source, test.target, test.confirm)
+			if test.refusal == "" && err != nil || test.refusal != "" && (err == nil || !strings.Contains(err.Error(), test.refusal)) {
+				t.Fatalf("got %v, want %q", err, test.refusal)
+			}
+		})
 	}
 }

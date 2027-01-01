@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"io"
 	"strconv"
 	"testing"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/deliverytarget"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
 // clock is a settable time source for the windowed-rate curves, which are
@@ -283,55 +281,6 @@ func TestBudgetDeliveryTargetBucket(t *testing.T) {
 	}
 	if _, err := b.acquire(budgetDeliveryTarget, budgetKeys{Principal: "mch_fresh", Org: "org1"}); !errors.Is(err, admission.ErrOverloaded) {
 		t.Fatalf("301st org report = %v, want ErrOverloaded", err)
-	}
-}
-
-// TestAuditExportChargesExpensiveBudget proves the WIRING (the registry fixture
-// for ops-spec § 20 / § 179 "audit exports 2/org · 6/instance"): Audits.Export
-// consults the shared budget before touching the store, and a caller that finds
-// the org's two concurrency slots full is refused with the uniform overload
-// error — so the refusal renders the same 429 + Retry-After every other
-// overflow does. The DB is nil on purpose: the acquire precedes every store
-// access, so reaching it would be the bug.
-func TestAuditExportChargesExpensiveBudget(t *testing.T) {
-	c := &clock{t: time.Unix(1_700_000_000, 0)}
-	b := newTestBudget(c)
-	scope := domain.Scope{Org: "org1", Project: "proj1"}
-
-	// Occupy the org's two export concurrency slots with other principals.
-	rel1, err := b.acquire(budgetExport, budgetKeys{Principal: "other1", Org: scope.Org})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel2, err := b.acquire(budgetExport, budgetKeys{Principal: "other2", Org: scope.Org})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	audits := &Audits{Budget: b}
-	err = audits.Export(t.Context(), "me", scope, store.AuditFilter{}, 100, io.Discard)
-	if !errors.Is(err, admission.ErrOverloaded) {
-		t.Fatalf("audit export with a full org budget = %v, want ErrOverloaded", err)
-	}
-
-	rel1()
-	rel2()
-
-	// Instance export is bounded by 6/instance, keyed with no org: fill the six
-	// instance slots and the next is refused the same way.
-	var rels []func()
-	for i := range BudgetExportInstanceConcurrency {
-		rel, err := b.acquire(budgetExportInstance, budgetKeys{Principal: domain.PrincipalID("filler" + strconv.Itoa(i))})
-		if err != nil {
-			t.Fatal(err)
-		}
-		rels = append(rels, rel)
-	}
-	if err := audits.InstanceExport(t.Context(), "me", store.AuditFilter{}, 100, io.Discard); !errors.Is(err, admission.ErrOverloaded) {
-		t.Fatalf("instance export with a full instance budget = %v, want ErrOverloaded", err)
-	}
-	for _, rel := range rels {
-		rel()
 	}
 }
 

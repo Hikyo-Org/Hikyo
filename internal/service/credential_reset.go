@@ -217,8 +217,8 @@ func (s *Auth) BreakGlassResetCredential(ctx context.Context, targetPrincipal, d
 }
 
 // BreakGlassResetFactors is BreakGlassResetCredential that also removes every
-// second factor: the authenticator, the passkeys and the recovery batch
-// (`hikyo admin reset-credential --factors`). It is the way back for the sole
+// second factor (the authenticator, the passkeys and the recovery batch) and the
+// password (`hikyo admin reset-credential --factors`). It is the way back for the sole
 // administrator who lost them all, and has no network route.
 func (s *Auth) BreakGlassResetFactors(ctx context.Context, targetPrincipal, delivery string) (ResetResult, error) {
 	return s.breakGlassReset(ctx, targetPrincipal, delivery, true)
@@ -254,6 +254,14 @@ func (s *Auth) breakGlassReset(ctx context.Context, targetPrincipal, delivery st
 		now := s.now()
 		if factors {
 			if err := clearFactors(ctx, az, account, now); err != nil {
+				return err
+			}
+			// With no second factor left the old password would be enough to
+			// sign in, so it ends here too. After clearFactors: its purge
+			// decision must still see the password, or an account with a
+			// linked identity could count as passwordless and keep its
+			// personal values.
+			if err := az.RemovePasswordCredential(ctx, account.ID); err != nil {
 				return err
 			}
 		}

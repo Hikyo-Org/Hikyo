@@ -179,11 +179,11 @@ Deletion removes that environment's values, drafts, pins and revision payloads
 immediately; it is not a wait for revision garbage collection. Audit events
 remain under audit retention. The long-lived `preview` source is untouched.
 Grants scoped to the deleted environment and their origins are removed in the
-same transaction, with affected principals' authorization generations advanced.
+same transaction, and the change applies to the next request.
 Each removed grant records `grant.revoked`, including its released origin kinds.
-Revocation also invalidates the affected principal's sessions, so humans holding
-a grant scoped to the deleted preview must sign in again. This applies to both
-direct deletion and definitions apply.
+People holding a grant scoped to the deleted preview may have to sign in again;
+someone who also belongs to an organisation you do not administer stays signed
+in. This applies to both direct deletion and definitions apply.
 Project, organisation and sibling-environment grants remain intact.
 
 - A clone omits secrets the actor cannot reveal and lists their names. If an

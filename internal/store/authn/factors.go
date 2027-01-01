@@ -213,6 +213,14 @@ func (r *Resolver) DeleteRecoveryCodesForAccount(ctx context.Context, accountID 
 	return r.pg.DeleteRecoveryCodesForAccount(ctx, accountID)
 }
 
+// DeletePasswordCredentialForAccount removes an account's local password, if any.
+func (r *Resolver) DeletePasswordCredentialForAccount(ctx context.Context, accountID string) error {
+	if r.sq != nil {
+		return r.sq.PrivacyErasePasswords(ctx, accountID)
+	}
+	return r.pg.PrivacyErasePasswords(ctx, accountID)
+}
+
 // CreateRecoveryCodes writes the first batch for an account.
 func (r *Resolver) CreateRecoveryCodes(ctx context.Context, b RecoveryBatch, at time.Time) error {
 	if r.sq != nil {

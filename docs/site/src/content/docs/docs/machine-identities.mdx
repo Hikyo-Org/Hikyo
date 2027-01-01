@@ -205,6 +205,15 @@ What a list does not stop:
 Federation removes stored bearer credentials. Configure a trusted issuer, then
 create an immutable binding from exact claims to one service account.
 
+A binding belongs to the project of its service account. A project can bind an
+external identity once, until that binding is revoked or replaced, even after it
+expires. Other projects can bind the same identity to their own accounts. A
+token works only in a project that has bound its identity, and gets a 401
+anywhere else. If two projects bind the same identity with the same
+audience, one token works in both. To prevent that, use a different audience in
+each and never request a token that carries both. A `HikyoInstance` has one
+audience, so the operator then needs one for each project.
+
 Bindings do not accept wildcards or prefixes. Every platform binding must pin
 its immutable identifiers:
 

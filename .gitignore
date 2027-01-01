@@ -92,10 +92,5 @@ web/design/exports/*
 *storybook.log
 storybook-static
 
-# Graphify: track only the README. The extracted graph is a large (~53 MB),
-# non-reproducible derived artifact — regenerate it locally with
-# `graphify update .` (free, AST-only). See graphify-out/README.md.
-/graphify-out/*
-!/graphify-out/README.md
-# The web workspace grows its own graph; same policy, never commit the artifact.
-/web/graphify-out/
+# Local Graphify output from before the tool was removed.
+graphify-out/

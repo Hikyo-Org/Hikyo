@@ -74,6 +74,7 @@ func TestValidateFinalDefinitionsNamesAndCaps(t *testing.T) {
 	}{
 		{"key grammar", definitions.CurrentState{}, definitions.Resolution{KeyCreates: []definitions.Key{{Name: "lowercase"}}}, domain.ErrInvalid, "lowercase"},
 		{"environment grammar", definitions.CurrentState{}, definitions.Resolution{EnvCreates: []string{" padded "}}, domain.ErrInvalid, "padded"},
+		{"environment id form", definitions.CurrentState{}, definitions.Resolution{EnvCreates: []string{"env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab"}}, domain.ErrInvalid, "form of a Hikyo id"},
 		{"group grammar", definitions.CurrentState{}, definitions.Resolution{GroupCreates: []string{" padded "}}, domain.ErrInvalid, "padded"},
 		{"key cap", definitions.CurrentState{}, definitions.Resolution{KeyCreates: keys}, domain.ErrLimitExceeded, "keys"},
 		{"environment cap", definitions.CurrentState{}, definitions.Resolution{EnvCreates: environments}, domain.ErrLimitExceeded, "environments"},

@@ -735,7 +735,7 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 	}
 	tokenIssuer, _, err := oidcfed.Peek(presented)
 	if err != nil {
-		if auditErr := s.recordRefusal(ctx, "", causeFedNotAToken); auditErr != nil {
+		if auditErr := s.recordRefusal(ctx, "", causeFedNotAToken, domain.Scope{}); auditErr != nil {
 			return FederatedCaller{}, auditErr
 		}
 		return FederatedCaller{}, domain.ErrUnauthenticated
@@ -756,7 +756,7 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 		return nil
 	}); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			if auditErr := s.recordRefusal(ctx, tokenIssuer, causeFedUnknownIssuer); auditErr != nil {
+			if auditErr := s.recordRefusal(ctx, tokenIssuer, causeFedUnknownIssuer, domain.Scope{}); auditErr != nil {
 				return FederatedCaller{}, auditErr
 			}
 			return FederatedCaller{}, domain.ErrUnauthenticated
@@ -776,7 +776,7 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 		return FederatedCaller{}, auditErr
 	}
 	if err != nil {
-		if auditErr := s.recordRefusal(ctx, issuer.Issuer, refusalCause(err)); auditErr != nil {
+		if auditErr := s.recordRefusal(ctx, issuer.Issuer, refusalCause(err), domain.Scope{}); auditErr != nil {
 			return FederatedCaller{}, auditErr
 		}
 		return FederatedCaller{}, domain.ErrUnauthenticated
@@ -870,9 +870,12 @@ func issuerPolicyMoved(before, current authz.FederationIssuer) bool {
 // PRE-transaction causes (unknown issuer, unavailable or stale keys, signature,
 // token age, audience) are reported individually, because nothing decoy-shaped
 // is involved in producing them.
-func (s *Federation) RecordBindingRefusal(ctx context.Context, issuer, cause string) error {
+//
+// addressed is the scope the request named. It is recorded as a claim, because a
+// token that is bound in another project is refused here without a tenant record.
+func (s *Federation) RecordBindingRefusal(ctx context.Context, issuer, cause string, addressed domain.Scope) error {
 	cause = cmp.Or(cause, causeFedUnbound)
-	return s.recordRefusal(ctx, issuer, cause)
+	return s.recordRefusal(ctx, issuer, cause, addressed)
 }
 
 // refusalCause maps a validation error onto the closed audit enum. By class,
@@ -912,10 +915,16 @@ func refusalCause(err error) string {
 // FAIL CLOSED: the audit-write error propagates. A denial without its durable
 // record is exactly what the discipline forbids, so a trail that cannot be
 // written turns the refusal into a fault rather than a quiet refusal.
-func (s *Federation) recordRefusal(ctx context.Context, issuer, cause string) error {
+func (s *Federation) recordRefusal(ctx context.Context, issuer, cause string, addressed domain.Scope) error {
 	payload := audit.Payload{
 		"issuer": audit.SanitizeFreeText(issuer),
 		"cause":  cause,
+	}
+	if addressed.Org != "" {
+		payload["claimed_org"] = audit.SanitizeFreeText(string(addressed.Org))
+	}
+	if addressed.Project != "" {
+		payload["claimed_project"] = audit.SanitizeFreeText(string(addressed.Project))
 	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		e, err := newAuditEvent(ctx, audit.EventFederationRefused, "",

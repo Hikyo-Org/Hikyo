@@ -1443,6 +1443,7 @@ func TestIncidentCloseStopsForACutListingOnly(t *testing.T) {
 
 		// In an org incident the cut stops the close, and so does what a tenant reader finds.
 		makeResponder(t, db, orgAdmin)
+		makeResponder(t, db, root) // creates the SCIM binding
 		org := w.openOrg(t, incResponder)
 		newSCIMBinding(t, db, "idp-during")
 		refused := func(what, marker string) {

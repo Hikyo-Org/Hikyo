@@ -30,6 +30,16 @@ bastion or a host inventory, and it does not issue host certificates.
 Key algorithms are a closed set: `ed25519`, `ecdsa-p256` and RSA of at least
 3072 bits (`rsa-3072`). RSA CAs sign with `rsa-sha2-512` only.
 
+A key Hikyo generates is `rsa-3072` unless you name another algorithm. A user
+key falls back to `ed25519` when its profile does not allow `rsa-3072`. If the
+profile allows neither, name the algorithm. NIST
+[deprecates Ed25519 and P-256](https://csrc.nist.gov/projects/crypto-transitions/timelines)
+and disallows new signatures with them after 31 December 2027. Hikyo still
+accepts both. The CLI warns when you create or rotate a CA, save a profile or
+issue a certificate that uses one, and the web forms show a note when you pick
+one. Neither checks the CA key that signs a certificate. Hikyo does not support
+the post-quantum certificates of OpenSSH 10.6 (`ssh-mldsa44-ed25519`).
+
 ## Set up a CA and a profile
 
 ```sh
@@ -39,7 +49,7 @@ hikyo ssh-ca create prod-users --env production --key-file ./ca_key
 
 hikyo ssh-profile create deploy --env production --ca <ca-id> \
   --principal deploy --principal ops \
-  --key-algorithm ed25519 --key-algorithm ecdsa-p256 \
+  --key-algorithm rsa-3072 \
   --default-ttl 1h --max-ttl 8h \
   --source-address 10.0.0.0/8 \
   --extension permit-pty --extension permit-port-forwarding \
@@ -91,7 +101,7 @@ Certify your own key:
 ```sh
 hikyo ssh-cert issue --profile <profile-id> --env production \
   --principal deploy --ttl 2h \
-  --public-key-file ~/.ssh/id_ed25519.pub --cert-file ~/.ssh/id_ed25519-cert.pub
+  --public-key-file ~/.ssh/id_rsa.pub --cert-file ~/.ssh/id_rsa-cert.pub
 ssh deploy@host
 ```
 
@@ -135,8 +145,8 @@ Revocation happens when:
 - a requester is **removed from a profile** (their live certificates through
   it are revoked in the same write);
 - a requester **loses its grant or is deleted**: every node runs a sweeper
-  that re-checks each live certificate's requester about every 30 seconds and
-  revokes on a definite refusal;
+  that re-checks the requesters of all live certificates, waits 30 seconds after
+  each pass, and revokes on a definite refusal;
 - a profile is deleted with `--revoke-issued`.
 
 **Deleting is not revoking.** Deleting a profile without `--revoke-issued`
@@ -163,7 +173,11 @@ Rotation creates a new signing key at once and moves the old key to
 the same transaction) but stays in the trust bundle until the overlap ends, so
 certificates issued just before the rotation keep working. The overlap
 defaults to the time until the last live certificate signed by the old key
-expires and is capped at 30 days. Hosts pick up the new key on their next trust-bundle refresh; refresh
+expires and is capped at 30 days. The new key is `rsa-3072` unless you pass
+`--algorithm`, whatever the old key was. If a host sets `CASignatureAlgorithms`
+in `sshd_config`, make sure it lists `rsa-sha2-512`. If it sets
+`PubkeyAcceptedAlgorithms`, RSA user keys also need
+`rsa-sha2-512-cert-v01@openssh.com` there. Hosts pick up the new key on their next trust-bundle refresh; refresh
 them before the overlap ends.
 
 Rotation must move to a key the CA has never used. Rotating with an imported

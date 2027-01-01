@@ -505,18 +505,18 @@ func (s *Audits) ExportActor(ctx context.Context, actor Actor, scope domain.Scop
 	if pageSize <= 0 {
 		return ExportReceipt{}, fmt.Errorf("service: export page size must be positive")
 	}
+	principal, err := s.authorizeAuditActor(ctx, actor, op, scope)
+	if err != nil {
+		return ExportReceipt{}, err
+	}
 	// § 179 / § 20 expensive-path budget: 5/min per principal, 2 concurrent per
-	// org, 6 per instance. Acquired here, at entry, and held for the whole
-	// stream — a running export occupies its concurrency slot until it ends.
+	// org, 6 per instance. Taken only once the caller is authorized, and held for
+	// the whole stream: a running export occupies its slot until it ends.
 	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
 	if err != nil {
 		return ExportReceipt{}, err
 	}
 	defer release()
-	principal, err := s.authorizeAuditActor(ctx, actor, op, scope)
-	if err != nil {
-		return ExportReceipt{}, err
-	}
 	if _, err := s.Budget.acquire(budgetExportRate, budgetKeys{Principal: principal}); err != nil {
 		return ExportReceipt{}, err
 	}
@@ -547,18 +547,18 @@ func (s *Audits) InstanceExportActorReceipt(ctx context.Context, actor Actor, f 
 		return ExportReceipt{}, fmt.Errorf("service: export page size must be positive")
 	}
 	// Instance export has no org: it is bounded by 5/min per principal and the
-	// 6-per-instance concurrency only (budgetExportInstance), never the 2-per-org
+	// 6-per-instance concurrency only (budgetExportInstanceConcurrency), never the 2-per-org
 	// bound, which would otherwise collapse every instance export into one "" org
 	// bucket.
+	principal, err := s.authorizeAuditActor(ctx, actor, authz.OpAuditInstanceExport, domain.Scope{})
+	if err != nil {
+		return ExportReceipt{}, err
+	}
 	release, err := s.Budget.acquire(budgetExportInstanceConcurrency, budgetKeys{})
 	if err != nil {
 		return ExportReceipt{}, err
 	}
 	defer release()
-	principal, err := s.authorizeAuditActor(ctx, actor, authz.OpAuditInstanceExport, domain.Scope{})
-	if err != nil {
-		return ExportReceipt{}, err
-	}
 	if _, err := s.Budget.acquire(budgetExportRate, budgetKeys{Principal: principal}); err != nil {
 		return ExportReceipt{}, err
 	}

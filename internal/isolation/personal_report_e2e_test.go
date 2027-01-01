@@ -88,7 +88,7 @@ func TestPersonalValueCountsMarksAndEligible(t *testing.T) {
 			t.Fatalf("counts_read events = %d, want one per read", n)
 		}
 		// Without manage-members the matrix is nonexistent.
-		adminID := queryString(t, db, `SELECT principal_id FROM accounts WHERE username = 'pv-counts-admin'`)
+		adminID := queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name = 'pv-counts-admin'`)
 		manage := `SELECT id FROM grants WHERE principal_id = '` + adminID + `' AND capability = 'manage-members'`
 		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (`+manage+`)`)
 		execRaw(t, db, `DELETE FROM grants WHERE id IN (`+manage+`)`)
@@ -133,7 +133,7 @@ func TestPersonalOffboardingReport(t *testing.T) {
 		}
 		publishValue(t, e.values, service.LocalPrincipal(custodian), scopeEnv(orgA, prjA1, envA1), ceremonySecretB, "plaintext-rotated-"+ceremonySecretB)
 
-		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE username = '`+member+`-admin'`))
+		adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name = '`+member+`-admin'`))
 		admin := service.Bearer(e.adminTok)
 		project := scopeProject(orgA, prjA1)
 		// manage-members alone is not enough: the report reads the audit trail.
@@ -194,7 +194,7 @@ func TestPersonalOffboardingReport(t *testing.T) {
 			}
 		}
 		// The invited administrator holds grants here: an empty report, not 404.
-		if r, err := e.pv.OffboardingReport(ctx, admin, project, member+"-admin"); err != nil || len(r.Received) != 0 || len(r.ServiceAccounts) != 0 {
+		if r, err := e.pv.OffboardingReport(ctx, admin, project, queryString(t, db, `SELECT username FROM accounts WHERE display_name = '`+member+`-admin'`)); err != nil || len(r.Received) != 0 || len(r.ServiceAccounts) != 0 {
 			t.Fatalf("report for a member with nothing received: err=%v", err)
 		}
 		// The report never carries a value.

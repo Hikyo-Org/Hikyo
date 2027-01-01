@@ -53,26 +53,73 @@ unattended starts, image swaps and rollbacks.
 
 What this section says about 1.2.0 is the plan until 1.2.0 is on the
 [releases page](https://github.com/Hikyo-Org/Hikyo/releases). After that, its release notes
-decide. Until then, stable installations have no upgrade route to a release signed after the
+decide. Until then, stable installations have no upgrade route to a stable release signed after the
 move. They keep running meanwhile.
 
 - Nightlies published after this change are signed under a new nightly policy.
-  An installed nightly from before it has no upgrade route to them, in-app or
-  manual, until a recovery bridge across that policy change is published; it
-  keeps running meanwhile. Nightlies published after the change upgrade to each
-  other normally.
+  An installed nightly from before it cannot upgrade to the first nightlies after
+  it, such as run 175. It can upgrade directly to a
+  [later release](#which-upgrades-work), and keeps running meanwhile.
 
 - Stable installations on 1.0.0 or 1.1.0 upgrade to 1.2.0 by hand. Their
   automatic upgrades refuse it, except in containers with unattended upgrades. Follow
   [Upgrade to 1.2.0](/docs/upgrade-to-1-2/).
 
-- The recovery bridge for nightlies is not published yet. It needs a release that
-  trusts Hikyo's new recovery key. Upgrading to that release also
-  [moves the installation to a new release root](#move-to-a-new-release-root).
-  1.2.0 is not that release: it keeps the release root you have.
-
 - New stable installations with `install.sh` work again from 1.2.0. Before that
   release they refused with `metadata: trust rollback refused`.
+
+## Names in the form of an id upgrade notes
+
+An organisation, project or environment can no longer be created with, or
+renamed to, a name in the form of a Hikyo id, such as `org_` followed by a UUID.
+This applies to the web app, the CLI, the API, definitions and sign-up.
+
+- Existing names in that form keep working and do not block the upgrade. Rename
+  them: such a name can be mistaken for the object that has the id.
+- To find them, run this read-only query on the Hikyo database (PostgreSQL or
+  SQLite). No rows means there is nothing to do.
+
+  ```sql
+  SELECT 'organisation' AS kind, id, name FROM orgs
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'project', id, name FROM projects
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'environment', id, name FROM environments
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!';
+  ```
+
+## SCIM binding and session upgrade notes
+
+- Creating a SCIM binding now needs an instance administrator, because identity
+  providers are shared by the whole instance. Existing bindings keep working and
+  organisation administrators keep managing them, but one that is deleted needs
+  an instance administrator to create it again.
+- Review existing bindings after upgrading; the upgrade changes none of them. As
+  an instance administrator, take the organisation ids from `hikyo org list` and
+  run `hikyo scim binding list --org <org-id>` for each. This needs
+  `manage-members`, which the instance administrator template includes.
+- Keep a binding when that organisation is meant to provision people through the
+  listed provider. A binding can add existing accounts that use its provider and
+  create new ones, so check every binding you do not recognise, and every
+  provider that several organisations share.
+- Before you remove one, agree it with the organisation and see what it grants
+  with `hikyo scim mapping list <binding-id> --org <org-id>`. Then run
+  `hikyo scim binding delete <binding-id> --org <org-id>`. This also deletes its
+  groups, mappings and provisioning credentials, so the provider stops syncing.
+- When an instance administrator deletes a binding, all access that only its
+  mappings granted ends, including an organisation administrator's. If the
+  organisation's administrators come only from a mapping, grant one by hand
+  first. Accounts and access granted by hand stay, so review the member list as
+  well.
+- When an organisation administrator changes the access of someone who also
+  belongs to an organisation they do not administer, or removes them as a
+  member, that person stays signed in. The change itself still applies immediately.
+- Audit consumers: `scim.user_provisioned` no longer has `disposition`, which
+  moved to `scim.account_linked` on the instance trail. `grant.revoked`
+  events on an organisation's trail have `sessions_revoked` only for SCIM
+  releases. Events already written keep both fields.
 
 ## Container memory upgrade notes
 
@@ -111,6 +158,24 @@ breaking changes.
 - Existing bindings are not re-checked. Replace a working binding that lacks the
   three new pins to narrow which runs receive its credentials. See
   [OIDC federation](/docs/machine-identities/#oidc-federation).
+
+## Project-scoped federation bindings upgrade notes
+
+Federation bindings are now unique in each project instead of in the whole
+instance. Nothing has to be recreated: every existing binding, token, audience
+and workflow keeps working.
+
+- A federated token used in a project that has not bound its identity now always
+  gets a 401. Before, it could get a 404. The Kubernetes operator keeps the last
+  delivered Secret on a 401 and withdraws it on a 404. To withdraw values from
+  a cluster, withdraw the read grant. Pointing a `HikyoSecret` at another project
+  is not a way to do that.
+- `identity.federation_refused` events for an unbound identity now carry
+  `claimed_org` and `claimed_project`.
+- The upgrade migrates the database. An older binary must not run against the
+  migrated database. To go back, restore the pre-upgrade backup with the older
+  binary, as described in [Roll back](#roll-back). Bindings created after that
+  backup are then lost and must be created again.
 
 ## Shorter session lifetimes upgrade notes
 
@@ -484,6 +549,39 @@ now refuses a key the CA has used before; restore runbooks must rotate to a new
 key. See [Dynamic secrets](/docs/dynamic-secrets/) and
 [SSH certificates](/docs/ssh-certificates/).
 
+## Default key algorithms upgrade notes
+
+Keys that Hikyo generates without a named algorithm change with this upgrade.
+Existing keys, certificates and profiles do not.
+
+| Generated key | Before | After |
+| --- | --- | --- |
+| Private PKI issuer, on create | `ecdsa-p256` | `ecdsa-p384`. Rotating still keeps the algorithm of the newest version |
+| Private PKI certificate | `ecdsa-p256` | `ecdsa-p384`, or `ecdsa-p256` if the profile does not allow it |
+| SSH CA, on create and on rotate | `ed25519` | `rsa-3072` |
+| SSH user key | `ed25519` | `rsa-3072`, or `ed25519` if the profile does not allow it |
+
+If a profile allows neither the new default nor the old one, name the algorithm,
+as before. Also name it in scripts that depend on the old default.
+
+The web forms for new certificate and SSH profiles now start with only
+`ecdsa-p384` or `rsa-3072` allowed. That list also covers keys that users supply,
+so add `ecdsa-p256` or `ed25519` if they bring their own. Do that before you save a
+certificate profile: it cannot gain an algorithm later.
+
+Check hosts that restrict algorithms in `sshd_config`. Before you rotate an SSH
+CA, `CASignatureAlgorithms` must list `rsa-sha2-512`. Before users get RSA keys,
+`PubkeyAcceptedAlgorithms` must list `rsa-sha2-512-cert-v01@openssh.com`.
+
+NIST disallows new signatures with P-256 and Ed25519 after 31 December 2027. To
+move existing setups:
+
+- Private PKI: follow [Choosing a key algorithm](/docs/private-pki/#choosing-a-key-algorithm).
+- SSH: [rotate the CA](/docs/ssh-certificates/#rotate-a-ca), then allow RSA in each
+  profile with `hikyo ssh-profile update <profile-id> --env <environment> --key-algorithm rsa-3072 --key-algorithm ed25519`.
+  The flags replace the whole list. Leave out `ed25519` once no user brings an
+  Ed25519 key of their own.
+
 ## Credential revoke upgrade notes
 
 Revoking an adapter or dynamic provider credential is now refused with a conflict
@@ -567,7 +665,7 @@ change](#if-the-upgrade-fails-before-the-database-change)), do not start Hikyo y
 and do not replace your copy: follow what the command prints, or [if the database change
 fails](#if-the-database-change-fails).
 
-The command verifies the signed nightly and its complete migration route,
+The command verifies the signed release and its complete migration route,
 assembles release evidence, stops writers, exports an encrypted backup, restores
 it to scratch, proves key and credential recovery, and upgrades the service.
 Intermediate releases stay in maintenance. The command reports success only
@@ -578,9 +676,21 @@ installation and, if the server has no operator key yet, the encrypted operator 
 from the root key file, so no prompt is needed then or later and the command
 can run unattended. Custom deployments can supply
 a root-owned config with `--config FILE`; unsupported unit settings fail before
-the service stops. This command currently supports nightly releases on a single
-Linux systemd host with SQLite. Compose, Kubernetes, PostgreSQL and stable
-deployment upgrades use the manual procedure below.
+the service stops. This command supports a single Linux systemd host with SQLite.
+Compose, Kubernetes and PostgreSQL upgrades use the manual procedure below.
+
+Without an option, the command selects the newest nightly. To go to a stable release or
+to one exact nightly, give its version:
+
+```sh
+sudo hikyo upgrade --target VERSION
+```
+
+Older programs refuse a stable version here. Then
+[verify and unpack](/docs/installation/) the archive of the stable release, and run its
+own program from that directory: `sudo ./hikyo upgrade --target VERSION`. For an upgrade
+from 1.0.0 or 1.1.0 to 1.2.0, follow [Upgrade to 1.2.0](/docs/upgrade-to-1-2/) instead. That
+page also names the servers that must ask for help first.
 
 A server that was first started with an operator key you made yourself also uses
 the manual procedure. The command cannot sign with that key, so it refuses
@@ -788,14 +898,40 @@ names that release: wait for a stable release with a higher number, or stay on
 nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and follow the
 same rule: they need a stable release above `1.1.0`.
 
-The number alone does not allow the move. A nightly server cannot move to a stable
-release by the ordinary way, also when `hikyo update check` offers one: that needs an
-authenticated route with a recovery-authorized bridge from a nightly to a stable release,
-and backup/restore proof. Without such a route the stable release refuses to start, before
-it changes the database, and Hikyo stays down until you put the nightly binary or image
-back. So do not replace a nightly server's binary or image with a stable release until its
-bridge is published. Without `--release-identity`, `sudo hikyo upgrade` selects nightlies
-only, also when a bridge exists.
+### Which upgrades work
+
+You do not need to install the releases in between. The new release checks the signed
+evidence of the release that you run, and upgrades its database in one step:
+
+| You run | You can go to |
+| --- | --- |
+| A stable release | A higher stable release, or a newer nightly |
+| A nightly | A newer nightly, or a newer stable release with a higher number |
+
+These do not work:
+
+- A nightly to the stable release with the same number, or a lower one, as above.
+- A nightly to a stable release that was made before that nightly. Go to a newer nightly,
+  or wait for the next stable release.
+- An upgrade **to** a release from before this rule, such as `1.1.0` or nightly run 175,
+  unless that release names the one that you run. So `1.0.0` cannot go to `1.1.0`. Go to
+  a later release directly.
+
+If a release cannot upgrade yours directly, its release notes name the release that you
+must install first.
+
+This covers `1.0.0`, its nightlies and everything after them. A nightly from before
+`1.0.0`, such as `0.0.1-nightly...`, is not supported: its `hikyo` no longer finds new
+releases by itself.
+
+A refused upgrade does not change the database. `sudo hikyo upgrade` then also leaves the old
+release in place. If you replaced the binary or image yourself, the new release does not start:
+put the old one back to start Hikyo again. Each upgrade still needs its backup and restore proof.
+
+Think twice before you go from a stable release to a nightly. After it, only a stable
+release with a higher number than the nightly can replace it. `sudo hikyo upgrade` asks
+before it does this, so run it from a terminal. In a container, the image that you choose
+is your answer.
 
 Hikyo `1.2.0` and earlier versions still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,

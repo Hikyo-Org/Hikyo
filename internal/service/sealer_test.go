@@ -387,15 +387,15 @@ func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 				return err
 			},
 			"ssh CA": func(s domain.Scope) error {
-				_, err := ssh.CreateCA(ctx, caller, s, CreateSSHCARequest{Name: "ca"})
+				_, err := ssh.CreateCA(ctx, caller, s, CreateSSHCARequest{Name: "ca", Algorithm: "ed25519"})
 				return err
 			},
 			"ssh CA rotate": func(s domain.Scope) error {
-				_, err := ssh.RotateCA(ctx, caller, s, "sca_missing", RotateSSHCARequest{})
+				_, err := ssh.RotateCA(ctx, caller, s, "sca_missing", RotateSSHCARequest{Algorithm: "ed25519"})
 				return err
 			},
 			"ssh issue": func(s domain.Scope) error {
-				_, err := ssh.Issue(ctx, caller, s, IssueSSHCertificateRequest{ProfileID: "scp_missing", Principals: []string{"root"}})
+				_, err := ssh.Issue(ctx, caller, s, IssueSSHCertificateRequest{ProfileID: "scp_missing", Principals: []string{"root"}, KeyAlgorithm: "ed25519"})
 				return err
 			},
 			"value page": func(s domain.Scope) error { _, err := f.values.ListPage(ctx, caller, s, "", 5); return err },

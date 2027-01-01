@@ -920,6 +920,8 @@ type MachineCredential struct {
 	RequiredClaims   sql.NullString
 	ReactivatedAt    sql.NullString
 	LastUsedIp       string
+	OrgID            string
+	ProjectID        string
 }
 
 type MasterKey struct {

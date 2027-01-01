@@ -154,7 +154,7 @@ func (s *Auth) Signup(ctx context.Context, email string, org domain.OrgID) error
 			if e != nil {
 				return e
 			}
-			row, e := az.RegistrationSignupByEmail(ctx, email)
+			row, e := az.RegistrationSignupByEmail(ctx, email, org)
 			if e != nil && !errors.Is(e, domain.ErrNotFound) {
 				return e
 			}
@@ -311,7 +311,7 @@ func (s *Auth) VerifySignup(ctx context.Context, in SignupVerification) error {
 		return err
 	}
 	if in.OrgName != "" {
-		if err = checkName("org_name", in.OrgName); err != nil {
+		if err = checkNewName("org_name", in.OrgName); err != nil {
 			return err
 		}
 	}
@@ -345,6 +345,16 @@ func (s *Auth) VerifySignup(ctx context.Context, in SignupVerification) error {
 			return e
 		}
 		cause = cmp.Or(cause, c)
+		if cause == "" {
+			// Another scope's pending row for this address may have been verified first.
+			taken, e := az.VerifiedAccountEmailExists(ctx, live.Email)
+			if e != nil {
+				return e
+			}
+			if taken {
+				cause = "email-exists"
+			}
+		}
 		if cause == "" && p.ID != live.PolicyID {
 			cause = "closed"
 		}

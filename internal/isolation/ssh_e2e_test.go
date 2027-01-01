@@ -121,7 +121,7 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 	if err != nil {
 		t.Fatalf("create CA: %v", err)
 	}
-	if len(ca.Keys) != 1 || ca.Keys[0].State != "active" || !ca.Trusted[0] || ca.Keys[0].Origin != "generated" {
+	if len(ca.Keys) != 1 || ca.Keys[0].State != "active" || !ca.Trusted[0] || ca.Keys[0].Origin != "generated" || ca.Keys[0].Algorithm != "rsa-3072" {
 		t.Fatalf("new CA keys = %+v", ca.Keys)
 	}
 	if got := queryInt(t, db, "SELECT COUNT(*) FROM ssh_ca_keys WHERE private_key_ciphertext IS NOT NULL AND state='active'"); got != 1 {
@@ -298,11 +298,11 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 		t.Fatalf("issue before rotation: %v", err)
 	}
 	overlap := int64(1800)
-	rotated, err := nodeB.svc.RotateCA(ctx, admin, env, ca.ID, service.RotateSSHCARequest{Algorithm: "rsa-3072", OverlapSeconds: &overlap})
+	rotated, err := nodeB.svc.RotateCA(ctx, admin, env, ca.ID, service.RotateSSHCARequest{Algorithm: "ed25519", OverlapSeconds: &overlap})
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if len(rotated.Keys) != 2 || rotated.Keys[0].State != "active" || rotated.Keys[1].State != "retiring" || !rotated.Trusted[1] {
+	if len(rotated.Keys) != 2 || rotated.Keys[0].State != "active" || rotated.Keys[0].Algorithm != "ed25519" || rotated.Keys[1].State != "retiring" || !rotated.Trusted[1] {
 		t.Fatalf("rotated keys = %+v trusted=%v", rotated.Keys, rotated.Trusted)
 	}
 	if got := queryInt(t, db, "SELECT COUNT(*) FROM ssh_ca_keys WHERE state='retiring' AND private_key_ciphertext IS NOT NULL"); got != 0 {
@@ -436,6 +436,38 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 		t.Fatalf("issue after restart: %v", err)
 	}
 
+	// A generated key naming no algorithm is rsa-3072, or ed25519 when the
+	// profile does not admit it.
+	for want, allowed := range map[string][]string{"rsa-3072": {"ed25519", "rsa-3072"}, "ed25519": {"ed25519", "ecdsa-p256"}} {
+		p, err := nodeA.svc.CreateProfile(ctx, admin, env, service.SSHProfileRequest{
+			CAID: ca.ID, Name: "default-" + want, Principals: []string{"ops"}, KeyAlgorithms: allowed,
+			DefaultTTLSeconds: 60, MaxTTLSeconds: 60, Enabled: true, Requesters: []string{string(alice)},
+		})
+		if err != nil {
+			t.Fatalf("create %s profile: %v", want, err)
+		}
+		got, err := nodeA.svc.Issue(ctx, human, env, service.IssueSSHCertificateRequest{ProfileID: p.ID, Principals: []string{"ops"}})
+		if err != nil {
+			t.Fatalf("default issue through %v: %v", allowed, err)
+		}
+		if got.Certificate.KeyAlgorithm != want {
+			t.Fatalf("default algorithm through %v = %s, want %s", allowed, got.Certificate.KeyAlgorithm, want)
+		}
+		priv, err := ssh.ParsePrivateKey([]byte(got.PrivateKey))
+		if err != nil {
+			t.Fatalf("generated %s private key does not parse: %v", want, err)
+		}
+		if wire := map[string]string{"rsa-3072": ssh.KeyAlgoRSA, "ed25519": ssh.KeyAlgoED25519}[want]; priv.PublicKey().Type() != wire {
+			t.Fatalf("generated %s key is %s", want, priv.PublicKey().Type())
+		}
+		if !bytes.Equal(priv.PublicKey().Marshal(), parseIssued(t, got.CertificateText).Key.Marshal()) {
+			t.Fatalf("generated %s private key does not match the certified key", want)
+		}
+		if _, err := nodeA.svc.DeleteProfile(ctx, admin, env, p.ID, true); err != nil {
+			t.Fatalf("delete %s profile: %v", want, err)
+		}
+	}
+
 	finishSSHLifecycle(t, db, nodeA, admin, env, ca.ID, profile.ID, "")
 }
 
@@ -539,6 +571,10 @@ func TestSSHRotateCARefusesAnEarlierKey(t *testing.T) {
 		rotated, err := node.svc.RotateCA(ctx, admin, env, ca.ID, service.RotateSSHCARequest{})
 		if err != nil {
 			t.Fatalf("rotate to a generated key: %v", err)
+		}
+		// Unlike private PKI, a rotation does not keep the old key's algorithm.
+		if rotated.Keys[0].Algorithm != "rsa-3072" || rotated.Keys[1].Algorithm == "rsa-3072" {
+			t.Fatalf("default rotation keys = %+v", rotated.Keys)
 		}
 		if _, err := node.svc.RetireCAKey(ctx, admin, env, ca.ID, rotated.Keys[1].ID); err != nil {
 			t.Fatalf("retire the imported key: %v", err)

@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
 import { surfaceById } from '../app/navigation.ts';
-import { breadcrumbs, ProjectContext } from './Shell.tsx';
+import { addressed, breadcrumbs, ProjectContext } from './Shell.tsx';
 
 const base = {
   activeOrgId: 'org_1',
@@ -15,6 +15,25 @@ const base = {
 };
 
 const orgCrumb = { label: 'acme', to: '/projects' };
+
+describe('addressed', () => {
+  const id = 'org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab';
+  const copy = { id: 'org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc', name: id };
+  const original = { id, name: 'acme' };
+
+  it('prefers the item with the id over an earlier one that has it as a name', () => {
+    expect(addressed([copy, original], id)).toBe(original);
+    expect(addressed([{ id: 'org_2', name: 'org_1' }, { id: 'org_1', name: 'acme' }], 'org_1')?.name).toBe('acme');
+  });
+
+  it('never resolves an id to a name, even when the id is not listed', () => {
+    expect(addressed([copy], id)).toBeUndefined();
+  });
+
+  it('still resolves a name', () => {
+    expect(addressed([copy, original], 'acme')).toBe(original);
+  });
+});
 
 describe('breadcrumbs', () => {
   it('ends every trail with the surface label from the navigation table, the organisation linking to its projects', () => {

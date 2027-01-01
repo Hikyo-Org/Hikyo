@@ -412,7 +412,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['InviteMemberRequest']['properties']['display_name','template']
+  - target: $['components']['schemas']['InviteMemberRequest']['properties']['username','display_name','template']
     update:
       x-omitempty: false
       x-omitzero: true

@@ -142,7 +142,7 @@ Not without an explicit rule. No text today lets the service end an org's creden
 For 1B, 2C, 3C, 4B and 5A, as decided. **The lock is open.** It still needs:
 
 1. The [governance change](https://github.com/Hikyo-Org/Hikyo/pull/2057) merged, not before 2027-01-05 at 00:00 UTC.
-2. An independent review by a **different model** than the author's. The review of this proposal used the same model (`claude-opus-5-6`), so it does not count for the lock. It did call the amendment weakening.
+2. An independent review of the amendment by a fresh reviewer. The review of this proposal (`claude-opus-5-6`, the same model as the author) called the amendment weakening. That review read this proposal, not the text that each amendment pull request will lock, so the lock needs its own review.
 3. The ADRs' originating tickets reopened (hosted-service has none, so the owner first opens one), and a 14-day public notice if the class is weakening.
 
 **The new rules apply only once the code ships.** Each amended ADR must say so. Otherwise the honest statement would promise a revocation that does not exist yet.

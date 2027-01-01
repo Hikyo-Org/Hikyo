@@ -67,7 +67,7 @@ func newSCIMBinding(t *testing.T, db *store.DB, slug string) (string, string) {
 	t.Helper()
 	s := scimSvc(db)
 	seedSCIMProvider(t, db, slug, "https://"+slug+".example.test", true)
-	binding, err := s.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+	binding, err := s.CreateBinding(t.Context(), service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 		ProviderKind:  domain.ProviderOIDC,
 		ProviderSlug:  slug,
 		SubjectSource: domain.SubjectSourceExternalID,
@@ -107,7 +107,7 @@ func runSCIMBindingLifecycle(t *testing.T, db *store.DB) {
 
 	// §1: at most one binding per (org, provider). The second create loses,
 	// fails closed, and names the conflict rather than being reconciled.
-	_, err := s.CreateBinding(ctx, service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+	_, err := s.CreateBinding(ctx, service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 		ProviderKind: domain.ProviderOIDC, ProviderSlug: "okta",
 		SubjectSource: domain.SubjectSourceExternalID,
 	})
@@ -117,7 +117,7 @@ func runSCIMBindingLifecycle(t *testing.T, db *store.DB) {
 
 	// §5.1: `userName` is refused as a subject source BY NAME, at config time.
 	seedSCIMProvider(t, db, "entra", "https://entra.example.test", true)
-	_, err = s.CreateBinding(ctx, service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+	_, err = s.CreateBinding(ctx, service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 		ProviderKind: domain.ProviderOIDC, ProviderSlug: "entra",
 		SubjectSource: domain.SubjectSourceUserName,
 	})
@@ -419,6 +419,9 @@ func runSCIMLockoutRetention(t *testing.T, db *store.DB) {
 	g := grantSvc(db)
 	ctx := t.Context()
 
+	// Before the drain: creating a binding takes the instance holder.
+	bindingID, token := newSCIMBinding(t, db, "okta")
+
 	// The org census counts holders AT the org or ABOVE it, and bootstrap seeds
 	// an instance-scope holder. Remove both existing holders so this org's LAST
 	// manage-members grant can actually be the last one — the only state in
@@ -431,7 +434,6 @@ func runSCIMLockoutRetention(t *testing.T, db *store.DB) {
 		`VALUES ('g_oa_mm2', 'usr_orgadmin', 'manage-members', 'org_a', NULL, NULL, `+ts+`)`)
 	seedOrigins(t, db)
 
-	bindingID, token := newSCIMBinding(t, db, "okta")
 	wire := service.SCIMCredentialActor(token, bindingID)
 
 	user, err := s.CreateUser(ctx, wire, orgA, bindingID, service.DesiredUser{Active: true,
@@ -937,7 +939,7 @@ func runSCIMPutReplacementSemantics(t *testing.T, db *store.DB) {
 	// ordinary attribute and the subject lives elsewhere. Omission retains;
 	// an explicit different value refuses.
 	seedSCIMProvider(t, db, "entra", "https://entra.example.test", true)
-	ext, err := s.CreateBinding(ctx, service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+	ext, err := s.CreateBinding(ctx, service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 		ProviderKind: domain.ProviderOIDC, ProviderSlug: "entra",
 		SubjectSource: "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber",
 	})

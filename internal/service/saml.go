@@ -242,11 +242,13 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 		account   authz.Account
 		sessionID string
 		epoch     int64
+		identity  authz.Identity
 	)
 	err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		var readErr error
 		if purpose != purposeLogin {
-			identity, authErr := az.Authenticate(ctx, presented, s.now())
+			var authErr error
+			identity, authErr = az.Authenticate(ctx, presented, s.now())
 			if authErr != nil {
 				return authErr
 			}
@@ -265,6 +267,17 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 		}
 		if provider.MetadataValidUntil != nil && !s.now().Before(*provider.MetadataValidUntil) {
 			return ErrSAMLMetadataExpired
+		}
+		// As on the OIDC path: only a session this provider opened may
+		// reauthenticate through it, so removing the provider takes the
+		// session and its window with it.
+		if purpose == purposeReauth && identity.SAMLProviderID != provider.ID {
+			return domain.ErrUnauthenticated
+		}
+		if purpose == purposeReauth {
+			if readErr = authorizeEnvironmentWindow(ctx, az, identity, environmentID); readErr != nil {
+				return readErr
+			}
 		}
 		epoch, readErr = az.CredentialEpoch(ctx)
 		return readErr
@@ -679,12 +692,18 @@ func (s *Auth) completeSAMLReauth(ctx context.Context, az *authz.TxAuthorizer, c
 			return LoginResult{}, ceremony.refuse(ctx, az, samlCauseProviderReconciliation)
 		}
 	}
-	if initiating.SessionID != transaction.InitiatingSessionID {
+	if initiating.SessionID != transaction.InitiatingSessionID || initiating.SAMLProviderID != provider.ID {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
 	}
 	evidence := authz.Assurance{Factors: samlFactors(true)}
 	if authz.AssuranceRank(initiating.Assurance) > authz.AssuranceRank(evidence) {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseDowngrade)
+	}
+	// Access can be revoked between start and callback.
+	if err := authorizeEnvironmentWindow(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrUnauthorized) {
+		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
+	} else if err != nil {
+		return LoginResult{}, err
 	}
 	effectiveWindow, err := s.effectiveReauthWindow(ctx, az, transaction.EnvironmentID)
 	if err != nil {

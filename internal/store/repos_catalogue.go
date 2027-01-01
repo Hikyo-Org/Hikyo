@@ -89,6 +89,17 @@ func (r sqliteCatalogue) List(ctx context.Context, p authz.Proof) ([]CatalogueKe
 	return out, nil
 }
 
+func (r sqliteCatalogue) DeprecatedIDs(ctx context.Context, p authz.Proof) ([]string, error) {
+	chain, err := authz.Verify(p, authz.StoreCatalogueDeprecatedIDs, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	return r.q.ListDeprecatedKeyIDs(ctx, sqlitegen.ListDeprecatedKeyIDsParams{
+		OrgID:     string(chain.Org),
+		ProjectID: string(chain.Project),
+	})
+}
+
 func (r sqliteCatalogue) Count(ctx context.Context, p authz.Proof) (int64, error) {
 	chain, err := authz.Verify(p, authz.StoreCatalogueCount, r.tok)
 	if err != nil {
@@ -519,6 +530,17 @@ func (r pgCatalogue) List(ctx context.Context, p authz.Proof) ([]CatalogueKey, e
 		out = append(out, key)
 	}
 	return out, nil
+}
+
+func (r pgCatalogue) DeprecatedIDs(ctx context.Context, p authz.Proof) ([]string, error) {
+	chain, err := authz.Verify(p, authz.StoreCatalogueDeprecatedIDs, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	return r.q.ListDeprecatedKeyIDs(ctx, pggen.ListDeprecatedKeyIDsParams{
+		ChainOrgID:     string(chain.Org),
+		ChainProjectID: string(chain.Project),
+	})
 }
 
 func (r pgCatalogue) Count(ctx context.Context, p authz.Proof) (int64, error) {

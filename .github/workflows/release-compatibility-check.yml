@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          # The candidate sequence comes from the nightly tags in history.
+          fetch-depth: 0
           persist-credentials: false
       - name: Start healthy PostgreSQL with Docker Hub cache fallback
         id: ci-postgres
@@ -73,15 +75,17 @@ jobs:
           ./scripts/release/require-synced-trust.sh "$REPOSITORY" release/trust/metadata.json
           candidate="$RUNNER_TEMP/release-candidate.json"
           declaration="$RUNNER_TEMP/upgrade-compatibility.json"
+          reason="$RUNNER_TEMP/compatibility-check.err"
           go run ./scripts/release/stable candidate --trust release/trust \
-            --version "$VERSION" --commit "$COMMIT" --out "$candidate" || {
+            --version "$VERSION" --commit "$COMMIT" --out "$candidate" 2>"$reason" || {
             rc=$?
-            printf '%s\n' "stable candidate refused v$VERSION (exit $rc; typically a version that is not above the last stable release): nothing is decided, see the log." | tee -a "$GITHUB_STEP_SUMMARY"
+            cat "$reason" >&2
+            printf '%s\n' "stable candidate refused v$VERSION (exit $rc): nothing is decided. $(grep '^stable release:' "$reason" | tail -n 1)" | tee -a "$GITHUB_STEP_SUMMARY"
             exit "$rc"
           }
+          cat "$reason" >&2
           go run ./scripts/release/compatibility --candidate "$candidate" --out "$declaration"
           rc=0
-          reason="$RUNNER_TEMP/compatibility-check.err"
           ./scripts/release/check-compatibility-unchanged.sh "$REPOSITORY" release/trust "$VERSION" "$declaration" 2>"$reason" || rc=$?
           cat "$reason" >&2
           case "$rc" in

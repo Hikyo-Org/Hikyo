@@ -58,7 +58,8 @@ Implementation of the compatibility foundations remains a mandatory 1.0 gate.
 
 Use a signed, directed release-compatibility graph. An edge is permission to
 upgrade from one exact release identity and schema set to one exact target.
-Direct skips are allowed only when the target declares that edge safe. Otherwise
+Direct skips are allowed only when the target declares that edge safe, by name or
+with its oldest declared source (direct upgrades amendment below). Otherwise
 choose the shortest verified route; deterministic ascending release sequence
 breaks ties. Never infer compatibility from SemVer, a higher schema number,
 GitHub's latest release, or the presence of migration files.
@@ -103,8 +104,34 @@ and descending sequences refuse. Maximum graph: 256 releases, 1024 edges,
 32 hops; oversize graphs refuse without truncation. Same-release restarts require
 identical release and migration digests and are not upgrade edges.
 
+> **Direct upgrades amendment (requested by the owner, 2027-01-01; originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)). It is in force only when the owner merges the pull request that adds it.** It weakens this record. The list below names each point. Review: see the [review record](#review-record).
+>
+> Problem: an installation could only follow edges that name its exact release. A nightly names at most eight predecessors, and none from before a change of the nightly signing policy. A stable release and a nightly never name each other. Installations of nightly 144 and older had no route at all. No nightly could ever reach a stable release, because its sequence was higher than every stable sequence.
+>
+> Decision:
+>
+> - **The installed release may take a direct edge that no declaration names.** The target's signed declaration still decides: its exact migration list must start with the exact migrations of the installed release, and the installed release must be at least as new as the oldest database that the target declares as a source, the *floor*. Today that is `legacy/v1`, which is older than every published release. Both releases must be authenticated by the current recovery-signed catalog, and the measured database must equal what the installed release signed.
+> - **Directions.** From stable to nightly and from nightly to nightly: to a higher sequence. From nightly to stable: also only to a higher major, minor or patch, as below. From stable to stable: unchanged, only a declared edge.
+> - **What gets weaker.**
+>   - A target no longer names each release that may upgrade to it. The check of the migrations and the floor replaces that review of each pair, also without a change of policy.
+>   - A change of trust profile or signing policy no longer needs a recovery-signed bridge for the exact pair. The recovery key still decides which policies count, because it signs the catalog that lists them.
+>   - A revoked or expired bridge closes only its own pair of releases. The same installed release can still go directly to a later target. To block that, revoke the target or remove the policy from the catalog.
+>   - From stable to stable still needs a declared edge, but two upgrades can go around it: first to a nightly, then to the stable release.
+>   - A stable installation now accepts a release that only the keyless nightly workflow signed. So a takeover of that workflow can reach stable installations under the default `compat` release trust, and there is no way back to the stable release with the same number. `sudo hikyo upgrade` asks before this step. In a container with unattended upgrades, the choice of the image is the decision, and an image updater that follows a moving tag makes it without a person. `HIKYO_RELEASE_TRUST=strict` blocks it: each release then needs an approved digest or a post-quantum signature.
+> - **What stays.** Each upgrade needs the encrypted backup, the restore drill and the attestation that the operator's key signs for this installation. Bridges stay for an exit from a revoked release and for a change of the release root. Route discovery with the current nightly policy refuses a revoked nightly, so it gets no direct edge, as source or as target. The manual assembler requires a nightly policy file for the same reason, and the operator must pass the current one. A bundle that was assembled before the revocation still verifies.
+> - **One sequence line.** A nightly takes ten times its run number. A stable release takes one more than the highest of two numbers: the last stable sequence, and ten times the highest nightly run in its history. The line starts at 1751. A direct edge never leads to a release below it, because those programs do not know this rule.
+>
+> Duties that follow:
+>
+> - Migrations are append-only. A published migration never changes, and a new one always comes after all published ones.
+> - To raise the floor, replace the `legacy/v1` entry in `release/compatibility/sources.json` with an entry at the new floor. Never delete it: then the oldest source that is left becomes the floor. Installations below the new floor first upgrade to the last release with the old floor. Keep that release published and name it in the release notes, because a route finds it alone only while later releases under the same policy still refer to it.
+> - Keep a replaced nightly policy in the catalog, and keep its releases published, as long as installations can run them. Without the signed evidence of the installed release there is no direct edge.
+>
+> Limit: a published release cannot gain this. `1.0.0`, `1.1.0` and every nightly with a sequence below 1751 cannot be the target of a direct edge. Their installations go to a later release.
+
 Every traversed node must be authenticated by its target's verified manifest.
-Ordinary edges require that target-manifest authorization; a recovery-root-signed
+Ordinary edges require that target-manifest authorization, by name or as a direct
+edge of the amendment above; a recovery-root-signed
 bridge is the sole exceptional edge authority and may authorize an otherwise
 absent edge after compromise. It never substitutes for normal independent
 authentication of the target artifact and exact migration identity. A discovery response is only a locator; downloaded metadata is verified
@@ -139,16 +166,16 @@ of a populated database until a valid profile and bridge exist.
 
 > **Declared amendment, nightly numbering (decided by the owner, 2026-12-31, [#1813](https://github.com/Hikyo-Org/Hikyo/issues/1813); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It does not weaken this record. An independent adversarial review ran on 2026-12-31, in separate sessions, by the provider of the model that also wrote the change. The owner removed the mandatory cross-model review for this repository on 2026-10-29.
 >
-> A nightly now gets the next patch version after the latest stable release: after `1.1.0` it is `1.1.1-nightly...`. This replaces the choice of [#727](https://github.com/Hikyo-Org/Hikyo/pull/727), which kept the number of that stable release. Every SemVer tool now sorts a nightly after the stable release that it follows. The rule below does not change. Its effect on the new numbers: `1.1.1-nightly...` cannot transition to `1.1.1`, although SemVer sorts `1.1.1` higher, because the nightly can hold migrations that `1.1.1` lacks. In the other direction, the update check no longer offers `1.1.1-nightly...` to an installed `1.1.1`, because that nightly got its number before `1.1.1` was published. Signed routes from stable to nightly do not change: they still need a recovery-signed bridge, and its verifier compares sequences, not versions. Published nightlies keep their number.
+> A nightly now gets the next patch version after the latest stable release: after `1.1.0` it is `1.1.1-nightly...`. This replaces the choice of [#727](https://github.com/Hikyo-Org/Hikyo/pull/727), which kept the number of that stable release. Every SemVer tool now sorts a nightly after the stable release that it follows. The rule below does not change. Its effect on the new numbers: `1.1.1-nightly...` cannot transition to `1.1.1`, although SemVer sorts `1.1.1` higher, because the nightly can hold migrations that `1.1.1` lacks. In the other direction, the update check no longer offers `1.1.1-nightly...` to an installed `1.1.1`, because that nightly got its number before `1.1.1` was published. Signed routes from stable to nightly compare sequences, not versions. Published nightlies keep their number.
 
 Nightly-to-stable transitions require a stable version strictly greater than the
 nightly's major/minor/patch number, even when the target release sequence is newer.
 For example, `1.1.0-nightly...` cannot transition to `1.1.0`; `1.1.1` or higher
-is eligible only with the normal forward compatibility and bridge proofs. In the same
+is eligible only with the normal forward compatibility proofs. In the same
 way, `1.1.1-nightly...` cannot transition to `1.1.1`, only to `1.1.2` or higher.
 
 Nightly never authorizes a stable edge or stable identity. Nightly application
-is explicit CLI only; no nightly WebUI apply. A trust-profile transition or exit
+is explicit CLI only; no nightly WebUI apply. An exit
 from a revoked stable source requires two proofs: a recovery-root-signed bridge
 statement authorizes the exact source/target release identities and trust-policy
 digests; an operator attestation binds that bridge digest to the instance,
@@ -455,6 +482,13 @@ R2 verified legacy retirement, writer fencing and backup custody, and requested
 explicit recovery-edge precedence, a closed nightly asset inventory and exact
 Flux patch admission. Those three requirements are now explicit above.
 No implementation ticket claims a completed foundation from this proposal alone.
+
+Direct upgrades amendment, 2027-01-01. Author: `claude-opus-5-6`, for the owner. Independent
+reviewers: four fresh sessions of `claude-opus-5-6` (same-model), one each for the planner, the tests,
+the release tooling and this text. They found no error in the upgrade rule. They asked for a
+complete list of what gets weaker, for the revocation check in the manual assembler, and for a
+bootstrap script that accepts the new nightly sequence. All of it is in the amendment or the code. A
+session of `claude-sonnet-5-6` (same-provider) checked the fixes.
 
 ## Acceptance and implementation decomposition
 

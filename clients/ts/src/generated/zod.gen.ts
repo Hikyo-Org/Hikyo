@@ -115,6 +115,9 @@ export const zDeveloperCredentialPolicy = z.object({
  */
 export const zPkiName = z.string().min(1).max(63).regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted.
+ */
 export const zPkiIssuerCreateRequest = z.object({
     mode: z.enum([
         'root',
@@ -139,6 +142,9 @@ export const zPkiIssuerCreateRequest = z.object({
     chain_pem: z.string().max(262144).optional()
 });
 
+/**
+ * A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
+ */
 export const zPkiIssuerRotateRequest = z.object({
     key_algorithm: z.enum([
         'ecdsa-p256',
@@ -224,6 +230,9 @@ export const zCertificateProfileList = z.object({
     profiles: z.array(zCertificateProfile)
 });
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
+ */
 export const zCertificateIssueRequest = z.object({
     profile: zPkiName,
     issuer: zPkiName.optional(),
@@ -1048,11 +1057,17 @@ export const zSshcaList = z.object({
     items: z.array(zSshca)
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export const zCreateSshcaRequest = z.object({
     name: zSshName,
     algorithm: zSshKeyAlgorithm.optional()
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export const zRotateSshcaRequest = z.object({
     algorithm: zSshKeyAlgorithm.optional(),
     overlap_seconds: z.coerce.bigint().gte(BigInt(0)).lte(BigInt(2592000)).nullish()
@@ -1136,6 +1151,9 @@ export const zSshCertificateList = z.object({
     history_truncated: z.boolean().optional()
 });
 
+/**
+ * A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
+ */
 export const zIssueSshCertificateRequest = z.object({
     profile_id: zId,
     public_key: z.string().max(8192).optional(),
@@ -1742,6 +1760,7 @@ export const zEmailInvitationTokenRequest = z.object({
 export const zInvitationResult = z.object({
     principal_id: zId,
     account_id: zId,
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });
@@ -1765,6 +1784,7 @@ export const zMemberRemoval = z.object({
 });
 
 export const zCredentialResetResult = z.object({
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });
@@ -1938,6 +1958,9 @@ export const zMyOrgList = z.object({
  * (non-empty, no control characters, no surrounding whitespace) is
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
+ *
+ * An organisation, project or environment is refused a new name in the
+ * form of a Hikyo id. A stored name in that form keeps working.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
@@ -2848,12 +2871,14 @@ export const zMintCredentialResult = z.object({
 });
 
 /**
- * A binding names exactly one service account, matched byte-for-byte on
- * `(issuer, subject)`. There are no wildcards, no namespace patterns, no
- * path prefixes, no case folding and no automatic provisioning: a pattern rule
- * such as "any ServiceAccount in namespace prod" would hand a Hikyo
- * principal to anyone holding `create serviceaccount` in that namespace, a
- * far wider group than cluster-admin.
+ * A binding names exactly one service account in its project, matched
+ * byte-for-byte on `(issuer, subject)`. Another project may bind the same
+ * identity to an account of its own, and neither sees the other. There
+ * are no wildcards, no namespace patterns, no path prefixes, no case
+ * folding and no automatic provisioning: a pattern rule such as "any
+ * ServiceAccount in namespace prod" would hand a Hikyo principal to anyone
+ * holding `create serviceaccount` in that namespace, a far wider group
+ * than cluster-admin.
  *
  */
 export const zCreateBindingRequest = z.object({
@@ -3224,7 +3249,7 @@ export const zEmailInvitationAcceptance = z.object({
 });
 
 export const zInviteMemberRequest = z.object({
-    username: z.string().min(1).max(128),
+    username: z.string().min(1).max(128).optional(),
     display_name: z.string().max(256).optional(),
     template: zRoleTemplate.optional()
 });
@@ -3348,7 +3373,7 @@ export const zApplyTemplateRequest = z.object({
 
 /**
  * One origin holding a grant row alive. A row exists while at least one
- * origin holds it and is revoked, with the session-generation advance,
+ * origin holds it and is revoked, with immediate effect,
  * when its last origin is released. Origins are never consulted by
  * authorization: authority is the bare (principal, capability, scope)
  * triple.
@@ -5615,12 +5640,18 @@ export const zTransitHmacVerifyRequest = z.object({
     mac: z.string().min(1).max(131072)
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export const zCreateSshcaRequestWritable = z.object({
     name: zSshName,
     algorithm: zSshKeyAlgorithm.optional(),
     private_key: z.string().min(1).max(16384).optional()
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export const zRotateSshcaRequestWritable = z.object({
     algorithm: zSshKeyAlgorithm.optional(),
     private_key: z.string().min(1).max(16384).optional(),

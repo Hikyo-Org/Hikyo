@@ -561,7 +561,7 @@ func stageNativeSecurityRoute(ctx context.Context, prepared preparedSecurityRele
 	}
 	guard := nativeSecurityRevocationGuard(installation.Host)
 	route, err := discoverReleaseRoute(ctx, guard, unattendedRouteInstaller{prepared.Installer}, prepared.Source, prepared.Target, prepared.Pinned,
-		installation.Inspection, installation.Database.Engine, nil, true)
+		installation.Inspection, installation.Database.Engine, nil)
 	if err != nil {
 		return route, err
 	}

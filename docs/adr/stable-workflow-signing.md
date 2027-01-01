@@ -403,7 +403,8 @@ fetched and verified through `stable verify --historical --published` (as the pu
 does: an older release embeds older trust) and its declaration is bound to the signed
 manifest; neither GitHub's "latest" flag nor a prerelease decides. A baseline not signed under the
 `github-actions-stable` policy is refused outright: the planner skips an edge across a trust-policy
-change, so only a recovery bridge can route an upgrade from it. A difference, a missing or
+change, so only a recovery bridge, or a route over a nightly
+([direct upgrades amendment](signed-upgrade-compatibility.md#release-identity-and-trust)), can lead from it. A difference, a missing or
 unverifiable baseline, or a malformed declaration is reported and left to a maintainer. The check
 creates no tag, release or trust change and is not part of the build; `release-build` and the
 signing and publication path are unchanged. Fully unattended tagging stays deferred to a later App phase.
@@ -465,8 +466,9 @@ v1.x support ends, each stable release is signed with the primary key (`signing_
 manifest and artifacts), and main's metadata and catalog are recovery-signed;
 `TestCommittedTrustSignaturesStayOnTheStablePolicyShard` refuses workflow-signed trust from another
 shard. v1.x binds a primary-signed release to a different policy digest than its own workflow-signed
-release, so it routes an in-app upgrade to one only through a recovery bridge, which needs the
-owner's recovery-2 rotation first; until then v1.x cannot upgrade to it, in-app or manually. This temporarily overrides this section's rejection of an offline primary:
+release, so it routes a direct upgrade to one only through a recovery bridge, which needs the
+owner's recovery-2 rotation first; until then v1.x can reach it only over a nightly with a lower number
+([direct upgrades amendment](signed-upgrade-compatibility.md#release-identity-and-trust)). This temporarily overrides this section's rejection of an offline primary:
 the owner accepts that operator burden for v1.x. The legacy keyed ceremony (`ceremony.sh --offline`,
 [legacy offline signing](../release/legacy-offline-signing.md)) is the starting point, but `release.yml`
 no longer builds unsigned drafts and `scripts/release/stable` accepts only keyless manifests, so both

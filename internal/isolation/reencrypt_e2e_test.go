@@ -765,6 +765,8 @@ func reencryptSweep(t *testing.T, open func(*testing.T) *store.DB) {
 	if _, err := rotation.RotateDEK(ctx, service.LocalPrincipal(root), service.DEKScope{OrgID: org, ProjectID: prj}); err != nil {
 		t.Fatalf("rotate-dek: %v", err)
 	}
+	// The same versions of a missing project have nothing to reencrypt.
+	execRaw(t, db, `INSERT INTO tier3_keys (id,purpose,org_id,project_id,version,master_key_version,state,blob,created_at) SELECT 'stray-'||id,'project','org_gone',project_id,version,master_key_version,state,blob,created_at FROM tier3_keys WHERE purpose='project' AND project_id='prj_a1'`)
 	// A retiring v1 now exists: the sweep must report exactly this scope.
 	scopes, err := re.SweepRetiring(ctx)
 	if err != nil {
@@ -776,8 +778,8 @@ func reencryptSweep(t *testing.T, open func(*testing.T) *store.DB) {
 			found = true
 		}
 	}
-	if !found {
-		t.Fatalf("sweep after rotate-dek did not report %s/%s: %v", org, prj, scopes)
+	if !found || len(scopes) != 1 {
+		t.Fatalf("sweep after rotate-dek did not report only %s/%s: %v", org, prj, scopes)
 	}
 
 	if _, err := re.ReencryptProject(ctx, service.LocalPrincipal(root), org, prj); err != nil {
@@ -962,6 +964,10 @@ func recoveryOrder(t *testing.T, open func(*testing.T) *store.DB) {
 	opens("rotate-root-key")
 
 	// 2. rotate-master-key. 3. rotate-dek --project. 4. reencrypt --project.
+	// The rotation covers every key, in use or not.
+	if _, err := kr.ForProject(ctx, "org_gone", "prj_gone"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := rootRot.RotateMasterKey(ctx, actor); err != nil {
 		t.Fatalf("rotate-master-key: %v", err)
 	}

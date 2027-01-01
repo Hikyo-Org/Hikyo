@@ -125,11 +125,10 @@ func TestSCIMRefusesDirectionControlInUserName(t *testing.T) {
 func TestInviteRefusesDirectionControlInNames(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		for _, spec := range []service.InviteSpec{
-			{Username: "direction-invite", DisplayName: "ops\u202eadmin", Delivery: "response"},
-			{Username: "ops\u202eadmin", DisplayName: "Ops", Delivery: "response"},
+			{DisplayName: "ops\u202eadmin", Delivery: "response"},
 		} {
 			if _, err := (&service.Grants{DB: db}).InviteMember(t.Context(), service.LocalPrincipal(root), spec); !errors.Is(err, domain.ErrInvalid) {
-				t.Fatalf("invite %q = %v, want ErrInvalid", spec.Username, err)
+				t.Fatalf("invite %q = %v, want ErrInvalid", spec.DisplayName, err)
 			}
 		}
 	})

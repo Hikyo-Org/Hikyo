@@ -508,7 +508,7 @@ func runTransitMLDSAExternalDown(t *testing.T, svc *service.Transit, ext *transi
 	if ext.Calls.Load() != before {
 		t.Fatal("an unavailable provider did work")
 	}
-	bare := &service.Transit{DB: svc.DB, Keyring: svc.Keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: svc.Keyring})}
+	bare := &service.Transit{DB: svc.DB, Keyring: svc.Keyring, Custody: transit.NewRegistry(&transit.Software{})}
 	ext.SetAvailable(true)
 	if _, err := bare.Sign(ctx, me, transitScope, key.Name, msg, 0); !errors.Is(err, transit.ErrUnavailable) {
 		t.Fatalf("unregistered external custody signed = %v", err)
@@ -588,7 +588,7 @@ func runTransitMLDSAReencrypt(t *testing.T, db *store.DB, svc *service.Transit, 
 	}
 	sealed := queryString(t, db, sealedHexQuery(db, key.ID))
 
-	restarted := &service.Transit{DB: db, Keyring: probeKeyring(t, db), Custody: transit.NewRegistry(&transit.Software{Keyring: probeKeyring(t, db)}, ext)}
+	restarted := &service.Transit{DB: db, Keyring: probeKeyring(t, db), Custody: transit.NewRegistry(&transit.Software{}, ext)}
 	if v, err := restarted.Verify(ctx, me, transitScope, key.Name, msg, before.Value); err != nil || !v.Valid {
 		t.Fatalf("restarted service cannot verify: %+v, %v", v, err)
 	}

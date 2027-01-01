@@ -574,6 +574,8 @@ phase_candidate() {
 	else
 		require_online
 		[ -z "$(git status --porcelain)" ] || fail 'worktree must be clean before preparing a later candidate'
+		nightlies=$(git ls-remote --tags origin 'refs/tags/v*-nightly.*') || fail 'cannot list the nightly tags on origin'
+		[ -z "$nightlies" ] || fail "nightlies are published, so a release sequence comes from the nightly tags, which this offline ceremony does not read; release with: scripts/release/ceremony.sh build $version"
 		confirm_exact "prepare candidate branch $version"
 		git fetch origin main
 		git switch --detach origin/main

@@ -35,8 +35,17 @@ func (i *Installer) AssembleReleaseRoute(ctx context.Context, target PreparedNig
 	}
 	evidence := append([]PreparedNightly{target}, sources...)
 	nightly := false
+	sequences := map[uint64]releaseidentity.Identity{}
 	for _, item := range evidence {
-		nightly = nightly || item.Identity.Profile == releaseidentity.NightlyV1
+		if item.Identity.Profile != releaseidentity.NightlyV1 {
+			continue
+		}
+		nightly = true
+		// The highest-sequence comparison below misses two releases that share a lower one.
+		if previous, ok := sequences[item.Identity.Sequence]; ok && previous != item.Identity {
+			return "", errors.New("selfupdate: route contains nightly equivocation")
+		}
+		sequences[item.Identity.Sequence] = item.Identity
 	}
 	material, snapshot, err := i.downloadSnapshot(ctx, pinned, floor, nightly)
 	if err != nil {
