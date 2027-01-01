@@ -1315,7 +1315,7 @@
     "name": "FindGrantRows",
     "annotation": "authn-resolution",
     "hash": "55ab63778f0c647ae79061ed70e9998ab8bde4b0fed0432b5c0133d58bea8c8a",
-    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; the preview of an email invitation reads them without the lock for the signed-in person's own grants. It writes nothing."
   },
   {
     "engine": "postgres",
@@ -2981,7 +2981,7 @@
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
     "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active, and so do the two reads that answer as the write would: the preview of an email invitation for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "postgres",
@@ -5703,7 +5703,7 @@
     "name": "FindGrantRows",
     "annotation": "authn-resolution",
     "hash": "4c86da8c4a1e76266c4b4184bba8c1198436aa9062b187cceea461bb6c713860",
-    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing."
+    "reason": "Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; the preview of an email invitation reads them without the lock for the signed-in person's own grants. It writes nothing."
   },
   {
     "engine": "sqlite",
@@ -7362,7 +7362,7 @@
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
     "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active, and so do the two reads that answer as the write would: the preview of an email invitation for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "sqlite",

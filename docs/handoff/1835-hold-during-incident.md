@@ -47,8 +47,8 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   adapters and dynamic providers are read right before it, each in a transaction of
   its own, so a SCIM credential a responder makes in that short gap is not seen.
 - No migration, no new operation and no new API field. The grant, template,
-  email invitation and machine reveal routes now declare the 409 they answer. Accepting an invitation
-  and signing up keep their uniform refusal and record the cause `incident-hold`.
+  email invitation and machine reveal routes now declare the 409 they answer. Previewing or accepting an
+  invitation and signing up keep their uniform refusal and record the cause `incident-hold`.
 
 ## Coverage
 

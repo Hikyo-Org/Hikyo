@@ -137,7 +137,7 @@ type FindGrantRowsRow struct {
 
 // The dedup read: one exact principal, capability and scope. The two org_id
 // arms mirror PostgreSQL, which cannot seek through IS NOT DISTINCT FROM.
-// hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+// hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; the preview of an email invitation reads them without the lock for the signed-in person's own grants. It writes nothing.
 // hikyo:authn-resolution
 func (q *Queries) FindGrantRows(ctx context.Context, arg FindGrantRowsParams) ([]FindGrantRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, findGrantRows,

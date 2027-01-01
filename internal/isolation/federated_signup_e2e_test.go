@@ -468,6 +468,12 @@ func runFederatedSignupLandings(t *testing.T, db *store.DB) {
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
+	// A sign-up that lands in no org with an incident is not held.
+	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+	if got, err := h.reg.SignupDoor(ctx, instanceReg); err != nil || !got.Open || got.Paused {
+		t.Fatalf("the instance door with an org's incident open = %+v, %v; want open", got, err)
+	}
+	closeIncidentRows(t, db)
 	policyID := queryStrings(t, db, "SELECT id FROM registration_policies WHERE org_id IS NULL")
 	// The identity row precedes the org row (spec section 9): an identity
 	// race refuses `identity-exists` with no org minted and no cap slot spent.

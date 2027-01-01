@@ -29,7 +29,7 @@ WHERE incidents.status = 'open' AND incidents.id > sqlc.arg(after_id)
 ORDER BY incidents.id
 LIMIT sqlc.arg(row_limit);
 
--- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
+-- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active, and so do the two reads that answer as the write would: the preview of an email invitation for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
 -- hikyo:authn-resolution
 -- name: OpenIncidentsCovering :many
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
