@@ -3,7 +3,9 @@ package authn
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -250,6 +252,58 @@ func (r *Resolver) LiveDeveloperCredentialsInOrg(ctx context.Context, org domain
 	}
 	rows, err := r.pg.ListLiveDeveloperCredentialsInOrg(ctx, pggen.ListLiveDeveloperCredentialsInOrgParams{
 		OrgID: string(org), Now: pgTimestamp(now), Epoch: epoch, AfterID: afterID, Authority: string(authority), RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		c, err := pgDeveloper(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// LiveDeveloperCredentialsByAuthority reads at most limit live delegations of one
+// person (not revoked, not expired, current epoch and authority generation), in
+// every org. A contained, privacy-restricted or erased person has none: admission
+// refuses every delegation of theirs. So has an unknown id: check that it exists first.
+func (r *Resolver) LiveDeveloperCredentialsByAuthority(ctx context.Context, authority domain.PrincipalID, limit int, now time.Time) ([]DeveloperCredential, error) {
+	if authority == "" || limit < 1 || limit > math.MaxInt32 {
+		return nil, domain.ErrInvalid
+	}
+	epoch, err := r.CredentialEpoch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	generation, err := r.PrincipalGeneration(ctx, authority)
+	if errors.Is(err, domain.ErrNotFound) {
+		return []DeveloperCredential{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []DeveloperCredential{}
+	if r.sq != nil {
+		rows, err := r.sq.ListLiveDeveloperCredentialsByAuthority(ctx, sqlitegen.ListLiveDeveloperCredentialsByAuthorityParams{
+			Authority: string(authority), Generation: generation, Now: encodeTime(now), Epoch: epoch, RowLimit: int64(limit),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			c, err := sqliteDeveloper(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, c)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListLiveDeveloperCredentialsByAuthority(ctx, pggen.ListLiveDeveloperCredentialsByAuthorityParams{
+		Authority: string(authority), Generation: generation, Now: pgTimestamp(now), Epoch: epoch, RowLimit: int32(limit),
 	})
 	if err != nil {
 		return nil, err

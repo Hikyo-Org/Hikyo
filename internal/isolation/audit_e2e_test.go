@@ -670,6 +670,11 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		if _, err := (&service.Reveal{DB: db, Auth: authService(t, db)}).Window(tctx(t), service.LocalPrincipal("usr_history_only"), scopeEnv(orgA, prjA1, envA1)); err != nil {
 			t.Fatalf("window read by a history-only principal: %v", err)
 		}
+		// The host's emergency halt of one account's rotations (#2313).
+		seedRotation(t, db, "rot_audit_host", "org_a", "prj_a1", "env_a1", "usr_history_only")
+		if got, err := authService(t, db).BreakGlassMachineAccess(tctx(t), "usr_history_only", true); err != nil || got.Halted != 1 {
+			t.Fatalf("host machine access = %+v, %v", got, err)
+		}
 		// Host-only instance-wide sign-out. Last on this datastore: it ends
 		// every session the lifecycles above still hold.
 		if _, err := authService(t, db).BreakGlassRevokeAllSessions(tctx(t)); err != nil {

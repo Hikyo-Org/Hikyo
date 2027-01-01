@@ -199,6 +199,13 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 		// deletion or a cascade uses.
 		authz.StorePersonalValueNoticesRecord: true,
 	}
+	// The host's emergency view of one account's machine access halts its
+	// scheduled rotations through the same doors an incident's halt uses
+	// (tenant-isolation amendment 2026-12-30).
+	breakGlassDoors := map[authz.StoreOp]bool{
+		authz.StoreRotationsListByAuthorityInInstance: true, authz.StoreRotationsGet: true,
+		authz.StoreRotationsHaltForIncident: true, authz.StoreAuditTenantInsert: true,
+	}
 	seenShared := map[authz.StoreOp]bool{}
 	for method := range expected {
 		op := authz.StoreOp(method)
@@ -212,7 +219,8 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 				allowed := (site == authz.SiteScheduler && sharedSchedulerOps[op]) ||
 					((site == authz.SiteEscrow || site == authz.SiteBoot) && op == authz.StoreAuditInstanceInsert) ||
 					((site == authz.SiteSelfConfigRuntime || site == authz.SiteSelfConfigRecovery) && selfConfigSharedDoors[op]) ||
-					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs)
+					(site == authz.SiteSelfConfigSeed && op == authz.StoreSelfConfigSeedInputs) ||
+					(site == authz.SiteBreakGlass && breakGlassDoors[op])
 				if !allowed {
 					t.Errorf("store method %q is registered both to an operation and to system site %q without a reviewed shared-door pin", method, site)
 				} else {
@@ -267,8 +275,8 @@ func TestInvariant06OperationRegistryCompleteness(t *testing.T) {
 
 // TestInvariant11SystemProofEnumeration: the mint-site set is exactly
 // {boot, migration, recovery-mode reconciliation, break-glass, scheduler}.
-// Boot and scheduler carry exactly their reviewed store surfaces; growth of
-// either fails this test. Boundary rejection of a SystemProof outside its
+// Boot, break-glass and scheduler carry exactly their reviewed store surfaces;
+// growth of any fails this test. Boundary rejection of a SystemProof outside its
 // site's set is asserted in internal/authz's unit tests.
 func TestInvariant11SystemProofEnumeration(t *testing.T) {
 	sites := facts.SystemSites()
@@ -287,8 +295,8 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		t.Errorf("system mint sites = %d entries, want exactly %d — amending the set reopens the tenant-isolation ADR", len(sites), len(want))
 	}
 	// Boot's set is the keyring surface the ADR names verbatim ("boot to its
-	// pragma/keyring checks") plus the one compat audit door (DEC-05); the other three sites stay empty until
-	// recovery mode and break-glass land (#54/#55). Both directions are
+	// pragma/keyring checks") plus the one compat audit door (DEC-05); migration and recovery
+	// reconciliation stay empty, break-glass has its own set below. Both directions are
 	// pinned, so widening any set fails the build.
 	wantBoot := map[authz.StoreOp]bool{
 		authz.StoreKeysActiveMasterWrappers:       true,
@@ -426,6 +434,23 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 			for _, op := range ops {
 				if !wantScheduler[op] {
 					t.Errorf("scheduler's set gained %q — widening a site's set reopens the tenant-isolation ADR", op)
+				}
+			}
+			continue
+		}
+		if site == authz.SiteBreakGlass {
+			// Exactly the listing and halt of one account's rotations; the
+			// set was empty until the 2026-12-30 amendment.
+			wantBreakGlass := map[authz.StoreOp]bool{
+				authz.StoreRotationsListByAuthorityInInstance: true, authz.StoreRotationsGet: true,
+				authz.StoreRotationsHaltForIncident: true, authz.StoreAuditTenantInsert: true,
+			}
+			if len(ops) != len(wantBreakGlass) {
+				t.Errorf("break-glass's operation set = %v", ops)
+			}
+			for _, op := range ops {
+				if !wantBreakGlass[op] {
+					t.Errorf("break-glass gained %q: widening a site's set reopens the tenant-isolation ADR", op)
 				}
 			}
 			continue

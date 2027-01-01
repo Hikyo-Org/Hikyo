@@ -336,7 +336,7 @@ const (
 	EventUpdateOutcome         EventType = "system.update_outcome"
 
 	// recovery.break_glass_grant records a grant issued under local host
-	// authority — the one authorization path not evaluated against a grant.
+	// authority, which is not evaluated against a grant.
 	EventBreakGlassGrant EventType = "recovery.break_glass_grant"
 
 	// recovery.instance_step_up_changed records the DEC-24 posture changing
@@ -1641,6 +1641,32 @@ var registry = map[EventType]TypeSpec{
 			"entity_id":   {Kind: KindString, Required: true},
 			"valid_until": {Kind: KindString, Required: true},
 			"threshold":   {Kind: KindString, Required: true},
+		},
+	},
+	EventIncidentHostRotationsHalted: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"rotations_halted": {Kind: KindInt, Required: true},
+			"rotations_held":   {Kind: KindInt, Required: true},
+		},
+	},
+	EventIncidentHostMachineAccess: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"service_accounts":      {Kind: KindInt, Required: true},
+			"machine_credentials":   {Kind: KindInt, Required: true},
+			"developer_credentials": {Kind: KindInt, Required: true},
+			"rotations":             {Kind: KindInt, Required: true},
+			"rotations_halted":      {Kind: KindInt, Required: true},
+			"halt":                  {Kind: KindBool, Required: true},
+			// partial is true when a kind has more rows than were listed.
+			"partial": {Kind: KindBool, Required: true},
 		},
 	},
 	EventAuthInstanceSessionsRevoked: {

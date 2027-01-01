@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
@@ -40,6 +42,7 @@ func AdminUsage(w io.Writer) {
   hikyo admin reset-credential --principal ID [--factors]
                     [--output-file PATH | --dangerously-print]
   hikyo admin revoke-sessions --confirm
+  hikyo admin machine-access --principal ID [--halt-rotations --confirm]
   hikyo admin privacy export --principal ID --output-file PATH
   hikyo admin privacy restrict|erase|release --principal ID --output-file PATH --confirm
   hikyo admin privacy correct --principal ID [--username USER] [--display-name NAME]
@@ -70,10 +73,22 @@ developer delegation on the instance, and records one audit event. It changes no
 password, factor or grant, so people sign in again. It does not touch machine,
 SCIM or remote-instance credentials.
 
+machine-access lists what one account left behind that acts without it: the
+service accounts it created with their live credentials, its live developer
+delegations and the scheduled rotations under its authority. It is not
+everything: it leaves out deployment adapters, dynamic providers and issued
+leases, credentials it minted on service accounts others created, and
+remote-instance connections and pairing invites. It shows at most 1000 of each
+kind and says when there are more. --halt-rotations --confirm also halts those
+rotations, in any organisation and without a grant, except those a restore
+holds. A halted rotation stops extending the credential it delivered, so replace
+that credential before it expires. Nothing is contained and no credential or
+session is revoked. The listing goes to stderr.
+
 grant is the break-glass recovery grant: it creates one (principal, capability,
 scope) grant under local host authority, naming its target and capability
-explicitly, and writes a durable recovery audit record. It is the only
-authorization path in the system not evaluated against a grant, and the way out
+explicitly, and writes a durable recovery audit record. Like the other commands
+here it is not evaluated against a grant, and it is the way out
 of the one state the lockout invariant cannot recover from - an instance with no
 manage-members holder. It has no network route, and the origin it writes is
 break-glass, not manual, so the row is distinguishable on the membership surface
@@ -100,7 +115,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | machine-access | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
@@ -109,6 +124,8 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminReset(ctx, cfg, log, args, stderr, terminalSession, terminalError)
 	case "revoke-sessions":
 		return runAdminRevokeSessions(ctx, cfg, log, args, stderr)
+	case "machine-access":
+		return runAdminMachineAccess(ctx, cfg, log, args, stderr)
 	case "privacy":
 		return runAdminPrivacy(ctx, cfg, log, args[1:], stderr)
 	case "config":
@@ -119,7 +136,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminInstanceStepUp(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | machine-access | grant | instance-step-up | privacy | config (hikyo admin --help)")
 	}
 }
 
@@ -276,6 +293,111 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		"reset credential for %q (account %s); authority delivered to the %s and expires %s\n",
 		result.TargetUser, result.TargetAccount, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
 	return nil
+}
+
+// runAdminMachineAccess is the break-glass view of what one account left behind
+// that acts without it, and the halt of its scheduled rotations.
+func runAdminMachineAccess(ctx context.Context, cfg *config.Config, log *slog.Logger, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin machine-access", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	principal := fs.String("principal", "", "the account's principal id")
+	halt := fs.Bool("halt-rotations", false, "halt the scheduled rotations that run under this account")
+	confirm := fs.Bool("confirm", false, "confirm halting them")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("hikyo admin machine-access: unexpected argument(s) %q", fs.Args())
+	}
+	if *principal == "" {
+		return errors.New("machine-access needs --principal ID")
+	}
+	if *halt != *confirm {
+		return errors.New("halting needs both --halt-rotations and --confirm; listing takes neither")
+	}
+	auth, closeDB, err := adminAuth(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	access, err := auth.BreakGlassMachineAccess(ctx, domain.PrincipalID(*principal), *halt)
+	return reportMachineAccess(stderr, *principal, *halt, access, err)
+}
+
+// reportMachineAccess prints the listing, or after a failure what the halt had
+// done at least: a page whose commit was not confirmed may be halted too.
+func reportMachineAccess(w io.Writer, principal string, halt bool, access service.MachineAccess, err error) error {
+	if err == nil {
+		printMachineAccess(w, principal, halt, access)
+		return nil
+	}
+	if halt && !errors.Is(err, service.ErrHostPrincipalUnknown) {
+		_, _ = fmt.Fprintf(w, "halted at least %d rotations before the failure (at least %d held by a restore, not halted)\n", access.Halted, access.Held)
+	}
+	return err
+}
+
+func printMachineAccess(w io.Writer, principal string, halt bool, access service.MachineAccess) {
+	when := func(t time.Time) string {
+		if t.IsZero() {
+			return "never"
+		}
+		return t.UTC().Format(time.RFC3339)
+	}
+	count := func(n int, more bool) string {
+		if more {
+			return fmt.Sprintf("more than %d, only these listed", n)
+		}
+		return strconv.Itoa(n)
+	}
+	_, _ = fmt.Fprintf(w, "machine access of %s\nservice accounts it created: %s\n", principal, count(len(access.ServiceAccounts), access.MoreServiceAccounts))
+	for _, account := range access.ServiceAccounts {
+		_, _ = fmt.Fprintf(w, "  %s %q %s\n", account.ID, account.Name, scopeLabel(account.Scope))
+		for _, c := range account.Credentials {
+			_, _ = fmt.Fprintf(w, "    live credential %s %s expires %s\n", c.ID, c.Kind, when(c.ExpiresAt))
+		}
+	}
+	_, _ = fmt.Fprintf(w, "live developer delegations: %s\n", count(len(access.DeveloperCredentials), access.MoreDeveloperCredentials))
+	for _, c := range access.DeveloperCredentials {
+		_, _ = fmt.Fprintf(w, "  %s %s expires %s\n", c.ID, scopeLabel(c.Scope), when(c.ExpiresAt))
+	}
+	_, _ = fmt.Fprintf(w, "scheduled rotations under its authority: %s\n", count(len(access.Rotations), access.MoreRotations))
+	running := 0
+	for _, r := range access.Rotations {
+		if !r.RestoreHeld && r.State != "halted" {
+			running++
+		}
+		held := ""
+		if r.RestoreHeld && r.State != "halted" {
+			held = " (held by a restore: NOT halted)"
+			if r.State == "active" {
+				held = " (held by a restore: NOT halted, and it can run once the hold is released)"
+			}
+		}
+		expires := ""
+		if r.CredentialExpiresAt != "" {
+			expires = " delivered credential expires " + r.CredentialExpiresAt
+			if r.CredentialPossiblyUntil != "" {
+				expires += ", possibly until " + r.CredentialPossiblyUntil
+			}
+		}
+		_, _ = fmt.Fprintf(w, "  %s %s %s%s%s\n", r.ID, scopeLabel(r.Scope), r.State, expires, held)
+	}
+	if access.Partial() {
+		_, _ = fmt.Fprintln(w, "PARTIAL: there is more than this lists. A halt covers every rotation no restore holds, listed or not.")
+	}
+	if halt {
+		_, _ = fmt.Fprintf(w, "halted %d rotations; %d are held by a restore and were NOT halted. Nothing else changed: revoke credentials and sessions separately.\n", access.Halted, access.Held)
+		_, _ = fmt.Fprintln(w, "A halted rotation no longer extends the credential it delivered: replace that credential before it expires.")
+		if running > 0 {
+			_, _ = fmt.Fprintf(w, "%d listed rotations are not halted: they were created, resumed or released from a restore hold meanwhile. Run it again.\n", running)
+		}
+		if access.MoreRotations {
+			_, _ = fmt.Fprintln(w, "The rotations past the listed ones were not checked again: run it again until it halts 0 rotations.")
+		}
+	} else {
+		_, _ = fmt.Fprintln(w, "Nothing changed. Add --halt-rotations --confirm to stop the rotations.")
+	}
 }
 
 // runAdminRevokeSessions ends every human session on the instance (DEC-22).

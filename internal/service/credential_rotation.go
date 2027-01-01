@@ -562,6 +562,14 @@ func (s *CredentialRotations) Create(ctx context.Context, actor Actor, scope dom
 }
 
 func insertRotationConfigured(ctx context.Context, r store.Repos, proof authz.Proof, principal domain.PrincipalID, action rotationAction, reason string, rec store.RotationRecord) error {
+	ev, err := rotationConfiguredEvent(ctx, principal, action, reason, rec)
+	if err != nil {
+		return err
+	}
+	return r.Audit().InsertTenant(ctx, proof, ev)
+}
+
+func rotationConfiguredEvent(ctx context.Context, principal domain.PrincipalID, action rotationAction, reason string, rec store.RotationRecord) (audit.Event, error) {
 	payload := audit.Payload{
 		"action": string(action), "rotation_id": rec.ID, "environment_id": rec.EnvironmentID, "provider_id": rec.ProviderID,
 		"key_id": rec.KeyID, "username_key_id": rec.UsernameKeyID,
@@ -576,16 +584,12 @@ func insertRotationConfigured(ctx context.Context, r store.Repos, proof authz.Pr
 	}
 	possibly, err := credentialPossiblyUntil(rec)
 	if err != nil {
-		return err
+		return audit.Event{}, err
 	}
 	if possibly != "" {
 		payload["credential_expires_possibly_until"] = possibly
 	}
-	ev, err := domainEvent(ctx, audit.EventRotationConfigured, principal, audit.Object{Type: "rotation", ID: rec.ID}, payload)
-	if err != nil {
-		return err
-	}
-	return r.Audit().InsertTenant(ctx, proof, ev)
+	return domainEvent(ctx, audit.EventRotationConfigured, principal, audit.Object{Type: "rotation", ID: rec.ID}, payload)
 }
 
 // pauseRotationsForProvider pauses every active rotation that mints from a

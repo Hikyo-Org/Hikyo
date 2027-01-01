@@ -69,6 +69,15 @@ WHERE org_id = sqlc.arg(org_id) AND revoked_at IS NULL AND expires_at > sqlc.arg
   AND (CAST(sqlc.arg(authority) AS TEXT) = '' OR authority_principal_id = sqlc.arg(authority))
 ORDER BY id LIMIT sqlc.arg(row_limit);
 
+-- The host listing of one person's live delegations: a grant change advances the
+-- generation, which kills older ones without revoking them. Bounded by the limit.
+-- hikyo:reason The host machine-access command reads one authority's live delegation metadata under break-glass host authority; no bearer can be recovered and the read is bounded.
+-- hikyo:authn-resolution
+-- name: ListLiveDeveloperCredentialsByAuthority :many
+SELECT id,principal_id,authority_principal_id,org_id,project_id,env_id,verifier,prefix_hint,parent_session_id,provider_id,oauth2_provider_id,saml_provider_id,auth_method,authority_generation,credential_epoch,created_at,expires_at,revoked_at,personal_consent FROM developer_credentials
+WHERE authority_principal_id = sqlc.arg(authority) AND authority_generation = sqlc.arg(generation) AND revoked_at IS NULL AND expires_at > sqlc.arg(now) AND credential_epoch = sqlc.arg(epoch)
+ORDER BY created_at, id LIMIT sqlc.arg(row_limit);
+
 -- Incident confirmation looks one delegation up by id inside its org, so its cost
 -- does not depend on how many live delegations the org holds.
 -- hikyo:reason Incident revoke confirmation reads one delegation of one org by id after the operation authorized credential-reset at that org, or at the instance for an instance-scope account incident, and manage-identities at the project for a delegation placed in one; no bearer can be recovered.

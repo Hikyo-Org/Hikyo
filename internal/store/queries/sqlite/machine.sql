@@ -236,7 +236,7 @@ WHERE c.principal_id = sqlc.arg(principal_id)
 -- Incident enumeration of the created-by relation: the service accounts one
 -- principal created, in id order and bounded by the limit, narrowed to one org
 -- when the incident is org-bounded.
--- hikyo:reason Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded.
+-- hikyo:reason Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope, and the host machine-access command reads them under break-glass host authority; it returns metadata only, no credential, and the page is bounded.
 -- hikyo:authn-resolution
 -- name: ListServiceAccountsCreatedBy :many
 SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks

@@ -204,7 +204,7 @@ UPDATE rotations SET restore_hold=FALSE,updated_at=sqlc.arg(at) WHERE id=sqlc.ar
 SELECT id,project_id,environment_id FROM rotations WHERE org_id=sqlc.arg(chain_org) AND authority_principal_id=sqlc.arg(authority_principal_id) AND state<>'disabled' AND id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(row_limit);
 
 -- The same page across every org, for an account whose footprint spans several.
--- hikyo:reason Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation, whose proof carries an empty chain; the page is bounded and no rotation secret, key or provider detail is selected.
+-- hikyo:reason Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation or the host break-glass command, whose proofs carry an empty chain; the page is bounded and no rotation secret, key or provider detail is selected.
 -- hikyo:instance-scoped
 -- name: RotationListByAuthorityInInstance :many
 SELECT id,org_id,project_id,environment_id FROM rotations WHERE authority_principal_id=sqlc.arg(authority_principal_id) AND state<>'disabled' AND id > sqlc.arg(after_id) ORDER BY id LIMIT sqlc.arg(row_limit);

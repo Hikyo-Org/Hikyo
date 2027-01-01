@@ -107,7 +107,7 @@ Hikyo-level steps below run behind this isolation. They are not a substitute for
 
 ## 3. Enumerate affected authority
 
-There is no single listing today. Run each, in every organization, and record the
+There is no single listing of everything. Run each, in every organization, and record the
 result in the journal. Expand the set to principals, service accounts and grants the
 attacker created or changed.
 
@@ -139,8 +139,9 @@ finished rows beyond the 200 most recent out, and then say so on stderr. Read th
 from the audit trail, which goes back as far as audit retention.
 
 Known enumeration gaps (the ADR addresses them): developer delegations of other users
-are listed only per project through the project view or API; leases are listed only
-per environment; there is no record of what an operator already handled. Treat every
+are listed only per project through the project view or API, or for one account with
+`hikyo admin machine-access` on the server host; leases are listed only per
+environment; there is no record of what an operator already handled. Treat every
 object you could not list as unresolved.
 
 ## 4. Revoke Hikyo authentication
@@ -237,6 +238,16 @@ found after you have checked your authority.
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
 a session created by a still-valid old password or factor cannot read or regrant.
+
+For an account no incident can open, first run `hikyo admin machine-access --principal
+PRINCIPAL` on the server host. It lists the developer delegations to handle in 4.2, the
+service accounts to handle in 4.3, and the scheduled rotations, which it can halt. How to
+replace the credentials those rotations delivered, and what the listing leaves out, is
+in [the incident ledger commands](#the-incident-ledger-commands). No account incident
+can be opened on an account with an instance-scope grant, or on one whose only organisation is
+the instance's own, so none holds what it adds. One with instance-scope `credential-reset` can
+still add things under any other incident. For these accounts, run the command again after the
+last step below, with `--halt-rotations --confirm` if you halted rotations.
 
 1. Remove every effective grant and rule of the principal, one exact row at a time,
    re-listing after each. Include instance scope, every org, project and environment
@@ -475,6 +486,74 @@ and [the fallback in 4.1](#when-the-ledger-cannot-contain-the-account) applies. 
 session that did not pass multi-factor sign-in reads every incident as one that does
 not exist: run `hikyo account factor step-up` and retry.
 
+- From the server host, `hikyo admin machine-access --principal <id>` lists what an
+  account left behind that acts without it: the service accounts it created with
+  their live credentials, its live developer delegations and the scheduled rotations
+  under its authority. It is not everything. It leaves out:
+  - deployment adapters that run under the account: run `hikyo adapter list -o json` in
+    every project and compare `authority_principal_id`, which the table does not show;
+  - dynamic providers and issued leases, credentials the account minted on service
+    accounts others created, and remote-instance connections and pairing invites: use
+    the commands of [section 3](#3-enumerate-affected-authority).
+
+  It shows at most 1,000 of each kind. When there are more, that kind's count reads
+  `more than 1000` and a `PARTIAL` line follows: the file is then not the complete
+  record, and no option shows the rest. Find it with these, by the account's principal id:
+  - `hikyo sa list -o json` in every project, and compare `created_by`;
+  - `hikyo rotation list --env ENV -o json` of every environment, and compare
+    `authority_principal_id`. It shows 100 per page: go on with `--after`;
+  - Project settings in the browser for developer delegations. No CLI command lists those
+    of somebody else.
+
+  The listing goes to standard error: add `2> machine-access.txt` to keep it for the
+  journal. Run it with the server's own configuration and root key.
+
+  `--halt-rotations --confirm` also halts those rotations, listed or not, except those a
+  restore holds. The command changes nothing else: it does not contain the account, and
+  revokes no credential or session. If it fails halfway, the message says how many
+  rotations it halted at least; run it again. The listing runs in one transaction of at
+  most 15 seconds, so an account with thousands of objects may fail to list. With
+  `--halt-rotations --confirm` the rotations are already halted by then.
+
+  **A halted rotation no longer extends the credential it delivered**, and the listing
+  shows when that credential expires. The services that use it lose access then, so have
+  a trusted person replace it in time. Resuming is no replacement: it keeps the rotation
+  under the same account. Set a new value by hand, or replace the rotation:
+
+  ```sh
+  hikyo rotation delete ROTATION --env ENV
+  hikyo rotation create --provider PROVIDER --key PASSWORD_KEY --username-key USERNAME_KEY \
+    --interval INTERVAL --revocation-delay DELAY --env ENV
+  hikyo rotation run-now NEW_ROTATION --env ENV --confirm-destructive
+  hikyo rotation runs NEW_ROTATION --env ENV
+  ```
+
+  **Do not leave out `run-now`.** A new rotation first runs one full interval after its
+  creation, which can be later than the old credential's expiry. The new run also revokes the
+  old credential: DELAY after it published, or at the credential's own expiry when that comes
+  first. So choose a DELAY that is longer than your services need to take the new value. Then
+  check with `runs` that the run published, and check within DELAY that every service uses the
+  new value. An environment that is protected or under an approval policy refuses the new
+  rotation: set the value by hand there. A delete is refused:
+  - while a run is in flight: let it finish, or add `--abandon`, which closes the run and
+    can leave a role behind at the provider, so read `hikyo rotation runs` first;
+  - while a restore holds the rotation. Read `hikyo rotation runs ROTATION --env ENV` first,
+    because a release also drops new credentials that were never published, and a service may
+    use one. Then pause it, release it and delete it, in this order. A release of an active
+    rotation is refused when its account is contained, restricted or has lost its rights, and
+    a paused one cannot run again. Leave out the pause when it is already paused or halted:
+
+    ```sh
+    hikyo rotation pause ROTATION --env ENV
+    hikyo rotation release-hold ROTATION --env ENV
+    hikyo rotation delete ROTATION --env ENV
+    ```
+
+  Use the command for the accounts no account incident can open (section 4.1): an account with an
+  instance-scope grant, one whose only organisation is the instance's own, one that is
+  already contained, and one whose data is privacy-restricted or erased. The last two
+  have no live delegation, and the rest is listed as usual. It refuses the id of a
+  machine identity, which no incident opens either: handle that one in 4.3.
 - `hikyo incident open --scope account|org|project|adapter ...` enumerates what
   the scope leaves behind, as items, and ends nothing. It also holds new
   grants, access rules, credentials and some settings there, except for `adapter` (see below). Opening a scope that

@@ -945,11 +945,11 @@ export type CredentialRotationState = 'active' | 'paused' | 'halted' | 'disabled
  * environment became protected, a key changed or a draft appeared.
  * `incident_contained`: an incident halted it, either one opened on the
  * recorded person's account or an org incident that selects that person, which
- * halts only a rotation in its own org. A release never resumes it. `unknown`: the stored reason is not one of
- * the words the server writes (a legacy or restored value). OPEN enum: a later
- * release may
- * add a word, so a client keeps an unrecognised one and says only that the
- * rotation is halted.
+ * halts only a rotation in its own org, or the server host's
+ * `hikyo admin machine-access` command halted it. A release never resumes it.
+ * `unknown`: the stored reason is not one of the words the server writes (a
+ * legacy or restored value). OPEN enum: a later release may add a word, so a
+ * client keeps an unrecognised one and says only that the rotation is halted.
  *
  */
 export type RotationHaltReason = string;

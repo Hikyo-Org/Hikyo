@@ -201,7 +201,8 @@ const (
 	rotHaltExhausted = "retries_exhausted"
 	rotHaltAuthority = "authority_lost"
 	rotHaltGate      = "gate_failed"
-	// rotHaltIncident is written only by the incident rotation.halt owner.
+	// rotHaltIncident is written by the incident rotation.halt owner and by the
+	// host's machine-access command (BreakGlassMachineAccess).
 	rotHaltIncident = "incident_contained"
 )
 

@@ -335,8 +335,7 @@ const (
 	OriginManual OriginKind = "manual"
 	// OriginBreakGlass is the local-host recovery grant. It is NOT manual:
 	// manual(granted_by) names a granting principal whose own authority was
-	// evaluated, and break-glass is by the ADR's own words "the only
-	// authorization path in the system not evaluated against a grant" — it
+	// evaluated, and break-glass is not evaluated against a grant: it
 	// has no granting principal to name. See the handoff for the reading.
 	OriginBreakGlass OriginKind = "break-glass"
 	// OriginSCIM, OriginStructural and OriginLockoutRetention arrive with

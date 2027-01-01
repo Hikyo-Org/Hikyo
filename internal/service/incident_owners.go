@@ -544,8 +544,8 @@ func (o *incidentOwners) rotationHalt(ctx context.Context, actor Actor, item aut
 				// Privacy restricted the authority after the incident listed the
 				// rotation. Nothing is written: a halt already in place with the
 				// incident reason is confirmed, whether this incident's (its ledger
-				// update lost) or an earlier one's (the rotation records the reason, not
-				// the incident). Anything else is not found.
+				// update lost), an earlier one's or the host command's (the rotation
+				// records the reason, not who halted it). Anything else is not found.
 				if cur.State != store.RotationStateHalted || cur.RawHaltReason != rotHaltIncident {
 					return OwnerUnconfirmed, domain.ErrNotFound
 				}

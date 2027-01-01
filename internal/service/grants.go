@@ -1684,8 +1684,8 @@ func renderScope(s domain.Scope) string {
 
 // BreakGlassGrant issues a recovery grant under LOCAL HOST AUTHORITY —
 // `hikyo admin grant`, on the server's own host, root key already loaded by the
-// caller. It reaches no chokepoint operation and is, in the ADR's own words,
-// "the only authorization path in the system not evaluated against a grant".
+// caller. It reaches no chokepoint operation: like the host's machine-access
+// command, it is break-glass authority, which no grant is evaluated for.
 // There is deliberately no network route; the classification-totality
 // invariant is what keeps that true.
 //

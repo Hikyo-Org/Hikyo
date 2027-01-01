@@ -1055,7 +1055,8 @@ const (
 	StoreRotationsPurgeEnvironment StoreOp = "rotations.PurgeEnvironment"
 	StoreRotationsPauseForProvider StoreOp = "rotations.PauseForProvider"
 	// The incident ledger lists a principal's live rotations by their recorded
-	// authority (#1471) and halts one under the incident's own authority.
+	// authority (#1471) and halts one under the incident's own authority. The
+	// host's break-glass command does both under its own (#2313).
 	StoreRotationsListByAuthorityInOrg      StoreOp = "rotations.ListByAuthorityInOrg"
 	StoreRotationsListByAuthorityInInstance StoreOp = "rotations.ListByAuthorityInInstance"
 	StoreRotationsHaltForIncident           StoreOp = "rotations.HaltForIncident"
@@ -6158,8 +6159,8 @@ const (
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
 // keyring checks") plus the one config_rollout.authority_compat audit
 // insert; migration's DDL runs below the store-method surface,
-// and recovery reconciliation and break-glass arrive with #54/#55 — for
-// those three an empty set is the fail-closed default.
+// and recovery reconciliation arrives with #54: for those two an empty set
+// is the fail-closed default.
 var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteSelfConfigSeed:     {StoreSelfConfigSeedInputs: true, StoreSelfConfigHostSeedInputs: true, StoreSelfConfigPutSeedInput: true},
 	SiteSelfConfigRecovery: {StoreSelfConfigBinding: true, StoreSelfConfigJobs: true, StoreSelfConfigNodes: true, StoreSelfConfigRetained: true, StoreSelfConfigRecoverTarget: true, StoreSnapshotsAtRevision: true, StoreSnapshotsEntries: true, StoreSnapshotsParameterContract: true, StoreCatalogueList: true, StoreCatalogueRevisionGet: true, StoreAuditTenantInsert: true},
@@ -6168,7 +6169,9 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteBoot:               bootKeyringOps,
 	SiteMigration:          {},
 	SiteRecoveryReconcile:  {},
-	SiteBreakGlass:         {},
+	// The host's emergency view of one account's machine access halts its
+	// scheduled rotations (tenant-isolation amendment 2026-12-30).
+	SiteBreakGlass: {StoreRotationsListByAuthorityInInstance: true, StoreRotationsGet: true, StoreRotationsHaltForIncident: true, StoreAuditTenantInsert: true},
 	SiteScheduler: {
 		StoreOpsDiagnosticsRead: true,
 		StoreRetentionEligible:  true, StoreRetentionMarkCollected: true,
@@ -6242,6 +6245,7 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 }
 
 var systemSiteEvents = map[SystemSite][]audit.EventType{
+	SiteBreakGlass: {audit.EventRotationConfigured},
 	// Managed-data migration emits below the runtime store surface, under the
 	// exact SchemaApplied session fence. SiteMigration retains no runtime doors.
 	// Migration 00104 (#1447) splits or disables rules it cannot keep by

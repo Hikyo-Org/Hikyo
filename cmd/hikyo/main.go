@@ -720,6 +720,8 @@ information:
 local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] create --username USER
   hikyo admin [--dev] reset-credential --principal ID
+  hikyo admin [--dev] revoke-sessions --confirm
+  hikyo admin [--dev] machine-access --principal ID [--halt-rotations --confirm]
   hikyo admin [--dev] grant --principal ID --capability CAP
   hikyo admin [--dev] privacy export|restrict|erase|release|correct|reapply
   hikyo admin [--dev] config status|recover

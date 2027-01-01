@@ -54,6 +54,77 @@ The CLI and the web list stop with a message rather than show part of a very
 long list. Page through `GET /api/v1/incidents` with its `after` parameter (and
 `org` for one organisation) to see every open incident.
 
+## From the server host
+
+`hikyo admin machine-access --principal PRINCIPAL` lists the service accounts an
+account created, their live credentials, its live developer delegations and the
+scheduled rotations under its authority. The listing goes to standard error
+(`2> machine-access.txt` saves it) and is recorded as `incident.host_machine_access`.
+
+It is not everything. It leaves out:
+
+- deployment adapters that run under the account: run `hikyo adapter list -o json` in
+  every project and compare `authority_principal_id`;
+- dynamic providers and issued leases;
+- credentials the account minted on service accounts others created;
+- remote-instance connections and pairing invites.
+
+It shows at most 1,000 of each kind. When there are more, that kind's count reads
+`more than 1000` and a `PARTIAL` line follows. No option shows the rest. Find it with these, by the account's principal id:
+- `hikyo sa list -o json` in every project, and compare `created_by`;
+- `hikyo rotation list --env ENV -o json` of every environment, and compare
+  `authority_principal_id`. It shows 100 per page: go on with `--after`;
+- Project settings in the browser for developer delegations. No CLI command lists those
+  of somebody else.
+
+`--halt-rotations --confirm` also halts those rotations, listed or not, except those a
+restore holds, and records each batch of halts as `incident.host_rotations_halted`.
+
+**A halted rotation no longer extends the credential it delivered.** The listing shows
+when that credential expires. The services that use it lose access then, so have a
+trusted person replace it in time. Resuming is no replacement: it keeps the rotation
+under the same account. Set a new value by hand, or replace the rotation:
+
+```sh
+hikyo rotation delete ROTATION --env ENV
+hikyo rotation create --provider PROVIDER --key PASSWORD_KEY --username-key USERNAME_KEY \
+  --interval INTERVAL --revocation-delay DELAY --env ENV
+hikyo rotation run-now NEW_ROTATION --env ENV --confirm-destructive
+hikyo rotation runs NEW_ROTATION --env ENV
+```
+
+**Do not leave out `run-now`.** A new rotation first runs one full interval after its
+creation, which can be later than the old credential's expiry. The new run also revokes the
+old credential: DELAY after it published, or at the credential's own expiry when that comes
+first. So choose a DELAY that is longer than your services need to take the new value. Then
+check with `runs` that the run published, and check within DELAY that every service uses the
+new value. An environment that is protected or under an approval policy refuses the new
+rotation: set the value by hand there. A delete is refused:
+- while a run is in flight: let it finish, or add `--abandon`, which closes the run and
+  can leave a role behind at the provider, so read `hikyo rotation runs` first;
+- while a restore holds the rotation. Read `hikyo rotation runs ROTATION --env ENV` first,
+  because a release also drops new credentials that were never published, and a service may
+  use one. Then pause it, release it and delete it, in this order. A release of an active
+  rotation is refused when its account is contained, restricted or has lost its rights, and
+  a paused one cannot run again. Leave out the pause when it is already paused or halted:
+
+  ```sh
+  hikyo rotation pause ROTATION --env ENV
+  hikyo rotation release-hold ROTATION --env ENV
+  hikyo rotation delete ROTATION --env ENV
+  ```
+
+The command contains nothing and revokes nothing. Use it for the accounts no account
+incident can open: an account with an instance-scope grant, one whose only organisation is the
+instance's own, one that is already contained, and one whose data is privacy-restricted
+or erased. The last two have no live delegation. It refuses the id of a machine identity.
+
+No account incident can be opened on an account with an instance-scope grant, or on one whose
+only organisation is the instance's own, so none holds what it adds. One with instance-scope
+`credential-reset` can still add things under any other incident. For these accounts, run the
+command again after you removed the access and reset the account, with
+`--halt-rotations --confirm` if you halted rotations.
+
 ## Open an incident
 
 ```sh
