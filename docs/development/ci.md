@@ -2178,10 +2178,11 @@ instrumentation from std and Hikyo code (see the cut).
 
 Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
 race invocations all passed (their timings check may be red), named by
-`raceWeightsSource` in the planner (currently `ci-dev-race` run 52649622481 on dev
-2fb9ef982, applied over `ci-main` run 52152795974 on main 643b33609, both 19 shards).
+`raceWeightsSource` in the planner (currently `ci-dev-race` run 53199887768 on dev
+ac77a8d5c, applied over `ci-dev-race` run 52649622481 on dev 2fb9ef982 and `ci-main` run
+52152795974 on main 643b33609, all 19 shards).
 The main run supplies the test that only main still has: targets a later run does not
-observe keep their weights, so a few entries are older than both runs. When main's
+observe keep their weights, so a few entries are older than all three runs. When main's
 tests are slower than dev's, dev's run would drop targets that stay slow on main, so
 then apply a main run last. `internal/store/migrate` used to break the 600-second
 invocation budget below in that order: it ran as one package and took 671 to 705 seconds
@@ -2213,8 +2214,8 @@ untimed package, listing them with the
 regenerate command. It also fails when the stream ends with no package result while
 untimed work was still running, because nothing says how long that ran (#1758). The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 19 shards schedule at most 757 seconds on main's tree and 780 on dev's,
-1256 and 1290 seconds with the margin below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 784 seconds on main's tree and 813 on dev's,
+1295 and 1340 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no
