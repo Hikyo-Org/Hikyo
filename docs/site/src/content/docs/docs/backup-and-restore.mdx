@@ -34,7 +34,7 @@ keep the secrets apart from each other as described above:
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-Releases up to and including 1.2.0 cannot make a custody bundle. While you run one of
+Releases before 1.2.0 cannot make a custody bundle. While you run one of
 them, keep a private copy of the whole `HIKYO_UPGRADE_STATE_DIR` instead. Make a new copy
 after every upgrade, restore and operator key rotation, and destroy the old one: these
 releases do not notice an old copy, and it can make a rotated-out key valid again. If the
@@ -95,10 +95,10 @@ hikyo backup keygen --output-file /secure-custody/hikyo-backup-identity
 The private identity is delivered once. The command prints its public recipient,
 which is safe to place in server configuration.
 
-It needs no server, so run it on the machine that keeps the identity. A release up to and
-including 1.2.0 asks for `HIKYO_DB` there, also for `hikyo backup rewrap`: put
-`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. Neither command creates
-that file.
+It needs no server, so run it on the machine that keeps the identity. A release before
+1.2.0 asks for `HIKYO_DB` there: put
+`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. The command does not
+create that file.
 
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.
@@ -489,28 +489,19 @@ Only then, restore on a new host with your custody bundle. Use one list of steps
 - A Linux host with `sudo hikyo upgrade` or the automatic security updates: the
   [steps for a Linux host](#linux-hosts-that-upgraded-themselves).
 
-**If the lost server ran 1.0.0, 1.1.0 or 1.2.0**, you have no bundle, but a copy of its
+**If the lost server ran 1.0.0 or 1.1.0**, you have no bundle, but a copy of its
 state directory. Use the same list, with these differences:
 
-- **Release.** After 1.2.0, install 1.2.0. After 1.0.0 or 1.1.0, install 1.2.0 if its
+- **Release.** Install 1.2.0 if its
   release notes list your release as a supported source, because
   [those two cannot start a restored server](#backups-from-100-and-110). Its upgrade
   bundle must then hold both releases:
   [assemble it](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline),
-  also where a step says to use your copy of the bundle. When you never made an
-  organization, 1.2.0 cannot do the drill of the first start. Install a later release
-  then, if its release notes list your release as a supported source, with a bundle that
-  holds both.
+  also where a step says to use your copy of the bundle.
 - **State directory.** Do not leave it empty: put the content of your latest copy in it.
   The service user must own everything. The directory needs mode 0700, and the files
   directly in it need mode 0600.
 - **Restore.** Leave out `--custody`.
-- **Rotation**, where a step asks for one. These releases have no
-  `upgrade operator statement`. Write the statement by hand, as the
-  [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation)
-  shows.
-- **Afterwards.** Where a step makes a new custody bundle, make a new copy of the state
-  directory instead.
 
 With neither the bundle nor that copy, `restore run` refuses.
 
@@ -524,7 +515,7 @@ If the restore stops later on, look at the message first:
   directory, and do not restore again. Solve what the message names. For
   `the data is restored, do not restore it again`, see
   [the first start](#6-prove-the-restore-and-start-the-server).
-- It says only `predates the durable operator epoch floor`, in 1.2.0 and older: the data is
+- It says only `predates the durable operator epoch floor`, before 1.2.0: the data is
   restored too, so do the same as for that message.
 - Any other message: empty the target and run the same command again. Empty the state
   directory too, but only when you used `--custody`. Without `--custody`, never empty it: it
@@ -754,10 +745,8 @@ sudo install -d -m 0700 -o hikyo -g hikyo /srv/restore-export /srv/restore-evide
 2. Run `hikyo backup upgrade-drill` on that export, against an empty scratch
    target. Use the exact command from the
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
-   Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as
-   a user exists. When you never made an organization, do steps 1 to 3 with a later release
-   then, also the start of the server, and leave out both. Its release notes must list your
-   release as a supported source, and its upgrade bundle must hold both releases. With an organization but no
+   Leave out `--principal` and `--project` only when no organization exists
+   besides the instance configuration. With an organization but no
    project, this drill cannot pass: make a project while your server still runs, and then
    a new backup.
 3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and
@@ -813,7 +802,7 @@ database is newer and its steps fit your case, use that copy instead.
 Go on as a manual installation instead when one of these is true:
 
 - The image does not have the command: `hikyo restore --help` does not list `prove`. That
-  is so for 1.2.0 and older.
+  is so for releases before 1.2.0.
 - The upgrade state directory is lost. You need your custody bundle then, also when the
   host is still there.
 - The backup policy has a hybrid recipient. The vault has only a classical backup key,
@@ -850,7 +839,7 @@ differences:
   set its image, run `in_container migrate`, and start the server. Every release but the
   last then serves only a maintenance page, and its log says `upgrade route requires its
   next exact binary`. That is expected: stop it and go on with the next release.
-- **Releases 1.0.0, 1.1.0 and 1.2.0.** The differences for them under
+- **Releases 1.0.0 and 1.1.0.** The differences for them under
   [When the host is lost](#when-the-host-is-lost) hold here too.
 
 With [security maintenance](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/security-maintenance.md),
@@ -961,7 +950,7 @@ well, and [step 5](#5-reconcile-identities) before it: it blocks every principal
 `hikyo restore prove` cannot do this after a rotation.
 
 With a backup from before an operator key rotation, `restore run` can end with
-`the data is restored, do not restore it again` (1.2.0 and older do not print this), and the server then refuses the
+`the data is restored, do not restore it again` (releases before 1.2.0 do not print this), and the server then refuses the
 database with `predates the durable operator epoch floor`. That is the protection
 against old credentials, so do not answer it with an older state directory. The
 supported way on is a local break-glass rotation with the original root key, described
@@ -999,10 +988,7 @@ its drafts together. One of them unsets the setting the release added, because
 the pending revision did not have it. Set that setting again, publish, and apply
 the newest revision.
 
-1.2.0 refuses such a backup of 1.0.0 with `has a published revision awaiting Apply` or
-`Apply is unfinished`. The backup is intact: restore it with a later release. Such a
-backup of 1.1.0 restores with 1.2.0. While you run 1.0.0, apply the newest revision before you
-make a backup you want to rely on.
+1.2.0 restores such a backup of 1.0.0 or 1.1.0 in this way.
 
 ## 7. Recurring restore drill
 

@@ -120,8 +120,9 @@ keep stop depending on X25519, and destroy classical copies wherever retention
 allows (E-10). Do not rewrap a passphrase-only archive unless its passphrase is
 weak or exposed: moving it to hybrid recipients gives up Tier B survival.
 
-The first two commands need no server. A release up to and including 1.2.0 asks for
-`HIKYO_DB` there: put `HIKYO_DB=sqlite:unused.db` in front of each of these two only. The
+The first two commands need no server. 1.1.0 asks for `HIKYO_DB` for the first one: put
+`HIKYO_DB=sqlite:unused.db` in front of it only. 1.1.0 has no `rewrap`, and 1.0.0 has
+neither command. Use 1.2.0 for them. The
 drill records its result in the live instance, so run it with the server's own settings.
 
 ```sh
