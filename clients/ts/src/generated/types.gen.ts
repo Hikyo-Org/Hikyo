@@ -24071,7 +24071,7 @@ export type GetUpdateStatusError = GetUpdateStatusErrors[keyof GetUpdateStatusEr
 
 export type GetUpdateStatusResponses = {
     /**
-     * Current version and the newest release on the configured channel.
+     * Current version and the newest release on the configured channel that this installation may move to, or else the newest release as not available. No release is returned when the channel is off, for a development build, or when the channel has no release.
      */
     200: UpdateStatus;
 };

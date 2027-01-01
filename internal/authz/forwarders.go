@@ -480,7 +480,7 @@ type txForwarded interface {
 	// IncompatiblePasswordKDFCount is for startup/configuration admission, not a
 	// public authentication route. It exposes only aggregate parameter metadata.
 	IncompatiblePasswordKDFCount(ctx context.Context, kdf KDFParams) (int64, error)
-	InvalidateRestoredAdapterCredentials(ctx context.Context) error
+	InvalidateRestoredAdapterCredentials(ctx context.Context, now time.Time) error
 	InvalidateRestoredDynamicProviderCredentials(ctx context.Context) error
 	InvalidateRestoredExternalCredentials(ctx context.Context, now time.Time) error
 

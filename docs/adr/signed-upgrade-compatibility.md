@@ -137,10 +137,15 @@ verification tools; no new cryptographic verifier. Unsigned current nightlies
 cannot claim this profile. The gated server refuses an unsigned nightly upgrade
 of a populated database until a valid profile and bridge exist.
 
+> **Declared amendment, nightly numbering (decided by the owner, 2026-12-31, [#1813](https://github.com/Hikyo-Org/Hikyo/issues/1813); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)).** It does not weaken this record. An independent adversarial review ran on 2026-12-31, in separate sessions, by the provider of the model that also wrote the change. The owner removed the mandatory cross-model review for this repository on 2026-10-29.
+>
+> A nightly now gets the next patch version after the latest stable release: after `1.1.0` it is `1.1.1-nightly...`. This replaces the choice of [#727](https://github.com/Hikyo-Org/Hikyo/pull/727), which kept the number of that stable release. Every SemVer tool now sorts a nightly after the stable release that it follows. The rule below does not change. Its effect on the new numbers: `1.1.1-nightly...` cannot transition to `1.1.1`, although SemVer sorts `1.1.1` higher, because the nightly can hold migrations that `1.1.1` lacks. In the other direction, the update check no longer offers `1.1.1-nightly...` to an installed `1.1.1`, because that nightly got its number before `1.1.1` was published. Signed routes from stable to nightly do not change: they still need a recovery-signed bridge, and its verifier compares sequences, not versions. Published nightlies keep their number.
+
 Nightly-to-stable transitions require a stable version strictly greater than the
-nightly's major/minor/patch base, even when the target release sequence is newer.
+nightly's major/minor/patch number, even when the target release sequence is newer.
 For example, `1.1.0-nightly...` cannot transition to `1.1.0`; `1.1.1` or higher
-is eligible only with the normal forward compatibility and bridge proofs.
+is eligible only with the normal forward compatibility and bridge proofs. In the same
+way, `1.1.1-nightly...` cannot transition to `1.1.1`, only to `1.1.2` or higher.
 
 Nightly never authorizes a stable edge or stable identity. Nightly application
 is explicit CLI only; no nightly WebUI apply. A trust-profile transition or exit
@@ -300,6 +305,15 @@ same-engine scratch database. Execution, fencing compatibility and restart
 acceptance must be demonstrated before claiming support. The design
 does not relax the platform-automation acceptance gate or authorize HA rolling
 migrations. See [the design and acceptance criteria](../design/unattended-container-upgrades.md).
+
+> **Restore proof amendment (proposed 2026-12-30, decided by the owner 2026-12-31, [#2394](https://github.com/Hikyo-Org/Hikyo/issues/2394); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638), reopened).** Until now the vault's attestation key signed only for an automatic upgrade, so after a restore an installation could not start as an unattended one.
+>
+> - One explicit command, `hikyo restore prove`, may also sign with that key: for a database of this installation that a restore left without valid evidence. It needs the same authority as the key itself, the runtime and the root key.
+> - It makes the same evidence as an upgrade: a new encrypted backup of the restored database, a scratch restore of it with the credential proof, and a signed attestation. The gate checks it as before.
+> - The server never signs for a restore. Without that command a restored database stays refused, unless the operator goes on as a manual installation and signs the evidence.
+> - A restore ends an upgrade that failed: the command removes its journal. The backup of that upgrade stays. A rollback by the security coordinator still blocks both commands.
+> - The attestation stays local operational evidence, as described above.
+> - An independent adversarial review ran on 2026-12-30, by the model that also wrote the change (`claude-opus-5-6`). It judged that this drops no check and does not weaken the record. The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. No review by another provider ran.
 
 ### Operator-approved local custody for nightly CLI upgrades (2026-09-06)
 

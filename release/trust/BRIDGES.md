@@ -13,7 +13,8 @@ never a route, so no legacy-nightly route plans until the owner replaces it. The
 steps, in order: rotate the trust root to `recovery-2`, ship a release whose binary
 embeds that root, rotate the stable policy so it drops these two digests (they are
 policy-listed and cannot leave the catalog without a rotation; it comes before any
-signing because each `recovery-bridge` statement binds the stable policy digest),
+signing because each `recovery-bridge` statement binds the stable policy digest for its
+workflow-signed releases),
 re-sign `legacy-nightly-bridge/v2` statements with a `not_after` offline, signed with
 `recovery-2`, sign the `recovery-bridge/v3` statements, and publish a new catalog listing
 them together with the recovery-signed bridge revocation list (sequence: the published

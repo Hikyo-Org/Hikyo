@@ -71,6 +71,13 @@
   },
   {
     "engine": "postgres",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "AdmissionSerializedLock",
     "annotation": "instance-scoped",
     "hash": "33d6f9da36ab8ff5ddb218f33499145cebf3167b5c01f567053ba5c29bba593e",
@@ -1079,6 +1086,13 @@
     "name": "DeleteRemote",
     "annotation": "instance-scoped",
     "hash": "19b2d2767fc3e6283a36513fbc393d7db7b6252b97486514faa9d7c27a6ccec8"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
   },
   {
     "engine": "postgres",
@@ -3683,6 +3697,20 @@
   },
   {
     "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -4231,6 +4259,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "c4e1429e9224bbd8081c3cee7a83fad7cfc0189f90a49550be2bfca97abeab0b",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "postgres",
     "name": "SuspicionsSince",
     "annotation": "authn-resolution",
     "hash": "5b518430626381de1c609a7256fe08d8cadfcae35eab9c26ec307be8cb5d0622",
@@ -4386,6 +4421,13 @@
   },
   {
     "engine": "postgres",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "1615108edff8ec1c54115f9696e4d22a5169a5198595709fdf8019995d925e6e",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "WorkloadPinState",
     "annotation": "authn-resolution",
     "hash": "d4f2496c0094b063c110558adc1f66c63441085d56f0895dfb2fa77596f7af07"
@@ -4477,6 +4519,13 @@
     "annotation": "instance-scoped",
     "hash": "76baa8ac40d10daa01f759b73de2b84402fec409a02777041670f2e5ccc8142e",
     "reason": "Closed adapter effect preparation extends only the leased job identified by its globally unique id and current running owner after obtaining the scoped target provider fence in this transaction; a zero-row match rolls back preparation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
   },
   {
     "engine": "sqlite",
@@ -5425,6 +5474,13 @@
     "name": "DeleteRemote",
     "annotation": "instance-scoped",
     "hash": "d70c0f1411f45f78b73c373363e88b9835092a86994919f0d8b0d836b609d2e0"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
   },
   {
     "engine": "sqlite",
@@ -8022,6 +8078,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -8556,6 +8626,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "511b8d59dc172c5283431f16d9e84edf0d94494c35a7ece1fcf9a1faac2941f6",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "sqlite",
     "name": "SuspicionsSince",
     "annotation": "authn-resolution",
     "hash": "e9acedbf42573b1578223f3e36707aa001b1b4e2ee2d271dd28f45b489e4154c",
@@ -8708,6 +8785,13 @@
     "annotation": "authn-resolution",
     "hash": "7b6d92e9eb77d9610d1a35969e8f114629abac226ec957e7962acbfaf6a19ce3",
     "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+  },
+  {
+    "engine": "sqlite",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "9397ee65dc44e97d753fbd6beed119967a3fd8a2872a3658212a6536a7358fde",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
   },
   {
     "engine": "sqlite",

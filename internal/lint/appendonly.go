@@ -742,6 +742,9 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// helper. Pending human proofs lack an epoch and must die with the bump.
 	"retireRestoredPendingHumanProofs":     true,
 	"InvalidateRestoredAdapterCredentials": true,
+	// Only InvalidateRestoredAdapterCredentials calls this private helper. It puts the
+	// adapters and targets of the canceled moves back in use on their old route.
+	"releaseRestoredAdapterMoves": true,
 	// #147: like adapter PATs, a dynamic-secret provider's admin credential
 	// authenticates to an external engine with no Hikyo credential epoch, so the
 	// same local-host restore act erases it.

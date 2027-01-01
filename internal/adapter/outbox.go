@@ -83,6 +83,9 @@ type Job struct {
 	CreatedAt          time.Time
 }
 
+// MovesRoute tells the jobs of an open move from the converge job that follows it.
+func (j Job) MovesRoute() bool { return j.RouteMoveID != "" && j.Kind != Converge }
+
 // JobStore is the durable half of the worker. Retry and Fail carry the
 // revision the attempt loaded (0 when it never got that far) and the attempt's
 // error, so the target records what was last attempted and why it failed.
@@ -131,6 +134,13 @@ type Worker struct {
 	Log    *slog.Logger
 	Jitter func(time.Duration) time.Duration
 	Wait   func(context.Context, time.Duration) error
+}
+
+func (w *Worker) logger() *slog.Logger {
+	if w.Log != nil {
+		return w.Log
+	}
+	return slog.Default()
 }
 
 func (w *Worker) wait(ctx context.Context, delay time.Duration) error {
@@ -236,9 +246,10 @@ func (w *Worker) claim(ctx context.Context) (func() error, error) {
 // attempt runs one claimed job on attemptCtx and settles it on ctx.
 func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDeadline time.Time) error {
 	journal := attemptJournal{Journal: w.Store.Journal(job), parent: ctx, attempt: attemptCtx}
+	final := func(err error) bool { return finalFailure(job, err, w.now().After(leaseSafeDeadline)) }
 	if err := journal.Gate(attemptCtx, Effect{Surface: Secret, EffectiveName: "*", Disposition: Update}); err != nil {
-		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrSuperseded) || errors.Is(err, ErrOperatorReview) {
-			return w.Store.Fail(ctx, job, 0, w.now(), err)
+		if final(err) {
+			return w.fail(ctx, job, 0, err)
 		}
 		due := retryDue(w.now(), job.Attempt, w.Jitter, err)
 		return w.Store.Retry(ctx, job, due, 0, nil, nil, err)
@@ -246,11 +257,11 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 	if job.Kind == Activate {
 		loader, ok := w.Loader.(ActivationLoader)
 		if !ok {
-			return w.Store.Fail(ctx, job, 0, w.now(), errors.New("adapter: activation loader is not configured"))
+			return w.fail(ctx, job, 0, errors.New("adapter: activation loader is not configured"))
 		}
 		activationStore, ok := w.Store.(ActivationStore)
 		if !ok {
-			return w.Store.Fail(ctx, job, 0, w.now(), errors.New("adapter: activation store is not configured"))
+			return w.fail(ctx, job, 0, errors.New("adapter: activation store is not configured"))
 		}
 		var err error
 		for {
@@ -278,13 +289,8 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 				break
 			}
 		}
-		if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrSuperseded) {
-			return w.Store.Fail(ctx, job, 0, w.now(), err)
-		}
-		// A refusal by shape never succeeds on a later try.
-		var input InputError
-		if errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrConflict) || errors.Is(err, ErrAckForged) || errors.Is(err, ErrOperatorReview) || errors.As(err, &input) {
-			return w.Store.Fail(ctx, job, 0, w.now(), err)
+		if final(err) {
+			return w.fail(ctx, job, 0, err)
 		}
 		due := retryDue(w.now(), job.Attempt, w.Jitter, err)
 		return w.Store.Retry(ctx, job, due, 0, nil, nil, err)
@@ -297,8 +303,8 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 		loaded, loadErr := w.Loader.Load(attemptCtx, job, journal)
 		if loadErr != nil {
 			err = loadErr
-			if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrSuperseded) || errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrOperatorReview) {
-				return w.Store.Fail(ctx, job, revision, w.now(), err)
+			if final(err) {
+				return w.fail(ctx, job, revision, err)
 			}
 			due := retryDue(w.now(), job.Attempt, w.Jitter, err)
 			return w.Store.Retry(ctx, job, due, revision, nil, nil, err)
@@ -343,22 +349,46 @@ func (w *Worker) attempt(ctx, attemptCtx context.Context, job Job, leaseSafeDead
 			break
 		}
 	}
-	if errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrSuperseded) {
-		return w.Store.Fail(ctx, job, revision, w.now(), err)
-	}
-	if errors.Is(err, ErrProviderAuth) || errors.Is(err, ErrAckForged) || errors.Is(err, ErrOperatorReview) {
-		return w.Store.Fail(ctx, job, revision, w.now(), err)
+	if final(err) {
+		return w.fail(ctx, job, revision, err)
 	}
 	due := retryDue(w.now(), job.Attempt, w.Jitter, err)
 	if !job.CreatedAt.IsZero() && w.now().Sub(job.CreatedAt) > time.Hour {
-		log := w.Log
-		if log == nil {
-			log = slog.Default()
-		}
-		log.Error("adapter target has failed for more than one hour", "target_id", job.TargetID, "job_id", job.ID)
+		w.logger().Error("adapter target has failed for more than one hour", "target_id", job.TargetID, "job_id", job.ID)
 	}
 	failures := append(append([]Change{}, result.Failed...), result.Conflicts...)
 	return w.Store.Retry(ctx, job, due, revision, failures, result.Warnings, err)
+}
+
+// finalFailure reports whether no retry can help the job. A move cannot be canceled while
+// it retries, so its jobs also stop for every definite refusal. Other jobs go on by
+// themselves once the operator or the administrator has removed the cause.
+func finalFailure(job Job, err error, leaseOver bool) bool {
+	switch {
+	case errors.Is(err, ErrSuperseded):
+		// After a jump of the clock the job of a move can still be ours. Its next try has a new lease.
+		return !leaseOver || !job.MovesRoute()
+	case errors.Is(err, ErrUnauthorized), errors.Is(err, ErrProviderAuth), errors.Is(err, ErrAckForged), errors.Is(err, ErrOperatorReview):
+		return true
+	}
+	return job.MovesRoute() && refused(err)
+}
+
+// fail settles a job that no retry can help. An open move stops with it, except that a
+// scrub with a dead credential releases its names and goes on. The move shows only a
+// class, so the operator needs the cause, as for a connection test.
+func (w *Worker) fail(ctx context.Context, job Job, revision int64, cause error) error {
+	if err := w.Store.Fail(ctx, job, revision, w.now(), cause); err != nil {
+		return err
+	}
+	if job.MovesRoute() && (job.Kind != Scrub || !errors.Is(cause, ErrProviderAuth)) {
+		text := cause.Error()
+		if blocked(cause) { // The text of a transport error does not name this.
+			text, _ = ConnectionDiagnosis(unreachableError{cause: cause})
+		}
+		w.logger().Warn("adapter move job failed for good", "move_id", job.RouteMoveID, "target_id", job.TargetID, "job_id", job.ID, "kind", string(job.Kind), "cause", text)
+	}
+	return nil
 }
 
 // Run claims due jobs one at a time and runs up to NodeAttempts of them at once.
@@ -369,10 +399,7 @@ func (w *Worker) Run(ctx context.Context) {
 	if poll <= 0 || poll >= RetryFloor {
 		poll = time.Second
 	}
-	log := w.Log
-	if log == nil {
-		log = slog.Default()
-	}
+	log := w.logger()
 	running := 0
 	finished := make(chan struct{}, NodeAttempts)
 	defer func() {

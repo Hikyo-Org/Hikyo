@@ -1,6 +1,7 @@
 package updatecheck
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,7 +30,7 @@ func TestSelectSeparatesStableAndNightlyChannels(t *testing.T) {
 	}
 }
 
-func TestSelectNightlyChannelPreservesNightlyOverSameBaseStable(t *testing.T) {
+func TestSelectNightlyChannelRefusesStableWithTheNightlyNumber(t *testing.T) {
 	releases := []Release{
 		{Version: "1.1.0"},
 		{Version: "1.1.0-nightly.20260824.42.gbbbbbbbb", Prerelease: true},
@@ -39,8 +40,8 @@ func TestSelectNightlyChannelPreservesNightlyOverSameBaseStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Available || status.LatestVersion != "1.1.0-nightly.20260824.42.gbbbbbbbb" || !status.Prerelease {
-		t.Fatalf("nightly status = %+v, want installed nightly retained", status)
+	if status.Available || status.LatestVersion != "1.1.0" || !status.HeldBack() {
+		t.Fatalf("nightly status = %+v, want stable 1.1.0 held back", status)
 	}
 }
 
@@ -63,13 +64,50 @@ func TestSelectStableMustExceedNightlyBase(t *testing.T) {
 	}
 }
 
-func TestSelectNightlyAfterStableBase(t *testing.T) {
-	status, err := Select("1.1.0", ChannelNightly, []Release{
-		{Version: "1.1.0-nightly.20260911.1.gaaaaaaaa", Prerelease: true},
-		{Version: "1.1.0"},
-	})
-	if err != nil || !status.Available || !status.Prerelease {
-		t.Fatalf("Select = %+v, %v; want newer nightly", status, err)
+// An old-style nightly carries the number of the stable release before it, a new-style one
+// the next patch version. Every step forward is offered and no step back, on both channels.
+func TestSelectAcrossTheNightlyNumberingChange(t *testing.T) {
+	const oldStyle, newStyle, later = "1.1.0-nightly.20261208.144.gaaaaaaaa", "1.1.1-nightly.20270102.150.gbbbbbbbb", "1.1.2-nightly.20270203.180.gcccccccc"
+	const oldLater, newLater = "1.1.0-nightly.20261209.145.gdddddddd", "1.1.1-nightly.20270103.151.geeeeeeee"
+	for _, tc := range []struct {
+		installed string
+		channel   Channel
+		published []string
+		latest    string
+		available bool
+		heldBack  bool
+	}{
+		{oldStyle, ChannelNightly, []string{"1.1.0", oldStyle, oldLater}, oldLater, true, false},
+		{oldStyle, ChannelNightly, []string{"1.1.0", oldStyle, newStyle}, newStyle, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, oldStyle, "1.1.0"}, newStyle, false, false},
+		{newStyle, ChannelNightly, []string{oldStyle}, oldStyle, false, false},
+		{newStyle, ChannelNightly, []string{newStyle, newLater, "1.1.1"}, newLater, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.1.1"}, "1.1.1", false, true},
+		{newStyle, ChannelNightly, []string{newStyle, "1.1.1", later}, later, true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.2.0"}, "1.2.0", true, false},
+		{"1.1.0", ChannelNightly, []string{"1.1.0", oldStyle, newStyle}, newStyle, true, false},
+		{"1.1.0", ChannelNightly, []string{"1.1.0", newStyle, "1.1.1"}, "1.1.1", true, false},
+		{"1.1.1", ChannelNightly, []string{newStyle, "1.1.1"}, "1.1.1", false, false},
+		{"1.1.1", ChannelNightly, []string{"1.1.1", newStyle, later}, later, true, false},
+		{oldStyle, ChannelStable, []string{newStyle, "1.1.0"}, "1.1.0", false, true},
+		{oldStyle, ChannelStable, []string{"1.1.0", "1.1.1"}, "1.1.1", true, false},
+		{newStyle, ChannelStable, []string{"1.1.0"}, "1.1.0", false, true},
+		{newStyle, ChannelStable, []string{"1.1.0", "1.1.1"}, "1.1.1", false, true},
+		{newStyle, ChannelStable, []string{"1.1.1", "1.1.2"}, "1.1.2", true, false},
+		{newStyle, ChannelStable, []string{"1.1.1", "1.2.0"}, "1.2.0", true, false},
+		{newStyle, ChannelNightly, []string{newStyle, "1.2.0-rc.1"}, newStyle, false, false},
+		{newStyle, ChannelStable, []string{"1.2.1"}, "1.2.1", true, false},
+		{newStyle, ChannelStable, []string{"2.1.1"}, "2.1.1", true, false},
+	} {
+		var releases []Release
+		for _, version := range tc.published {
+			releases = append(releases, Release{Version: version, Prerelease: strings.Contains(version, "-")})
+		}
+		status, err := Select(tc.installed, tc.channel, releases)
+		if err != nil || status.LatestVersion != tc.latest || status.Available != tc.available || status.HeldBack() != tc.heldBack {
+			t.Errorf("%s on %s with %v: latest %s, available %t, held back %t, %v; want %s, %t, %t", tc.installed, tc.channel, tc.published,
+				status.LatestVersion, status.Available, status.HeldBack(), err, tc.latest, tc.available, tc.heldBack)
+		}
 	}
 }
 

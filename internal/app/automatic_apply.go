@@ -255,21 +255,26 @@ func validateAutomaticHealthy(state upgrade.State, journal *automaticJournal, pl
 	return nil
 }
 
+const containerRestoreAdvice = "If you have a backup from `hikyo backup export`, you can restore it into an empty database: see \"Restore an unattended container\" in the guide Backup and restore."
+
 // failedMigrationRecovery is what both coordinators (sudo hikyo upgrade and the
 // unattended container) can truthfully say: neither repeats the migration, and
 // only a security maintenance rollback, where one exists, restores the backup
-// they keep (#2245, #2247). It therefore prints no way back.
+// they keep (#2245, #2247). Only a container can sign the proof of a restore with
+// its own vault, so only a container is sent to an ordinary backup (#2394).
 func failedMigrationRecovery(journal *automaticJournal) error {
 	// Sections added by the 1.2.0 upgrade guides.
 	guide := "https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#after-a-failed-database-change"
+	restore := containerRestoreAdvice + " "
 	if journal.Format == hostJournalFormat {
+		restore = ""
 		guide = "https://hikyo.app/docs/upgrades/#if-the-database-change-fails"
 	}
 	return fmt.Errorf("migration failed; service remains stopped. Do not start the previous release on this database: it may be partly upgraded. "+
 		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. Keep it and the upgrade state directory. "+
 		"Running the upgrade again will not repeat the migration. If security maintenance runs this upgrade, it may restore the backup itself: follow what it reports. "+
-		"If you made your own copy of the stopped database before the upgrade, the upgrade guide has the steps for it: %s . "+
-		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath, guide)
+		"If you made your own copy of the stopped database before the upgrade, the upgrade guide has the steps for it: %s . %s"+
+		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath, guide, restore)
 }
 
 func automaticMigrationDisposition(ctx context.Context, database automaticInspection, journal *automaticJournal, plan upgradecompat.Plan, index int) (bool, error) {
@@ -364,5 +369,9 @@ func recordAutomaticHealthFailure(run context.Context, host automaticApplyHost, 
 			stateErr = errors.New("failed candidate has uncertain runtime phase; recovery fence retained")
 		}
 	}
-	return errors.Join(errors.New("candidate health failed; explicit operator recovery is required"), cause, stopErr, journalErr, stateErr)
+	advice := ""
+	if journal.Format == containerJournalFormat {
+		advice = ". " + containerRestoreAdvice
+	}
+	return errors.Join(errors.New("candidate health failed; explicit operator recovery is required"+advice), cause, stopErr, journalErr, stateErr)
 }

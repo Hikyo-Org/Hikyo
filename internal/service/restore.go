@@ -169,7 +169,7 @@ const personalValuesSchemaVersion = 86
 // CompleteRestore is the closure the restore transaction runs against the
 // restored state, before it is committed or published. It advances the
 // credential epoch and retires pending human proofs, invalidates restored
-// adapter and dynamic-provider credentials, holds restored CA issuers, purges
+// adapter and dynamic-provider credentials, cancels open adapter moves, holds restored CA issuers, purges
 // every personal value, and writes the reconstruction record in that same act. Any failure is returned
 // to abort the restore transaction.
 //
@@ -181,7 +181,7 @@ func CompleteRestore(now time.Time, m store.Manifest) tx.RestoreFn {
 		if err := az.AdvanceRestoreEpoch(ctx, now); err != nil {
 			return err
 		}
-		if err := az.InvalidateRestoredAdapterCredentials(ctx); err != nil {
+		if err := az.InvalidateRestoredAdapterCredentials(ctx, now); err != nil {
 			return err
 		}
 		if err := az.InvalidateRestoredDynamicProviderCredentials(ctx); err != nil {

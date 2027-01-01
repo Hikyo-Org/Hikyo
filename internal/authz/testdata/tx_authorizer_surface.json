@@ -202,7 +202,7 @@
   "InstanceStepUp": "func(ctx context.Context) (InstanceStepUp, error)",
   "InstanceStepUpEnforcedFor": "func(ctx context.Context, principal domain.PrincipalID) (bool, error)",
   "InvalidateReauthWindowsForEnvironment": "func(ctx context.Context, environmentID string) (int64, error)",
-  "InvalidateRestoredAdapterCredentials": "func(ctx context.Context) error",
+  "InvalidateRestoredAdapterCredentials": "func(ctx context.Context, now time.Time) error",
   "InvalidateRestoredDynamicProviderCredentials": "func(ctx context.Context) error",
   "InvalidateRestoredExternalCredentials": "func(ctx context.Context, now time.Time) error",
   "IsProtectedOrg": "func(ctx context.Context, org domain.OrgID) (bool, error)",

@@ -286,3 +286,16 @@ func TestInstalledUnattendedImageWithoutItsDatabase(t *testing.T) {
 		})
 	}
 }
+
+func TestUnattendedCompleteRecordsTheTargetWithItsRoute(t *testing.T) {
+	target := selfupdate.PreparedNightly{Identity: preparationIdentity("1.1.0", 2), BundleDirectory: "own", BinarySHA256: releaseidentity.Hash([]byte("program"))}
+	host := &unattendedProcessHost{cfg: &config.Config{}, directory: t.TempDir(), target: target}
+	host.cfg.Upgrade.BundleDirectory = "route"
+	if err := host.Complete(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	target.BundleDirectory = "route"
+	if recorded, err := readUnattendedImage(host.directory); err != nil || recorded != target {
+		t.Fatalf("recorded image: %+v %v", recorded, err)
+	}
+}

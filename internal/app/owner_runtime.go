@@ -31,6 +31,7 @@ type ownerRuntime struct {
 	haTick       func(context.Context)
 	haStatus     *haStatus
 
+	floorWarning                        string // the targets that the log names already, guarded by changeMu
 	changeMu                            sync.Mutex
 	mu                                  sync.Mutex
 	current                             *runningGeneration
@@ -203,7 +204,7 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 		return nil, errors.New("application runtime is closed")
 	}
 	if unchanged {
-		return noOwnerActivation{}, nil
+		return noOwnerActivation{origin: previous.graph.cfg.ExternalOrigin}, nil
 	}
 	cfg, err := config.ApplyManagedOwnerAndNodeValues(o.base, values, node)
 	if err != nil {
@@ -216,6 +217,13 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 	}
 	graph, err := o.prepareGeneration(ctx, cfg)
 	if err != nil {
+		if below, ok := errors.AsType[protocolFloorError](err); ok {
+			// The change shows only a code. The worker repeats it, so name each list once.
+			if below.targets != o.floorWarning {
+				o.floorWarning = below.targets
+				o.server.log.Warn("this node cannot apply managed configuration: the database has a newer protocol for encrypted webhook targets than the registry of this node; raise the protocol in the registry, then restart this node", "targets", below.targets)
+			}
+		}
 		return nil, err
 	}
 	endpoints, err := o.prepareEndpoints(cfg, graph.certificate)
@@ -234,10 +242,11 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 	return prepared, nil
 }
 
-type noOwnerActivation struct{}
+type noOwnerActivation struct{ origin string }
 
-func (noOwnerActivation) Activate(context.Context) error { return nil }
-func (noOwnerActivation) Close() error                   { return nil }
+func (noOwnerActivation) Activate(context.Context) error    { return nil }
+func (noOwnerActivation) Close() error                      { return nil }
+func (a noOwnerActivation) Origins() (current, next string) { return a.origin, a.origin }
 
 type preparedOwnerActivation struct {
 	mu         sync.Mutex
@@ -249,6 +258,10 @@ type preparedOwnerActivation struct {
 	pool       *store.PreparedPostgresPool
 	previous   *runningGeneration
 	used       bool
+}
+
+func (p *preparedOwnerActivation) Origins() (current, next string) {
+	return p.previous.graph.cfg.ExternalOrigin, p.graph.cfg.ExternalOrigin
 }
 
 func (p *preparedOwnerActivation) Close() error {

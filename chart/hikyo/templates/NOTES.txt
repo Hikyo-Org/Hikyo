@@ -1,6 +1,7 @@
 {{- if not (include "hikyo.server.enabled" .) }}
 Operator-only installation: no Hikyo server is installed. Point each
-HikyoInstance at your server.
+HikyoInstance at your server and set spec.tlsProfile: strict on new ones. Helm
+does not upgrade CRDs: after a chart upgrade, apply the chart's crds/ first.
   mode: {{ if empty .Values.operator.namespaces }}cluster-wide{{ else }}namespaced{{ end }}
   namespaces: {{ if empty .Values.operator.namespaces }}all{{ else }}{{ join "," .Values.operator.namespaces }}{{ end }}
   native Secret types: {{ .Values.operator.nativeSecretTypes }}
@@ -71,6 +72,7 @@ Operator: enabled
   native Secret types: {{ .Values.operator.nativeSecretTypes }}
   trigger rollouts: {{ .Values.operator.triggerRollouts }}
   stamp root Secret: hikyo-operator-stamp-root (created by the operator in {{ .Release.Namespace }})
+  new HikyoInstance objects: set spec.tlsProfile: strict (after a chart upgrade, apply the chart's crds/ first)
 {{- else }}
 Operator: disabled (the default; set operator.enabled=true to deliver Secrets)
 {{- end }}

@@ -56,7 +56,12 @@ func TestClassifyErrorIsBoundedAndNamesNoProviderDetail(t *testing.T) {
 		{ErrIndeterminate, ErrorClassProviderAmbiguous},
 		{ErrOperatorReview, ErrorClassProviderAmbiguous},
 		{ErrDestinationID, ErrorClassProviderAmbiguous},
+		{ErrRecipientProof, ErrorClassProviderAmbiguous},
+		{ErrVersionFloor, ErrorClassProviderAmbiguous},
 		{ErrUnauthorized, ErrorClassRefused},
+		{ErrCredentialUnsuitable, ErrorClassRefused},
+		{ErrRejected, ErrorClassRefused},
+		{InputError("never accepted"), ErrorClassRefused},
 		{ErrSuperseded, ErrorClassRefused},
 		{errors.New("dial tcp: connection reset by peer"), ErrorClassNetwork},
 	}
