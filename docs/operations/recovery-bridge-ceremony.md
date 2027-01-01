@@ -39,8 +39,10 @@ reads production key material; this ceremony is the only step that does.
 
 ## Owner prerequisite: rotate to recovery-2
 
-Owner only, before any bridge can be used, and after the engineering check above
-passes. It is not a merge blocker, and agents do none of it.
+Before any bridge can be used, and after the engineering check above passes. The owner
+does all the signing. A second person, who holds no signing key, publishes the trust
+asset in step 4 and merges the trust pull request (see [Roles and custody](#roles-and-custody)).
+It is not a merge blocker, and agents do none of it.
 
 The code enforces the order: while the trust root a binary embeds still pins
 `recovery-1`, every routable bridge (`recovery-bridge/v2`, `recovery-bridge/v3` and `legacy-nightly-bridge/v2`)
@@ -54,7 +56,8 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
 strands every enrolled installation, and signing cannot repair it.
 
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
-   metadata and catalog), and ship a release whose binary embeds that root. Installations
+   metadata and catalog). The second person merges that change. Then ship a release whose
+   binary embeds that root. Installations
    keep their trust floor across the change. The metadata and catalog sequences must
    therefore be **higher** than the last ones published under `recovery-1`, and
    `highest_release_sequence` may not go down. Restarting at 1, or reusing a number,
@@ -75,7 +78,7 @@ strands every enrolled installation, and signing cannot repair it.
    ceremony has to run again.
 3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v3` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
-4. Publish the trust asset: the recovery-signed catalog, the bridge directories, and the
+4. The second person publishes the trust asset: the recovery-signed catalog, the bridge directories, and the
    recovery-signed bridge revocation list (sequence `SEQUENCE`: the published list's
    sequence plus one, or 1 when none was published; `recovery-revocations.json` and its
    `.sigstore.json`) as assets of the `trust` release. Until it is published the check
@@ -121,11 +124,12 @@ are clean), so the sequences below are exact.
 ## Roles and custody
 
 - The owner holds the recovery key alone, offline or on hardware.
-- Two-person custody split before 1.2: until the 1.2 release one owner holds the key
-  and runs the ceremony alone, witnessed and logged. Before 1.2 ships, signing and
-  publishing separate: the key holder signs offline and cannot publish the trust
-  asset or merge the trust pull request, and a second person publishes and merges
-  but holds no signing key. This split is the ADR's condition for ending solo custody.
+- Two-person custody split before the first use of `recovery-2`. The rotation to
+  `recovery-2` and every ceremony that uses it need two people: the key holder signs
+  offline and does not publish the trust asset or merge the trust pull request, and a
+  second person publishes and merges but holds no signing key. This split is the
+  [ADR's](../adr/stable-workflow-signing.md#recovery-bridges-1422) condition for ending
+  solo custody. Nothing technical enforces it.
 - A witness watches the signing steps and countersigns the ceremony log.
 - **Online machine** (steps 0 to 3 and 6 to 8): network, `gh`, `go`, `jq`, `cosign`.
   It holds no key. **Offline signing machine** (steps 4 and 5): the key, `cosign`,
@@ -359,8 +363,8 @@ sequence (0 if none). Publish `recovery-revocations.json` and
 `Hikyo-Org/Hikyo`, which is the default endpoint
 (`https://github.com/Hikyo-Org/Hikyo/releases/download/trust/recovery-revocations`
 plus `.json` and `.sigstore.json`; operators may mirror it with
-`HIKYO_UPGRADE_REVOCATION_URL`). Uploading or replacing those assets is the
-owner's step after signing; agents never publish them. Clients follow GitHub's
+`HIKYO_UPGRADE_REVOCATION_URL`). The owner signs the list
+offline, and the second person uploads or replaces those assets; agents never publish them. Clients follow GitHub's
 redirect to its asset hosts only. Publish the first list (sequence 1) with the
 bridge so a revocation can later reach hosts that fetch it. Until the assets exist
 the endpoint answers 404, which counts as no answer (like an unreachable endpoint):
@@ -474,7 +478,8 @@ sign each with `recovery-bridge.sh sign`
 (with `RECOVERY_KEY` set to `recovery-2`, after the rotation; a build whose root still pins
 `recovery-1` refuses every routable bridge, legacy `v2` included, and the recovery key never
 leaves the signing machine), catalogue the digests with
-`recovery-bridge.sh reauthorize`, and publish the first revocation list with them. A
+`recovery-bridge.sh reauthorize`, and sign the first revocation list with them. The second
+person publishes them. A
 lapsed legacy bridge is re-authored with a new `--not-after` and re-signed the same
 way; the new statement is a new digest on the same pair, and the old one is dropped
 from the catalog in the same step (a revoked or lapsed statement and its replacement
