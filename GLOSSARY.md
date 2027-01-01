@@ -80,7 +80,7 @@ A retired word is a word that Hikyo's own copy no longer uses for that meaning. 
 | Term | Meaning | Retired words |
 |---|---|---|
 | **Weakening amendment** | A change to a locked rule that gives customers less protection. | None |
-| **Independent review** | A review by a different model than the author's. It starts fresh and does not see the author's conclusions. | None |
+| **Independent review** | A review by a reviewer that took no part in deciding or writing the work. It starts fresh and does not see the author's conclusions. An AI reviewer may be the same model as the author. | None |
 | **Region** | One country that holds instances. An org picks it once, at creation. | None |
 | **Site** | One hosting location inside a region. | None |
 | **Zone** | A part of a site that can fail without taking down the other zones. | None |
