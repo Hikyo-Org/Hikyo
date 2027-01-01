@@ -308,6 +308,12 @@ func (s *ProjectSettings) SetMachineReveal(ctx context.Context, actor Actor, sco
 			return err
 		}
 		if proj.MachineReveal != enabled {
+			// Switching it on brings every machine `reveal` of the project to life.
+			if enabled {
+				if err := refuseUnderIncident(ctx, az, caller, "", scope); err != nil {
+					return err
+				}
+			}
 			if err := r.Projects().SetMachineReveal(ctx, p, enabled); err != nil {
 				return err
 			}

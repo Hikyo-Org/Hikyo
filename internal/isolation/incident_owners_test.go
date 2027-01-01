@@ -127,13 +127,16 @@ func TestIncidentOwnersRevokeConfirmsAmongManyLiveDelegations(t *testing.T) {
 		inc := w.openOrg(t, incResponder)
 		const rows = 10001
 		cols := `org_id, project_id, env_id, prefix_hint, parent_session_id, provider_id, oauth2_provider_id, saml_provider_id, auth_method, authority_generation, credential_epoch, created_at, expires_at`
-		if db.Engine() == store.EnginePostgres {
-			execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) SELECT 'devp_fill_' || i, 'machine', 'developer', `+ts+` FROM generate_series(1, `+fmt.Sprint(rows)+`) AS i`)
-			execRaw(t, db, `INSERT INTO developer_credentials (id, principal_id, authority_principal_id, verifier, `+cols+`) SELECT 'a_fill_' || i, 'devp_fill_' || i, '`+string(incLimited)+`', convert_to('v' || i, 'UTF8'), `+cols+` FROM developer_credentials, generate_series(1, `+fmt.Sprint(rows)+`) AS i WHERE id = 'devc_it'`)
-		} else {
-			series := `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ` + fmt.Sprint(rows) + `) `
-			execRaw(t, db, series+`INSERT INTO principals (id, kind, class, created_at) SELECT 'devp_fill_' || i, 'machine', 'developer', `+ts+` FROM n`)
-			execRaw(t, db, series+`INSERT INTO developer_credentials (id, principal_id, authority_principal_id, verifier, `+cols+`) SELECT 'a_fill_' || i, 'devp_fill_' || i, '`+string(incLimited)+`', CAST('v' || i AS BLOB), `+cols+` FROM developer_credentials, n WHERE id = 'devc_it'`)
+		// They appear once resume has checked the list, or it would stop for them.
+		w.svc.AfterSnapshot = func() {
+			if db.Engine() == store.EnginePostgres {
+				execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) SELECT 'devp_fill_' || i, 'machine', 'developer', `+ts+` FROM generate_series(1, `+fmt.Sprint(rows)+`) AS i`)
+				execRaw(t, db, `INSERT INTO developer_credentials (id, principal_id, authority_principal_id, verifier, `+cols+`) SELECT 'a_fill_' || i, 'devp_fill_' || i, '`+string(incLimited)+`', convert_to('v' || i, 'UTF8'), `+cols+` FROM developer_credentials, generate_series(1, `+fmt.Sprint(rows)+`) AS i WHERE id = 'devc_it'`)
+			} else {
+				series := `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ` + fmt.Sprint(rows) + `) `
+				execRaw(t, db, series+`INSERT INTO principals (id, kind, class, created_at) SELECT 'devp_fill_' || i, 'machine', 'developer', `+ts+` FROM n`)
+				execRaw(t, db, series+`INSERT INTO developer_credentials (id, principal_id, authority_principal_id, verifier, `+cols+`) SELECT 'a_fill_' || i, 'devp_fill_' || i, '`+string(incLimited)+`', CAST('v' || i AS BLOB), `+cols+` FROM developer_credentials, n WHERE id = 'devc_it'`)
+			}
 		}
 		w.resume(t, incResponder, inc)
 		if got := w.itemMap(t, incResponder, inc)[keyDevCred]; got != "done/" {

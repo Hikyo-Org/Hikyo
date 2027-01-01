@@ -1905,6 +1905,13 @@
   },
   {
     "engine": "postgres",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "IncidentMemberAccountExists",
     "annotation": "authn-resolution",
     "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
@@ -2971,6 +2978,13 @@
   },
   {
     "engine": "postgres",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+  },
+  {
+    "engine": "postgres",
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
@@ -3768,6 +3782,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
+  },
+  {
+    "engine": "postgres",
     "name": "RestoreAuthRefusalSeedOccupied",
     "annotation": "authn-resolution",
     "hash": "13eb6efbb0389dab5097f186a99ae96d7d8559691212fefad8211b6180a4f7d8",
@@ -4242,6 +4263,13 @@
     "annotation": "authn-resolution",
     "hash": "c4e1429e9224bbd8081c3cee7a83fad7cfc0189f90a49550be2bfca97abeab0b",
     "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "postgres",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "5b518430626381de1c609a7256fe08d8cadfcae35eab9c26ec307be8cb5d0622",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
   },
   {
     "engine": "postgres",
@@ -6265,6 +6293,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "IncidentMemberAccountExists",
     "annotation": "authn-resolution",
     "hash": "14b8f667694568bd4ece46fd79e16d6d31aa32c90c40183492f2de5892d98758",
@@ -7324,6 +7359,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+  },
+  {
+    "engine": "sqlite",
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
@@ -8121,6 +8163,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
+  },
+  {
+    "engine": "sqlite",
     "name": "RestoreDeveloperPolicySeedOccupied",
     "annotation": "authn-resolution",
     "hash": "125c7a37452445b187082d8501823320c708701dd6e79aedb5894f3774f9d936",
@@ -8581,6 +8630,13 @@
     "annotation": "authn-resolution",
     "hash": "511b8d59dc172c5283431f16d9e84edf0d94494c35a7ece1fcf9a1faac2941f6",
     "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "sqlite",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "e9acedbf42573b1578223f3e36707aa001b1b4e2ee2d271dd28f45b489e4154c",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
   },
   {
     "engine": "sqlite",

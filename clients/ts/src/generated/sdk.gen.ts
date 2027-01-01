@@ -2945,6 +2945,11 @@ export const listOpenIncidents = <ThrowOnError extends boolean = false>(options?
  * open incident enumerates again and adds only the objects the ledger lacks
  * (`reopened`), so a repeat never resets a recorded outcome.
  *
+ * Until an account, org or project incident is closed, new grants, access
+ * rules, credentials and some settings in its scope need an incident
+ * responder. For anyone else that is a `409`; accepting an invitation and signing up keep their uniform
+ * refusal.
+ *
  * The caller needs credential-reset at the incident's owning org, or at the
  * instance for an incident that spans orgs. This route dispatches between the
  * two by the target. Every failure that could enumerate an account target
@@ -2993,10 +2998,20 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
 /**
  * Run the open items and report what the pass did.
  *
- * Opening an incident only enumerates what the scope leaves behind; this route
- * does the work. It re-reads each open item and runs its owner function once.
+ * Opening an incident enumerates what the scope leaves behind and ends nothing;
+ * this route does the work. It re-reads each open item and runs its owner function once.
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
+ *
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease to revoke that the ledger does not list as such yet,
+ * that joins the ledger and the call is a `409` that runs nothing and spends
+ * no proof. Other new objects join the ledger and wait for the next resume; in
+ * an org incident, new people and linked identities are left out. A replacement
+ * machine credential also joins and waits, if its maker was a responder before
+ * the incident opened, still is, and was not contained, or the subject of an
+ * account incident, in an incident that was open when the credential was made
+ * or later.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
@@ -3048,6 +3063,15 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * contained: release it first (`releaseIncidentPrincipal`), because a closed
  * incident can no longer release it. A principal another open incident also
  * recorded as contained is handed to that incident, still contained.
+ *
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease that the ledger does not list yet (a responder's
+ * replacement included), a replacement whose maker is no longer a trusted
+ * responder, or a source too long to list that the ledger does not name yet,
+ * that joins the ledger and the call is a `409` that leaves the incident open,
+ * also with residuals accepted. Close again after checking it. Other new
+ * objects neither join the ledger nor stop the call, and in an org incident
+ * nothing about linked identities does.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({

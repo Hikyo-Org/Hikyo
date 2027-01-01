@@ -55,6 +55,14 @@ type incidentCandidate struct {
 	owner, kind, id, scope string
 	outcome                domain.ItemOutcome
 	reason                 domain.ItemReason
+	// unread marks a source the caller may not read, not an object.
+	unread bool
+	// maker and made are who issued a machine credential and when, as the server
+	// recorded them.
+	maker domain.PrincipalID
+	made  time.Time
+	// tenant marks an object a tenant reader found, in a transaction of its own.
+	tenant bool
 }
 
 // tenantRead is one existing tenant reader to run after the proofless step. The
@@ -187,7 +195,7 @@ func (c *collector) outOfScope(id string, scope domain.Scope) {
 
 // blockedSource records a whole source the caller may not read.
 func (c *collector) blockedSource(owner, kind, id string, scope domain.Scope) {
-	c.put(incidentCandidate{owner: owner, kind: kind, id: id, scope: renderScope(scope), outcome: domain.ItemBlocked, reason: domain.ReasonNeedsAnotherOperator})
+	c.put(incidentCandidate{owner: owner, kind: kind, id: id, scope: renderScope(scope), outcome: domain.ItemBlocked, reason: domain.ReasonNeedsAnotherOperator, unread: true})
 }
 
 // noRevokeOwner records an object Hikyo holds and cannot remove administratively
@@ -792,6 +800,7 @@ scan:
 			}
 			listed++
 			c.add(domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, cred.ID, scope, ok)
+			c.cands[len(c.cands)-1].maker, c.cands[len(c.cands)-1].made = cred.CreatedBy, cred.CreatedAt
 		}
 	}
 

@@ -279,6 +279,7 @@ export function ConsequencesDialog({
   confirmLabel,
   busyLabel,
   busy,
+  stale = false,
   failure,
   onCancel,
   onConfirm,
@@ -288,6 +289,8 @@ export function ConsequencesDialog({
   confirmLabel: string;
   busyLabel: string;
   busy: boolean;
+  /** What the dialog names has changed since it opened, so it can only be cancelled. */
+  stale?: boolean;
   failure: string | null;
   onCancel: () => void;
   onConfirm: () => void;
@@ -305,7 +308,7 @@ export function ConsequencesDialog({
           <Button type="button" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy}>
+          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || stale}>
             {confirmLabel}
           </Button>
         </>

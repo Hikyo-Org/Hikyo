@@ -74,7 +74,7 @@ export function developerCredentialFailureText(error: unknown): string {
     401: commonRefusalText.sessionEnded,
     403: 'This session lacks the required permission or second-factor assurance. Check your access; if the security banner asks for verification, verify this session before retrying.',
     404: 'Developer credential administration is not disclosed to this session. The scope may be unavailable or your permission may have changed.',
-    409: 'The state changed. Refresh the current metadata and try again.',
+    409: 'The state changed, or an incident is open here and only an incident responder can add credentials. Refresh the current metadata and try again.',
     429: commonRefusalText.requests,
   }, `${generic ?? 'Developer credential administration was refused.'} Refresh the current metadata before retrying a change; its outcome may be unconfirmed.`);
 }

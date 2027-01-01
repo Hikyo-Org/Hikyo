@@ -132,7 +132,7 @@ func (s *SCIM) CreateBinding(ctx context.Context, actor Actor, org domain.OrgID,
 			// conflict rather than being reconciled in application code.
 			return err
 		}
-		grant, err := structuralGrant(ctx, az, domain.PrincipalID(principalID), scope, bindingID, now)
+		grant, err := structuralGrant(ctx, az, caller, domain.PrincipalID(principalID), scope, bindingID, now)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (s *SCIM) referencedProvider(ctx context.Context, az *authz.TxAuthorizer, i
 // class, and the normative allowlist — asked here directly because
 // checkPrincipalClass's job is to refuse this capability everywhere else.
 func structuralGrant(
-	ctx context.Context, az *authz.TxAuthorizer, target domain.PrincipalID,
+	ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, target domain.PrincipalID,
 	scope domain.Scope, bindingID string, now time.Time,
 ) (GrantResult, error) {
 	if err := az.LockTargetPrincipal(ctx, target); err != nil {
@@ -255,7 +255,7 @@ func structuralGrant(
 	}
 	return writeGrantRow(ctx, az, GrantSpec{
 		Target: target, Capability: domain.CapSCIMProvision, Scope: scope,
-	}, authz.Origin{Kind: domain.OriginStructural, Subject: bindingID}, now)
+	}, authz.Origin{Kind: domain.OriginStructural, Subject: bindingID}, maker, now)
 }
 
 // ListBindings returns the org's bindings with their attention states, keeping
