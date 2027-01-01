@@ -934,6 +934,8 @@ const (
 	StoreCatalogueCreate StoreOp = "catalogue.Create"
 	StoreCatalogueGet    StoreOp = "catalogue.Get"
 	StoreCatalogueList   StoreOp = "catalogue.List"
+	// The ids of the deprecated keys, for a delivery to flag.
+	StoreCatalogueDeprecatedIDs StoreOp = "catalogue.DeprecatedIDs"
 	// The MCP-bounded catalogue reads (#629): a keyset key page, a page's keys
 	// resolved by id, and their presence rows.
 	StoreCatalogueListPage          StoreOp = "catalogue.ListPage"
@@ -1683,6 +1685,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreEnvironmentsGetSettings:              true,
 	StoreCatalogueGet:                         true,
 	StoreCatalogueList:                        true,
+	StoreCatalogueDeprecatedIDs:               true,
 	StoreCatalogueListPage:                    true,
 	StoreCatalogueListByID:                    true,
 	StoreCataloguePresenceForKeys:             true,
@@ -5058,6 +5061,7 @@ var operationTable = map[Operation]opSpec{
 			// target's key selection only.
 			StoreFileTargetsForPrincipal: true, StoreFileTargetsKeys: true,
 			StoreCatalogueList:                 true,
+			StoreCatalogueDeprecatedIDs:        true,
 			StoreCataloguePresenceList:         true,
 			StoreCataloguePersonalRequiredList: true,
 			StoreCatalogueRevisionGet:          true,

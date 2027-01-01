@@ -819,32 +819,51 @@ func (a *TxAuthorizer) CallerHolds(ctx context.Context, caller Identity,
 	return !a.assuranceInadequate(caller, op), nil
 }
 
-// CallerHoldsKeys is CallerHolds for one operation on each of many keys, with
-// the grants and rules read once: a listing that says which of its rows the
-// caller may act on. The same checks as CallerHolds with a key target apply,
-// no operation or denial is recorded, and it answers only about the caller.
-// The keys are ones the caller already listed, so they are not resolved again.
+// CallerHoldsKeys is CallerHolds for each of many keys and a few operations:
+// a listing that says which of its rows the caller may act on. It answers at
+// the listing's own proof, so the chain is not resolved again and the grants
+// are read once, narrowed to its organisation as Authorize reads them. The
+// result holds one row per operation, in the order given, and one answer per
+// key. The same checks as CallerHolds with a key target apply, no operation or
+// denial is recorded, and it answers only about the caller. The keys are ones
+// the caller already listed, so they are not resolved again.
 func (a *TxAuthorizer) CallerHoldsKeys(ctx context.Context, caller Identity,
-	op Operation, scope domain.Scope, keys []domain.RuleKey) ([]bool, error) {
+	p Proof, keys []domain.RuleKey, ops ...Operation) ([][]bool, error) {
 	if caller.Principal == "" {
 		return nil, errors.New("authz: empty principal")
 	}
+	listing, ok := p.(*proof)
+	if !ok || listing == nil || listing.kind != kindTenant || listing.tok != a.tok || !a.tok.alive() {
+		return nil, errors.New("authz: key affordances need a tenant proof of this transaction")
+	}
+	grants, err := a.r.GrantsInOrg(ctx, caller.Principal, listing.chain.Org)
+	if err != nil {
+		return nil, err
+	}
+	if grants, _, err = a.sessionGrants(ctx, caller, grants); err != nil {
+		return nil, err
+	}
+	out := make([][]bool, len(ops))
+	for i, op := range ops {
+		if out[i], err = a.holdsKeys(ctx, caller, op, listing.chain, grants, keys); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// holdsKeys answers CallerHoldsKeys for one operation from grants already read.
+func (a *TxAuthorizer) holdsKeys(ctx context.Context, caller Identity, op Operation,
+	chain domain.Scope, grants []domain.Grant, keys []domain.RuleKey) ([]bool, error) {
 	spec, ok := registry.authorizationSpec(op)
 	if !ok {
 		return nil, fmt.Errorf("authz: operation %q is not in the operation registry", op)
 	}
+	chain = truncate(chain, spec.level)
+	if level, err := chain.Level(); err != nil || level != spec.level {
+		return nil, fmt.Errorf("authz: operation %q requires a depth-%d proof", op, spec.level)
+	}
 	out := make([]bool, len(keys))
-	chain, err := a.r.ResolveChain(ctx, scope)
-	if errors.Is(err, domain.ErrNotFound) {
-		return out, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	grants, err := a.callerGrants(ctx, caller)
-	if err != nil {
-		return nil, err
-	}
 	protected, permitted, err := a.selfConfigProfile(ctx, caller, op, chain, grants)
 	if err != nil {
 		return nil, err
