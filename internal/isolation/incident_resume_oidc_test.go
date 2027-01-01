@@ -230,6 +230,24 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		if status, body = send(strings.Repeat("0", 64)); status != http.StatusConflict {
 			t.Fatalf("resume of another open set = %d %s, want a conflict", status, body)
 		}
+		// A credential that appeared since the listing joins the incident and stops the
+		// resume, which spends nothing. Without a live sign-in nothing joins.
+		insertDeveloperCredential(t, db, "devc_oidc_late", "devp_oidc_late", "usr_oidc_member", "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
+		late := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE incident_id='`+id+`' AND object_id='devc_oidc_late'`)
+		}
+		if _, err := incidents.Resume(ctx, service.Bearer(other.SessionToken), id, "", nil); !errors.Is(err, service.ErrNoProofCredential) || late() != 0 {
+			t.Fatalf("resume without the sign-in = %v, items added = %d, want the proof refusal and none", err, late())
+		}
+		execRaw(t, db, `UPDATE reauth_windows SET consumed_at = `+ts+` WHERE environment_id = 'incident:`+id+`'`)
+		if refused("spent sign-in with a new credential"); late() != 0 {
+			t.Fatal("a spent sign-in added the new credential to the incident")
+		}
+		execRaw(t, db, `UPDATE reauth_windows SET consumed_at = NULL WHERE environment_id = 'incident:`+id+`'`)
+		if status, body = send(api.IncidentItemsDigest(open)); status != http.StatusConflict || late() == 0 {
+			t.Fatalf("resume with a new credential = %d %s, items added = %d, want a conflict and the credential listed", status, body, late())
+		}
+		open = strings.Fields(queryStrings(t, db, `SELECT id || ' ' FROM incident_items WHERE incident_id='`+id+`' AND outcome IN ('pending','unknown','blocked')`))
 		if status, body = send(api.IncidentItemsDigest(open)); status != http.StatusOK {
 			t.Fatalf("resume after a fresh sign-in (unspent by the conflict) = %d %s", status, body)
 		}
@@ -252,6 +270,15 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		}
 		if err := resume(nil); err != nil {
 			t.Fatalf("resume after a new authentication = %v", err)
+		}
+
+		// Without a live sign-in the scope is not listed again, which would leave an
+		// adapter.inspect event behind.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_resume_adapters', '`+string(principal)+`', 'manage-adapters', 'org_a', `+ts+`)`)
+		id = openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		refused("project incident without a sign-in")
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'adapter.inspect'`); n != 0 {
+			t.Fatalf("adapter.inspect events after a refused resume = %d, want none", n)
 		}
 	})
 }
