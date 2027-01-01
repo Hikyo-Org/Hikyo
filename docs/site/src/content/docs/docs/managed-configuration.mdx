@@ -323,6 +323,10 @@ the current catalogue, cancels any stalled apply and records the new target in
 one transaction. It never accepts arbitrary environment overrides or reads
 configuration files named in project values. Restart the replicas afterward.
 
+If the selected revision lowers, or may lower, the
+[TLS profile](/docs/configuration/#tls-profile), the same transaction records the
+audit event `transport.tls_profile_downgraded` with `source=host_recovery`.
+
 Recovery preserves the outbound fence after a backup restore. Reconcile access
 and confirm the restored credentials through the normal Apply ceremony before
 resuming outbound use. These commands have no network endpoint and require
