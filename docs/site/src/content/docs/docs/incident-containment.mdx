@@ -6,8 +6,9 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 
 When an account, an organisation, a project or a deployment adapter may be
 compromised, an **incident** records what that scope leaves behind and tracks
-each piece until it is dealt with. Opening an incident changes nothing: it only
-lists the work, as items. Resuming it does the work, after you confirm the
+each piece until it is dealt with. Opening an incident lists the work, as items,
+and, except for an adapter, [holds new grants, access rules, credentials and some settings](#what-is-held-while-an-incident-is-open)
+in that scope. It ends nothing that exists. Resuming it does the work, after you confirm the
 listed items and prove your account again. The full procedure, including the
 manual steps the incident does not cover, is the
 [incident containment runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/incident-containment.md).
@@ -135,6 +136,86 @@ that are missing, to the same incident.
 In the web app, **Incidents** in the organisation section opens an incident
 and shows its ledger, with the same resume, attest and close actions.
 
+## What is held while an incident is open
+
+From the moment you open an incident until you close it, the changes listed below
+need an incident responder in its area. A responder is someone who
+holds `credential-reset` where the incident belongs, in its organisation or on
+the instance, and is signed in with a second factor. A responder still needs the permission for the action itself, such
+as `manage-members` for a grant. So before you open an incident, make sure that
+somebody holds both.
+
+Anyone else gets a conflict that says an incident is open for the area. Two
+cases do not say why: previewing or accepting an invitation answers as for an
+unknown link, and signing up answers as for a closed sign-up, while the sign-up
+page shows that sign-up is paused. Nothing is queued: repeat the action
+after the incident closes, or ask a responder.
+
+| Incident on | What it covers |
+| --- | --- |
+| An organisation | Everything in the organisation, and anything given on the whole instance, because that reaches the organisation too |
+| A project | The project and its environments, and anything given on the whole organisation or instance |
+| An account | What the person is given, and what they make themselves, in the organisation that owns the incident. An incident that no organisation owns covers them everywhere |
+| An adapter | Nothing: Hikyo issues no access or credential for a single adapter |
+
+Someone whose own account is the subject of an account incident is held even if
+they are a responder.
+
+Held are:
+
+- grants, role templates, access rules, approved or emergency temporary access,
+  and access that a SCIM push, a sign-up or an accepted invitation would give;
+- creating, renaming or deleting an environment and moving a key, by hand or with a
+  definitions apply, and cloning an environment, when that gives a person or a machine
+  access through an access rule that selects by environment name or folder;
+- new email invitations;
+- new machine credentials and federation bindings, developer credentials, SCIM
+  credentials, database leases, SSH certificates and PKI certificates;
+- turning on machine reveal for a project, and widening the networks a service
+  account may use;
+- adding a key to a file target, pinning a workload to a revision that can show it
+  secrets it does not get now, and making a secret readable as config;
+- letting somebody do more with a transit key: a wider or empty list of callers,
+  enabling the key, or accepting an older version.
+
+Not held are:
+
+- taking access away: revoking, narrowing a rule or a network list, and
+  deactivating users. Replacing several rules by one counts as narrowing only
+  when one of the removed rules covers the new one whole;
+- credentials and access that exist already, and renewing a database lease or a
+  PKI certificate;
+- signing in, setting up an account, linking a sign-in, and changing a password
+  or a factor. Resuming contains the account, which blocks its sign-in and ends
+  its sessions. Factors and linked sign-ins stay until they are removed by hand;
+- a change to an environment, a key or a list of callers that gives nobody access, such
+  as a rename that no rule selects or a shorter list that is not empty;
+- copying, restoring, editing and publishing values, which change a value and not who may
+  read an environment;
+- sending values to another system through a deployment adapter: a new target, more keys
+  or another address needs `reveal` in each environment concerned and a fresh
+  confirmation, and a publish goes only to targets that are already set up;
+- renewing a pin that shows the workload nothing more, now or later, and releasing a
+  pin;
+- a new and still empty project, environment or key that existing access already
+  covers, and policies for access and sign-up, which give nothing by themselves;
+- an invitation of a new account without a role, and a new service account, until
+  someone gives them access;
+- adapter and dynamic provider credentials, which Hikyo holds for another system,
+  and scheduled rotations, which replace such a credential;
+- connections between Hikyo instances;
+- commands on the server host: `hikyo admin grant`, the recovery path for an
+  organisation without a member manager, the reconciliation after a restore, and
+  lifting a privacy restriction.
+
+A workload that asks for a **new** database lease or certificate while an
+incident covers its project is refused until the incident closes.
+
+A SCIM push that would give access is refused as a whole, also when the same push
+takes access away from someone else. The identity provider can repeat it later.
+To take one person's access away now, deactivate the user at the provider, or
+send a push that only removes.
+
 ## Read the ledger
 
 ```sh
@@ -189,12 +270,65 @@ the server refuses the call with a conflict and spends nothing. List the items
 again, check them, and resume again. In the web dialog, a conflict replaces the
 list with the current items and asks you to confirm again.
 
+Before it runs anything, the server also lists the scope again. When a new
+credential, invitation or lease that the incident lists appeared since the last
+listing, it is added to the incident and the call stops with a conflict: nothing runs and no code is
+spent. List the items, check the new ones and resume again.
+
+The next resume revokes what was added. A replacement machine credential or
+federation binding is the exception, if its maker was a responder before the
+incident opened and still is. It is listed with the owner `consumer.adopt`
+(**Made by a responder, to be confirmed** in the web app), stops nothing and is
+never revoked by a resume. [Attest](#attest) it if you know it. If you do not,
+revoke it by hand; the next resume by someone who may revoke credentials there
+then marks the item done.
+
+When its maker loses `credential-reset`, is contained or becomes the subject of an
+account incident, the next resume or close stops and lists the credential as an
+item to revoke. That also holds if somebody attested it before, and if the maker was
+released since. A credential that is listed to revoke stays so.
+
+A responder whom another incident contained and released again can make
+credentials, but they are listed to revoke while that other incident is open, or
+if it closed after they were made. Make replacements after it is closed, or let
+another responder make them.
+
+SCIM credentials, developer credentials, database leases and invitations have no
+such exception. Make replacements of those after you close the incident.
+
+Other new objects, such as a session, a passkey or an adapter target, are added
+too but do not stop the call. They wait for the next resume, so a suspected
+person cannot hold off their own containment by signing in again and again.
+
+The second listing has limits. These are the new objects it finds that stop a
+resume:
+
+- an account incident: developer credentials;
+- an organisation incident: developer credentials, SCIM credentials and
+  invitations;
+- a project incident: developer credentials, machine credentials and leases;
+- an adapter incident: none.
+
+To find new machine credentials or leases, open an incident on the project too.
+
+It does not report new grants and rules, or the
+people a responder gave access; open the incident on the same scope again to list
+those people. In an organisation incident it does not report newly linked
+identities: releasing the person lists them. It does not report certificates, an object the incident already
+lists, objects beyond the number a source can list, or a source you may not read.
+An account that is already contained is not listed again: nothing new can appear
+on it. Neither is one that no longer belongs to exactly the organisation that owns
+the incident. If it left or joined another organisation, open the incident on it
+again. If it got a grant for the whole instance, an incident cannot contain it:
+follow the runbook's section "When the ledger cannot contain the account".
+
 Resume skips two kinds of open item and counts them as skipped:
 
 - An `enumeration_truncated` item marks a source that held more objects than
   the incident lists. Those objects are not in the ledger, so the incident is
-  incomplete. Handle them by hand with the runbook, then close with
-  `--with-residuals`.
+  incomplete. If the item is about a person's linked identities, attest it, then
+  attest each identity that this adds. Handle other objects by hand with the
+  runbook, then close with `--with-residuals`.
 - An item that no owner function acts on.
 
 A resume can halt a rotation whose recorded person the incident selects, with
@@ -212,7 +346,8 @@ Hikyo, such as an upstream credential revoked at its provider or a consumer that
 adopted a new value. It is a statement, not a confirmation, and it records who
 made it. Only an item whose outcome Hikyo cannot observe can be attested: the
 item list shows `yes` under `ATTESTABLE`, and the web offers **Attest** only there. Any
-other item, including a blocked item and an enumeration marker, is refused with
+other item, including a blocked item and an enumeration marker that is not about
+linked identities, is refused with
 a conflict; have its owner resolve it or resume it. The account an incident was
 opened on cannot attest that incident's items. With `-o json`, `attest` prints
 `{"incident": …, "item": …, "outcome": "attested"}`.
@@ -242,6 +377,17 @@ action. With `-o json` it prints
 ```sh
 hikyo incident close INCIDENT [--with-residuals]
 ```
+
+Closing first lists the scope again, like resuming. The incident stays open, also
+with `--with-residuals`, when a credential, invitation or lease that the incident
+lists appeared, a responder's replacement included, when the maker of a
+replacement is no longer a trusted responder, or when a source turns out to be too
+long to list and the incident does not say so yet. What was found is added to the
+incident. Check the new items, resume or attest them, and close again. Closing
+again with `--with-residuals` leaves them as they are. For a source that is too
+long, see [the items a resume skips](#resume). Other new objects, such as a session,
+are not added and do not stop the close. In an organisation incident that includes
+everything about linked identities.
 
 An incident with open items closes only with `--with-residuals`, which records
 the items still open as residuals. Closing is refused while the incident still

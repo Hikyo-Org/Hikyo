@@ -1359,7 +1359,7 @@ func (r *AdapterRuntime) stopRouteMove(ctx context.Context, tx adapterDBTX, job 
 		return err
 	}
 	if rows != 1 {
-		// A restore closes every move and leaves its jobs. A closed move needs no decision.
+		// A restore by an older release closed every move and left its jobs. A closed move needs no decision.
 		_, err := q.adapterWorkerDetachSupersededJob(ctx, job)
 		return err
 	}
@@ -1428,7 +1428,7 @@ func (r *AdapterRuntime) finishRouteMoveScrub(ctx context.Context, tx adapterDBT
 
 	if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerFinishRouteMoveScrubLookupMove(ctx, job.RouteMoveID, job.OrgID, job.ProjectID, job.TargetID, job.EnvironmentID); err != nil {
 		if isNoRows(err) {
-			// The move closed first, as after a restore, so nothing follows this scrub.
+			// The move closed first, as after a restore by an older release, so nothing follows this scrub.
 			if _, err := tx.adapterRuntimeQueries().adapterWorkerDetachSupersededJob(ctx, job); err != nil {
 				return err
 			}

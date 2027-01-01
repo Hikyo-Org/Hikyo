@@ -31,6 +31,10 @@ timing residuals of section 2 on 2026-11-07.
 
 ## 2. Sending (`inviteOrgMemberByEmail`)
 
+While an incident holds new access in the organisation, sending is refused with a
+`409` unless an incident responder sends
+([incident-containment ADR](../adr/incident-containment.md)).
+
 `POST /api/v1/orgs/{org}/email-invitations` with `{email, template}`, formula
 `manage-members@org`.
 
@@ -122,6 +126,9 @@ Uniformity rules:
 `{id, email, template, invited_by, created_at, expires_at}`.
 `DELETE /api/v1/orgs/{org}/email-invitations/{invitation}` revokes one and
 writes `member.email_invitation_revoked`. Both need `manage-members@org`.
+Deactivating a person through SCIM, or removing them as a member, unbinds their
+account from its invitations to that organisation. The rows stay listed until they expire and answer like an
+unmatched address, so the list does not show which account an address matched.
 Expired rows are not listed and are deleted by the existing hourly pruning run.
 
 ## 4. Acceptance
@@ -140,7 +147,8 @@ pending row that is unexpired, carries the current credential epoch and is
 bound to the session's own account. Email is never compared at acceptance.
 Every other case (unknown token, another account, no matched account, expired,
 superseded epoch, revoked, already accepted, an organisation that no longer
-exists, an inviter who no longer holds the authority) is one uniform `404`.
+exists, an inviter who no longer holds the authority, an open incident that
+holds new access there) is one uniform `404`, for preview and accept alike.
 Refusal causes are recorded on the instance trail only and leave the row as it
 was.
 

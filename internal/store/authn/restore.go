@@ -190,7 +190,8 @@ func (r *Resolver) restoredPendingHumanProofTables(ctx context.Context) (challen
 // InvalidateRestoredAdapterCredentials destroys custody of every restored
 // outbound provider credential. A PAT is checked by Forgejo, not Hikyo's
 // credential epoch, so an epoch bump alone cannot make a restored PAT inert.
-func (r *Resolver) InvalidateRestoredAdapterCredentials(ctx context.Context) error {
+// It also cancels the open route moves and releases what they held.
+func (r *Resolver) InvalidateRestoredAdapterCredentials(ctx context.Context, now time.Time) error {
 	var moves bool
 	var probeErr error
 	if r.sq != nil {
@@ -209,6 +210,7 @@ func (r *Resolver) InvalidateRestoredAdapterCredentials(ctx context.Context) err
 			if err := r.sq.InvalidateRestoredAdapterRouteMoves(ctx); err != nil {
 				return fmt.Errorf("authn: invalidate restored adapter route credentials: %w", err)
 			}
+			return r.releaseRestoredAdapterMoves(ctx, now)
 		}
 		return nil
 	}
@@ -218,6 +220,28 @@ func (r *Resolver) InvalidateRestoredAdapterCredentials(ctx context.Context) err
 	if moves {
 		if err := r.pg.InvalidateRestoredAdapterRouteMoves(ctx); err != nil {
 			return fmt.Errorf("authn: invalidate restored adapter route credentials: %w", err)
+		}
+		return r.releaseRestoredAdapterMoves(ctx, now)
+	}
+	return nil
+}
+
+// releaseRestoredAdapterMoves puts the adapters and targets of the retired moves back in use on
+// their old route. Without it no push, move or removal accepts them, and no job could finish them.
+func (r *Resolver) releaseRestoredAdapterMoves(ctx context.Context, now time.Time) error {
+	var steps []func(context.Context) error
+	if r.sq != nil {
+		steps = append(steps, func(ctx context.Context) error {
+			return r.sq.SupersedeRestoredAdapterMoveJobs(ctx, sql.NullString{String: encodeTime(now), Valid: true})
+		}, r.sq.ReleaseRestoredMovingAdapterTargets, r.sq.ReleaseRestoredMovingAdapters, r.sq.DeleteRestoredAdapterRouteClaims)
+	} else {
+		steps = append(steps, func(ctx context.Context) error {
+			return r.pg.SupersedeRestoredAdapterMoveJobs(ctx, pgTimestamp(now))
+		}, r.pg.ReleaseRestoredMovingAdapterTargets, r.pg.ReleaseRestoredMovingAdapters, r.pg.DeleteRestoredAdapterRouteClaims)
+	}
+	for _, step := range steps {
+		if err := step(ctx); err != nil {
+			return fmt.Errorf("authn: release restored adapter moves: %w", err)
 		}
 	}
 	return nil

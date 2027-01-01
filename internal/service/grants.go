@@ -139,6 +139,10 @@ type Grants struct {
 	// resolved: a grant to exactly that target skips the organisation
 	// footprint gate. Every other grant rule still applies.
 	invitee domain.PrincipalID
+	// maker is who makes the access when that is not the granting caller: the
+	// person who accepts an invitation, with the session they use, or signs up. An
+	// open incident holds access by its maker.
+	maker authz.Identity
 }
 
 func (s *Grants) now() time.Time {
@@ -348,7 +352,11 @@ func (s *Grants) grantOneWithInvalidation(
 	if s.originKind != "" {
 		origin.Kind = s.originKind
 	}
-	out, err := writeGrantRowState(ctx, az, spec, origin, now)
+	maker := caller
+	if s.maker.Principal != "" {
+		maker = s.maker
+	}
+	out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -464,8 +472,15 @@ func (s *Grants) checkMachineWidening(
 	post := append(append([]domain.Grant{}, pre...), domain.Grant{
 		Capability: spec.Capability, Scope: spec.Scope,
 	})
-	current, historical, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, project, envs, pre, post, s.now())
-	if err != nil || len(current) == 0 && len(historical) == 0 {
+	delta := machineWideningDelta(project, envs, pre, post)
+	if delta.empty() {
+		return nil, nil
+	}
+	// Before the reauthentication, so that nobody does one for a held change.
+	if err := refuseUnderIncident(ctx, az, caller, spec.Target, spec.Scope); err != nil {
+		return nil, err
+	}
+	if err := requireMachineWidening(ctx, az, s.Auth, caller, actorGrants, project, delta, s.now()); err != nil {
 		return nil, err
 	}
 	return &grantEventInput{
@@ -475,8 +490,9 @@ func (s *Grants) checkMachineWidening(
 			"principal_class":            string(class),
 			"capability":                 string(spec.Capability),
 			"scope":                      renderScope(spec.Scope),
-			"newly_reachable_current":    strs(current),
-			"newly_reachable_historical": strs(historical),
+			"newly_reachable_config":     strs(delta.config),
+			"newly_reachable_current":    strs(delta.current),
+			"newly_reachable_historical": strs(delta.historical),
 		},
 	}, nil
 }
@@ -498,27 +514,41 @@ func machineAuthority(ctx context.Context, az *authz.TxAuthorizer, p domain.Prin
 	return append(grants, authz.RuleGrants(rules, project, envs)...), nil
 }
 
-// gateMachineWidening is the widening row over one project, shared by the
-// grant and rule surfaces: the delta from pre to post, per authority class,
-// needs `manage-identities(project)`, the matching disclosure capability and
-// a live reauthentication window. It returns the delta; an empty delta
-// passes with no conjunct asked.
+// machineDelta is what a change makes newly reachable over one project, per
+// authority class. config is the environments whose config values the machine
+// newly reads (#1630).
+type machineDelta struct{ config, current, historical []domain.EnvID }
+
+func (d machineDelta) empty() bool {
+	return len(d.config) == 0 && len(d.current) == 0 && len(d.historical) == 0
+}
+
+// gateMachineWidening is the widening row over one project, for the rule
+// surface: the delta from pre to post, per authority class, needs
+// `manage-identities(project)`, the matching disclosure capability and a live
+// reauthentication window. It returns the delta; an empty delta passes with no
+// conjunct asked. The grant surface calls the two halves itself, because it
+// asks the incident hold between them.
 func gateMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *Auth, caller authz.Identity,
 	actorGrants []authz.GrantRow, project domain.Scope, envs []domain.EnvID, pre, post []domain.Grant,
-	now time.Time) (current, historical []domain.EnvID, err error) {
-	current, historical = machineWideningDelta(project, envs, pre, post)
-	if err := requireMachineWidening(ctx, az, auth, caller, actorGrants, project, current, historical, now); err != nil {
-		return nil, nil, err
+	now time.Time) (machineDelta, error) {
+	delta := machineWideningDelta(project, envs, pre, post)
+	if err := requireMachineWidening(ctx, az, auth, caller, actorGrants, project, delta, now); err != nil {
+		return machineDelta{}, err
 	}
-	return current, historical, nil
+	return delta, nil
 }
 
 // machineWideningDelta is what post reaches over the project that pre did
 // not, per authority class.
-func machineWideningDelta(project domain.Scope, envs []domain.EnvID, pre, post []domain.Grant) (current, historical []domain.EnvID) {
+func machineWideningDelta(project domain.Scope, envs []domain.EnvID, pre, post []domain.Grant) machineDelta {
 	before := authz.ReachableFrom(project, envs, pre)
 	after := authz.ReachableFrom(project, envs, post)
-	return newlyReachable(before.Current, after.Current), newlyReachable(before.Historical, after.Historical)
+	return machineDelta{
+		config:     newlyReachable(before.Config, after.Config),
+		current:    newlyReachable(before.Current, after.Current),
+		historical: newlyReachable(before.Historical, after.Historical),
+	}
 }
 
 // requireMachineWidening asks the widening row's conjuncts over a delta,
@@ -526,8 +556,8 @@ func machineWideningDelta(project domain.Scope, envs []domain.EnvID, pre, post [
 // one reauthentication decision there, as the human makes one decision. An
 // empty delta passes with no conjunct asked.
 func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *Auth, caller authz.Identity,
-	actorGrants []authz.GrantRow, project domain.Scope, current, historical []domain.EnvID, now time.Time) error {
-	if len(current) == 0 && len(historical) == 0 {
+	actorGrants []authz.GrantRow, project domain.Scope, delta machineDelta, now time.Time) error {
+	if delta.empty() {
 		return nil
 	}
 	if auth == nil {
@@ -540,10 +570,22 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 	// who does not administer this project's identities cannot re-scope its
 	// credentials by granting.
 	if !holds(actorGrants, domain.CapManageIdentities, project) {
-		return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority,
-			domain.CapManageIdentities, renderScope(project))
+		return disclosureRefusal(domain.CapManageIdentities, project)
 	}
-	return auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, project, current, historical, now)
+	return auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, project, delta.config, delta.current, delta.historical, now)
+}
+
+// disclosureRefusal names the capability the caller lacks. The environment stays
+// out of the wire detail: the caller may not be able to list it.
+func disclosureRefusal(capability domain.Capability, at domain.Scope) error {
+	where := "each environment that this concerns"
+	if capability == domain.CapManageIdentities {
+		where = "the project"
+	}
+	return &detailErr{
+		detail: fmt.Sprintf("this gives a machine access to values, so you need your own %s grant on %s (a grant, not an access rule)", capability, where),
+		err:    fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, capability, renderScope(at)),
+	}
 }
 
 // RequireDisclosureAuthority is the shared conjunct of the MINT row and the
@@ -555,7 +597,11 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 // and the two callers — the credential mint and the grant surface's widening
 // gate — must not be able to disagree about what the conjunct means.
 //
-// The two environment sets stay separate all the way down. Accepting
+// config is the environments whose config values become reachable; its
+// disclosure capability is `read` (#1630). An environment can be in it and in a
+// secret set too. Only the widening gate passes it.
+//
+// The two secret environment sets stay separate all the way down. Accepting
 // `reveal` over an environment where only HISTORICAL plaintext became
 // reachable would be the collapse the ADR names as a bypass, one function
 // later than where it was designed out.
@@ -564,27 +610,33 @@ func requireMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *A
 // disclosure conjunct ranged over, and over nothing when that set is empty.
 // That is not a loophole: the ADR gates "every operation that creates,
 // replaces, or expands a working path from a machine credential to
-// plaintext", and an operation reaching no plaintext creates no such path —
-// the same reason its `reveal` conjunct is vacuous there. Machines never
+// plaintext". A widening that reaches nothing new creates no such path, and a
+// mint asks for secret plaintext only, by decision (#1630). Machines never
 // reauthenticate; the human performing the act does.
 func (s *Auth) RequireDisclosureAuthority(
 	ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity,
-	actorGrants []authz.GrantRow, project domain.Scope, current, historical []domain.EnvID,
+	actorGrants []authz.GrantRow, project domain.Scope, config, current, historical []domain.EnvID,
 	now time.Time,
 ) error {
+	for _, env := range config {
+		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
+		if !holds(actorGrants, domain.CapRead, at) {
+			return disclosureRefusal(domain.CapRead, at)
+		}
+	}
 	for _, env := range current {
 		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
 		if !holds(actorGrants, domain.CapReveal, at) {
-			return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, domain.CapReveal, renderScope(at))
+			return disclosureRefusal(domain.CapReveal, at)
 		}
 	}
 	for _, env := range historical {
 		at := domain.Scope{Org: project.Org, Project: project.Project, Env: env}
 		if !holds(actorGrants, domain.CapRevealHistory, at) {
-			return fmt.Errorf("%w: %s over %s", ErrDisclosureAuthority, domain.CapRevealHistory, renderScope(at))
+			return disclosureRefusal(domain.CapRevealHistory, at)
 		}
 	}
-	for _, env := range union(current, historical) {
+	for _, env := range union(config, union(current, historical)) {
 		// Credential minting is its own closed intent with no enumerated key set.
 		// An UNBOUND window (every #54 ceremony) satisfies it; a window BOUND to a
 		// different step-up operation does not, and that refusal is correct —
@@ -911,8 +963,8 @@ func checkMachineProject(ctx context.Context, az *authz.TxAuthorizer, target dom
 // exactly two things — the origin kind and where the audit event goes. Keeping
 // them one body is not tidiness: the divergence is what let a swallowed read
 // error live in one caller and not the other.
-func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
-	out, err := writeGrantRowState(ctx, az, spec, origin, now)
+func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, maker authz.Identity, now time.Time) (GrantResult, error) {
+	out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 	if err != nil {
 		return GrantResult{}, err
 	}
@@ -924,7 +976,10 @@ func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, 
 	return out, nil
 }
 
-func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
+// writeGrantRowState refuses a new row under an open incident, by who makes it.
+// The host-local recovery command makes its rows as breakGlassSubject and is
+// never held: it is how an org without a member manager gets one back.
+func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, maker authz.Identity, now time.Time) (GrantResult, error) {
 	var out GrantResult
 	rows, err := az.FindGrantRows(ctx, spec.Target, domain.Grant{Capability: spec.Capability, Scope: spec.Scope})
 	if err != nil {
@@ -935,6 +990,11 @@ func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantS
 	if existing != nil {
 		out.GrantID = existing.ID
 	} else {
+		if maker.Principal != breakGlassSubject {
+			if err := refuseUnderIncident(ctx, az, maker, spec.Target, spec.Scope); err != nil {
+				return GrantResult{}, err
+			}
+		}
 		// The per-org sanity cap (ops-spec § 8: ≤ 1000 grants per org). Counted
 		// under this transaction so a concurrent mint cannot walk past it, and
 		// only for org-anchored grants — instance-scope grants are the tiny
@@ -1661,7 +1721,7 @@ func (s *Grants) BreakGlassGrant(ctx context.Context, spec GrantSpec) (GrantResu
 			return err
 		}
 		out, err = writeGrantRow(ctx, az, spec,
-			authz.Origin{Kind: domain.OriginBreakGlass, Subject: breakGlassSubject}, now)
+			authz.Origin{Kind: domain.OriginBreakGlass, Subject: breakGlassSubject}, authz.Identity{Principal: breakGlassSubject}, now)
 		if err != nil {
 			return err
 		}

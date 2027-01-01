@@ -111,7 +111,7 @@ export function LoginForm({
   /** Whether the platform can perform a WebAuthn assertion at all. */
   passkeys: boolean;
   signup: SignupDoor | null;
-  /** The scope has a registration policy that is inactive: say so, never why (#587 Q2). */
+  /** The scope has a registration policy, but the door is not open: say so, never why (#587 Q2). */
   paused: boolean;
   /** The way in this browser used last time; its row wears the "Last used" badge. */
   lastUsed: LastSignIn | null;

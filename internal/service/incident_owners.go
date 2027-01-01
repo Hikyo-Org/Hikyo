@@ -88,6 +88,7 @@ func NewIncidentOwners(s *Incidents, svc IncidentOwnerServices) map[string]Incid
 	}
 	if svc.Identities != nil {
 		out[domain.OwnerMachineCredential] = o.machineCredentialRevoke
+		out[domain.OwnerConsumerAdoption] = o.replacementGone
 	}
 	if svc.Invites != nil {
 		out[domain.OwnerEmailInvitation] = o.invitationRevoke

@@ -2462,6 +2462,7 @@ var registry = map[EventType]TypeSpec{
 			"cause": {Kind: KindString, Required: true, Enum: []string{
 				"malformed", "unknown", "other-account", "unmatched", "expired",
 				"epoch-superseded", "session", "org-gone", "inviter-unauthorized", "consumed",
+				"incident-hold",
 			}},
 			"step":          {Kind: KindString, Required: true, Enum: []string{"preview", "accept"}},
 			"invitation_id": {Kind: KindString},
@@ -2514,7 +2515,7 @@ var registry = map[EventType]TypeSpec{
 			"cause": {Kind: KindString, Required: true, Enum: []string{
 				"closed", "predicate", "precondition", "budget", "authority-lost", "identity-exists",
 				"cap", "email-exists", "no-verified-email", "malformed", "unknown", "expired",
-				"epoch-superseded",
+				"epoch-superseded", "incident-hold",
 			}},
 			"scope":       {Kind: KindString, Required: true},
 			"policy_id":   {Kind: KindString},
@@ -2929,7 +2930,8 @@ var registry = map[EventType]TypeSpec{
 		Retention:     RetentionSecurity,
 		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
 		Trails:        map[Trail]bool{TrailTenant: true},
-		// Set when someone else closed the request by removing its requester.
+		// Set when someone else closed the request by ending the requester's
+		// access in the org.
 		Schema: Schema{"target_principal": {Kind: KindString}},
 	},
 	EventAccessInvalidated: {
@@ -3283,6 +3285,8 @@ var registry = map[EventType]TypeSpec{
 			// The DELTA, per class. These are the newly reachable sets — not
 			// the post-state — because the delta is what the actor's own
 			// disclosure rights had to cover.
+			// Optional: events recorded before #1630 carry no config class.
+			"newly_reachable_config":     {Kind: KindStringList},
 			"newly_reachable_current":    {Kind: KindStringList, Required: true},
 			"newly_reachable_historical": {Kind: KindStringList, Required: true},
 		},
@@ -4587,8 +4591,8 @@ var scimDeprovisionSchema = Schema{
 	"resource_id":           {Kind: KindString, Required: true},
 	"account_id":            {Kind: KindString, Required: true},
 	"released_origin_count": {Kind: KindInt, Required: true, NonNegative: true},
-	// The honest remainder (ADR §5.3): manual grants in this org survive,
-	// because the IdP was not their source, and a human must decide about them.
+	// Manual grants in this org survive only while another active user of the
+	// same account in this binding keeps them (ADR §5.3).
 	"manual_grants_remain": {Kind: KindBool, Required: true},
 }
 

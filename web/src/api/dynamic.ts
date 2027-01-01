@@ -402,10 +402,7 @@ export function leaseMintRefusalText(error: unknown): string {
         403: 'The server refused this mint. A human mint needs a disclosure capability over this environment and a fresh reauthentication; a machine mint needs the project machine-reveal opt-in.',
         404: 'That provider or environment is no longer here.',
         409: (error) =>
-          withDetail(
-          'The mint could not be completed: the provider refused it, or is not in a state that can mint. No credential was issued.',
-          error,
-        ),
+          `The mint could not be completed: ${error.detail ?? 'the provider refused it, or is not in a state that can mint'}. No credential was issued.`,
         429: commonRefusalText.requests,
       },
       `The mint could not be completed (server error ${String(error.status)}).`,

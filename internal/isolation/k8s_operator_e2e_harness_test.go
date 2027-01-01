@@ -725,7 +725,7 @@ func publishE2EValues(t *testing.T, db *store.DB, values map[string]string) {
 // API (the widening gate a production grant passes).
 func grantE2ERead(t *testing.T, db *store.DB, p domain.PrincipalID) {
 	t.Helper()
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), service.LocalPrincipal(identAdmin),
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db),
 		service.GrantSpec{Target: p, Capability: domain.CapRead, Scope: e2eScopeEnv()}); err != nil {
 		t.Fatalf("grant read to %s: %v", p, err)
 	}

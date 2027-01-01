@@ -204,7 +204,7 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 		return nil, errors.New("application runtime is closed")
 	}
 	if unchanged {
-		return noOwnerActivation{}, nil
+		return noOwnerActivation{origin: previous.graph.cfg.ExternalOrigin}, nil
 	}
 	cfg, err := config.ApplyManagedOwnerAndNodeValues(o.base, values, node)
 	if err != nil {
@@ -242,10 +242,11 @@ func (o *ownerRuntime) Prepare(ctx context.Context, bundle *runtimeconfig.Bundle
 	return prepared, nil
 }
 
-type noOwnerActivation struct{}
+type noOwnerActivation struct{ origin string }
 
-func (noOwnerActivation) Activate(context.Context) error { return nil }
-func (noOwnerActivation) Close() error                   { return nil }
+func (noOwnerActivation) Activate(context.Context) error    { return nil }
+func (noOwnerActivation) Close() error                      { return nil }
+func (a noOwnerActivation) Origins() (current, next string) { return a.origin, a.origin }
 
 type preparedOwnerActivation struct {
 	mu         sync.Mutex
@@ -257,6 +258,10 @@ type preparedOwnerActivation struct {
 	pool       *store.PreparedPostgresPool
 	previous   *runningGeneration
 	used       bool
+}
+
+func (p *preparedOwnerActivation) Origins() (current, next string) {
+	return p.previous.graph.cfg.ExternalOrigin, p.graph.cfg.ExternalOrigin
 }
 
 func (p *preparedOwnerActivation) Close() error {

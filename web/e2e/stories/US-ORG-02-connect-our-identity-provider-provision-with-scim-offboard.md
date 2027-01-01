@@ -11,9 +11,8 @@ criteria:
     text: "Each listed IdP has a step-by-step guide that a tester can follow to a working sign-in."
     mode: todo
   - id: AC2
-    text: "SCIM `active:false` suspends the account and revokes its sessions and developer credentials at the next request."
-    mode: known-gap
-    issue: 1831
+    text: "SCIM `active:false` for the person's only active user in the binding ends, at the next request, their access in the organisation given by hand or by that binding's groups, and their developer credentials there. The account, its sessions, grants from another binding or for the whole instance, and the organisation's last `manage-members` grant stay. A database credential already issued works until its lease expires or someone revokes it."
+    mode: todo
   - id: AC3
     text: "The last org admin cannot be removed by SCIM."
     mode: todo
@@ -28,7 +27,7 @@ As an org admin, I want to connect Okta/Keycloak/Clerk/Entra for sign-in and SCI
 
 ## Assumptions users bring
 
-- SSO is a settings form; SCIM URL plus token; deprovision revokes sessions and tokens immediately.
+- SSO is a settings form; SCIM URL plus token; deprovision ends access and tokens immediately.
 
 ## Journey
 
@@ -42,7 +41,7 @@ As an org admin, I want to connect Okta/Keycloak/Clerk/Entra for sign-in and SCI
 ## Hands-on result (2026-12-12)
 
 - AC1: CONFUSING (OIDC guides exist; no IdP-side SCIM guides; OIDC provider has no CLI create)
-- AC2: BROKEN vs story / DECISION in code. (gap: #1831)
+- AC2: BROKEN vs story / DECISION in code. (gap: #1831; the owner decided on 2026-12-31 and the criterion above follows it)
 - AC3: NOT-TESTED conclusively.
 - AC4: WORKS.
 - AC5: WORKS (the report lists the shared keys the person is recorded as receiving, with the last receipt and whether the value changed since, plus the service accounts they created; its evidence window and limits print to stderr)

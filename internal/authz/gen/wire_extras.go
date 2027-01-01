@@ -28,11 +28,16 @@ var reviewedWireExtras = wireExtras{
 		"http:DELETE /api/v1/orgs/{org}/members/{principal}": {Ops: []string{
 			"OpGrantRevokeProject", "OpGrantRevokeEnv", "OpRuleRevoke", "OpAccessRevoke", "OpMemberCancelAccessRequest", "OpPersonalValueMembers",
 		}},
-		"http:POST /api/v1/auth/signup":                      {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
-		"http:POST /api/v1/auth/signup/verify":               {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
-		"http:DELETE /api/v1/auth/identities/{id}":           {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
-		"http:DELETE /api/v1/auth/totp":                      {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
-		"http:DELETE /api/v1/auth/webauthn/credentials/{id}": {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		// Deactivation ends temporary access and open requests per environment (#1831).
+		"http:POST /api/v1/orgs/{org}/scim/v2/{binding}/Users":        {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:PUT /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}":    {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:PATCH /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}":  {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:DELETE /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}": {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:POST /api/v1/auth/signup":                               {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
+		"http:POST /api/v1/auth/signup/verify":                        {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
+		"http:DELETE /api/v1/auth/identities/{id}":                    {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/totp":                               {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/webauthn/credentials/{id}":          {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// The self-scoped revoke. A workspace session's death is a #71 event; an
 		// ordinary session's is a logout, already the trail's own vocabulary.
 		"http:DELETE /api/v1/me/sessions/{session}":                                                             {Events: []string{"EventAuthLogout", "EventRemoteWorkspaceSessionRevoked"}},

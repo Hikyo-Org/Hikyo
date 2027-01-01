@@ -451,8 +451,19 @@ publish_pending
 sa_json=$("$binary" sa list --context demo --org "$org_id" --project "$project_id" -o json)
 sa_id=$(printf '%s' "$sa_json" | jq -er 'first(.. | objects | select(.name? == "compose-demo") | .id)')
 sa_principal=$(printf '%s' "$sa_json" | jq -er 'first(.. | objects | select(.name? == "compose-demo") | (.principal_id // .principal.id // .principal))')
-"$binary" access grant add --context demo --org "$org_id" --project "$project_id" --env "$env_id" \
-	--principal "$sa_principal" --capability read >/dev/null
+# Letting a machine read an environment's values takes a fresh reauthentication,
+# which the CLI asks for inline.
+next_totp_code
+DEMO_ORG="$org_id" DEMO_PROJECT="$project_id" DEMO_ENV="$env_id" DEMO_PRINCIPAL="$sa_principal" \
+	expect <<'EOF' >/dev/null
+set timeout 15
+spawn $env(DEMO_BINARY) access grant add --context demo --org $env(DEMO_ORG) --project $env(DEMO_PROJECT) --env $env(DEMO_ENV) --principal $env(DEMO_PRINCIPAL) --capability read
+expect -re {(authenticator|TOTP|code).*:}
+send "$env(DEMO_TOTP_CODE)\r"
+expect eof
+catch wait result
+exit [lindex $result 3]
+EOF
 "$binary" sa credential mint --context demo --org "$org_id" --project "$project_id" \
 	--sa "$sa_id" --output-file "$token_file" >/dev/null
 chmod 600 "$token_file"

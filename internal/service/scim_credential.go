@@ -110,7 +110,7 @@ func (s *SCIM) MintCredential(ctx context.Context, actor Actor, org domain.OrgID
 			return ErrSCIMCredentialLimit
 		}
 		rotated := live > 0
-		value, minted, err := s.mintCredential(ctx, r, az, p, c.binding, indefinite, now)
+		value, minted, err := s.mintCredential(ctx, r, az, p, c.binding, caller, indefinite, now)
 		if err != nil {
 			return err
 		}
@@ -235,8 +235,8 @@ func (s *SCIM) RevokeCredential(ctx context.Context, actor Actor, org domain.Org
 // ---------------------------------------------------------------------------
 
 // SCIMDirectoryUser is one provisioned user as the ADMIN surface renders it.
-// It carries the per-user attention flag the ADR requires after a deprovision:
-// "IdP deprovisioned this user; manual grants remain."
+// Its attention names a user whose manual grants an earlier version's
+// deactivation left in place (§5.3).
 type SCIMDirectoryUser struct {
 	ID         string
 	UserName   string

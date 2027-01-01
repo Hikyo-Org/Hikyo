@@ -52,7 +52,12 @@ an old value.
    `credential-reset` and an MFA-mandatory session. Org-scope holders reach only
    targets whose grants lie in exactly one org. Instance-capability targets have no
    network reset path and need the host-local command. Removing a member needs
-   `manage-members` at the addressed scope.
+   `manage-members` at the addressed scope. While an incident is open, only a holder of
+   `credential-reset`, signed in with a second factor, can give access or mint credentials in
+   its area, and still needs the permission for that action. Before you open one, make sure that somebody holds
+   `credential-reset` together with `manage-members` and `manage-identities` there.
+   Afterwards only a responder can make a second such person, or `hikyo admin grant` on the
+   server host.
 4. **A clean second manager** at every affected org and at instance scope, with
    independent authentication and recoverable custody, before any grant is removed.
    The last-manager invariant refuses removal of the last holder. Do not widen a
@@ -171,11 +176,13 @@ The oldest events come first: while `exhausted` is false, repeat with `--after-s
 `next_after_seq` and `--to-seq` set to `upper_seq`. Then read it with
 `hikyo incident show INCIDENT`.
 Containing the last `manage-members` holder of an organisation, or your own account, is
-refused and the item reads `refused`: assign another clean manager first, and have
-another operator contain your own account.
+refused and the item reads `refused`: assign another clean manager first, and have another operator
+contain your own account. An account incident holds only what that account receives or makes, so
+anybody who may grant `manage-members` can assign the new manager. When an incident on the
+organisation or one of its projects is open too, it takes a responder.
 
 ```sh
-hikyo incident open --scope account --account PRINCIPAL          # changes nothing
+hikyo incident open --scope account --account PRINCIPAL          # lists; holds new grants, rules, credentials
 hikyo incident resume INCIDENT                                   # lists what it would run
 hikyo incident resume INCIDENT --yes                             # contains; asks for your code
 hikyo incident items INCIDENT                                    # account.contain and session.revoke read done
@@ -302,13 +309,16 @@ Federation bindings are listed and revoked through `sa credential`. Removing an 
 revoking its bindings. `sa delete --id ID` releases the identity's grants, so use it
 deliberately. `sa credential rotate` revokes its predecessor right after delivery of
 the replacement, without waiting for adoption, and a failed final revoke leaves both
-live, so check its result. Turn off a project's machine delivery where it is not needed
+live, so check its result. Under an open incident on the project or organisation, only a
+responder can run it. Turn off a project's machine delivery where it is not needed
 with `hikyo project-settings machine-reveal set --enabled false`. That does not disable
 human access.
 
 ### 4.4 SCIM
 
-Fence the provisioner first. A still-authorized provisioner can regrant.
+Fence the provisioner first. While an incident is open on the organisation or project, a
+push that would give access there is refused. Without one, a still-authorized
+provisioner can regrant.
 
 ```sh
 hikyo scim credential revoke BINDING CREDENTIAL
@@ -317,7 +327,8 @@ hikyo scim binding delete BINDING
 
 Grants that come from SCIM origins are released through SCIM, not by a manual grant
 removal. A surviving lockout-retention origin means the org has no other manager:
-assign and verify a clean manager first.
+assign and verify a clean manager first. When an incident on the organisation or
+one of its projects is open, a responder does that.
 
 ### 4.5 Login providers and linked identities
 
@@ -539,8 +550,9 @@ not exist: run `hikyo account factor step-up` and retry.
   already contained, and one whose data is privacy-restricted or erased. The last two
   have no live delegation, and the rest is listed as usual. It refuses the id of a
   machine identity, which no incident opens either: handle that one in 4.3.
-- `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
-  the scope leaves behind, as items, and performs nothing. Opening a scope that
+- `hikyo incident open --scope account|org|project|adapter ...` enumerates what
+  the scope leaves behind, as items, and ends nothing. It also holds new
+  grants, access rules, credentials and some settings there, except for `adapter` (see below). Opening a scope that
   already has an open incident adds only the missing objects.
 - `hikyo incident list --org <org>` lists that organisation's open incidents, and
   `hikyo incident list --instance-wide` those no organisation owns. Each needs the
@@ -557,6 +569,11 @@ not exist: run `hikyo account factor step-up` and retry.
 - `hikyo incident open --scope account` answers "not found" both for an unknown
   account and when you lack credential-reset where the account holds access: its
   organisation, or the instance when it spans several.
+- From opening until closing an account, organisation or project incident, new grants, access rules, credentials and some
+  settings in its area need an incident responder. The
+  [user page](https://hikyo.app/docs/incident-containment/#what-is-held-while-an-incident-is-open)
+  lists what is held and what is not. A workload that asks for a new lease or certificate
+  there is refused, so plan that interruption before you open an organisation incident.
 - A `delivered_plaintext` item is out of scope: nothing recalls a value already
   delivered. Rotate it. List the keys of every environment in scope
   (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
@@ -575,16 +592,33 @@ not exist: run `hikyo account factor step-up` and retry.
   is refused with a conflict and spends nothing: list again and confirm the new set. Nothing
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
-  replaces the list with the current one and asks you to confirm again. An account that has
+  replaces the list with the current one and asks you to confirm again. The server also
+  lists the scope again before it runs anything. It finds only the kinds an incident on that
+  scope lists: machine credentials and leases only in a project incident, SCIM credentials and
+  invitations only in an organisation incident, developer credentials in both and in an account
+  incident. If one of those appeared since the last listing, it joins the incident and the call stops with the same
+  conflict. The next resume revokes it. A replacement machine credential or federation
+  binding made by someone who was a responder before the incident opened, and still is, is
+  listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
+  its maker stops being one, or came under suspicion since, the next resume or close stops and lists it to
+  revoke, also after a release. A responder whom another incident contained and released makes
+  replacements after that incident is closed: earlier ones are listed to revoke. Other new objects, such as a session, join it without stopping
+  the resume and wait for the next one. Close lists the scope again too. The incident stays open
+  when it finds such a credential, invitation or lease (a responder's replacement included), a
+  replacement whose maker no longer
+  qualifies, or a source too long to list that the incident does not name yet. Check what it
+  added and close again. A close neither adds other new objects nor stops for them; in an
+  organisation incident that includes everything about linked identities. Make replacements of SCIM credentials, developer credentials,
+  invitations and leases after closing the incident. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
   the incident to another responder who has a password or an authenticator; federated
   step-up is tracked in #1590.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
-  that held more objects than the ledger lists: resume skips it, it cannot be attested,
-  and the objects past it are not in the ledger, so the enumeration is incomplete. List
-  and contain them by hand with sections 3 and 4, then close with `--with-residuals`,
+  that held more objects than the ledger lists: resume skips it, and the objects past it are not in the ledger, so the enumeration
+  is incomplete. If it is about a person's linked identities, attest it, then attest each
+  identity that this adds. No other such item can be attested: list and contain those objects by hand with sections 3 and 4, then close with `--with-residuals`,
   which records the marker as a residual. An open item no owner function acts on is
   skipped the same way. Resume reports both in its `skipped` count.
 - `hikyo incident attest <incident> <item>` records your statement that an open item
@@ -593,7 +627,7 @@ not exist: run `hikyo account factor step-up` and retry.
   consumer's adoption, an external identity, or an item whose reason is
   `upstream_not_observable`. The item list marks these `yes` under `ATTESTABLE`, and the web offers
   Attest only on them. The server refuses any other item with a conflict, including a
-  blocked item, an enumeration marker, and work Hikyo observes itself, such as a
+  blocked item, an enumeration marker that is not about linked identities, and work Hikyo observes itself, such as a
   session, a developer credential, an account containment or a rotation halt: have the
   item's owner resolve it, or another authorized operator resume it. The account the
   incident was opened on cannot attest its own items.

@@ -486,6 +486,17 @@ func (q *Queries) DeleteRecoveryCodesForAccount(ctx context.Context, accountID s
 	return err
 }
 
+const deleteRestoredAdapterRouteClaims = `-- name: DeleteRestoredAdapterRouteClaims :exec
+DELETE FROM adapter_route_move_claims
+`
+
+// hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed.
+// hikyo:authn-resolution
+func (q *Queries) DeleteRestoredAdapterRouteClaims(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteRestoredAdapterRouteClaims)
+	return err
+}
+
 const deleteRestoredRemotes = `-- name: DeleteRestoredRemotes :exec
 DELETE FROM remotes
 `
@@ -3314,6 +3325,30 @@ func (q *Queries) ReencryptTotpCred(ctx context.Context, arg ReencryptTotpCredPa
 	return result.RowsAffected()
 }
 
+const releaseRestoredMovingAdapterTargets = `-- name: ReleaseRestoredMovingAdapterTargets :exec
+UPDATE adapter_targets SET state = 'active', sync_status = 'failed', active_job_id = NULL,
+    provider_lease_job_id = NULL, provider_lease_effect_id = NULL, provider_lease_expires_at = NULL
+WHERE state = 'moving' AND adapter_id IN (SELECT id FROM adapters WHERE state <> 'tombstoned')
+`
+
+// hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route.
+// hikyo:authn-resolution
+func (q *Queries) ReleaseRestoredMovingAdapterTargets(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, releaseRestoredMovingAdapterTargets)
+	return err
+}
+
+const releaseRestoredMovingAdapters = `-- name: ReleaseRestoredMovingAdapters :exec
+UPDATE adapters SET state = 'active' WHERE state = 'moving'
+`
+
+// hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route.
+// hikyo:authn-resolution
+func (q *Queries) ReleaseRestoredMovingAdapters(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, releaseRestoredMovingAdapters)
+	return err
+}
+
 const resolveEnvChain = `-- name: ResolveEnvChain :one
 SELECT org_id, project_id, id FROM environments
 WHERE org_id = ? AND project_id = ? AND id = ?
@@ -3543,6 +3578,20 @@ func (q *Queries) StrandedRevealPrincipalsForEnvironment(ctx context.Context, ar
 		return nil, err
 	}
 	return items, nil
+}
+
+const supersedeRestoredAdapterMoveJobs = `-- name: SupersedeRestoredAdapterMoveJobs :exec
+UPDATE adapter_outbox SET state = 'superseded', finished_at = ?, lease_owner = NULL, lease_expires_at = NULL
+WHERE state IN ('queued', 'running') AND target_id IN (SELECT id FROM adapter_targets WHERE state = 'moving')
+`
+
+// The statements below release what a retired move held. The adapter and its targets go back
+// to their old route, so that an operator can enter the credential, push and move them again.
+// hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels.
+// hikyo:authn-resolution
+func (q *Queries) SupersedeRestoredAdapterMoveJobs(ctx context.Context, finishedAt sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, supersedeRestoredAdapterMoveJobs, finishedAt)
+	return err
 }
 
 const touchSession = `-- name: TouchSession :exec
