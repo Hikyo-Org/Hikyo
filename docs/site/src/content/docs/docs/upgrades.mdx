@@ -441,8 +441,9 @@ an `only` rule is now refused. Create it under a name that no `only` rule names,
 rename it with `--confirm-widening` naming the principals who gain. `hikyo env rename` asks
 for a code where the window is above 0. Elsewhere, rename it in the browser's Project
 settings. A definitions plan that creates such an environment is refused too. In a project
-whose definitions come from Git, make both changes in the bundle: apply it with the other
-name first, then with the new name. See
+whose definitions come from Git, do it in two applies. First apply the bundle with the other
+name. Then export the definitions again, so that the environment has its `id` in the bundle,
+change only its name, and plan and apply that with `--confirm-widening`. See
 [Git-governed definitions](/docs/git-governed-definitions/#the-loop) for that, and
 [Access rules](/docs/identity-and-access/#access-rules).
 

@@ -56,7 +56,8 @@ the environment:
   browser under Machine access → *Add environment grant*, which asks for a passkey. Then
   apply again. Revoke that grant afterwards if the rule is enough.
 - **The plan creates the environment under that name:** always refused, because nobody can
-  reauthenticate over it yet. Create it under another name, then rename it.
+  reauthenticate over it yet. Create it under another name, then rename it: export again in
+  between, because the environment's `id` in the bundle makes the change a rename.
 
 `--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
 influence a decision. Keep each label short: a value containing a run of 32 or
