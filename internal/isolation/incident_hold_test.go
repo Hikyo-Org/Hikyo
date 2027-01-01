@@ -900,7 +900,10 @@ func TestIncidentInvitationPreviewAnswersAsAccept(t *testing.T) {
 			before := rig.refusals("incident-hold")
 			offer, previewed := rig.svc.Preview(t.Context(), actor, token)
 			_, accepted := rig.svc.Accept(t.Context(), actor, token)
-			if previewed != domain.ErrNotFound || accepted != domain.ErrNotFound || offer != (service.EmailInvitationOffer{}) {
+			uniform := func(err error) bool {
+				return errors.Is(err, domain.ErrNotFound) && err.Error() == domain.ErrNotFound.Error()
+			}
+			if !uniform(previewed) || !uniform(accepted) || offer != (service.EmailInvitationOffer{}) {
 				t.Fatalf("%s: preview = %+v, %v and accept = %v; want the uniform not found for both", what, offer, previewed, accepted)
 			}
 			if n := rig.refusals("incident-hold") - before; n != 2 || rig.rows() != 1 {
