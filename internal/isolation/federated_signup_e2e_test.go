@@ -402,7 +402,18 @@ func runFederatedSignupLandings(t *testing.T, db *store.DB) {
 	}
 	// An open incident on org A holds what the landing gives (#1835): the uniform
 	// refusal, and no account.
+	// The public door shows a sign-up that is held as paused.
+	door := func(what string, open bool) {
+		t.Helper()
+		got, err := h.reg.SignupDoor(ctx, orgAReg)
+		if err != nil || got.Open != open || got.Paused == open || (len(got.Methods) > 0) != open || (got.Landing != "") != open {
+			t.Fatalf("%s: door = %+v, %v; want open %v", what, got, err, open)
+		}
+	}
+	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+	door("another org's incident", true)
 	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+	door("held by an incident", false)
 	accountsHeld := h.accounts()
 	_, heldErr := h.login("google", h.fresh(), "sign-up", string(orgA), googleClaims("held@acme.example"))
 	wantUniformRefusal(t, "held by an incident", heldErr)
@@ -410,6 +421,7 @@ func runFederatedSignupLandings(t *testing.T, db *store.DB) {
 		t.Fatalf("held sign-up: %d refusals and %d new accounts, want 1 and 0", h.refusedCount("incident-hold"), h.accounts()-accountsHeld)
 	}
 	closeIncidentRows(t, db)
+	door("after the incident", true)
 	member := h.fresh()
 	if _, err := h.login("google", member, "sign-up", string(orgA), googleClaims("m@acme.example")); err != nil {
 		t.Fatalf("org sign-up: %v", err)

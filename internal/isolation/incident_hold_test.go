@@ -775,6 +775,74 @@ func TestIncidentHoldsEmailInvitations(t *testing.T) {
 	})
 }
 
+// Previewing an invitation gives the answer that accepting it would give, with and
+// without an open incident.
+func TestIncidentInvitationPreviewAnswersAsAccept(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		rig := newEmailInvitationRig(t, db, true)
+		guest := rig.account("usr_guest", "guest@example.test")
+		if _, err := rig.send(orgAdmin, "guest@example.test"); err != nil {
+			t.Fatal(err)
+		}
+		token := rig.token(0)
+		strong := service.Bearer(mintStrongSession(t, db, guest))
+		offered := func(what string, actor service.Actor) {
+			t.Helper()
+			if offer, err := rig.svc.Preview(t.Context(), actor, token); err != nil || offer.Org != orgA {
+				t.Fatalf("%s: preview = %+v, %v; want the offer", what, offer, err)
+			}
+		}
+		// Both refuse with the same error, and the trail names the step of each.
+		refused := func(what string, actor service.Actor) {
+			t.Helper()
+			before := rig.refusals("incident-hold")
+			offer, previewed := rig.svc.Preview(t.Context(), actor, token)
+			_, accepted := rig.svc.Accept(t.Context(), actor, token)
+			if previewed != domain.ErrNotFound || accepted != domain.ErrNotFound || offer != (service.EmailInvitationOffer{}) {
+				t.Fatalf("%s: preview = %+v, %v and accept = %v; want the uniform not found for both", what, offer, previewed, accepted)
+			}
+			if n := rig.refusals("incident-hold") - before; n != 2 || rig.rows() != 1 {
+				t.Fatalf("%s: %d recorded holds and %d invitations, want 2 and 1", what, n, rig.rows())
+			}
+		}
+
+		offered("no incident", strong)
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+		offered("another org's incident", strong)
+		for _, in := range []struct {
+			kind  domain.IncidentScopeKind
+			scope string
+		}{{domain.IncidentScopeOrg, string(orgA)}, {domain.IncidentScopeProject, string(prjA1)}, {domain.IncidentScopeAccount, string(guest)}} {
+			openIncidentRow(t, db, in.kind, in.scope, string(orgA))
+			refused(string(in.kind)+" incident", strong)
+			closeIncidentRows(t, db)
+			offered("after the "+string(in.kind)+" incident", strong)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'member.email_invitation_refused' AND payload LIKE '%"cause":"incident-hold"%' AND payload LIKE '%"step":"preview"%'`); n != 3 {
+			t.Fatalf("holds recorded for a preview = %d, want 3", n)
+		}
+
+		// A responder passes, with a session that could open the incident.
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		makeResponder(t, db, guest)
+		offered("a responder", strong)
+		refused("a responder with a password only", service.Bearer(seedSessionFactors(t, db, guest, `["password"]`)))
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_guest'`)
+		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_guest'`)
+
+		// Only a grant the guest does not have yet is held.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_guest_read', 'usr_guest', 'read', 'org_a', `+ts+`)`)
+		seedOrigins(t, db)
+		execRaw(t, db, `UPDATE org_email_invitations SET template = 'editor'`)
+		refused("a template that adds to what the guest has", strong)
+		execRaw(t, db, `UPDATE org_email_invitations SET template = 'viewer'`)
+		offered("a template the guest has already", strong)
+		if _, err := rig.svc.Accept(t.Context(), strong, token); err != nil {
+			t.Fatalf("accepting what the guest has already, during an incident: %v", err)
+		}
+	})
+}
+
 // ---- the list is checked again before the incident continues ---------------
 
 func TestIncidentResumeStopsWhenSomethingNewAppeared(t *testing.T) {

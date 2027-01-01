@@ -26,7 +26,10 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   capability, such as `Keys.Reclassify` to config. It asks only for the subjects of open account
   incidents whether they gain.
 - A SCIM mapping passes the person who makes it (`scimContext.maker`), so the hold judges their session.
-- A sign-up is refused before the budget, next to the policy check.
+- A sign-up is refused before the budget, next to the policy check. `SignupDoor` asks the same
+  `signupHeld` and shows such a sign-up as paused. The Members panel still shows its policy as active.
+- `Preview` of an email invitation asks `templateHeld`, which has to decide as `writeGrantRowState`
+  does for `Accept`: only a grant the person does not have yet is held.
 - The restore drill sets `Identities.drill`, because the scratch copy of an old
   release has no incidents table.
 - `narrows` decides whether a replaced rule only takes access away. It answers

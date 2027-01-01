@@ -5070,9 +5070,10 @@ export const showWorkspaceHandoff = <ThrowOnError extends boolean = false>(optio
  * credential epoch that is bound to this session's own account. Every other
  * case (unknown token, another account, an address that matched no
  * account, expired, superseded, revoked, already accepted, an organisation
- * that is gone, an inviter who no longer holds the authority) is one
- * uniform `404`; the cause is recorded on the instance trail. Writes
- * nothing else.
+ * that is gone, an inviter who no longer holds the authority, an open
+ * incident that holds the access it would give) is one uniform `404`, the
+ * same as for accepting it; the cause is recorded on the instance trail.
+ * Writes nothing else.
  *
  */
 export const previewEmailInvitation = <ThrowOnError extends boolean = false>(options: Options<PreviewEmailInvitationData, ThrowOnError>): RequestResult<PreviewEmailInvitationResponses, PreviewEmailInvitationErrors, ThrowOnError> => (options.client ?? client).post<PreviewEmailInvitationResponses, PreviewEmailInvitationErrors, ThrowOnError>({
