@@ -18,6 +18,8 @@ set -euo pipefail
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-static-invariants.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# An interrupted build can exit 1 like a compile error, after which the suites would still run.
+trap 'exit 130' INT
 root=$(pwd)
 
 # One build graph for the three test binaries; they then run side by side. Go still writes the

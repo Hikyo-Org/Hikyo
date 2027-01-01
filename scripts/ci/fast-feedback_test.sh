@@ -174,6 +174,18 @@ grep -Fx 'vet packages: ./internal/boundary ./internal/isolation ./.' "$work/out
 if GITHUB_OUTPUT="$work/gh-output" FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1; then exit 1; fi
 grep -F 'boundary broken' "$work/output" >/dev/null
 grep -Fx 'vet_deferred=./.' "$work/gh-output" >/dev/null
+# An interrupt during the build starts no suite, also when go handles it and exits 1. The run gets
+# its own process group, and the default SIGINT that a background job lacks.
+mkdir "$work/interrupt-bin"
+printf '#!/bin/sh\n"%s" "$@"\ntrap "" INT\nkill -INT 0\nexit 1\n' "$(command -v go)" >"$work/interrupt-bin/go"
+chmod +x "$work/interrupt-bin/go"
+status=0
+PATH="$work/interrupt-bin:$PATH" python3 -c 'import os, signal, sys
+os.setpgid(0, 0)
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1 || status=$?
+[ "$status" -eq 130 ] || { cat "$work/output" >&2; exit 1; }
+if grep -F 'boundary broken' "$work/output" >/dev/null; then exit 1; fi
 rm internal/isolation/broken_test.go
 printf 'package boundary\n\nimport "testing"\n\nfunc TestBoundary(t *testing.T) {}\n' >internal/boundary/boundary_test.go
 printf 'package isolation\n\nimport "testing"\n\nfunc TestInvariant01Fixture(t *testing.T) {}\n\nfunc TestDatabaseSuiteFixture(t *testing.T) { t.Fatal("database suites must not run in feedback") }\n' >internal/isolation/invariants_test.go

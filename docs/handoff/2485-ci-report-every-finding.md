@@ -19,8 +19,9 @@ One failing check in the fast feedback lanes no longer hides what the others wou
 - A missing or wrong tool version still stops a lane before its checks start.
 - Two lanes under one deadline still stop together when one fails. CI runs one lane per job.
 - An interrupt and the deadline still stop the run at once.
-- CI takes the feedback tools from the base checkout. A pull request uses this only when its base
-  contains it.
+- CI takes the workflow and the feedback scripts from the merge of the pull request into its base.
+  Once the base contains them, they apply at the next push to a pull request, not when an old run is
+  repeated. The lint driver comes from the pull request head, which must contain the change itself.
 
 ## Verification
 
