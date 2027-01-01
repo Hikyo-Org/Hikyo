@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/url"
 	"slices"
@@ -122,7 +123,7 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prune := pggen.PruneInstanceAuditRetentionParams{AccessTypes: "[]", AccessCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}, SecurityCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}}
+	prune := pggen.PruneInstanceAuditRetentionParams{Unit: "probe", AccessTypes: "[]", AccessCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}, SecurityCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}}
 	db, err := Open(ctx, Config{Engine: EnginePostgres, DSN: role.DSN, PostgresPoolMax: 1}, admission)
 	if err != nil {
 		t.Fatalf("restricted role cannot serve: %v", err)
@@ -226,6 +227,15 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		exec(`INSERT INTO audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload,commit_seq)
  VALUES ($1,$2,1,now(),false,now()-make_interval(days => $3),'system','success','system','{}',$4)`, row.id, row.kind, row.days, 1_000_000+i)
 	}
+	exec("ALTER TABLE audit_tenant_events DISABLE TRIGGER USER")
+	for i, row := range []struct {
+		org  string
+		days int
+	}{{"org_a", 10}, {"org_a", 400}, {"org_b", 10}, {"org_b", 400}, {"org_b", 401}} {
+		exec(`INSERT INTO audit_tenant_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload,commit_seq,scope_class,org_id)
+ VALUES ($1,'auth.login',1,now(),false,now()-make_interval(days => $2),'system','success','system','{}',$3,'org',$4)`, fmt.Sprintf("%s-%d", row.org, row.days), row.days, 1_000_000+i, row.org)
+	}
+	exec("ALTER TABLE audit_tenant_events ENABLE TRIGGER USER")
 	exec("ALTER TABLE audit_instance_events ENABLE TRIGGER USER")
 	now := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
 	// The caller also picks its session time zone, which must not move the minimum by the 14 days this one can.
@@ -234,8 +244,55 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	if err := run(fmt.Sprintf("SET timezone = 'AAA-167BBB167,J%d/0,J%d/0'", 1+(day+245)%365, 1+(day+315)%365)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{AccessTypes: `["secret.fetched","auth.login"]`, AccessCutoffTime: now, SecurityCutoffTime: now}); err != nil {
+	// The sweep lists expired units and then prunes them one by one.
+	q, types := pggen.New(db.PG()), `["secret.fetched","auth.login"]`
+	after := pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}
+	units, err := q.ListExpiredInstanceAuditUnits(ctx, pggen.ListExpiredInstanceAuditUnitsParams{AccessTypes: types, AccessCutoffTime: now, SecurityCutoffTime: now, AfterTime: after})
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, unit := range units {
+		if _, err := q.PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{Unit: unit.Unit, AccessTypes: types, AccessCutoffTime: now, SecurityCutoffTime: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Row-level security hides tenant rows from this login without an error, so
+	// count what the sweep's own transaction lists and deletes in every org.
+	var visible int
+	if err := db.PG().QueryRow(ctx, "SELECT count(*) FROM audit_tenant_events").Scan(&visible); err != nil || visible != 0 {
+		t.Fatalf("server role sees %d tenant rows without a scope: %v", visible, err)
+	}
+	tx, err := db.BeginPostgres(ctx, pgx.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tq := pggen.New(tx)
+	tenantUnits, err := tq.ListExpiredTenantAuditUnits(ctx, pggen.ListExpiredTenantAuditUnitsParams{AccessTypes: types, AccessCutoffTime: now, SecurityCutoffTime: now, AfterTime: after})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, deleted := map[string]int{}, map[string]int{}
+	for _, unit := range tenantUnits {
+		listed[unit.OrgID]++
+		rows, err := tq.PruneTenantAuditRetention(ctx, pggen.PruneTenantAuditRetentionParams{OrgID: unit.OrgID, Unit: unit.Unit, AccessTypes: types, AccessCutoffTime: now, SecurityCutoffTime: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deleted[unit.OrgID] += len(rows)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(listed, map[string]int{"org_a": 2, "org_b": 3}) || !maps.Equal(deleted, map[string]int{"org_a": 1, "org_b": 2}) {
+		t.Fatalf("tenant units listed = %v, rows deleted = %v", listed, deleted)
+	}
+	var tenantLeft string
+	if err := owner.PG().QueryRow(ctx, "SELECT string_agg(id, ' ' ORDER BY id) FROM audit_tenant_events").Scan(&tenantLeft); err != nil {
+		t.Fatal(err)
+	}
+	if tenantLeft != "org_a-10 org_b-10" {
+		t.Fatalf("tenant rows kept = %q", tenantLeft)
 	}
 	var left string
 	if err := db.PG().QueryRow(ctx, "SELECT string_agg(id, ' ' ORDER BY id) FROM audit_instance_events WHERE id ~ '^(access|security)-'").Scan(&left); err != nil {

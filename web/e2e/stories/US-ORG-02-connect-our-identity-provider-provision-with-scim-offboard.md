@@ -33,7 +33,7 @@ As an org admin, I want to connect Okta/Keycloak/Clerk/Entra for sign-in and SCI
 
 1. Instance admin adds an OIDC or SAML provider at `/instance` following the provider guide.
 2. Users sign in via the provider.
-3. Org admin creates a SCIM binding and maps groups to roles.
+3. Instance admin creates the SCIM binding; the org admin maps groups to roles.
 4. IdP pushes users and groups.
 5. Deactivate a user in the IdP.
 6. Review `/offboarding-report` for that user (personal values, credentials they minted).

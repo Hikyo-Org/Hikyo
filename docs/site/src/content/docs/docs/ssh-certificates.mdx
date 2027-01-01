@@ -145,8 +145,8 @@ Revocation happens when:
 - a requester is **removed from a profile** (their live certificates through
   it are revoked in the same write);
 - a requester **loses its grant or is deleted**: every node runs a sweeper
-  that re-checks each live certificate's requester about every 30 seconds and
-  revokes on a definite refusal;
+  that re-checks the requesters of all live certificates, waits 30 seconds after
+  each pass, and revokes on a definite refusal;
 - a profile is deleted with `--revoke-issued`.
 
 **Deleting is not revoking.** Deleting a profile without `--revoke-issued`

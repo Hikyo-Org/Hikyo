@@ -27,6 +27,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
 )
@@ -404,6 +405,15 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 		return fmt.Errorf("tx: denial audit record not durable — refusing to answer (flush: %w; suppressed outcome: %v)", flushErr, attemptErr)
 	}
 	for _, denial := range denials {
+		// A machine caller pays for each row that refusing it access wrote. Other
+		// captured rows belong to a caller that passed authorization, whose
+		// operation has its own budget.
+		switch denial.Event.Type {
+		case audit.EventGrantDenied, audit.EventAuthArtifactClassRefused, audit.EventKeyRevealGateAttempt:
+			if denial.Event.Outcome != audit.OutcomeSuccess {
+				operation.ChargeRefusal(ctx)
+			}
+		}
 		if denial.Recorded != nil {
 			denial.Recorded()
 		}

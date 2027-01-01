@@ -983,3 +983,57 @@ func TestMCPClassifiesTheAdminChannel(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestIDLengthIsBounded(t *testing.T) {
+	registry, seen := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	for length, want := range map[int]int{MaxRequestIDBytes: http.StatusOK, MaxRequestIDBytes + 1: http.StatusBadRequest} {
+		id := `"` + strings.Repeat("a", length-2) + `"`
+		body := bytes.Replace(modernBody(1, "tools/call", "echo", `{"value":"x"}`), []byte(`"id":1,`), []byte(`"id":`+id+`,`), 1)
+		req := request(http.MethodPost, "https://hikyo.example.com"+Path, "tools/call", "echo", body)
+		req.Header.Set("Authorization", "Bearer token")
+		rec := serve(t, h, req)
+		if rec.Code != want || strings.Contains(rec.Body.String(), id) != (want == http.StatusOK) {
+			t.Fatalf("id of %d bytes: status %d, body %.200q", length, rec.Code, rec.Body.String())
+		}
+	}
+	if len(seen) != 1 {
+		t.Fatalf("tool ran %d times, want 1", len(seen))
+	}
+}
+
+func TestUnadmittedToolResponseIsBounded(t *testing.T) {
+	registry, _ := testRegistry(t, "echo")
+	h := testHandler(t, registry)
+	long := strings.Repeat("a", 64<<10)
+	for name, call := range map[string]struct{ tool, arguments string }{
+		"rejected arguments": {"echo", `{"` + long + `":1}`},
+		"unknown tool":       {long[:8<<10], `{}`},
+	} {
+		req := request(http.MethodPost, "https://hikyo.example.com"+Path, "tools/call", call.tool,
+			modernBody(1, "tools/call", call.tool, call.arguments))
+		req.Header.Set("Authorization", "Bearer token")
+		rec := serve(t, h, req)
+		if rec.Code != http.StatusBadRequest || rec.Body.Len() > MaxUnadmittedResponseBytes {
+			t.Fatalf("%s: status %d with %d bytes", name, rec.Code, rec.Body.Len())
+		}
+	}
+}
+
+func TestLeaseHandedOverAfterTheResponseReleasesAtOnce(t *testing.T) {
+	released := 0
+	release := func() error { released++; return nil }
+	early := &callState{}
+	early.handOver("key.list", release)
+	if released != 0 {
+		t.Fatal("lease released before the response was written")
+	}
+	early.finish()
+	early.finish()
+	late := &callState{}
+	late.finish()
+	late.handOver("key.list", release)
+	if released != 2 {
+		t.Fatalf("released %d leases, want 2", released)
+	}
+}

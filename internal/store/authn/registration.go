@@ -443,38 +443,48 @@ func (r *Resolver) DeleteRegistrationSignup(ctx context.Context, id string) (boo
 // RegistrationSignup is a complete pending local verification snapshot.
 type RegistrationSignup = NewRegistrationSignup
 
-func (r *Resolver) RegistrationSignupByEmail(ctx context.Context, email string) (RegistrationSignup, error) {
+// RegistrationSignupByEmail finds the pending row of one address in one scope.
+func (r *Resolver) RegistrationSignupByEmail(ctx context.Context, email string, org domain.OrgID) (RegistrationSignup, error) {
 	if r.sq != nil {
-		row, err := r.sq.GetRegistrationSignupByEmail(ctx, email)
+		row, err := r.sq.GetRegistrationSignupByEmail(ctx, sqlitegen.GetRegistrationSignupByEmailParams{Email: email, SignupScope: string(org)})
 		if err != nil {
 			return RegistrationSignup{}, notFoundOr(err)
 		}
-		created, err := decodeTime(row.CreatedAt)
-		if err != nil {
-			return RegistrationSignup{}, err
-		}
-		expires, err := decodeTime(row.ExpiresAt)
-		return RegistrationSignup{ID: row.ID, Email: row.Email, TokenVerifier: row.TokenVerifier, PolicyID: row.PolicyID, SignupScopeOrgID: domain.OrgID(row.SignupScopeOrgID.String), CredentialEpoch: row.CredentialEpoch, CreatedAt: created, ExpiresAt: expires}, err
+		return sqliteRegistrationSignup(row)
 	}
-	row, err := r.pg.GetRegistrationSignupByEmail(ctx, email)
+	row, err := r.pg.GetRegistrationSignupByEmail(ctx, pggen.GetRegistrationSignupByEmailParams{Email: email, SignupScope: string(org)})
 	if err != nil {
 		return RegistrationSignup{}, notFoundOr(err)
 	}
-	return RegistrationSignup{ID: row.ID, Email: row.Email, TokenVerifier: row.TokenVerifier, PolicyID: row.PolicyID, SignupScopeOrgID: domain.OrgID(row.SignupScopeOrgID.String), CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time}, nil
+	return pgRegistrationSignup(row), nil
 }
+
 func (r *Resolver) RegistrationSignupByVerifier(ctx context.Context, verifier []byte) (RegistrationSignup, error) {
 	if r.sq != nil {
 		row, err := r.sq.GetRegistrationSignupByVerifier(ctx, verifier)
 		if err != nil {
 			return RegistrationSignup{}, notFoundOr(err)
 		}
-		return r.RegistrationSignupByEmail(ctx, row.Email)
+		return sqliteRegistrationSignup(row)
 	}
 	row, err := r.pg.GetRegistrationSignupByVerifier(ctx, verifier)
 	if err != nil {
 		return RegistrationSignup{}, notFoundOr(err)
 	}
-	return r.RegistrationSignupByEmail(ctx, row.Email)
+	return pgRegistrationSignup(row), nil
+}
+
+func sqliteRegistrationSignup(row sqlitegen.RegistrationSignup) (RegistrationSignup, error) {
+	created, err := decodeTime(row.CreatedAt)
+	if err != nil {
+		return RegistrationSignup{}, err
+	}
+	expires, err := decodeTime(row.ExpiresAt)
+	return RegistrationSignup{ID: row.ID, Email: row.Email, TokenVerifier: row.TokenVerifier, PolicyID: row.PolicyID, SignupScopeOrgID: domain.OrgID(row.SignupScopeOrgID.String), CredentialEpoch: row.CredentialEpoch, CreatedAt: created, ExpiresAt: expires}, err
+}
+
+func pgRegistrationSignup(row pggen.RegistrationSignup) RegistrationSignup {
+	return RegistrationSignup{ID: row.ID, Email: row.Email, TokenVerifier: row.TokenVerifier, PolicyID: row.PolicyID, SignupScopeOrgID: domain.OrgID(row.SignupScopeOrgID.String), CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt.Time, ExpiresAt: row.ExpiresAt.Time}
 }
 
 // ReissueRegistrationSignup refuses a pending row deleted since its snapshot.

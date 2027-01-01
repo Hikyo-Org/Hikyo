@@ -417,6 +417,40 @@ func (q *Queries) ListAdapterPinsForKey(ctx context.Context, arg ListAdapterPins
 	return items, nil
 }
 
+const listDeprecatedKeyIDs = `-- name: ListDeprecatedKeyIDs :many
+SELECT id FROM keys WHERE org_id = ? AND project_id = ? AND deprecated = 1
+`
+
+type ListDeprecatedKeyIDsParams struct {
+	OrgID     string
+	ProjectID string
+}
+
+// ListDeprecatedKeyIDs is the delivery's read: every changed fetch flags the
+// deprecated keys, so it must not load the whole catalogue for one column.
+func (q *Queries) ListDeprecatedKeyIDs(ctx context.Context, arg ListDeprecatedKeyIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDeprecatedKeyIDs, arg.OrgID, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKeyGroups = `-- name: ListKeyGroups :many
 SELECT id, org_id, project_id, name, created_at FROM key_groups
 WHERE org_id = ? AND project_id = ? ORDER BY name

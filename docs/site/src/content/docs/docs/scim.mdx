@@ -9,6 +9,12 @@ provider. A binding starts with no credential and no group mappings.
 
 ## 1. Create a binding
 
+Identity providers belong to the whole instance, and a binding lets the
+organisation attach any account that signs in through its provider. Creating one
+therefore needs an instance administrator: `instance-config` on the instance and
+`manage-members` on the organisation. Everything after this step needs only
+`manage-members` on the organisation.
+
 ```bash
 hikyo scim binding create \
   --org <org-id> \
@@ -98,8 +104,7 @@ Some access is kept:
   well, and only developer credentials that no longer have access are revoked.
   An active user in a second binding does not count.
 
-A user that the provider creates as already inactive, for an account that
-exists, is treated the same way.
+A user that the provider creates as already inactive is treated the same way.
 
 Reactivation recreates grants from the current group memberships and mappings.
 Access given by hand and developer credentials do not come back.
@@ -112,7 +117,8 @@ access rules, temporary access, open access requests or email invitations. So
 check every inactive user. Upgrading does not end that access.
 To end it, delete the user at the identity provider. If the account has another
 active SCIM user in the same binding, deactivate or delete that one too, or the
-access stays. Or remove the member, which also ends their sessions:
+access stays. Or remove the member. Someone who also belongs to an organisation
+you do not administer stays signed in, without access here:
 `hikyo access member remove --principal <id> --org <org-id>`. Hikyo refuses that
 while a SCIM binding or the last-manager rule holds one of their grants.
 

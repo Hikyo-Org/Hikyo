@@ -23,6 +23,16 @@ import (
 // minting one scope's key, or two first boots racing) map to
 // crypto.ErrKeyExists so the keyring can converge on the winner.
 
+// ProjectKeyCounts compares the stored project keys with the projects. Unused
+// counts keys whose project does not exist.
+type ProjectKeyCounts struct{ Projects, InUse, Unused int64 }
+
+// ProjectKeyCleanUp is what a clean up deleted and what it kept.
+type ProjectKeyCleanUp struct {
+	Deleted, Projects, InUse int64
+	Done                     bool
+}
+
 // KeyReader is the read side of keyring persistence.
 type KeyReader interface {
 	// ActiveTokenKeyForReceipt returns only the active instance token row. The
@@ -40,8 +50,12 @@ type KeyReader interface {
 	// scope has no key yet.
 	Tier3Versions(ctx context.Context, pf authz.Proof, p crypto.Purpose, orgID, projectID string) ([]crypto.WrappedKey, error)
 	// AllOpenableTier3 returns every still-openable tier-3 key across every
-	// scope (active + retiring), for rotate-master-key to re-wrap.
-	AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error)
+	// scope (active + retiring), for rotate-master-key to re-wrap. inUse leaves
+	// out the keys of projects that do not exist.
+	AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error)
+	// CountProjectKeys refuses with ErrProjectsHidden when the database login
+	// cannot see every project.
+	CountProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCounts, error)
 	// AssertActiveDEKVersion is the writer fence: it confirms (and, on postgres,
 	// FOR SHARE-locks) that the DEK version a ciphertext was sealed under is
 	// still active for its scope, refusing with ErrStaleDEK otherwise. Called
@@ -93,6 +107,10 @@ type KeyRepo interface {
 	// the scope fence — reencrypt's completion, once the walk has moved every
 	// ciphertext onto the active version. Returns how many versions retired.
 	RetireRetiringTier3(ctx context.Context, pf authz.Proof, p crypto.Purpose, orgID, projectID string) (int64, error)
+	// DeleteUnusedProjectKeys deletes one batch of project keys whose project does
+	// not exist. Repeat it, each in its own transaction, until Done.
+	// ErrProjectKeysMoved means the counts do not add up: roll back.
+	DeleteUnusedProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCleanUp, error)
 	// RootKeyRotatePrepare commits the second master wrapper (same version, new
 	// epoch) of the dual-wrapped transition, inside the hierarchy fence. It
 	// refuses (crypto.ErrRootRotationBlocked) unless exactly one active wrapper
@@ -117,6 +135,13 @@ var ErrRotationSuperseded = errors.New("store: key rotation superseded by a conc
 // ErrRootFinalizationPendingDeployment preserves the root needed by rollback
 // until the current deployment has an applied receipt or a repair advances it.
 var ErrRootFinalizationPendingDeployment = errors.New("store: root finalization is blocked by an unresolved configuration deployment")
+
+// ErrProjectsHidden reports a login that row-level security keeps from seeing
+// every project: a key in use would then look unused.
+var ErrProjectsHidden = errors.New("store: row-level security hides projects or environments from this database login; use the login that owns the tables")
+
+// ErrProjectKeysMoved reports a clean up whose counts did not add up.
+var ErrProjectKeysMoved = errors.New("store: the project keys in use changed during the clean up; this step was undone")
 
 // ErrStaleDEK reports the writer fence refusing a ciphertext write: the DEK
 // version it was sealed under is no longer active for its scope — a sealer built
@@ -290,11 +315,15 @@ func (k sqliteKeys) RotateTokenKey(ctx context.Context, pf authz.Proof, key cryp
 	return rotateRootScopedTier3(ctx, pf, key, k, authz.StoreKeysRotateTokenKey, crypto.PurposeToken)
 }
 
-func (k sqliteKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error) {
+func (k sqliteKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error) {
 	if _, err := authz.Verify(pf, authz.StoreKeysAllOpenableTier3, k.tok); err != nil {
 		return nil, err
 	}
-	rows, err := k.q.AllOpenableTier3(ctx)
+	list := k.q.AllOpenableTier3
+	if inUse {
+		list = k.q.ListTier3KeysInUse
+	}
+	rows, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +352,22 @@ func (k sqliteKeys) RotateScanningKey(ctx context.Context, pf authz.Proof, key c
 
 func (k sqliteKeys) RotateDEK(ctx context.Context, pf authz.Proof, key crypto.WrappedKey) error {
 	return rotateDEK(ctx, pf, key, k)
+}
+
+func (k sqliteKeys) CountProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCounts, error) {
+	if _, err := authz.Verify(pf, authz.StoreKeysCountProjectKeys, k.tok); err != nil {
+		return ProjectKeyCounts{}, err
+	}
+	counts, err := k.projectKeysInUse(ctx)
+	if err != nil {
+		return ProjectKeyCounts{}, err
+	}
+	counts.Unused, err = k.q.CountUnusedProjectKeys(ctx)
+	return counts, err
+}
+
+func (k sqliteKeys) DeleteUnusedProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCleanUp, error) {
+	return deleteUnusedProjectKeys(ctx, pf, k)
 }
 
 func (k sqliteKeys) RetireRetiringTier3(ctx context.Context, pf authz.Proof, p crypto.Purpose, orgID, projectID string) (int64, error) {
@@ -481,11 +526,15 @@ func (k pgKeys) RotateTokenKey(ctx context.Context, pf authz.Proof, key crypto.W
 	return rotateRootScopedTier3(ctx, pf, key, k, authz.StoreKeysRotateTokenKey, crypto.PurposeToken)
 }
 
-func (k pgKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error) {
+func (k pgKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error) {
 	if _, err := authz.Verify(pf, authz.StoreKeysAllOpenableTier3, k.tok); err != nil {
 		return nil, err
 	}
-	rows, err := k.q.AllOpenableTier3(ctx)
+	list := k.q.AllOpenableTier3
+	if inUse {
+		list = k.q.ListTier3KeysInUse
+	}
+	rows, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -514,6 +563,22 @@ func (k pgKeys) RotateScanningKey(ctx context.Context, pf authz.Proof, key crypt
 
 func (k pgKeys) RotateDEK(ctx context.Context, pf authz.Proof, key crypto.WrappedKey) error {
 	return rotateDEK(ctx, pf, key, k)
+}
+
+func (k pgKeys) CountProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCounts, error) {
+	if _, err := authz.Verify(pf, authz.StoreKeysCountProjectKeys, k.tok); err != nil {
+		return ProjectKeyCounts{}, err
+	}
+	counts, err := k.projectKeysInUse(ctx)
+	if err != nil {
+		return ProjectKeyCounts{}, err
+	}
+	counts.Unused, err = k.q.CountUnusedProjectKeys(ctx)
+	return counts, err
+}
+
+func (k pgKeys) DeleteUnusedProjectKeys(ctx context.Context, pf authz.Proof) (ProjectKeyCleanUp, error) {
+	return deleteUnusedProjectKeys(ctx, pf, k)
 }
 
 func (k pgKeys) RetireRetiringTier3(ctx context.Context, pf authz.Proof, p crypto.Purpose, orgID, projectID string) (int64, error) {

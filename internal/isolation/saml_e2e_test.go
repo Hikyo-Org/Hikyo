@@ -14,7 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-func configureSAMLProvider(t *testing.T, auth *service.Auth, admin domain.PrincipalID) *samltest.IdP {
+func configureSAMLProvider(t *testing.T, auth *service.Auth, admin domain.PrincipalID, assurance ...string) *samltest.IdP {
 	t.Helper()
 	now := time.Now().UTC()
 	idp, err := samltest.New(now)
@@ -31,6 +31,9 @@ func configureSAMLProvider(t *testing.T, auth *service.Auth, admin domain.Princi
 	input := service.SAMLProviderInput{
 		DisplayName: "SAML test IdP", EntityID: samltest.EntityID,
 		MetadataSource: "file", MetadataDocument: metadata, Enabled: true,
+	}
+	if len(assurance) > 0 {
+		input.AssurancePolicy = &assurance
 	}
 	preview, err := providers.Put(t.Context(), service.LocalPrincipal(admin), "saml-idp", input)
 	if err != nil {

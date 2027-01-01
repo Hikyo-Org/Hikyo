@@ -1760,6 +1760,7 @@ export const zEmailInvitationTokenRequest = z.object({
 export const zInvitationResult = z.object({
     principal_id: zId,
     account_id: zId,
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });
@@ -1783,6 +1784,7 @@ export const zMemberRemoval = z.object({
 });
 
 export const zCredentialResetResult = z.object({
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });
@@ -1956,6 +1958,9 @@ export const zMyOrgList = z.object({
  * (non-empty, no control characters, no surrounding whitespace) is
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
+ *
+ * An organisation, project or environment is refused a new name in the
+ * form of a Hikyo id. A stored name in that form keeps working.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
@@ -2866,12 +2871,14 @@ export const zMintCredentialResult = z.object({
 });
 
 /**
- * A binding names exactly one service account, matched byte-for-byte on
- * `(issuer, subject)`. There are no wildcards, no namespace patterns, no
- * path prefixes, no case folding and no automatic provisioning: a pattern rule
- * such as "any ServiceAccount in namespace prod" would hand a Hikyo
- * principal to anyone holding `create serviceaccount` in that namespace, a
- * far wider group than cluster-admin.
+ * A binding names exactly one service account in its project, matched
+ * byte-for-byte on `(issuer, subject)`. Another project may bind the same
+ * identity to an account of its own, and neither sees the other. There
+ * are no wildcards, no namespace patterns, no path prefixes, no case
+ * folding and no automatic provisioning: a pattern rule such as "any
+ * ServiceAccount in namespace prod" would hand a Hikyo principal to anyone
+ * holding `create serviceaccount` in that namespace, a far wider group
+ * than cluster-admin.
  *
  */
 export const zCreateBindingRequest = z.object({
@@ -3242,7 +3249,7 @@ export const zEmailInvitationAcceptance = z.object({
 });
 
 export const zInviteMemberRequest = z.object({
-    username: z.string().min(1).max(128),
+    username: z.string().min(1).max(128).optional(),
     display_name: z.string().max(256).optional(),
     template: zRoleTemplate.optional()
 });
@@ -3366,7 +3373,7 @@ export const zApplyTemplateRequest = z.object({
 
 /**
  * One origin holding a grant row alive. A row exists while at least one
- * origin holds it and is revoked, with the session-generation advance,
+ * origin holds it and is revoked, with immediate effect,
  * when its last origin is released. Origins are never consulted by
  * authorization: authority is the bare (principal, capability, scope)
  * triple.

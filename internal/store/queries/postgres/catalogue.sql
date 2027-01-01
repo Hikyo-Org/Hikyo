@@ -57,6 +57,11 @@ SELECT id, org_id, project_id, name, folder_path, classification, description,
        group_id, created_at
 FROM keys WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id) ORDER BY name;
 
+-- ListDeprecatedKeyIDs is the delivery's read: every changed fetch flags the
+-- deprecated keys, so it must not load the whole catalogue for one column.
+-- name: ListDeprecatedKeyIDs :many
+SELECT id FROM keys WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id) AND deprecated = TRUE;
+
 -- ListKeysPage is the MCP-bounded keyset read (#629). name is UNIQUE per
 -- project, so it is a stable single-column cursor: the statement fetches
 -- strictly past the last returned name and never materializes the whole

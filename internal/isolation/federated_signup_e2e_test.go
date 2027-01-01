@@ -725,6 +725,11 @@ func runOIDCProviderIssuerDepartures(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	identity, err := h.auth.Identity(ctx, session.Login.SessionToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantReauthRead(t, db, identity.Principal, "env_prod")
 	var sd interface{ SafeDetail() string }
 	hits, rows := pairwise.TokenEndpointHits, h.count("SELECT COUNT(*) FROM oidc_transactions")
 	_, err = h.auth.OIDCStart(ctx, "entra", "reauth", "", "", "env_prod", session.Login.SessionToken, "", false)

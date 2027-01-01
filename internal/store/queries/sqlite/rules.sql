@@ -63,7 +63,8 @@ ORDER BY r.id, i.id;
 -- authorize() could ever honour, so it deliberately omits the chokepoint's
 -- privacy and restore-epoch gates: a principal restricted today whose rule
 -- gains on this move would otherwise regain that access later with nobody
--- having confirmed it.
+-- having confirmed it. The gates on a mint, a binding, allowed networks, a grant
+-- and a rule read it for the same reason.
 -- hikyo:authn-resolution
 -- name: ListRulesForProject :many
 SELECT r.id, r.principal_id, p.kind AS principal_kind, r.capability, r.org_id, r.project_mode, r.env_mode, r.key_mode,

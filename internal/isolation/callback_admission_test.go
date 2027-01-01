@@ -782,7 +782,7 @@ func (r *callbackRig) establishFault(t *testing.T) {
 	r.fresh(t)
 	ctx := t.Context()
 	r.github.subject = 60950
-	invite, err := (&service.Grants{DB: r.db}).InviteMember(ctx, service.LocalPrincipal(root), service.InviteSpec{Username: "callback-claim", Delivery: "terminal"})
+	invite, err := (&service.Grants{DB: r.db}).InviteMember(ctx, service.LocalPrincipal(root), service.InviteSpec{DisplayName: "callback-claim", Delivery: "terminal"})
 	if err != nil {
 		t.Fatal(err)
 	}

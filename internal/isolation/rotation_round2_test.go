@@ -157,11 +157,14 @@ func runRotationOverdueSurvivesDeferral(t *testing.T, db *store.DB) {
 	if got := overdue(due.Add(10 * time.Minute)); got != 0 {
 		t.Fatalf("inside the grace counted %d", got)
 	}
-	d := store.DueRotation{ID: rot.ID, OrgID: string(orgA), ProjectID: string(prjA1), EnvironmentID: string(x.env)}
+	d := store.DueRotation{ID: rot.ID, OrgID: string(orgA), ProjectID: string(prjA1), EnvironmentID: string(x.env), Generation: 1}
 	for i := 1; i <= 3; i++ {
 		at := due.Add(time.Duration(i) * 20 * time.Minute)
-		if err := rt.DeferRotation(tctx(t), d, at.Add(time.Hour), at); err != nil {
+		if err := rt.DeferRotation(tctx(t), d, at.Add(15*time.Minute), at); err != nil {
 			t.Fatalf("defer: %v", err)
+		}
+		if next := mustParseStamp(t, x.state(rot.ID).NextRunAt); !next.Equal(at.Add(15 * time.Minute)) {
+			t.Fatalf("deferral %d left the next run at %s", i, next)
 		}
 	}
 	if got := overdue(due.Add(70 * time.Minute)); got != 1 {

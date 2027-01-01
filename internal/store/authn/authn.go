@@ -46,6 +46,7 @@ type Resolver struct {
 	historicalRecoveryBeforeAllProjects      bool
 	historicalRecoveryBeforeEnvNames         bool
 	historicalRecoveryBeforeNetworks         bool
+	historicalRecoveryBeforeBindingScope     bool
 	selfConfigOrgID                          domain.OrgID
 	sq                                       *sqlitegen.Queries
 	pg                                       *pggen.Queries

@@ -22,9 +22,25 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 	for _, tc := range []struct {
 		version   uint64
 		contained bool
-	}{{87, false}, {89, true}} {
+	}{
+		{87, false},
+		{89, true},
+		// Credential rows do not repeat their project before 117: the drill must
+		// mint its trial credential there too. 113 and 116 are PostgreSQL-only.
+		{112, true},
+		{113, true},
+		{114, true},
+		{115, true},
+		{116, true},
+		{117, true},
+		{118, true},
+	} {
 		for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+			if (tc.version == 113 || tc.version == 116) && engine == store.EngineSQLite {
+				continue
+			}
 			t.Run(fmt.Sprintf("%s/%d", engine, tc.version), func(t *testing.T) {
+				t.Parallel() // every case owns its databases and files
 				seed := func(t *testing.T, exec func(string, ...any), _ *crypto.Keyring) {
 					t.Helper()
 					exec(`INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_drill','Drill',TRUE,'{}',$1)`, at)

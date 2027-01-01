@@ -34,7 +34,7 @@ func TestForNamesTheScopeOrFails(t *testing.T) {
 		{"SELECT 1 FROM tier3_keys", false},
 		{"SELECT x.keys FROM orgs x -- not the keys table", false},
 		{"SELECT oid FROM pg_class WHERE relname = 'audit_tenant_events'", false},
-		{"SELECT id FROM prune_tenant_audit($1, $2, $3)", false},
+		{"SELECT id FROM prune_tenant_audit($1, $2, $3, $4, $5)", false},
 	} {
 		scope, ok, err := For(inA, tc.sql)
 		if err != nil || ok != tc.touches || ok && scope != (Scope{Org: "org_a"}) {

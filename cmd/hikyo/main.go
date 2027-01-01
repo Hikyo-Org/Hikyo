@@ -723,6 +723,7 @@ local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] grant --principal ID --capability CAP
   hikyo admin [--dev] privacy export|restrict|erase|release|correct|reapply
   hikyo admin [--dev] config status|recover
+  hikyo admin [--dev] project-keys status|clean
   hikyo backup [--dev] export --out DIR ((--recipient R)... | --passphrase-file PATH)
   hikyo backup [--dev] keygen [--hybrid]   on any host, without a server; rewrap too
   hikyo backup custody-export --out FILE

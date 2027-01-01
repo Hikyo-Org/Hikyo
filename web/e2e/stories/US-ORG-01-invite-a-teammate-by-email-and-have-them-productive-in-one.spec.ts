@@ -51,10 +51,10 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   await setupOnce(
     `invitee:${admin.username}`,
     async () => {
-      const username = `dana-${Date.now().toString(36)}`;
       const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
-        z.object({ authority: z.string(), principal_id: z.string() }),
-        { username, display_name: DISPLAY_NAME, template: 'editor' });
+        z.object({ authority: z.string(), principal_id: z.string(), username: z.string() }),
+        { display_name: DISPLAY_NAME, template: 'editor' });
+      const { username } = issued;
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -133,7 +133,7 @@ criterion('US-ORG-01/AC2', async ({ browser }) => {
     await page.getByRole('button', { name: 'Invite', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('no email is sent');
-    await dialog.getByLabel('Username').fill(`nomail-${Date.now().toString(36)}`);
+    await dialog.getByLabel('Display name').fill(`nomail-${Date.now().toString(36)}`);
     await dialog.getByLabel('Role template').selectOption('viewer');
     await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
     await expect(dialog.getByTestId('issued-authority')).not.toBeEmpty();

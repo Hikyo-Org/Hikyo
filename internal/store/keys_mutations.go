@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -37,6 +36,9 @@ type keyMutationAdapter interface {
 	activeTier3State(context.Context, crypto.Purpose, string, string, int64) (string, error)
 	retireRetiringTier3ForScope(context.Context, crypto.Purpose, string, string) (int64, error)
 	insertScopeGenerationRow(context.Context, string) error
+	projectKeysInUse(context.Context) (ProjectKeyCounts, error)
+	deleteUnusedProjectKeyRows(context.Context) (int64, error)
+	deleteUnusedProjectKeyGenerations(context.Context) (int64, error)
 }
 
 type activeMasterRow struct {
@@ -182,7 +184,8 @@ func rotateMasterKey(ctx context.Context, proof authz.Proof, newMaster crypto.Wr
 			return err
 		}
 		if updated != 1 {
-			return fmt.Errorf("store: tier-3 key %s v%d vanished during master rotation", row.ID, row.Version)
+			// A clean up of unused project keys deleted it after this rotation prepared.
+			return ErrRotationSuperseded
 		}
 	}
 	// Checked inside the fence: no openable key may remain under old master.
@@ -204,6 +207,44 @@ func retireRetiringTier3(ctx context.Context, proof authz.Proof, purpose crypto.
 		return 0, err
 	}
 	return adapter.retireRetiringTier3ForScope(ctx, purpose, orgID, projectID)
+}
+
+// projectKeyBatch keeps each transaction short, so that other writers get a turn.
+const projectKeyBatch = 250
+
+// deleteUnusedProjectKeys holds the hierarchy fence, so no key is created or
+// re-wrapped meanwhile. A key is never committed before its project, so whoever
+// sees the key also sees the project.
+func deleteUnusedProjectKeys(ctx context.Context, proof authz.Proof, adapter keyMutationAdapter) (ProjectKeyCleanUp, error) {
+	if err := verifyKeyMutation(proof, authz.StoreKeysDeleteUnusedProjectKeys, adapter); err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	if err := adapter.acquireHierarchy(ctx); err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	before, err := adapter.projectKeysInUse(ctx)
+	if err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	deleted, err := adapter.deleteUnusedProjectKeyRows(ctx)
+	if err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	generations, err := adapter.deleteUnusedProjectKeyGenerations(ctx)
+	if err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	after, err := adapter.projectKeysInUse(ctx)
+	if err != nil {
+		return ProjectKeyCleanUp{}, err
+	}
+	if after != before {
+		return ProjectKeyCleanUp{}, ErrProjectKeysMoved
+	}
+	return ProjectKeyCleanUp{
+		Deleted: deleted, Projects: after.Projects, InUse: after.InUse,
+		Done: deleted < projectKeyBatch && generations < projectKeyBatch,
+	}, nil
 }
 
 func rootKeyRotatePrepare(ctx context.Context, proof authz.Proof, newWrapper crypto.WrappedKey, adapter keyMutationAdapter) error {
@@ -377,6 +418,19 @@ func (k sqliteKeys) insertScopeGenerationRow(ctx context.Context, scope string) 
 	return err
 }
 
+func (k sqliteKeys) projectKeysInUse(ctx context.Context) (ProjectKeyCounts, error) {
+	row, err := k.q.CountProjectKeysInUse(ctx)
+	return ProjectKeyCounts{Projects: row.Projects, InUse: row.InUse}, err
+}
+
+func (k sqliteKeys) deleteUnusedProjectKeyRows(ctx context.Context) (int64, error) {
+	return k.q.DeleteUnusedProjectKeys(ctx, projectKeyBatch)
+}
+
+func (k sqliteKeys) deleteUnusedProjectKeyGenerations(ctx context.Context) (int64, error) {
+	return k.q.DeleteUnusedProjectKeyGenerations(ctx, projectKeyBatch)
+}
+
 func (k pgKeys) txToken() *authz.TxToken { return k.tok }
 
 func (k pgKeys) acquireHierarchy(ctx context.Context) error {
@@ -480,6 +534,25 @@ func (k pgKeys) insertScopeGenerationRow(ctx context.Context, scope string) erro
 		return crypto.ErrKeyExists
 	}
 	return err
+}
+
+func (k pgKeys) projectKeysInUse(ctx context.Context) (ProjectKeyCounts, error) {
+	row, err := k.q.CountProjectKeysInUse(ctx)
+	if err != nil {
+		return ProjectKeyCounts{}, err
+	}
+	if row.Hidden {
+		return ProjectKeyCounts{}, ErrProjectsHidden
+	}
+	return ProjectKeyCounts{Projects: row.Projects, InUse: row.InUse}, nil
+}
+
+func (k pgKeys) deleteUnusedProjectKeyRows(ctx context.Context) (int64, error) {
+	return k.q.DeleteUnusedProjectKeys(ctx, projectKeyBatch)
+}
+
+func (k pgKeys) deleteUnusedProjectKeyGenerations(ctx context.Context) (int64, error) {
+	return k.q.DeleteUnusedProjectKeyGenerations(ctx, projectKeyBatch)
 }
 
 // insertInitialProjectDEK is an initial-only scoped insertion. It cannot alter

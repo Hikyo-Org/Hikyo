@@ -78,7 +78,7 @@ func scimWireServerWithSubject(t *testing.T, db *store.DB, slug, subjectSource s
 		`VALUES ('gor_g_oa_mm_wire', 'g_oa_mm_wire', 'manual', 'usr_orgadmin', `+ts+`)`)
 	seedSCIMProvider(t, db, slug, "https://"+slug+".example.test", true)
 
-	binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), wireOrg,
+	binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(root), wireOrg,
 		service.SCIMBindingInput{
 			ProviderKind: domain.ProviderOIDC, ProviderSlug: slug,
 			SubjectSource: subjectSource,
@@ -1350,7 +1350,7 @@ func runSCIMDeclaredExtensions(t *testing.T, db *store.DB) {
 	// same extension is refused — and its own /Schemas does not describe it.
 	svc := scimSvc(db)
 	seedSCIMProvider(t, db, "entra", "https://entra.example.test", true)
-	plain, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), wireOrg,
+	plain, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(root), wireOrg,
 		service.SCIMBindingInput{
 			ProviderKind: domain.ProviderOIDC, ProviderSlug: "entra",
 			SubjectSource: domain.SubjectSourceExternalID,
@@ -1682,7 +1682,7 @@ func runSCIMWireMismatchOverDiscovery(t *testing.T, db *store.DB) {
 	// credential. Both are genuine; only the pairing is wrong.
 	svc := scimSvc(db)
 	seedSCIMProvider(t, db, "second-idp", "https://second-idp.example.test", true)
-	other, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), wireOrg,
+	other, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(root), wireOrg,
 		service.SCIMBindingInput{
 			ProviderKind: domain.ProviderOIDC, ProviderSlug: "second-idp",
 			SubjectSource: domain.SubjectSourceExternalID,

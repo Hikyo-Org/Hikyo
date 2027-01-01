@@ -592,7 +592,7 @@ func TestIncidentOwnerMachineCredential(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		w.realOwners()
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		inc := w.openOrg(t, incResponder)
 		limited := w.openOrg(t, incLimited)
 		const scope = "org_a/prj_a1"
@@ -604,10 +604,10 @@ func TestIncidentOwnerMachineCredential(t *testing.T) {
 		}
 		// An absent id must find nothing, whatever else is live: a lookup that ignored the
 		// id would hand back one of these (mcr_it, the first row, is still live here) and revoke or mistake it for the item.
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_same_project', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-same"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_same_project', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-same"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_b', 'machine', 'workload', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_b', 'mch_it_b', 'org_a', 'prj_a2', 'it-sa-b', 'workload', `+ts+`, 'usr_itarget')`)
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_other_project', 'sa_it_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-other"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_other_project', 'sa_it_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-other"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it_b'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it_b'))`)
 		liveOthers := func() int64 {
 			return queryInt(t, db, `SELECT COUNT(*) FROM machine_credentials WHERE id IN ('mcr_same_project','mcr_other_project') AND revoked_at IS NULL`)
 		}
@@ -630,7 +630,7 @@ func TestIncidentOwnerMachineCredential(t *testing.T) {
 			t.Errorf("a credential of another project changed: live others = %d", liveOthers())
 		}
 		// A credential deleted from the org holds no authority and is confirmed.
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_deleted', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-deleted"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_deleted', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-deleted"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		execRaw(t, db, `DELETE FROM machine_credentials WHERE id='mcr_deleted'`)
 		if res := call(incResponder, inc, "mcr_deleted"); res != service.OwnerConfirmed {
 			t.Errorf("a deleted credential = %v, want confirmed", res)
@@ -1341,7 +1341,7 @@ func TestIncidentMachineCredentialOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T)
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
 		w.realOwners()
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		inc := w.openOrg(t, incResponder)
 		loseGrantOn(t, db, incResponder, "credential-reset", "UPDATE", "machine_credentials", map[bool]string{true: `NEW.id = 'mcr_it' AND NEW.revoked_at IS NOT NULL`, false: `new.id = 'mcr_it' AND new.revoked_at IS NOT NULL`}[db.Engine() == store.EnginePostgres])
 		if res := w.callOwner(t, incResponder, inc, domain.OwnerMachineCredential, domain.ObjectKindMachineCredential, "mcr_it", "org_a/prj_a1"); res != service.OwnerBlocked {
@@ -1367,7 +1367,7 @@ func TestIncidentMachineCredentialOwnerConfirmsWhenTheProjectIsDeleted(t *testin
 		execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_gone', 'org_a', 'it-gone', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_gone', 'machine', 'workload', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_gone', 'mch_it_gone', 'org_a', 'prj_it_gone', 'it-gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it_gone'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it_gone'))`)
 		inc := w.openOrg(t, incResponder)
 		var calls atomic.Int32
 		w.svc.Now = func() time.Time {
@@ -1416,7 +1416,7 @@ func TestIncidentMachineCredentialOwnerSettlesAProjectDeletedBeforeThePreflight(
 				execRaw(t, db, `INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_gone', 'org_a', 'it-gone', `+ts+`)`)
 				execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_gone', 'machine', 'workload', `+ts+`)`)
 				execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_gone', 'mch_it_gone', 'org_a', 'prj_it_gone', 'it-gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
-				execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+				execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_it_gone', 'sa_it_gone', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it-gone"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it_gone'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it_gone'))`)
 				inc := w.openOrg(t, incResponder)
 				execRaw(t, db, tc.delete)
 				denials := grantDenials(t, db)
@@ -1509,7 +1509,7 @@ func TestIncidentTenantOwnersSettleAnItemWhoseOrgIsGone(t *testing.T) {
 		epoch := `(SELECT credential_epoch FROM auth_instance_state WHERE id = 1)`
 		execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_gone_b', 'machine', 'workload', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_gone_b', 'mch_gone_b', 'org_b', 'prj_b1', 'gone-sa', 'workload', `+ts+`, 'usr_itarget')`)
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_gone_b', 'sa_gone_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-gone-b"))+`, 'hk', 'indefinite', `+epoch+`, `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_gone_b', 'sa_gone_b', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-gone-b"))+`, 'hk', 'indefinite', `+epoch+`, `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_gone_b'), (SELECT project_id FROM service_accounts WHERE id = 'sa_gone_b'))`)
 		execRaw(t, db, `INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_gone_b', 'org_b', 'gone-b@example.test', 'viewer', 'usr_irsp', NULL, `+blobLit(db, []byte("verifier-ein-gone-b"))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z')`)
 		execRaw(t, db, `INSERT INTO scim_bindings(id,org_id,provider_kind,provider_id,provider_slug,provider_issuer,subject_source,connection_principal_id,created_at) VALUES ('sbn_gone_b','org_b','oidc','sbn_gone_b','sbn_gone_b','https://idp.example','externalId','mch_gone_b',`+ts+`)`)
 		execRaw(t, db, `INSERT INTO scim_credentials (id, org_id, binding_id, principal_id, verifier, credential_epoch, created_at) VALUES ('scc_gone_b','org_b','sbn_gone_b','mch_gone_b',`+blobLit(db, []byte("verifier-scc-gone-b"))+`, `+epoch+`, `+ts+`)`)
@@ -1615,7 +1615,7 @@ func TestIncidentTenantOwnersSettleAnOrgDeletedBeforeTheReRead(t *testing.T) {
 						`INSERT INTO projects (id, org_id, name, created_at) VALUES ('prj_it_del', 'org_it_del', 'it-del', ` + ts + `)`,
 						`INSERT INTO principals (id, kind, class, created_at) VALUES ('mch_it_del', 'machine', 'workload', ` + ts + `)`,
 						`INSERT INTO service_accounts (id, principal_id, org_id, project_id, name, kind, created_at, created_by) VALUES ('sa_it_del', 'mch_it_del', 'org_it_del', 'prj_it_del', 'it-del-sa', 'workload', ` + ts + `, 'usr_itarget')`,
-						`INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it_del', 'sa_it_del', 'hikyo-token', ` + blobLit(db, []byte("verifier-mcr-it-del")) + `, 'hk', 'indefinite', ` + epoch + `, ` + ts + `, 'usr_itarget')`,
+						`INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_it_del', 'sa_it_del', 'hikyo-token', ` + blobLit(db, []byte("verifier-mcr-it-del")) + `, 'hk', 'indefinite', ` + epoch + `, ` + ts + `, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it_del'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it_del'))`,
 						`INSERT INTO org_email_invitations (id, org_id, email, template, inviter_principal_id, account_id, token_verifier, credential_epoch, created_at, expires_at) VALUES ('ein_it_del', 'org_it_del', 'it-del@example.test', 'viewer', 'usr_irsp', NULL, ` + blobLit(db, []byte("verifier-ein-it-del")) + `, 0, ` + ts + `, '2099-01-01T00:00:00.000000Z')`,
 						`INSERT INTO scim_bindings (id, org_id, provider_kind, provider_id, provider_slug, provider_issuer, subject_source, connection_principal_id, created_at) VALUES ('sbn_it_del', 'org_it_del', 'oidc', 'sbn_it_del', 'sbn_it_del', 'https://idp.example', 'externalId', 'mch_it_del', ` + ts + `)`,
 						`INSERT INTO scim_bindings (id, org_id, provider_kind, provider_id, provider_slug, provider_issuer, subject_source, connection_principal_id, created_at) VALUES ('sbn_it_del_b', 'org_b', 'oidc', 'sbn_it_del_b', 'sbn_it_del_b', 'https://idp.example', 'externalId', 'mch_it_del', ` + ts + `)`,
@@ -1759,7 +1759,7 @@ func TestIncidentInvitationOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T) {
 func TestIncidentMachineCredentialOwnerBlocksWhenTheRevokeGrantIsLost(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		w := newIncidentWorld(t, db)
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_rg', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-rg"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by, org_id, project_id) VALUES ('mcr_rg', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-rg"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget', (SELECT org_id FROM service_accounts WHERE id = 'sa_it'), (SELECT project_id FROM service_accounts WHERE id = 'sa_it'))`)
 		w.svc.Owners = service.NewIncidentOwners(w.svc, service.IncidentOwnerServices{
 			Identities: &service.Identities{DB: db, Now: grantLossClock(t, db, incResponder, "manage-identities", 1)},
 		})

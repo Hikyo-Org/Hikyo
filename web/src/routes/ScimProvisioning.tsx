@@ -106,7 +106,7 @@ export function ScimProvisioningPage() {
       <p className="page__lede">
         Bind an identity provider, map its groups to capability templates, mint the credentials it
         presents, and watch what it has provisioned. Every action here needs organisation member
-        management and a second factor.
+        management and a second factor; creating a binding also needs an instance administrator.
       </p>
 
       <SectionTabs
@@ -290,7 +290,8 @@ function DeleteBinding({ org, binding }: { org: string; binding: ScimBinding }) 
         busy={remove.isPending}
         hint={
           <>
-            This runs the teardown above and cannot be undone. Type{' '}
+            This runs the teardown above and cannot be undone. Only an instance administrator can
+            create the binding again. Type{' '}
             <span className="mono">{binding.provider_slug}</span> to enable it.
           </>
         }
@@ -335,6 +336,10 @@ function CreateBindingForm({ org }: { org: string }) {
 
   return (
     <form className="form" onSubmit={onSubmit} aria-label="Create a binding" noValidate>
+      <p>
+        Identity providers are shared by the whole instance, so only an instance administrator can
+        create a binding.
+      </p>
       {feedback.failure === null ? null : <Alert>{feedback.failure}</Alert>}
       {feedback.done === null ? null : <Alert tone="done">{feedback.done}</Alert>}
       <ChoiceGroup legend="Provider kind" layout="wrap">

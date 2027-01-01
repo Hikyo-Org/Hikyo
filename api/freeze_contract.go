@@ -79,6 +79,21 @@ var ProbeClassAmendments = map[string]FrozenClassChange{
 	"/paths/~1api~1v1~1orgs~1{org}~1identity~1image/get/x-hikyo-class":             {From: "unauthenticated", To: "tenant"},
 }
 
+// FrozenFormulaChange is one permitted change of a frozen x-hikyo-formula list.
+type FrozenFormulaChange struct{ From, To []any }
+
+// SCIMBindingFormulaAmendment is the api-cli-surface ADR banner of 2027-01-01:
+// creating a SCIM binding also takes `instance-config` at instance scope, as
+// the scim-provisioning amendment of 2026-12-23 decides. One document
+// coordinate and one value pair; every other formula change is refused. Adding
+// to it is an ADR amendment, not a code edit.
+var SCIMBindingFormulaAmendment = map[string]FrozenFormulaChange{
+	"/paths/~1api~1v1~1orgs~1{org}~1scim-bindings/post/x-hikyo-formula": {
+		From: []any{"manage-members@org"},
+		To:   []any{"instance-config@instance", "manage-members@org"},
+	},
+}
+
 // contractCtx records whether a schema is read by clients (response), written
 // by them (request), or both. It decides which `required` edits are additive.
 type contractCtx uint8
@@ -532,12 +547,13 @@ func (w *contractWalker) pathItem(l loc, b, r map[string]any) {
 func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 	w.parameters(l, b, r, bp, rp)
 	w.keywords(l, b, r, map[string]rule{
-		"parameters":    noop,
-		"x-hikyo-class": w.probeClass,
-		"requestBody":   w.obj(func(l loc, b, r map[string]any) { w.requestBody(l, b, r, ctxRequest) }),
-		"responses":     w.names(nameOpts{add: true, ext: true}, w.obj(func(l loc, b, r map[string]any) { w.response(l, b, r, ctxResponse) })),
-		"callbacks":     w.names(nameOpts{add: true}, w.callback),
-		"servers":       w.servers(),
+		"parameters":      noop,
+		"x-hikyo-class":   w.probeClass,
+		"x-hikyo-formula": w.formula,
+		"requestBody":     w.obj(func(l loc, b, r map[string]any) { w.requestBody(l, b, r, ctxRequest) }),
+		"responses":       w.names(nameOpts{add: true, ext: true}, w.obj(func(l loc, b, r map[string]any) { w.response(l, b, r, ctxResponse) })),
+		"callbacks":       w.names(nameOpts{add: true}, w.callback),
+		"servers":         w.servers(),
 		"operationId": func(l loc, b, r any, hb, hr bool) {
 			if hb || !hr {
 				w.strict(l, b, r, hb, hr)
@@ -562,6 +578,14 @@ func (w *contractWalker) operation(l loc, b, r map[string]any, bp, rp any) {
 // probeClass is strict apart from the exact changes of ProbeClassAmendments.
 func (w *contractWalker) probeClass(l loc, b, r any, hb, hr bool) {
 	if want, ok := ProbeClassAmendments[l.String()]; ok && hb && hr && b == want.From && r == want.To {
+		return
+	}
+	w.strict(l, b, r, hb, hr)
+}
+
+// formula is strict apart from the exact change of SCIMBindingFormulaAmendment.
+func (w *contractWalker) formula(l loc, b, r any, hb, hr bool) {
+	if want, ok := SCIMBindingFormulaAmendment[l.String()]; ok && hb && hr && reflect.DeepEqual(b, any(want.From)) && reflect.DeepEqual(r, any(want.To)) {
 		return
 	}
 	w.strict(l, b, r, hb, hr)

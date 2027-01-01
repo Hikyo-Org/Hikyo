@@ -325,8 +325,8 @@ func MachineScopeDepth(c PrincipalClass) (Level, bool) {
 }
 
 // OriginKind is one kind of grant origin (scim-provisioning amendment (a)):
-// a grant row exists while at least one origin holds it, and is revoked —
-// with the session-generation advance — when its last origin is released.
+// a grant row exists while at least one origin holds it, and is revoked,
+// with immediate effect, when its last origin is released.
 type OriginKind string
 
 const (
