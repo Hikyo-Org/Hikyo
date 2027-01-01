@@ -661,7 +661,7 @@ func (s *SCIM) deprovision(
 	// Everything else the person was given or minted in this org ends for good.
 	// Sessions and other orgs' access are not this binding's to end.
 	if !activeElsewhere {
-		if err := s.endGivenAccess(ctx, r, az, c, principal, user.AccountID, now); err != nil {
+		if err := s.endGivenAccess(ctx, r, az, c, principal, now); err != nil {
 			return nil, err
 		}
 		if err := revokeDeveloperScope(ctx, az, c.actor, principal,
@@ -705,7 +705,7 @@ func (s *SCIM) deprovision(
 // administrator which account an address belongs to.
 func (s *SCIM) endGivenAccess(
 	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext,
-	principal domain.PrincipalID, account string, now time.Time,
+	principal domain.PrincipalID, now time.Time,
 ) error {
 	org := domain.OrgID(c.binding.OrgID)
 	lines, err := az.RuleLinesInOrg(ctx, org)
@@ -741,7 +741,7 @@ func (s *SCIM) endGivenAccess(
 			return err
 		}
 	}
-	return az.UnbindOrgEmailInvitationsForAccount(ctx, org, account)
+	return az.UnbindOrgEmailInvitationsForPrincipal(ctx, org, principal)
 }
 
 // originsJustifiedElsewhere returns the mapping rows still desired by ANOTHER

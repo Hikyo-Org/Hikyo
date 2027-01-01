@@ -691,13 +691,14 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// grant in the inviting org. Send, list and revoke authorize
 	// manage-members at the org before these run; acceptance runs after the
 	// inviter's re-authorization, and erasure with the account it names. A SCIM
-	// deactivation authorizes scim-provision at the org first.
-	"UpsertOrgEmailInvitation":            true,
-	"DeleteOrgEmailInvitationInOrg":       true,
-	"UnbindOrgEmailInvitationsForAccount": true,
-	"ConsumeOrgEmailInvitation":           true,
-	"PruneExpiredOrgEmailInvitations":     true,
-	"eraseOrgEmailInvitations":            true,
+	// deactivation authorizes scim-provision at the org first, the removal of a
+	// member manage-members.
+	"UpsertOrgEmailInvitation":              true,
+	"DeleteOrgEmailInvitationInOrg":         true,
+	"UnbindOrgEmailInvitationsForPrincipal": true,
+	"ConsumeOrgEmailInvitation":             true,
+	"PruneExpiredOrgEmailInvitations":       true,
+	"eraseOrgEmailInvitations":              true,
 	// OIDC federation (#62). Issuer configuration is authorized at the
 	// chokepoint under `instance-config` before it runs; the write rides this
 	// surface because federation_issuers is class=authn, exactly as OIDC and

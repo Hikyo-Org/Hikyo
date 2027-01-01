@@ -1345,10 +1345,14 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * Revokes, in one transaction, everything the principal holds in this
  * organisation: grants at organisation, project and environment scope,
  * member access rules, temporary access and developer credentials. It
- * also closes their open access requests and ends their sessions, as any
- * single revocation does. When open requests are all it finds, sessions and
- * developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
- * revocation is recorded as its own audit event.
+ * also closes their open access requests and withdraws their pending email
+ * invitations to this organisation. It ends their sessions, as any single
+ * revocation does. A withdrawn invitation stays listed until it expires, and
+ * neither the answer nor an audit event names it, so a removal does not show
+ * which address belongs to the person. When open requests are all it finds,
+ * sessions and developer credentials stay, as after cancelling one. Either all
+ * of it happens or none of it. Each revoked grant, rule, temporary access and
+ * developer credential and each cancelled request has its own audit event.
  *
  * Grants in other organisations and at instance scope stay, and an
  * instance grant can still give access here. The person signs in again to
