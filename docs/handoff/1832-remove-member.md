@@ -76,8 +76,9 @@ Decided by the maintainer on 2026-12-22:
 
 - `go test ./internal/isolation -run 'TestRemoveMember|TestAccessMemberRemoveCLI$'` on SQLite and
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
-  on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
-  real CLI removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
+  on a failure before, at and after the withdrawal of the invitation, pending invitations withdrawn
+  without showing it, refusals, two managers leaving at once, temporary access, and the real CLI
+  removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
   person with data in two organisations, and fails for either read without its `org_id` bound.
   `TestRemoveMemberUnderRowLevelSecurity` removes a member over the restricted PostgreSQL login that
   row-level security binds.

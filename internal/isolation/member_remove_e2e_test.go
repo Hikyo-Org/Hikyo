@@ -204,7 +204,7 @@ func inviteMember(t *testing.T, db *store.DB, p domain.PrincipalID) {
 }
 
 // A failure must undo everything before it: the first is met when a revoked rule ends the
-// sessions, the second after the invitation was withdrawn.
+// sessions, the second when the invitation is withdrawn, the third after that.
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-rollback")
@@ -212,7 +212,7 @@ func TestRemoveMemberRollsBackWhole(t *testing.T) {
 		if db.Engine() == store.EnginePostgres {
 			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused at %', TG_TABLE_NAME; END; $$`)
 		}
-		for _, at := range []struct{ table, write string }{{"sessions", "DELETE"}, {"developer_credentials", "UPDATE"}} {
+		for _, at := range []struct{ table, write string }{{"sessions", "DELETE"}, {"org_email_invitations", "UPDATE"}, {"developer_credentials", "UPDATE"}} {
 			drop := `DROP TRIGGER refuse_removal`
 			if db.Engine() == store.EngineSQLite {
 				execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE `+at.write+` ON `+at.table+` BEGIN SELECT RAISE(ABORT, 'removal refused at `+at.table+`'); END`)
