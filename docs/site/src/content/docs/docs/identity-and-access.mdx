@@ -45,11 +45,15 @@ person's grants and rules reach, and there are no deny rules. A workload or
 automation machine identity may also hold a rule, with the same command and the
 machine's principal id: within its class's capability allowlist, in its owning
 project only, and never narrowed by keys or folders. A machine rule that makes
-plaintext newly reachable also needs `manage-identities` on the project, the
-matching disclosure capability and a recent reauthentication over each newly
-reachable environment; the CLI prompts for it and retries. A protected
-environment has no reauthentication window, so make that change on the
-browser's Machine access page, which asks for a passkey.
+plaintext newly reachable, config values included, also needs `manage-identities`
+on the project, your own capability for each kind it newly reaches (`read` for
+config values, `reveal` or `reveal-history` for secret plaintext), and a recent
+reauthentication over each newly reachable environment. These must be your own grants: a capability you hold only through an
+access rule does not count here. Where the environment's reauthentication window
+is above 0 and you have an authenticator enrolled, the CLI asks for its code and
+retries. A protected environment always has a window of 0, and so do others by
+default on a production instance: make the change on the browser's Machine access
+page, which asks for a passkey.
 
 ```bash
 hikyo access rule add --project <project-id> \
@@ -88,15 +92,21 @@ Renaming, creating or cloning an environment can therefore give people or
 machines access through their rules: renamed out of an *except*, or renamed or
 created into an *only*. Such a change is refused until it is confirmed with
 `--confirm-widening` naming exactly those principals, as a key move is below;
-a machine that gains secret plaintext (`read` with `reveal` or
-`reveal-history`) also needs your recent reauthentication over the
-environment. `reveal` or `reveal-history` there is enough to run that
-ceremony; it does not need `read`. A machine that gains `read` without `reveal` or
-`reveal-history`, or another permission, needs the confirmation alone. A new
+a machine that newly reaches an environment's config values or secret plaintext
+also needs `manage-identities` on the project, your recent reauthentication over
+that environment, and your own capability for each kind it newly reaches: `read` for
+config values, `reveal` or `reveal-history` for secret plaintext. A machine
+that already holds `reveal` or `reveal-history` there through a grant counts as newly
+reaching secret plaintext when a rule gives it `read`, also while the project's
+machine-reveal opt-in is off. A machine that newly
+reaches neither needs the confirmation alone. `hikyo env rename` asks for an authenticator code
+where the environment's window is above 0; elsewhere rename it in the browser's Project
+settings. For `hikyo definitions apply`, see
+[Git-governed definitions](/docs/git-governed-definitions/#the-loop). A new
 environment that a rule reaches because it does not except it needs no
 confirmation, and nor does a change
 that only narrows access. Creating or cloning an environment whose name
-gives a machine secret plaintext through an *only* rule is always refused:
+newly gives a machine `read` through an *only* rule is always refused:
 create it under a name no *only* rule names, then rename it. A machine whose `all` rule
 reaches the new environment because it does not except it gains nothing by
 name, so that create needs no confirmation and no workaround. Deleting the last environment carrying a name

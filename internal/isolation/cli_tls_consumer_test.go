@@ -73,7 +73,7 @@ func TestCLISystemCARealAuthorizationConsumer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), operator, service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: scope}); err != nil {
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db), service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: scope}); err != nil {
 		t.Fatal(err)
 	}
 

@@ -78,7 +78,7 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 			fs.StringVar(&ref, "ref", "", "source ref label")
 			fs.StringVar(&actor, "actor", "", "source automation actor label")
 			fs.Var(&confirmWidening, "confirm-widening",
-				"repeatable: a principal id the plan's folder moves give access through their access rules; name exactly the refusal's set")
+				"repeatable: a principal id the plan's folder moves or environment changes give access through their access rules; name exactly the refusal's set")
 		}
 	})
 	if err != nil {
@@ -118,15 +118,15 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
-	base, err := projectBase(resolved)
+	project, err := projectBase(resolved)
 	if err != nil {
 		return err
 	}
-	base += "/definitions"
+	base := project + "/definitions"
 
 	switch sub {
 	case "export":
@@ -198,7 +198,11 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 			body.Digest = &digest
 		}
 		var result apigen.ApplyDefinitionsPlanResult
-		if err := client.Do(ctx, http.MethodPost, base+"/plans/"+url.PathEscape(planID)+"/apply", body, &result); err != nil {
+		attempt := func() error {
+			return client.Do(ctx, http.MethodPost, base+"/plans/"+url.PathEscape(planID)+"/apply", body, &result)
+		}
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true,
+			browser: "give the machine `read` on it first in the browser's Machine access page, which asks for a passkey, then apply again"}, attempt); err != nil {
 			return err
 		}
 		return renderDefinitionsApply(ios, f, result)

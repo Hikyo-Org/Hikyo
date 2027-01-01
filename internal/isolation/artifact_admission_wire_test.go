@@ -44,7 +44,7 @@ func runArtifactClassAdmissionWire(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatalf("mint machine credential: %v", err)
 	}
-	if _, err := (&service.Grants{DB: db, Auth: e.auth}).Create(t.Context(), service.Bearer(e.token),
+	if _, err := (&service.Grants{DB: db, Auth: e.auth}).Create(t.Context(), windowedActor(t, db),
 		service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: envScope}); err != nil {
 		t.Fatalf("grant machine read: %v", err)
 	}
