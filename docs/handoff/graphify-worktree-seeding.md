@@ -1,5 +1,7 @@
 # Graphify worktree seeding
 
+> Historical. Graphify was later removed: [handoff](graphify-removal.md).
+
 Pull request: [Hikyo #1007](https://github.com/Hikyo-Org/Hikyo/pull/1007).
 
 ## Delivered behavior

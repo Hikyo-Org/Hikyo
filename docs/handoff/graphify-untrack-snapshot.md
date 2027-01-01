@@ -1,5 +1,7 @@
 # Handoff: stop tracking the graphify snapshot in Git
 
+> Historical. Graphify was later removed: [handoff](graphify-removal.md).
+
 PR #754. Reverses the earlier decision to commit the extracted knowledge graph.
 Now **only `graphify-out/README.md` is tracked**; everything else graphify
 writes is generated locally and gitignored.
