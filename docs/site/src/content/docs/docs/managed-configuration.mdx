@@ -8,12 +8,12 @@ Hikyo owns a protected configuration project on each logical instance. Open
 **Instance settings → Manage Hikyo configuration** to find the project, the
 running revision and the state of every admitted node.
 
-:::note[Apply scope]
-Ordinary owner and node settings reload live. Startup settings require explicit
-deployment enrollment. The Kubernetes provider supports a singleton Recreate
-Deployment; it does not move data, install a new image or change operator custody.
-See [Configuration rollouts on Kubernetes](/docs/configuration-rollouts/).
-:::
+> **Apply scope.**
+>
+> Ordinary owner and node settings reload live. Startup settings require explicit
+> deployment enrollment. The Kubernetes provider supports a singleton Recreate
+> Deployment; it does not move data, install a new image or change operator custody.
+> See [Configuration rollouts on Kubernetes](/docs/configuration-rollouts/).
 
 ## Set up or adopt
 
@@ -194,9 +194,14 @@ An instance that started without `HIKYO_EXTERNAL_ORIGIN` has no managed current
 origin. Publishing one and applying it needs the same fresh authenticator code,
 password and confirmed TOTP as a hostname change, because passkeys may be bound
 to the address the node derived from its listener. A managed origin cannot be
-removed again. An origin equal to that derived address is not treated as stated:
-to use it as the public origin, set `HIKYO_EXTERNAL_ORIGIN` in the node's
-startup configuration as well.
+removed again. The origin `http://localhost:8080` is not treated as stated: to
+use it as the public origin, set `HIKYO_EXTERNAL_ORIGIN` in the node's startup
+configuration as well. An origin equal to the scheme and the `HIKYO_LISTEN`
+value as written is never treated as stated.
+
+While the address comes from the listener, a change of `HIKYO_LISTEN` that
+changes this hostname needs the same proof. Only the listener of the node that
+handles the Apply is compared. A new hostname must be in lower case.
 
 ## Controlled bootstrap rollout
 
@@ -317,6 +322,10 @@ refuses live consumers, validates the exact retained published revision against
 the current catalogue, cancels any stalled apply and records the new target in
 one transaction. It never accepts arbitrary environment overrides or reads
 configuration files named in project values. Restart the replicas afterward.
+
+If the selected revision lowers, or may lower, the
+[TLS profile](/docs/configuration/#tls-profile), the same transaction records the
+audit event `transport.tls_profile_downgraded` with `source=host_recovery`.
 
 Recovery preserves the outbound fence after a backup restore. Reconcile access
 and confirm the restored credentials through the normal Apply ceremony before

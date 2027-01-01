@@ -8,6 +8,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
+	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
@@ -75,10 +76,28 @@ func (s *SelfConfig) Recover(ctx context.Context, revision int64) (SelfConfigRec
 	if err != nil {
 		return SelfConfigRecoveryStatus{}, err
 	}
+	var candidate *runtimeconfig.Bundle
+	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		p, err := az.SelfConfigRecoveryAuthority(ctx, revision)
+		if err != nil {
+			return err
+		}
+		candidate, err = prepareSelfConfigSnapshot(ctx, r.Snapshots(), r.Catalogue(), p, sealer, revision)
+		return err
+	})
+	if err != nil {
+		return SelfConfigRecoveryStatus{}, err
+	}
+	// RecoverTarget compares the generation, so this answer holds for the commit.
+	tlsCause, err := s.tlsDowngrade(ctx, binding, nil, candidate)
+	if err != nil {
+		return SelfConfigRecoveryStatus{}, err
+	}
 	at, err := s.runtimeTimestamp(ctx)
 	if err != nil {
 		return SelfConfigRecoveryStatus{}, err
 	}
+	reviewed := binding.Generation // the closure replaces binding and may run again
 	err = tx.WriteSerialized(ctx, s.DB, "hikyo:self-config-recovery", func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		p, err := az.SelfConfigRecoveryAuthority(ctx, revision)
 		if err != nil {
@@ -91,7 +110,7 @@ func (s *SelfConfig) Recover(ctx context.Context, revision int64) (SelfConfigRec
 		if err != nil {
 			return err
 		}
-		binding, err = r.SelfConfig().RecoverTarget(ctx, p, binding.Generation, revision, snapshot.ID, at)
+		binding, err = r.SelfConfig().RecoverTarget(ctx, p, reviewed, revision, snapshot.ID, at)
 		if err != nil {
 			return err
 		}
@@ -99,7 +118,19 @@ func (s *SelfConfig) Recover(ctx context.Context, revision int64) (SelfConfigRec
 		if err != nil {
 			return err
 		}
-		return r.Audit().InsertTenant(ctx, p, event)
+		event.Actor.Class, event.Origin = audit.ActorBreakGlass, audit.OriginCLI
+		if err := r.Audit().InsertTenant(ctx, p, event); err != nil {
+			return err
+		}
+		if tlsCause == "" {
+			return nil
+		}
+		downgraded, err := newAuditEvent(ctx, audit.EventTransportTLSDowngraded, "", audit.Object{Type: "environment", ID: binding.EnvironmentID}, audit.OutcomeSuccess, "", audit.Payload{"owner_instance_id": binding.OwnerInstanceID, "source": "host_recovery", "cause": tlsCause})
+		if err != nil {
+			return err
+		}
+		downgraded.Actor.Class, downgraded.Origin = audit.ActorBreakGlass, audit.OriginCLI
+		return r.Audit().InsertTenant(ctx, p, downgraded)
 	})
 	if err != nil {
 		return SelfConfigRecoveryStatus{}, err

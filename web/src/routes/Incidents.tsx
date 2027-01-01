@@ -5,6 +5,7 @@ import {
   INCIDENT_SCOPES,
   incidentFailureText,
   isOpenItem,
+  isReplacement,
   itemStateLabel,
   useIncident,
   useIncidentActions,
@@ -206,8 +207,10 @@ function Ledger({ id }: { id: string }) {
   const actions = useIncidentActions(id);
   const [releasing, setReleasing] = useState<IncidentItem | null>(null);
   const [attesting, setAttesting] = useState<IncidentItem | null>(null);
-  const [closing, setClosing] = useState(false);
-  const feedback = useFeedback((error) => incidentFailureText(error, closing ? 'close' : releasing === null ? 'resume' : 'release'));
+  // The open items when the close dialog opened. A refused close can add items, and the
+  // same dialog must not accept those.
+  const [closing, setClosing] = useState<readonly IncidentItem[] | null>(null);
+  const feedback = useFeedback((error) => incidentFailureText(error, closing !== null ? 'close' : releasing === null ? 'resume' : 'release'));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
   const [proof, setProof] = useSensitiveState('');
@@ -218,6 +221,7 @@ function Ledger({ id }: { id: string }) {
   if (items.isError) return <Alert>{incidentFailureText(items.error)}</Alert>;
   const live = incident.data.status === 'open';
   const open = items.data.filter(isOpenItem);
+  const closingStale = closing !== null && !sameItems(closing, open);
 
   return (
     <Panel id="incident-ledger" title="Incident ledger">
@@ -239,7 +243,7 @@ function Ledger({ id }: { id: string }) {
           >
             {actions.resume.isPending ? 'Resuming…' : 'Resume open items'}
           </Button>
-          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(true); }}>
+          <Button type="button" variant="danger" disabled={actions.close.isPending} onClick={() => { feedback.clear(); setClosing(open); }}>
             {open.length === 0 ? 'Close incident' : 'Close with residuals'}
           </Button>
         </div>
@@ -257,7 +261,7 @@ function Ledger({ id }: { id: string }) {
                   <td>{item.object_kind}{item.object_name === undefined ? null : <p>{item.object_name}</p>}<p className="field__hint mono" title={item.id}>{item.object_id}</p></td>
                   <td><Badge tone={itemTone(item)}>{itemStateLabel(item)}</Badge></td>
                   <td>{item.object_state === undefined ? '' : <Badge tone={item.object_state === 'active' ? 'ok' : item.object_state === 'gone' ? 'neutral' : 'danger'} mono>{item.object_state}</Badge>}</td>
-                  <td>{item.reason === undefined ? '' : (REASON_TEXT[item.reason] ?? item.reason)}</td>
+                  <td>{live && isReplacement(item) ? 'Attest it if you know it, or revoke it by hand.' : item.reason === undefined ? '' : (REASON_TEXT[item.reason] ?? item.reason)}</td>
                   <td>
                     {live && isHeldContainment(item) ? (
                       <Button type="button" disabled={actions.release.isPending} onClick={() => { feedback.clear(); setProof(''); setReleasing(item); }}>
@@ -369,26 +373,34 @@ function Ledger({ id }: { id: string }) {
           <p>An attestation is your statement. The owner function did not confirm it, and the ledger names you as the one who stated it.</p>
         </ConsequencesDialog>
       )}
-      {!closing ? null : (
+      {closing === null ? null : (
         <ConsequencesDialog
-          title={open.length === 0 ? 'Close this incident?' : 'Close with residuals?'}
-          confirmLabel={open.length === 0 ? 'Close incident' : 'Close with residuals'}
+          title={closing.length === 0 ? 'Close this incident?' : 'Close with residuals?'}
+          confirmLabel={closing.length === 0 ? 'Close incident' : 'Close with residuals'}
           busyLabel="Closing…"
           busy={actions.close.isPending}
+          stale={closingStale}
           failure={feedback.failure}
-          onCancel={() => { setClosing(false); feedback.clear(); }}
-          onConfirm={() => actions.close.mutate(open.length > 0, {
-            onSuccess: () => { setClosing(false); feedback.ok('Incident closed.'); },
+          onCancel={() => { setClosing(null); feedback.clear(); }}
+          onConfirm={() => actions.close.mutate(closing.length > 0, {
+            onSuccess: () => { setClosing(null); feedback.ok('Incident closed.'); },
             onError: feedback.report,
           })}
         >
-          {open.length === 0
+          {closingStale
+            ? <p>The open items changed. Cancel and check them first.</p>
+            : closing.length === 0
             ? <p>Every item is resolved. Closing ends the ledger.</p>
             : <p>{open.length} items are still open. They stay listed as residuals and the incident is recorded as closed with residuals.</p>}
         </ConsequencesDialog>
       )}
     </Panel>
   );
+}
+
+function sameItems(a: readonly IncidentItem[], b: readonly IncidentItem[]): boolean {
+  // The server lists items in id order.
+  return a.length === b.length && a.every((item, i) => item.id === b[i]?.id);
 }
 
 export function Incidents() {
@@ -399,8 +411,8 @@ export function Incidents() {
     <div className="page page--chrome incident">
       <h1>Incident containment</h1>
       <p className="page__lede">
-        Contain an affected scope and follow what remains. Opening only lists what the scope leaves behind; resuming does the
-        work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
+        Contain an affected scope and follow what remains. Opening lists what the scope leaves behind. Until you
+        close an account, organisation or project incident, new grants, access rules, credentials and some settings there need a responder. Resuming does the work, after you confirm the listed items and prove your account again. Requires credential-reset at the incident&apos;s
         organisation, or at the instance for an incident that spans several organisations or none, and a session that passed
         multi-factor sign-in: a weaker session sees the same answer as for an incident that does not exist. Session reset and
         local secret removal are not full containment: unresolved items stay listed until an owner confirms them or you

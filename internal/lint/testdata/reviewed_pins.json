@@ -943,7 +943,7 @@
       ]
     },
     "ListActiveAccessRequestsInOrg": {
-      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), which supplies org_id; the caller supplies only the requester. The read spans the org's projects because a removal does, so no project or environment is bound. It returns identifiers, capabilities, state and expiry of that requester's open and granted requests, and each request that is still live is then ended only under its own environment's proof; granted access past its expiry is skipped. The generated-query test pins that the same person's request in a second org is never returned, on both engines.",
+      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), and SCIM deactivation under the verified proof of its SCIM user operation (scim-provision at the org). Either proof supplies org_id; the caller supplies only the requester. The read spans the org's projects because both do, so no project or environment is bound. It returns identifiers, capabilities, state and expiry of that requester's open and granted requests, and each request that is still live is then ended only under its own environment's proof; granted access past its expiry is skipped. The generated-query test pins that the same person's request in a second org is never returned, on both engines.",
       "sql_hash": {
         "postgres": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05",
         "sqlite": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05"
@@ -1285,11 +1285,17 @@
       ]
     },
     "internal/store/authn/restore.go:Resolver.InvalidateRestoredAdapterCredentials": {
-      "hash": "b9276860f72c010e8a5578f30a57d0765edb9b57ee200ce349a567e6ce7ea48a",
+      "hash": "2b72e6ed62a756995bc9c6fd87764961cc9b756d81a3ba8a986f723b4912bb77",
       "reason": "Restore probes the fixed adapter_route_moves catalog entry before generated credential destruction and move retirement. The table is absent in older authenticated archives; PostgreSQL must not discover absence through a transaction-aborting write. No tenant rows or request-selected schema identifiers are read.",
       "callers": {
-        "internal/authz/forwarders_gen.go:TxAuthorizer.InvalidateRestoredAdapterCredentials": "c7ae9e221ce73d170614af8f433d19bf11bca6583f4a507b37b4b38c287850df"
-      }
+        "internal/authz/forwarders_gen.go:TxAuthorizer.InvalidateRestoredAdapterCredentials": "67b47ee175216706494ae3bd8fc745aeffe039181acfef0d246cd499ab28a421"
+      },
+      "dependencies": [
+        "internal/store/authn/human.go:canon",
+        "internal/store/authn/human.go:encodeTime",
+        "internal/store/authn/human.go:pgTimestamp",
+        "internal/store/authn/restore.go:Resolver.releaseRestoredAdapterMoves"
+      ]
     },
     "internal/store/authn/restore.go:Resolver.restoreDeveloperNextEpoch": {
       "hash": "349e28128c9942ebb49d971b5c7632e04b7de760eb8dc883b425483e6bbc45e6",
@@ -3532,6 +3538,7 @@
     "internal/store/authn/human.go:encodeTime": "06cc0fc636e36926e2ce7c1c715a58f0adfaa117dba698b20b68dfa8638893db",
     "internal/store/authn/human.go:pgTimestamp": "40fe3a7f81fcd765d5877f3e446391b70d49bcd90a0832990c6e33a910fa7b19",
     "internal/store/authn/restore.go:Resolver.AdvanceRestoreEpoch": "cde49bf263934b802b2b9163bf53d405fb97cc2778eba0ff4d7d4cec673d5ac5",
+    "internal/store/authn/restore.go:Resolver.releaseRestoredAdapterMoves": "5b0fc9253eac644b9ef085eeb48eab31789379f0f115d0401a6a2fb3f2f277e1",
     "internal/store/authn/restore.go:Resolver.restoreNextEpoch": "e42f1f0336abd0454755e02234745bcfcf887b0880a299e3dd6d78b8f36643d9",
     "internal/store/authn/restore.go:Resolver.retireRestoredPendingHumanProofs": "e800fdaa927c583afcb18837dce8295bf047b1924245fd89fbb8107ae826ce47",
     "internal/store/authn/restore.go:nextEpoch": "79b068b0a5ca75782267913fe318b89d2eae303c07bd8a26205760ce848e28aa",

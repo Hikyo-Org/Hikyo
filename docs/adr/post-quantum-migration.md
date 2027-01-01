@@ -4,6 +4,8 @@
 
 > **Owner decisions (2026-12-30):** DEC-07, DEC-05 (protocol 1 only), DEC-23 and DEC-25 are amended or confirmed as built; see [owner decisions of 2026-12-30](#owner-decisions-of-2026-12-30).
 
+> **Owner decision (2026-12-31):** DEC-05 is applied to the Kubernetes operator through an optional setting; see [owner decision of 2026-12-31](#owner-decision-of-2026-12-31).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) (the spec path to `docs/spec/encrypted-webhook.md`); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Status: Proposed. Not operative. Nothing here is locked or authorized.** The
@@ -261,6 +263,23 @@ reads these amendments with the change that records them.
    confirm the five choices and enable on the Go and OpenSSL matrix. The
    `sha256:` fingerprint spelling, one of the five, is accepted by amendment 1;
    the other four stay deferred.
+
+## Owner decision of 2026-12-31
+
+Decided by the owner on the open items of #1127. Cross-model review did not run
+and is not CLEAN; the owner's standing review policy of 2026-10-29, outside this
+repository, makes it optional. An independent review by a model of one provider
+reads this with the change that records it.
+
+1. **Operator instances (#1127, DEC-05).** New instances use strict through a new
+   optional setting, `HikyoInstance.spec.tlsProfile`, and existing instances do
+   not change. Manifests for new instances set `strict`. Kubernetes cannot tell a
+   new object that omits the field from a stored one, so an omitted field is
+   `compat` in both cases. This is narrower than the DEC-05 default: such a new
+   instance is `compat` without an explicit choice. The operator logs a warning;
+   there is no audit event and no dated diagnostic for this hop.
+2. **Host-authority recovery (#1127, E-21).** Lowering the listener profile from
+   the server itself is recorded as `transport.tls_profile_downgraded`.
 
 ## Proposed amendments to locked ADRs
 

@@ -313,6 +313,12 @@ Protocol 1 is deprecated. A new installation refuses a protocol 1 target,
 including the default when `protocol` is absent, so set `"protocol": 2` or `3`.
 An existing installation keeps it with a startup warning, and diagnostics report
 it as degraded from 2027-06-02, however late it upgrades.
+From the release after 1.2.0, the first confirmed delivery to an origin with protocol 2 or
+3 closes the way back. One delivered or deleted name is enough, even if the push then
+fails. Hikyo then refuses to start with a lower protocol for that origin. A node that still
+runs with such an entry cannot apply changes to the managed owner settings or to its own
+node settings; changes of only the mail settings or the update channel still work. To
+recover, put the newer entry back and restart every node that had the older one.
 
 Adapter egress is public-address-only by default. To approve a private adapter
 origin (Forgejo or GitHub Enterprise Server), point `HIKYO_ADAPTER_EGRESS_POLICY_FILE` at a JSON object whose keys are
@@ -431,7 +437,9 @@ you set yourself, that login now also needs `EXECUTE` on `prune_tenant_audit` an
 `prune_instance_audit`. Give all rights to the login itself, not to a role that the
 DSN switches to. Without them, expired audit events are kept. After
 `HIKYO_DB_RUNTIME` was used once, such a login also needs `EXECUTE` on all functions in the
-`public` schema except those with `SECURITY DEFINER`.
+`public` schema except those with `SECURITY DEFINER`. To upgrade from 1.0.0 or 1.1.0 with
+such a login, follow
+[Upgrade to 1.2.0](/docs/upgrade-to-1-2/#when-your-database-login-does-not-own-the-tables).
 
 To go back, remove `HIKYO_DB_RUNTIME` and restart. The PostgreSQL connection
 limit must allow for a few extra owner
@@ -533,10 +541,16 @@ Selecting `compat` on a new install is an explicit downgrade. Use it only for a
 peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
 configuration, or setting it in the environment before adoption, records the
 audit event `transport.tls_profile_downgraded`. So does an Apply that removes the
-key where the install default is `compat`, or that removes a node's certificate
-(or the node configuration that held it) while the key is absent. The event's
-`cause` is `profile_selected`, `certificate_removed` or, where the previous
-certificate or policy cannot be read to prove it, `certificate_unproven`.
+key where `strict` was in effect and the install default is `compat`, or that
+removes a node's certificate (or the node configuration that held it) while the
+key is absent and `strict` is in effect. The event's `cause` is
+`profile_selected`, `certificate_removed` or, where the previous certificate or
+policy cannot be read to prove it, `certificate_unproven`.
+
+[Host recovery](/docs/managed-configuration/#recover-an-invalid-applied-revision-on-the-host)
+follows the same rules and records the event with `source=host_recovery`. If the
+current revision cannot be read, recovery to a revision that results in `compat`
+records `profile_selected`, even if the profile was already `compat`.
 
 Check every client of the native listener before relying on `strict`: a client
 without `X25519MLKEM768` fails the handshake. That includes curl built against

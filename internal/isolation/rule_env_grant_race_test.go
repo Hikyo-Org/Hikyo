@@ -16,9 +16,10 @@ import (
 
 // grantRace is a machine whose rule reads the name staging, no reveal grant,
 // a reveal grant to it over the project, and a confirmed rename of dev to
-// staging (#1447). Either alone passes its gate without a window;
-// after the other, each must ask for reauthentication, which neither caller
-// holds.
+// staging (#1447). Either alone passes its gate: the grant reaches nothing
+// yet, and the renamer holds the `read` and the window that giving the machine
+// config values needs (#1630). After the other, each side would also give it
+// secret plaintext: the granter holds no window, the renamer no `reveal`.
 type grantRace struct {
 	db      *store.DB
 	machine domain.PrincipalID
@@ -32,18 +33,16 @@ func newGrantRace(t *testing.T) grantRace {
 	identityFixtures(t, db)
 	ctx := t.Context()
 	execRaw(t, db, `UPDATE projects SET machine_reveal = TRUE WHERE id = 'prj_a1'`)
-	for _, c := range []string{"definitions-edit", "read", "edit", "publish"} {
-		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_idr_"+c+"', 'usr_idrev', '"+c+"', 'org_a', 'prj_a1', NULL, "+ts+")")
+	renamer := windowedActor(t, db)
+	for _, c := range []string{"definitions-edit", "edit", "publish"} {
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_race_"+c+"', 'usr_windowed', '"+c+"', 'org_a', 'prj_a1', NULL, "+ts+")")
 	}
 	sa, err := identitySvc(db).CreateServiceAccount(ctx, service.LocalPrincipal(identAdmin), prjScope(), "racing-revealer", domain.ClassAutomation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both callers may disclose project-wide and hold no window, so only
-	// reauthentication can refuse either side.
-	for _, p := range []domain.PrincipalID{identAdmin, identRevatr} {
-		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_race_reveal_"+string(p)+"', '"+string(p)+"', 'reveal', 'org_a', 'prj_a1', NULL, "+ts+")")
-	}
+	// The granter may disclose project-wide, so only reauthentication can refuse it.
+	execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_race_reveal', '"+string(identAdmin)+"', 'reveal', 'org_a', 'prj_a1', NULL, "+ts+")")
 	seedOrigins(t, db)
 	if _, err := (&service.Rules{DB: db, Auth: authWithWindow(db)}).Create(ctx, service.LocalPrincipal(identAdmin), service.RuleSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Org: orgA,
@@ -60,14 +59,14 @@ func newGrantRace(t *testing.T) grantRace {
 			return err
 		},
 		rename: func() error {
-			_, err := envs.RenameConfirming(ctx, service.LocalPrincipal(identRevatr), envScope(envA1), "staging", nil, []domain.PrincipalID{sa.Principal})
+			_, err := envs.RenameConfirming(ctx, renamer, envScope(envA1), "staging", nil, []domain.PrincipalID{sa.Principal})
 			return err
 		},
 	}
 }
 
 // failedClosed fails t unless exactly one side committed and the other was
-// refused for want of reauthentication.
+// refused for the secret plaintext the two would give together.
 func (g grantRace) failedClosed(t *testing.T, granted, renamed error) {
 	t.Helper()
 	reveals := queryInt(t, g.db, "SELECT COUNT(*) FROM grants WHERE principal_id = '"+string(g.machine)+"' AND capability = 'reveal'")
@@ -75,10 +74,10 @@ func (g grantRace) failedClosed(t *testing.T, granted, renamed error) {
 	t.Logf("grant: %v; rename: %v", granted, renamed)
 	switch {
 	case granted == nil && renamed == nil:
-		t.Fatal("the reveal grant and the rename both committed: the machine reads and reveals staging with no reauthentication")
+		t.Fatal("the reveal grant and the rename both committed: the machine reads and reveals staging, and neither gate saw it")
 	case granted == nil:
-		if !errors.Is(renamed, service.ErrReauthRequired) || reveals != 1 || staging != 0 {
-			t.Fatalf("rename after the grant = %v (reveal grants %d, renamed %d), want ErrReauthRequired and no rename", renamed, reveals, staging)
+		if !errors.Is(renamed, service.ErrDisclosureAuthority) || reveals != 1 || staging != 0 {
+			t.Fatalf("rename after the grant = %v (reveal grants %d, renamed %d), want ErrDisclosureAuthority and no rename", renamed, reveals, staging)
 		}
 	case renamed == nil:
 		if !errors.Is(granted, service.ErrReauthRequired) || reveals != 0 || staging != 1 {
@@ -160,7 +159,7 @@ func TestMachineRevealGrantRacingEnvironmentRenameFailsClosed(t *testing.T) {
 		g := newGrantRace(t)
 		renamed := g.rename()
 		if renamed != nil {
-			t.Fatalf("the rename alone, with no reveal = %v, want it committed without a window", renamed)
+			t.Fatalf("the rename alone, with no reveal = %v, want it committed under its window", renamed)
 		}
 		g.failedClosed(t, g.grant(), renamed)
 	})

@@ -48,14 +48,15 @@ type removableGrant struct {
 }
 
 // RemoveMember revokes every grant, access rule, temporary access and developer
-// credential target holds in org, closes their open access requests, and ends
-// their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
+// credential target holds in org, closes their open access requests, withdraws
+// their pending email invitations to it, and ends their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
 // operations that revoke them alone, so nobody removes a member whose authority
 // they could not revoke by hand. Developer credentials need no authority of
 // their own: any single grant, rule or temporary access revocation already ends
 // them. Cancelling an open request does not, so a removal that finds only
-// requests leaves sessions and developer credentials alone. Every part is
-// recorded as its own event. A grant held by SCIM or a
+// requests leaves sessions and developer credentials alone. Each
+// revoked grant, rule, temporary access and developer credential and each cancelled
+// request is recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole
 // removal. Grants in other orgs and at instance scope are untouched.
 //
@@ -127,6 +128,11 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 			if req.State == store.AccessStateGranted {
 				out.TemporaryAccess++
 			}
+		}
+		// A pending email invitation would give access back. It stays listed and no event
+		// names it: either would show which account an address belongs to.
+		if err := az.UnbindOrgEmailInvitationsForPrincipal(ctx, org, target); err != nil {
+			return out, err
 		}
 		out.Grants, out.Rules = len(grants), len(rules)
 		if out.Grants+out.Rules+out.TemporaryAccess == 0 {
@@ -297,7 +303,7 @@ func authorizeRequestRemoval(ctx context.Context, r store.Repos, az *authz.TxAut
 	for _, req := range active {
 		op := authz.OpMemberCancelAccessRequest
 		if req.State == store.AccessStateGranted {
-			if req.ExpiresAt != nil && !now.Before(*req.ExpiresAt) {
+			if accessExpired(req, now) {
 				continue // already inert; the expiry sweep records its end
 			}
 			op = authz.OpAccessRevoke
@@ -312,6 +318,11 @@ func authorizeRequestRemoval(ctx context.Context, r store.Repos, az *authz.TxAut
 		out = append(out, removableRequest{req, proof})
 	}
 	return out, nil
+}
+
+// accessExpired reports temporary access that is past its end.
+func accessExpired(req store.ActiveAccessRequest, now time.Time) bool {
+	return req.State == store.AccessStateGranted && req.ExpiresAt != nil && !now.Before(*req.ExpiresAt)
 }
 
 // endAccessRequest revokes granted access or cancels an open request.

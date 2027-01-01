@@ -110,6 +110,21 @@ func ownerRefused(err error) (IncidentOwnerResult, bool) {
 // machineCredentialRevoke revokes one service-account credential. The item names
 // the credential; the service account is found by reading the project's.
 func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
+	return o.machineCredential(ctx, actor, item, true)
+}
+
+// replacementGone never revokes: it confirms a responder's replacement only once
+// the credential is no longer live, so that one revoked by hand settles. Until then
+// a person attests it, which a blocked item would not allow.
+func (o *incidentOwners) replacementGone(ctx context.Context, actor Actor, item authz.IncidentItem) (IncidentOwnerResult, error) {
+	res, err := o.machineCredential(ctx, actor, item, false)
+	if res == OwnerBlocked {
+		res = OwnerUnconfirmed
+	}
+	return res, err
+}
+
+func (o *incidentOwners) machineCredential(ctx context.Context, actor Actor, item authz.IncidentItem, revoke bool) (IncidentOwnerResult, error) {
 	scope, pre, err := o.tenantScope(ctx, actor, item, domain.ObjectKindMachineCredential, authz.OpCredentialRevoke)
 	if err != nil {
 		return OwnerUnconfirmed, err
@@ -134,6 +149,9 @@ func (o *incidentOwners) machineCredentialRevoke(ctx context.Context, actor Acto
 	}
 	if saID == "" {
 		return OwnerConfirmed, nil
+	}
+	if live && !revoke {
+		return OwnerUnconfirmed, nil
 	}
 	if live {
 		// The revoke masks a lost grant as not found, so its not found is settled by

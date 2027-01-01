@@ -16,6 +16,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 type safeErrorTransport func(*http.Request) (*http.Response, error)
@@ -89,6 +90,29 @@ func TestLocalCredentialFailureIsNotTheNetworkClass(t *testing.T) {
 	err := credentialError(&fs.PathError{Op: "open", Path: "/var/run/token", Err: syscall.ENOENT})
 	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); !errors.Is(got, adapter.ErrConnectionRefused) {
 		t.Fatalf("refusal = %v (from %v)", got, err)
+	}
+}
+
+// An outage of STS says nothing about the credential, so a job tries again.
+func TestAnOutageOfTheCredentialSourceIsNoRefusal(t *testing.T) {
+	for status, class := range map[int]adapter.ErrorClass{400: adapter.ErrorClassAuth, 403: adapter.ErrorClassAuth, 408: adapter.ErrorClassNetwork, 429: adapter.ErrorClassProviderLimit, 500: adapter.ErrorClassNetwork, 503: adapter.ErrorClassNetwork} {
+		err := credentialError(&smithyhttp.ResponseError{Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status}}, Err: &smithy.GenericAPIError{Code: "Other"}})
+		var definite interface{ Definite() bool }
+		if adapter.ClassifyError(err) != class || errors.As(err, &definite) {
+			t.Errorf("status %d: %v has the class %s, want %s", status, err, adapter.ClassifyError(err), class)
+		}
+	}
+	// STS answers this one with 400, so an error with that status would stop a move.
+	err := credentialError(&smithyhttp.ResponseError{Response: &smithyhttp.Response{Response: &http.Response{StatusCode: 400}}, Err: &smithy.GenericAPIError{Code: "IDPCommunicationError"}})
+	var status adapter.HTTPStatusError
+	if adapter.ClassifyError(err) != adapter.ErrorClassNetwork || errors.As(err, &status) {
+		t.Errorf("an unreachable identity provider = %v with the class %s", err, adapter.ClassifyError(err))
+	}
+}
+
+func TestARedirectIsRefusedByName(t *testing.T) {
+	if err := vettedHTTPClient(time.Second, nil, nil).CheckRedirect(nil, nil); !errors.Is(err, adapter.ErrRedirectRefused) {
+		t.Fatalf("redirect = %v, want %v", err, adapter.ErrRedirectRefused)
 	}
 }
 

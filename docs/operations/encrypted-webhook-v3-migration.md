@@ -54,11 +54,21 @@ the protocol 2 guide first, in the same maintenance.
      --recipient age1pq1... --ack-key ed25519:... --ack-key-mldsa65 mldsa65:... --generation 1
    ```
 
-5. On the instance, store the key with mode `0600` next to the registry, owned by
+5. Read the
+   [warning about receivers that lock](encrypted-webhook-v2-migration.md#4-change-the-registry-entry-to-protocol-2)
+   first: adding a target sends test messages with a wrong binding on purpose.
+
+   On the instance, store the key with mode `0600` next to the registry, owned by
    the user that runs the server (`hikyo` in the shipped unit). Change that target
    to `"protocol": 3`, add `"psk_file": "payments.psk"`, set the new
    `confirmed_fingerprint`, and restart. The destination id changes, so re-bind
-   the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4).
+   the Hikyo targets, exactly as for protocol 2 (spec 11.8 steps 3 and 4). Pause
+   each new target directly after you add it
+   (`hikyo adapter target pause <target>`): the first name that the receiver confirms
+   closes the way back ([Rollback](#rollback)), and every publish queues a push to a
+   target that is not paused. Resume it when you accept that. With more than one Hikyo
+   node, give all of them the new registry and key file, and restart all of them
+   ([why](encrypted-webhook-v2-migration.md#rules-that-decide-the-plan)).
 6. When no sender uses an earlier protocol, remove `allow_earlier_protocols`
    and restart the receiver: until the restart it still serves the earlier
    protocols. Then reset the receiver's applied-values and idempotency state, and
@@ -70,12 +80,12 @@ the protocol 2 guide first, in the same maintenance.
 1. Create the new key in an empty directory (`psk-keygen` never overwrites) and
    deliver it as above.
 2. On the receiver, pin both, giving the old key a `not_after` no more than 30
-   days ahead, and restart:
+   days ahead, and restart. Replace `YYYY-MM-DD` with your date:
 
    ```json
    "psks": [
      { "file": "psk-new.key" },
-     { "file": "psk.key", "not_after": "2027-01-15T00:00:00Z" }
+     { "file": "psk.key", "not_after": "YYYY-MM-DDT00:00:00Z" }
    ]
    ```
 
@@ -88,10 +98,29 @@ the protocol 2 guide first, in the same maintenance.
 
 ## Rollback
 
-Restore the previous registry entry (protocol, fingerprint, no `psk_file`), set
-`allow_earlier_protocols` on the receiver, and restart both. This removes the
-pre-shared key hedge, and spec 11.8 step 5 applies to re-bound routes. Hikyo
-never makes this change by itself.
+You can go back only until the first confirmed protocol 3 delivery to that origin,
+for any target or namespace. One confirmed name is enough, also in a push that
+fails afterwards, and a confirmed deletion counts too: to remove a protocol 3 target
+before you go back, use `--keep-remote`.
+A successful `hikyo adapter test` does not count as a delivery. If the way back is
+closed, Hikyo refuses to start with the older entry and names the target; put the
+protocol 3 entry back and start it again. For an origin that was on protocol 3 before the
+upgrade to a release with this rule, only a delivery confirmed after the upgrade counts.
+With more than one Hikyo node, stop all of them first, and if one refuses to start, put the
+protocol 3 entry back on every node. To go back, restore
+the previous registry entry (protocol, fingerprint, no `psk_file`), set
+`allow_earlier_protocols` on the receiver, and restart both. When that is a protocol
+1 entry and no other target uses protocol 2 or 3, also remove
+`signing_key_file_mldsa65`; otherwise keep it.
+This removes the pre-shared key hedge, and spec 11.8 step 5 applies to re-bound
+routes. Hikyo never makes this change by itself.
+
+After the first confirmed protocol 3 delivery there is no way back: Hikyo refuses
+to start with a protocol 1 or 2 entry for that origin, and names the target. If the
+pre-shared key is lost, create a new one and give it to both sides
+([rotation](#rotating-the-pre-shared-key)); do not go back to protocol 2. If the
+receiver no longer has the old key either, pin only the new one there and skip the
+overlap.
 
 ## Protocol 1 retirement
 
@@ -112,4 +141,5 @@ never makes this change by itself.
 | Boot refuses on the key file's mode | `chmod 600` the file |
 | Boot refuses on the fingerprint | The registry still carries the protocol 1 or 2 fingerprint |
 | Deliveries stay unknown after the switch | The receiver holds another key, retired this one, or does not serve protocol 3 yet. Hikyo keeps retrying as protocol 3 |
+| `cannot go back to an older one` | The entry has an older protocol than the one that origin already confirmed: put the newer entry back, with `signing_key_file_mldsa65` if you removed it |
 | `a new installation refuses it` | A protocol 1 target on a new installation: configure protocol 2 or 3 |

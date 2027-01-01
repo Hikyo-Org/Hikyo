@@ -112,7 +112,7 @@ jobs:
         # github.sha before the protected publication job starts; no earlier main
         # commit can substitute.
         run: test "$VALIDATION_RESULT" = success
-      - name: Resolve stable-base nightly identity
+      - name: Resolve next nightly identity
         id: identity
         env:
           GH_TOKEN: ${{ github.token }}

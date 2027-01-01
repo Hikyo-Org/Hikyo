@@ -797,8 +797,8 @@ export async function resetCredential(principal: string): Promise<IssuedAuthorit
 }
 
 /**
- * inviteFailureText: a 409 is the one refusal with a useful cause (the
- * username is taken). 403 and 404 are the uniform tenant refusal and are
+ * inviteFailureText: a 409 has a useful cause (the username is taken, or the
+ * server names another one). 403 and 404 are the uniform tenant refusal and are
  * voiced as one sentence, so the page never tells "no such org" from "not
  * yours".
  */
@@ -811,7 +811,7 @@ export function inviteFailureText(error: unknown): string {
       401: 'Your session ended. Sign in again to invite members.',
       403: 'Inviting members needs a second factor. Sign in again and present your passkey or a code, then retry.',
       404: 'This scope is not available to you, or it does not exist. The two are deliberately the same answer.',
-      409: 'That username is already taken.',
+      409: (error) => error.detail ?? 'That username is already taken.',
     },
     transportRefusalText(error) ??
     'The invitation could not be sent, or the answer did not match the contract. Nothing was issued.',
