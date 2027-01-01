@@ -501,6 +501,14 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 		if err != nil {
 			return err
 		}
+		// The hold comes after the authority, so that only somebody who may mint hears of an
+		// incident, and before the reauthentication, so that nobody does one for a held lease.
+		if err := s.leaseDisclosureGate(ctx, az, caller, scope, now, false); err != nil {
+			return err
+		}
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return err
+		}
 		if err := s.leaseDisclosureGate(ctx, az, caller, scope, now, true); err != nil {
 			return err
 		}
@@ -512,9 +520,6 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 		principalClass = string(caller.Class)
 		ciphertext, err = r.Dynamic().ProviderCredentialCiphertext(ctx, proof, req.ProviderID)
 		if err != nil {
-			return err
-		}
-		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
 			return err
 		}
 		if _, err := r.Dynamic().CreateLease(ctx, proof, store.DynamicLeaseCreate{

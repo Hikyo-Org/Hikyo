@@ -1009,6 +1009,10 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		if profile.State != "enabled" {
 			return issued{}, ErrSSHProfileDisabled
 		}
+		// Before the reauthentication, so that nobody does one for a held certificate.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return issued{}, err
+		}
 		if err := s.issueCeremony(ctx, az, caller, scope, now); err != nil {
 			return issued{}, err
 		}
@@ -1046,9 +1050,6 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 			return issued{}, err
 		}
 		fingerprint := sshca.Fingerprint(userPub)
-		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
-			return issued{}, err
-		}
 		if err := r.SSH().InsertCertificate(ctx, proof, store.SSHCertificateCreate{
 			ID: certID, CAID: profile.CAID, CAKeyID: active.KeyID, ProfileID: profile.ID, Serial: int64(serial), KeyID: keyID,
 			Principals: resolved.Principals, PublicKeyFingerprint: fingerprint, KeyAlgorithm: string(userAlg), KeyOrigin: keyOrigin,

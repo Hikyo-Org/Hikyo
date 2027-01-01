@@ -329,6 +329,7 @@ function GrantBody({
           <select
             id="grant-capability"
             value={effectiveCapability}
+            disabled={busy}
             onChange={(event) =>
               chooseCapability(
                 event.target.value === 'reveal' || event.target.value === 'report-delivery-status'
@@ -354,6 +355,7 @@ function GrantBody({
         <select
           id="grant-environment"
           value={effectiveEnvironment}
+          disabled={busy}
           onChange={(event) => setEnvironment(event.target.value)}
         >
           {grantable.length === 0 ? <option value="">Nothing left to widen</option> : null}
@@ -368,6 +370,7 @@ function GrantBody({
         <Checkbox
           label="Also grant report-delivery-status: its controller may report value-free delivery-target status here"
           checked={withReport}
+          disabled={busy}
           onChange={(event) => setReport(event.target.checked)}
         />
       ) : null}

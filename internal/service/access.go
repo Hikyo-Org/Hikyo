@@ -939,6 +939,10 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		// Before the reauthentication, so that nobody does one for held access.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return err
+		}
 		// Called directly, not through requireCeremony: the unit is the
 		// environment alone, and an empty key set must not waive the ceremony.
 		// The window refusals surface as the ceremony's own 403s, exactly as the

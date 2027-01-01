@@ -707,7 +707,8 @@ instance here too.
   project incident an added file target key, a declassified key and a transit key opened to everybody
   are held without asking who gains; an account incident holds the last two when its subject gains. A SCIM mapping asks for the same
   session as a direct grant.
-- **Not held.** Every act that takes authority away, narrowing a rule included; a change to an
+- **Not held.** Every act that takes authority away, narrowing a rule included, where a replacement
+  counts as narrowing only when one of the removed rules covers the new one whole; a change to an
   environment, a key or the definitions that gives nobody access; access and credentials that already exist;
   renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in,
   account setup, linked identities and a person's own password and factors, which containment

@@ -497,6 +497,13 @@ func runAccessLifecycle(t *testing.T, db *store.DB) {
 	if _, err := h.access.EmergencyAccess(ctx, h.session(reader, true), h.scope, emergency); !errors.Is(err, service.ErrIncidentHold) {
 		t.Fatalf("emergency access under an open incident = %v, want ErrIncidentHold", err)
 	}
+	if _, err := h.access.EmergencyAccess(ctx, h.session(custodian, true), h.scope, emergency); !errors.Is(err, service.ErrAccessNotBypasser) {
+		t.Fatalf("emergency by a non-bypasser under an open incident = %v, want refused", err)
+	}
+	// Nobody reauthenticates for held access.
+	if _, err := h.access.EmergencyAccess(ctx, h.session(reader, false), h.scope, emergency); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("held emergency access without reauthentication = %v, want ErrIncidentHold", err)
+	}
 	closeIncidentRows(t, db)
 	bypass, err := h.access.EmergencyAccess(ctx, h.session(reader, true), h.scope, emergency)
 	if err != nil {
