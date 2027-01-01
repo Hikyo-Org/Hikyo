@@ -52,7 +52,7 @@ func newPQNode(t *testing.T, db *store.DB, c custody) pqNode {
 		t.Fatal(err)
 	}
 	return pqNode{db: db, kr: kr, svc: &service.Transit{
-		DB: db, Keyring: kr, Custody: transit.NewRegistry(&transit.Software{Keyring: kr}),
+		DB: db, Keyring: kr, Custody: transit.NewRegistry(&transit.Software{}),
 	}}
 }
 
