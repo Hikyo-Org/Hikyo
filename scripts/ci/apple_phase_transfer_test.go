@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -288,7 +289,7 @@ func TestNightlyNotarizationOutcomeControlsPublishedDMGs(t *testing.T) {
 				write("release/trust/nightly/trusted-root.json", "trust root")
 				// Stop at the manifest-builder seam while preserving all actual
 				// workflow selection, inventory copying and release-note logic.
-				write("scripts/release/create-nightly-manifest.sh", "#!/bin/sh\nset -eu\ntest -f \"$4/NIGHTLY-BUILD.txt\"\n")
+				write("scripts/release/create-nightly-manifest.sh", "#!/bin/sh\nset -eu\ntest \"$3\" = 10\ntest -f \"$4/NIGHTLY-BUILD.txt\"\n")
 				if err := os.Chmod(filepath.Join(dir, "scripts/release/create-nightly-manifest.sh"), 0700); err != nil {
 					t.Fatal(err)
 				}
@@ -297,7 +298,9 @@ func TestNightlyNotarizationOutcomeControlsPublishedDMGs(t *testing.T) {
 				write("scripts/release/apple_notary_state.py", "import sys\nassert sys.argv[1] == 'append-evidence'\n")
 				cmd := exec.Command("bash", "-e", "-o", "pipefail", "-c", stage.Run)
 				cmd.Dir = dir
-				cmd.Env = append(os.Environ(), "VERSION="+version, "COMMIT="+strings.Repeat("a", 40), "SEQUENCE=10", "RUNNER_TEMP="+filepath.Join(dir, "temp"), "APPLE_NOTARIZATION_RESULT="+outcome)
+				// CI sets a run number, which the step must not use as the sequence.
+				environment := slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GITHUB_RUN_NUMBER=") })
+				cmd.Env = append(environment, "VERSION="+version, "COMMIT="+strings.Repeat("a", 40), "SEQUENCE=10", "RUNNER_TEMP="+filepath.Join(dir, "temp"), "APPLE_NOTARIZATION_RESULT="+outcome)
 				output, err := cmd.CombinedOutput()
 				wantSuccess := outcome == "failure" || outcome == "success" && !missing
 				if (err == nil) != wantSuccess {

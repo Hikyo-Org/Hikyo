@@ -251,7 +251,8 @@ func createPolicy(t publicTrust, directory, out string) error {
 // nextCandidate resolves the next stable release. Stable releases and nightlies
 // share one sequence line: a nightly takes ten times its run number, and a stable
 // release goes above the highest stable and every nightly in its history. A
-// nonzero signed is the sequence an earlier step already resolved for commit.
+// nonzero signed is the sequence an earlier step already resolved for commit:
+// it may be below a nightly that was tagged since, which only warns.
 func nextCandidate(t publicTrust, version, commit string, signed int64) (releasetrust.Candidate, error) {
 	var result releasetrust.Candidate
 	v, err := semver.StrictNewVersion(version)
@@ -266,21 +267,26 @@ func nextCandidate(t publicTrust, version, commit string, signed int64) (release
 			return result, errors.New("new version must be greater than signed latest")
 		}
 	}
-	run, err := highestNightlyRun(commit)
+	runs, err := nightlyRuns(commit)
 	if err != nil {
-		return result, err
+		return result, fmt.Errorf("nightly tag lookup: %w", err)
 	}
-	sequence := max(highest, 10*run) + 1
+	newest := slices.Max(runs)
+	sequence := max(highest, 10*newest) + 1
 	if signed != 0 {
 		// A nightly tagged on the commit or an ancestor after that step raises the
 		// computed value, so requiring equality would break a release halfway.
-		if signed <= highest || signed > sequence {
-			return result, fmt.Errorf("release sequence %d is not above the highest stable %d and at most %d; run git fetch --tags if the nightly tags are stale", signed, highest, sequence)
+		run := (signed - 1) / 10
+		if signed <= highest || signed != highest+1 && (signed != 10*run+1 || !slices.Contains(runs, run)) {
+			return result, fmt.Errorf("release sequence %d is neither one above the highest stable %d nor one above ten times the run of a nightly in the history of the commit; fetch the nightly tags if they are stale", signed, highest)
 		}
 		sequence = signed
+		if 10*newest > sequence {
+			_, _ = fmt.Fprintf(warnings, "warning: nightly run %d (sequence %d) is now in the history of the release commit; its installations cannot go to release sequence %d\n", newest, 10*newest, sequence)
+		}
 	}
 	if sequence < upgradecompat.FirstSpanSequence {
-		return result, fmt.Errorf("release sequence %d is below %d, the first of the shared release line; run git fetch --tags", sequence, upgradecompat.FirstSpanSequence)
+		return result, fmt.Errorf("release sequence %d is below %d, the first of the shared release line; fetch the nightly tags", sequence, upgradecompat.FirstSpanSequence)
 	}
 	if sequence%10 == 0 {
 		return result, fmt.Errorf("release sequence %d belongs to nightly run %d; publish a nightly from this history first", sequence, sequence/10)
@@ -306,12 +312,14 @@ func nextCandidate(t publicTrust, version, commit string, signed int64) (release
 
 var nightlyTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.([1-9][0-9]{0,14})\.g([0-9a-f]{8})$`)
 
-// highestNightlyRun is a variable so that tests of other rules need no tagged history.
-var highestNightlyRun = taggedNightlyRun
+// nightlyRuns is a variable so that tests of other rules need no tagged history.
+var nightlyRuns = taggedNightlyRuns
 
-// taggedNightlyRun returns the highest run number of a nightly tag on commit or
-// one of its ancestors, in the repository of the working directory.
-func taggedNightlyRun(commit string) (int64, error) {
+var warnings io.Writer = os.Stderr
+
+// taggedNightlyRuns returns the run numbers of the nightly tags on commit and its
+// ancestors, in the repository of the working directory. It never returns none.
+func taggedNightlyRuns(commit string) ([]int64, error) {
 	git := func(args ...string) (string, error) {
 		// #nosec G204 -- Fixed command; the only variable is the commit, 40 hex digits checked by nextCandidate.
 		out, err := exec.CommandContext(context.Background(), "git", args...).Output()
@@ -323,41 +331,50 @@ func taggedNightlyRun(commit string) (int64, error) {
 	}
 	shallow, err := git("rev-parse", "--is-shallow-repository")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if strings.TrimSpace(shallow) != "false" {
-		return 0, errors.New("shallow clone hides nightly tags; fetch full history and tags")
+		return nil, errors.New("shallow clone hides nightly tags; fetch full history and tags")
 	}
 	// The last field is the commit: *objectname is empty for a lightweight tag.
-	tags, err := git("tag", "--merged", commit, "--list", "v*-nightly.*", "--format=%(refname:strip=2) %(objectname) %(*objectname)")
+	// for-each-ref, because * stops at a slash there and column settings do not apply.
+	tags, err := git("for-each-ref", "--merged", commit, "--format=%(refname:strip=2) %(objectname) %(*objectname)", "refs/tags/v*-nightly.*")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	highest, matches := int64(0), false
+	// A run counts only if every tag of it points at the commit that it names.
+	matches := map[int64]bool{}
+	highest := int64(0)
 	for line := range strings.Lines(tags) {
 		fields := strings.Fields(line)
 		parts := nightlyTag.FindStringSubmatch(fields[0])
 		if parts == nil {
-			return 0, fmt.Errorf("malformed nightly tag %q", fields[0])
+			return nil, fmt.Errorf("malformed nightly tag %q", fields[0])
 		}
 		run, err := strconv.ParseInt(parts[1], 10, 64)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		named := strings.HasPrefix(fields[len(fields)-1], parts[2])
-		if run > highest {
-			highest, matches = run, named
-		} else if run == highest {
-			matches = matches && named
+		if seen, ok := matches[run]; ok {
+			named = named && seen
 		}
+		matches[run] = named
+		highest = max(highest, run)
 	}
 	if highest == 0 {
-		return 0, errors.New("no nightly tag in the history of the release commit; fetch full history and tags")
+		return nil, errors.New("no nightly tag in the history of the release commit; fetch full history and tags")
 	}
-	if !matches {
-		return 0, fmt.Errorf("nightly tag of run %d does not point at the commit that it names", highest)
+	if !matches[highest] {
+		return nil, fmt.Errorf("nightly tag of run %d does not point at the commit that it names", highest)
 	}
-	return highest, nil
+	runs := []int64{}
+	for run, named := range matches {
+		if named {
+			runs = append(runs, run)
+		}
+	}
+	return runs, nil
 }
 
 // prepare writes the metadata and catalog that authorize a verified draft into the

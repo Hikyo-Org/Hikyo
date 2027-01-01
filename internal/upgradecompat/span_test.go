@@ -1,6 +1,8 @@
 package upgradecompat_test
 
 import (
+	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -97,6 +99,8 @@ func TestSpanEdgeDirections(t *testing.T) {
 		{"nightly to the stable with its number", "1.1.0-nightly.1", 1751, false, "1.1.0", 1760, false},
 		{"nightly to its stable, higher minor", "1.2.0-nightly.1", 1751, false, "1.2.0", 1760, false},
 		{"nightly to a lower stable", "1.2.0-nightly.1", 1751, false, "1.1.0", 1760, false},
+		{"nightly to a higher stable with a lower sequence", "1.1.0-nightly.1", 1900, false, "1.2.0", 1760, false},
+		{"nightly to a stable before the shared line", "1.0.0-nightly.1", 100, false, "1.2.0", 1750, false},
 		{"undeclared stable to stable", "1.1.0", 2, false, "1.2.0", 1760, false},
 		{"stable to a nightly before the shared line", "1.0.0", 1, false, "1.2.0-nightly.1", 1750, false},
 		{"nightly to a nightly before the shared line", "1.0.0-nightly.1", 100, false, "1.2.0-nightly.1", 1750, false},
@@ -112,7 +116,8 @@ func TestSpanEdgeDirections(t *testing.T) {
 				signer = g.older
 			}
 			from := g.publish(signer, test.from, test.fromSequence, m)
-			to := g.publish(g.f, test.to, test.toSequence, manifest(releaseidentity.SQLite, 3), floor(m))
+			next := manifest(releaseidentity.SQLite, 3)
+			to := g.publish(g.f, test.to, test.toSequence, next, floor(m))
 			snapshot, ns := g.verify()
 			plan, err := upgradecompat.PlanRoute(snapshot, at(from, m), to, ns, nil)
 			if !test.routed {
@@ -127,6 +132,12 @@ func TestSpanEdgeDirections(t *testing.T) {
 			steps := plan.Steps()
 			if len(steps) != 1 || steps[0].Target != to || steps[0].Mode != upgradecompat.Maintenance || steps[0].BridgeSHA256 != "" {
 				t.Fatalf("span route %v", steps)
+			}
+			if steps[0].SourceSchemaSHA256 != catalog(m) || steps[0].TargetSchemaSHA256 != catalog(next) || !reflect.DeepEqual(steps[0].SourceMigrations, m) || !reflect.DeepEqual(steps[0].TargetMigrations, next) || len(steps[0].Artifacts) == 0 {
+				t.Fatalf("span step content %+v", steps[0])
+			}
+			if _, err := upgradecompat.PlanRouteFromRoot(snapshot, releaseidentity.Hash([]byte("another root")), at(from, m), to, ns, nil, time.Now(), nil); !errors.Is(err, upgradecompat.ErrRootTransition) {
+				t.Fatalf("span edge crossed a release root: %v", err)
 			}
 			if test.older && steps[0].SourcePolicySHA256 == steps[0].TargetPolicySHA256 {
 				t.Fatal("fixture did not cross signing policies")
@@ -171,6 +182,57 @@ func TestSpanEdgeNeedsTheExactInstalledDatabase(t *testing.T) {
 				t.Fatalf("routed: %v", plan.Steps())
 			}
 		})
+	}
+}
+
+func TestSpanFloorIsTheOldestDeclaredSource(t *testing.T) {
+	t.Parallel()
+	fresh := floor(manifest(releaseidentity.SQLite, 0))
+	fresh.Source.Genesis = releaseidentity.FreshGenesisV1
+	for _, test := range []struct {
+		name   string
+		legacy int // migrations of the legacy source; 0 declares no source at all
+		routed bool
+	}{
+		{"floor below the installed release, predecessor declared first", 1, true},
+		{"floor raised past the installed release beside a fresh source", 3, false},
+		{"target without sources", 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			g := newSpanGraph(t)
+			m := manifest(releaseidentity.SQLite, 2)
+			from := g.publish(g.f, "1.0.0", 1, m)
+			var sources []upgradecompat.SourceEdge
+			if test.legacy > 0 {
+				newer := manifest(releaseidentity.SQLite, 3)
+				predecessor := g.publish(g.f, "1.1.0-nightly.1", 1751, newer)
+				sources = []upgradecompat.SourceEdge{{Source: releaseidentity.Source{Release: predecessor}, Migrations: newer, SchemaSHA256: catalog(newer), Mode: upgradecompat.Maintenance}, fresh, floor(manifest(releaseidentity.SQLite, test.legacy))}
+			}
+			to := g.publish(g.f, "1.2.0-nightly.1", 1760, manifest(releaseidentity.SQLite, 4), sources...)
+			snapshot, ns := g.verify()
+			plan, err := upgradecompat.PlanRoute(snapshot, at(from, m), to, ns, nil)
+			if test.routed != (err == nil) {
+				t.Fatalf("routed=%t: %v %v", !test.routed, plan.Steps(), err)
+			}
+		})
+	}
+}
+
+func TestDeclaredEdgeWinsOverTheSpanEdge(t *testing.T) {
+	t.Parallel()
+	g := newSpanGraph(t)
+	m := manifest(releaseidentity.SQLite, 2)
+	from := g.publish(g.f, "1.1.0-nightly.1", 1751, m)
+	restart := upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: from}, Migrations: m, SchemaSHA256: catalog(m), Mode: upgradecompat.Restart}
+	to := g.publish(g.f, "1.1.0-nightly.2", 1752, m, restart, floor(m))
+	snapshot, ns := g.verify()
+	plan, err := upgradecompat.PlanRoute(snapshot, at(from, m), to, ns, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps := plan.Steps(); len(steps) != 1 || steps[0].Mode != upgradecompat.Restart {
+		t.Fatalf("declared restart edge replaced: %v", steps)
 	}
 }
 

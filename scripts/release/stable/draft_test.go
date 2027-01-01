@@ -301,3 +301,14 @@ func TestDraftMustBeTheNextRelease(t *testing.T) {
 		t.Errorf("draft with another sequence: %v", err)
 	}
 }
+
+// An allowed sequence is not enough: every other field has to be the next one too.
+func TestDraftForAnotherVersionIsNotTheNextRelease(t *testing.T) {
+	trust, directory := fullDraft(t)
+	unauthorizeDraft(t, directory)
+	args := draftArgs("verify-draft", trust, directory)
+	args[slices.Index(args, "--version")+1] = "1.0.1"
+	if err := run(args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not the next authorized candidate") {
+		t.Fatal(err)
+	}
+}

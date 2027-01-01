@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -690,6 +691,97 @@ func TestAutomaticDiscoveryRefusesWithoutTheInstalledReleaseEvidence(t *testing.
 	}
 }
 
+// A fetch that fails for another release must not blame the installed one.
+func TestAutomaticDiscoveryNamesOnlyTheFailedInstalledRelease(t *testing.T) {
+	t.Parallel()
+	f := newAutomaticDiscoveryFixture(t)
+	f.forbidden[f.identities[1]] = true
+	_, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), f, f, f.prepared[f.identities[2]], f.trust.Pinned, f.inspection(0), releaseidentity.SQLite, nil)
+	if err == nil || !strings.Contains(err.Error(), "unrelated historical evidence unavailable") || strings.Contains(err.Error(), "authenticate the installed release") {
+		t.Fatalf("another release's failure: %v", err)
+	}
+	// A stable release is fetched in full, on the other failure path.
+	span := newSpanDiscoveryFixture(t)
+	span.forbidden[span.identities[2]] = true
+	_, err = discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), span, span, span.prepared[span.identities[3]], span.trust.Pinned, span.inspection(2), releaseidentity.SQLite, nil)
+	if err == nil || !strings.Contains(err.Error(), "authenticate the installed release 1.0.0") {
+		t.Fatalf("failed installed stable release: %v", err)
+	}
+}
+
+// hostInstaller is the installer as a host upgrade holds it: it prepares both
+// profiles, and does not embed the fixture, so the nightly-only methods stay hidden.
+type hostInstaller struct {
+	f        *automaticDiscoveryFixture
+	prepared []string
+}
+
+func (i *hostInstaller) PrepareRelease(_ context.Context, status updatecheck.Status) (selfupdate.PreparedNightly, error) {
+	i.prepared = append(i.prepared, "release "+status.LatestVersion)
+	return selfupdate.PreparedNightly{}, nil
+}
+func (i *hostInstaller) PrepareReleaseSource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
+	i.prepared = append(i.prepared, "source "+expected.Version)
+	if i.f == nil {
+		return selfupdate.PreparedNightly{Identity: expected}, nil
+	}
+	return i.f.PrepareNightlySource(ctx, status, expected)
+}
+func (i *hostInstaller) AssembleReleaseRoute(ctx context.Context, target selfupdate.PreparedNightly, sources []selfupdate.PreparedNightly) (string, error) {
+	return i.f.AssembleNightlyRoute(ctx, target, sources)
+}
+
+func TestPrepareAutomaticTargetAcceptsEitherProfile(t *testing.T) {
+	t.Parallel()
+	releases := publishedReleases{{Version: "1.2.0", Immutable: true}}
+	target := releaseidentity.Identity{Profile: releaseidentity.StableV1, Version: "1.2.0", Sequence: 1751, Commit: strings.Repeat("a", 40), CompatibilitySHA256: releaseidentity.Hash([]byte("claim")), ManifestSHA256: releaseidentity.Hash([]byte("manifest"))}
+	for _, test := range []struct {
+		name     string
+		expected *releaseidentity.Identity
+		previous *automaticJournal
+		want     string
+	}{
+		{"selected version", nil, nil, "release 1.2.0"},
+		{"after a completed upgrade", nil, &automaticJournal{Phase: "complete", Target: target}, "release 1.2.0"},
+		{"unfinished upgrade", nil, &automaticJournal{Phase: "proved", Target: target}, "source 1.2.0"},
+		{"exact identity", &target, nil, "source 1.2.0"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			installer := &hostInstaller{}
+			if _, err := prepareAutomaticTarget(t.Context(), releases, installer, io.Discard, "1.2.0", test.expected, test.previous); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(installer.prepared, []string{test.want}) {
+				t.Fatalf("prepared %v, want %s", installer.prepared, test.want)
+			}
+		})
+	}
+}
+
+func TestDiscoverConfirmedRouteAsksOnlyForANewSelection(t *testing.T) {
+	t.Parallel()
+	f := newSpanDiscoveryFixture(t)
+	target := f.prepared[f.identities[3]]
+	asked := 0
+	discover := func(previous *automaticJournal, expected *releaseidentity.Identity) (automaticRoute, error) {
+		return discoverConfirmedRoute(t.Context(), offConfig(t.TempDir()), &hostInstaller{f: f}, f, target, f.trust.Pinned, f.inspection(2), releaseidentity.SQLite, previous, expected, "", func(string) (bool, error) {
+			asked++
+			return false, nil
+		})
+	}
+	route, err := discover(nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "declined: nothing changed") || asked != 1 {
+		t.Fatalf("new selection: asked %d times, %v", asked, err)
+	}
+	unfinished := &automaticJournal{Phase: "preparing", Target: target.Identity, Route: route.Plan.Digest()}
+	if _, err := discover(unfinished, nil); err != nil || asked != 1 {
+		t.Fatalf("unfinished upgrade: asked %d times, %v", asked, err)
+	}
+	if _, err := discover(nil, &target.Identity); err != nil || asked != 1 {
+		t.Fatalf("exact identity: asked %d times, %v", asked, err)
+	}
+}
+
 type publishedReleases []updatecheck.Release
 
 func (p publishedReleases) Releases(context.Context) ([]updatecheck.Release, error) { return p, nil }
@@ -706,12 +798,12 @@ func TestSelectAutomaticReleaseByExactVersion(t *testing.T) {
 	t.Parallel()
 	signed := []updatecheck.Asset{{Name: "release-manifest.sigstore.json"}}
 	releases := publishedReleases{
-		{Version: "1.2.0", Immutable: true},
+		{Version: "1.2.0", Immutable: true, Assets: signed, URL: "https://example.invalid/v1.2.0"},
 		{Version: "1.2.1"},
 		{Version: "1.3.0-nightly.1", Prerelease: true, Immutable: true, Assets: signed},
 	}
 	stable, err := selectAutomaticRelease(t.Context(), releases, "1.2.0")
-	if err != nil || stable.Channel != updatecheck.ChannelStable || stable.LatestVersion != "1.2.0" || stable.Prerelease {
+	if err != nil || stable.Channel != updatecheck.ChannelStable || stable.LatestVersion != "1.2.0" || stable.Prerelease || !reflect.DeepEqual(stable.Assets, signed) || stable.URL != releases[0].URL {
 		t.Fatalf("stable selection: %+v %v", stable, err)
 	}
 	nightly, err := selectAutomaticRelease(t.Context(), releases, "1.3.0-nightly.1")
@@ -737,13 +829,13 @@ func TestConfirmStableToNightly(t *testing.T) {
 	answer := func(yes bool, err error) func(string) (bool, error) {
 		return func(prompt string) (bool, error) {
 			if !strings.Contains(prompt, "1.2.0") || !strings.Contains(prompt, "1.3.0-nightly.1") {
-				t.Fatalf("prompt names no releases: %s", prompt)
+				t.Errorf("prompt names no releases: %s", prompt)
 			}
 			return yes, err
 		}
 	}
 	unasked := func(string) (bool, error) {
-		t.Fatal("asked for a move that needs no answer")
+		t.Error("asked for a move that needs no answer")
 		return false, nil
 	}
 	for _, test := range []struct {

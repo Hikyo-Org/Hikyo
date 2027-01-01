@@ -85,7 +85,7 @@ func TestStrictTrustRefreshesTheListOfAnExactEarlierRelease(t *testing.T) {
 	if _, err := installer.VerifyCachedRelease(t.Context(), kept, releaseidentity.SnapshotFloor{}); !errors.Is(err, releasetrust.ErrPQRollback) {
 		t.Fatalf("the older list was accepted: %v", err)
 	}
-	if _, err := installer.PrepareRelease(t.Context(), status); err == nil || !strings.Contains(err.Error(), "stable rollback or equivocation refused") {
+	if _, err := installer.PrepareRelease(t.Context(), status); err == nil || !strings.Contains(err.Error(), "stable rollback or equivocation refused") || !strings.Contains(err.Error(), "--release-identity") {
 		t.Fatalf("a lower release without an exact identity: %v", err)
 	}
 	refreshed, err := installer.PrepareReleaseSource(t.Context(), status, identity)

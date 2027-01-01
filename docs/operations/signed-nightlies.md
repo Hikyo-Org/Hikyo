@@ -148,8 +148,10 @@ upgrade proof runs from both the newest and the oldest of them, so a route can
 skip one revoked or missing release without a bridge ceremony as long as an
 older declared predecessor still exists. A run with no signed predecessor release fails
 before building, because a missing one usually means that a release was deleted.
-Revoke a bad nightly through the policy instead of deleting its release: an
-installation that runs it needs its signed evidence to upgrade. To restart the chain
+Do not delete a bad nightly, and do not revoke it only because it has a bug: an
+installation that runs it needs its signed evidence to upgrade. Publish a newer nightly.
+Revoke one through the policy when nobody may trust it. Its installations then get no
+direct upgrade and can leave it only over a recovery bridge. To restart the chain
 deliberately, send the `nightly-chain-restart` repository dispatch with
 `client_payload.allow_missing_predecessor=true`.
 
@@ -435,9 +437,9 @@ scripts/release/assemble-nightly.sh /operator/trust /operator/public/bundle \
 ```
 
 The trust directory uses the public layout above, including every currently
-authorized bridge. The assembler authenticates every payload and bridge,
+authorized bridge and the current nightly policy in `nightly/policy.json`. The assembler authenticates every payload and bridge,
 publishes a new directory durably and refuses an existing output. Use repeatable
-`--nightly` together with `--release` on the underlying
+`--nightly` together with `--release` and `--nightly-policy` on the underlying
 `scripts/release/assemble-upgrade` command for mixed-profile routes.
 
 Follow [manual verified upgrades](manual-upgrades.md) to provision the runtime

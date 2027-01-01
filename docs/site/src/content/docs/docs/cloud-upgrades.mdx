@@ -10,7 +10,7 @@ recreate the VM, or regenerate its keys just to update Hikyo.
 | Instance | Upgrade procedure |
 | --- | --- |
 | Fresh Docker installation enrolled for unattended upgrades | [Replace the selected image](/docs/cloud-nightlies/#upgrade-a-nightly-container); Hikyo verifies, backs up, drills, and migrates before readiness |
-| Supported native Linux systemd server, nightly, local SQLite | [`sudo hikyo upgrade`](#native-systemd-nightlies) |
+| Supported native Linux systemd server, local SQLite | [`sudo hikyo upgrade`](#native-systemd) |
 | Native or Compose manual installation, including stable releases | [Manual verified upgrade](#manual-installations-and-stable-releases) |
 | Singleton Kubernetes enrolled for unattended upgrades | Replace the verified chart image digest using the [container-upgrade runbook](/docs/container-upgrades/); retain the root key, upgrade PVC, and scratch DB |
 | HA or manually managed Kubernetes | Stop all writers and use the [manual deployment runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes) |
@@ -27,7 +27,7 @@ recreate the VM, or regenerate its keys just to update Hikyo.
    restoration. Allow a maintenance window and suspend competing image updaters
    or reconcilers. Never run two SQLite writers from separate containers.
 
-## Native systemd nightlies
+## Native systemd
 
 For the supported single-host SQLite deployment, run on the server:
 
@@ -35,7 +35,10 @@ For the supported single-host SQLite deployment, run on the server:
 sudo hikyo upgrade
 ```
 
-The coordinator verifies the signed nightly and forward route, stops writers,
+The command selects the newest nightly. Add `--target VERSION` for
+[a stable release](/docs/upgrades/#which-upgrades-work).
+
+The coordinator verifies the signed release and forward route, stops writers,
 exports a backup, proves scratch restoration, migrates, and checks the exact
 running executable before reporting success. It manages root-owned encrypted
 local operator custody, so a server that was first started with your own operator

@@ -322,24 +322,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if err != nil {
 		return err
 	}
-	var target selfupdate.PreparedNightly
-	if expected != nil {
-		fmt.Fprintln(out, "1/5 Verifying the selected signed release and migration route.")
-		target, err = prepareExactAutomaticRelease(ctx, source, installer, *expected)
-	} else {
-		_, _ = fmt.Fprintln(out, "1/5 Verifying the signed release and migration route.")
-		var status updatecheck.Status
-		status, err = selectAutomaticRelease(ctx, source, *version)
-		if err != nil {
-			return err
-		}
-		if previous != nil && previous.Phase != "complete" {
-			// The unfinished operation pins its exact authenticated target.
-			target, err = installer.PrepareReleaseSource(ctx, status, previous.Target)
-		} else {
-			target, err = installer.PrepareRelease(ctx, status)
-		}
-	}
+	target, err := prepareAutomaticTarget(ctx, source, installer, out, *version, expected, previous)
 	if err != nil {
 		return err
 	}
@@ -365,11 +348,8 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	diagnostics.Printf(ctx, 1, "  Resolving the migration route from the installed release.")
 	previous.readSavedRoute(ctx, journalPath)
-	route, err := discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous)
+	route, err := discoverConfirmedRoute(ctx, cfg, installer, source, target, pinned, automaticStore{database}, database.Engine, previous, expected, expectedRoute, confirm)
 	if err != nil {
-		return err
-	}
-	if err := requireAutomaticRouteDigest(route, expectedRoute); err != nil {
 		return err
 	}
 	record := func() error { return recordUpgradeInstall(trust, targetBundle, target.Identity) }
@@ -393,15 +373,6 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 		fmt.Fprintf(out, "Hikyo %s is already installed.\n", target.Identity.Version)
 		return nil
-	}
-	if previous != nil && previous.Phase != "complete" && previous.Route != route.Plan.Digest() {
-		return errors.New("unfinished upgrade route differs from current authenticated evidence")
-	}
-	// A selected exact identity and an unfinished operation were already decided.
-	if expected == nil && (previous == nil || previous.Phase == "complete") {
-		if err := confirmStableToNightly(route.Plan.Source(), target.Identity, confirm); err != nil {
-			return err
-		}
 	}
 	diagnostics.Printf(ctx, 1, "  Route has %d step(s). Staging the route bundle for the service.", len(route.Plan.Steps()))
 	publicBundle, err := host.StagePublicBundle(route.Directory)
@@ -575,6 +546,50 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	fmt.Fprintf(out, "Hikyo %s is upgraded and ready. Encrypted backup retained at %s.\n", target.Identity.Version, journal.Runtime.CiphertextPath)
 	return nil
+}
+
+// prepareAutomaticTarget is apart from RunAutomaticUpgrade, which only runs as
+// root on Linux, so that tests reach the choice of preparation.
+func prepareAutomaticTarget(ctx context.Context, source automaticReleaseSource, installer unattendedInstaller, out io.Writer, version string, expected *releaseidentity.Identity, previous *automaticJournal) (selfupdate.PreparedNightly, error) {
+	if expected != nil {
+		_, _ = fmt.Fprintln(out, "1/5 Verifying the selected signed release and migration route.")
+		return prepareExactAutomaticRelease(ctx, source, installer, *expected)
+	}
+	_, _ = fmt.Fprintln(out, "1/5 Verifying the signed release and migration route.")
+	status, err := selectAutomaticRelease(ctx, source, version)
+	if err != nil {
+		return selfupdate.PreparedNightly{}, err
+	}
+	if previous != nil && previous.Phase != "complete" {
+		// The unfinished operation pins its exact authenticated target.
+		return installer.PrepareReleaseSource(ctx, status, previous.Target)
+	}
+	return installer.PrepareRelease(ctx, status)
+}
+
+// discoverConfirmedRoute finds the route and settles every refusal and question
+// about it, before anything is staged. Apart for the same reason as above.
+func discoverConfirmedRoute(ctx context.Context, cfg *config.Config, installer unattendedInstaller, source automaticReleaseSource, target selfupdate.PreparedNightly, pinned releasetrust.PinnedTrust, database automaticInspection, engine releaseidentity.Engine, previous *automaticJournal, expected *releaseidentity.Identity, expectedRoute releaseidentity.Digest, confirm func(string) (bool, error)) (automaticRoute, error) {
+	route, err := discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, database, engine, previous)
+	if err != nil {
+		return route, err
+	}
+	if err := requireAutomaticRouteDigest(route, expectedRoute); err != nil {
+		return route, err
+	}
+	if len(route.Plan.Steps()) == 0 {
+		return route, nil
+	}
+	if previous != nil && previous.Phase != "complete" && previous.Route != route.Plan.Digest() {
+		return route, errors.New("unfinished upgrade route differs from current authenticated evidence")
+	}
+	// A selected exact identity and an unfinished operation were already decided.
+	if expected == nil && (previous == nil || previous.Phase == "complete") {
+		if err := confirmStableToNightly(route.Plan.Source(), target.Identity, confirm); err != nil {
+			return route, err
+		}
+	}
+	return route, nil
 }
 
 // confirmStableToNightly asks before a stable installation moves to a development

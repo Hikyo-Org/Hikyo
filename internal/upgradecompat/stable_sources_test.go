@@ -89,7 +89,7 @@ func TestStableSourcesKeepTheFloorAtTheOldestPublishedRelease(t *testing.T) {
 			count := len(edge.Migrations.Entries)
 			return edge.Source.Genesis == releaseidentity.LegacyGenesisV1 && count > 0 && count <= 49
 		}) {
-			t.Errorf("%s: no legacy source with at most 49 migrations. This entry is the oldest database that every release upgrades directly; to raise it, replace it with an entry at the new floor, never delete it, or older installations lose their route.", engine)
+			t.Errorf("%s: no legacy source with at most 49 migrations. This entry is the oldest database that every release upgrades directly; to raise it, replace it with an entry at the new floor and raise the limit in this test, never delete it, or older installations lose their route.", engine)
 		}
 	}
 }

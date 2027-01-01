@@ -53,7 +53,7 @@ unattended starts, image swaps and rollbacks.
 
 What this section says about 1.2.0 is the plan until 1.2.0 is on the
 [releases page](https://github.com/Hikyo-Org/Hikyo/releases). After that, its release notes
-decide. Until then, stable installations have no upgrade route to a release signed after the
+decide. Until then, stable installations have no upgrade route to a stable release signed after the
 move. They keep running meanwhile.
 
 - Nightlies published after this change are signed under a new nightly policy.
@@ -618,7 +618,8 @@ sudo hikyo upgrade --target VERSION
 Older programs refuse a stable version here. Then
 [verify and unpack](/docs/installation/) the archive of the stable release, and run its
 own program from that directory: `sudo ./hikyo upgrade --target VERSION`. For an upgrade
-from 1.0.0 or 1.1.0, follow [Upgrade to 1.2.0](/docs/upgrade-to-1-2/) instead.
+from 1.0.0 or 1.1.0 to 1.2.0, follow [Upgrade to 1.2.0](/docs/upgrade-to-1-2/) instead. That
+page also names the servers that must ask for help first.
 
 A server that was first started with an operator key you made yourself also uses
 the manual procedure. The command cannot sign with that key, so it refuses
@@ -852,9 +853,9 @@ This covers `1.0.0`, its nightlies and everything after them. A nightly from bef
 `1.0.0`, such as `0.0.1-nightly...`, is not supported: its `hikyo` no longer finds new
 releases by itself.
 
-A refused upgrade does not change the database, but the new release does not start either.
-Put the old binary or image back to start Hikyo again. Each upgrade still needs its
-backup and restore proof.
+A refused upgrade does not change the database. `sudo hikyo upgrade` then also leaves the old
+release in place. If you replaced the binary or image yourself, the new release does not start:
+put the old one back to start Hikyo again. Each upgrade still needs its backup and restore proof.
 
 Think twice before you go from a stable release to a nightly. After it, only a stable
 release with a higher number than the nightly can replace it. `sudo hikyo upgrade` asks

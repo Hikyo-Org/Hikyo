@@ -436,8 +436,16 @@ tag_checks() {
 	# created with O_EXCL, and the patch attempt and the minor attempt run in one workspace.
 	attempt_dir="$work/attempt-$checks_version"
 	mkdir -p "$attempt_dir" || die "cannot create $attempt_dir"
+	rc=0
 	go_stable candidate --trust "$trust" --version "$checks_version" --commit "$checks_commit" \
-		--out "$attempt_dir/candidate.json" || refuse "v$checks_version is not a valid successor of the signed latest stable release"
+		--out "$attempt_dir/candidate.json" 2>"$attempt_dir/candidate.err" || rc=$?
+	cat "$attempt_dir/candidate.err" >&2
+	if [ "$rc" != 0 ]; then
+		# go run adds its own exit line, so take the tool's.
+		reason=$(sed -n 's/^stable release: //p' "$attempt_dir/candidate.err" | tail -n 1)
+		case $reason in 'nightly tag lookup: '*) die "cannot decide v$checks_version: $reason" ;; esac
+		refuse "v$checks_version is not a valid successor of the signed latest stable release${reason:+: $reason}"
+	fi
 	git_ cat-file -e "$checks_commit^{commit}" 2>/dev/null || refuse 'the commit is not on main history'
 	is_ancestor "$checks_commit" "$main_tip" || refuse 'the commit is not on main history'
 	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof with a passed macOS run ($(tail -n 1 "$work/green.out"))"
@@ -1160,6 +1168,11 @@ recheck() {
 			($old[0] | shaped) and ($new[0] | shaped) and ($new[0] | lookalikes) <= 1 and ($old[0] | plain) == ($new[0] | plain)' >/dev/null ||
 			refuse "$commit changes release/compatibility/sources.json beyond adding the release-source edge from $latest_tag, which a patch must not carry; the issue will propose a minor release"
 	fi
+	# The release sequence comes from the nightly tags, which "git fetch origin main" may not bring.
+	nightlies=$(git_ ls-remote --refs --tags origin 'refs/tags/v*-nightly.*') || die 'cannot list the nightly tags on origin'
+	# Without refspecs, fetch would take the default ones.
+	[ -z "$nightlies" ] || printf '%s\n' "$nightlies" | awk '{ print $2 ":" $2 }' |
+		git_ fetch --quiet --no-tags --stdin origin || die 'cannot fetch the nightly tags from origin'
 	tag_checks "$version" "$commit"
 	printf 'security-patch-plan: ok to tag v%s at %s (%s release)\n' "$version" "$commit" "$kind"
 }

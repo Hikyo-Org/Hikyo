@@ -19,7 +19,7 @@ import (
 // The fixtures name a commit that no repository holds, so the other tests replace
 // git; sequence_test.go runs the real lookup.
 func TestMain(m *testing.M) {
-	highestNightlyRun = func(string) (int64, error) { return 175, nil }
+	nightlyRuns = func(string) ([]int64, error) { return []int64{175}, nil }
 	os.Exit(m.Run())
 }
 
