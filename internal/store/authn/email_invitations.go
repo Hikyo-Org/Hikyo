@@ -155,6 +155,16 @@ func (r *Resolver) DeleteOrgEmailInvitationInOrg(ctx context.Context, id string,
 	return n == 1, err
 }
 
+// UnbindOrgEmailInvitationsForPrincipal unbinds one person's account from the addressed
+// organisation's invitations, so none of them can be accepted any more. A contained or
+// restricted account counts too: both states can end before the invitation does.
+func (r *Resolver) UnbindOrgEmailInvitationsForPrincipal(ctx context.Context, org domain.OrgID, p domain.PrincipalID) error {
+	if r.sq != nil {
+		return r.sq.UnbindOrgEmailInvitationsForPrincipal(ctx, sqlitegen.UnbindOrgEmailInvitationsForPrincipalParams{OrgID: string(org), PrincipalID: string(p)})
+	}
+	return r.pg.UnbindOrgEmailInvitationsForPrincipal(ctx, pggen.UnbindOrgEmailInvitationsForPrincipalParams{OrgID: string(org), PrincipalID: string(p)})
+}
+
 // ConsumeOrgEmailInvitation deletes the row by id and verifier; false means a
 // concurrent acceptance or revocation already took it.
 func (r *Resolver) ConsumeOrgEmailInvitation(ctx context.Context, id string, verifier []byte) (bool, error) {

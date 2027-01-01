@@ -200,7 +200,7 @@ required or no code is possible. Two controls choose the browser regardless:
 
 With the browser chosen, every reauthentication window that has a browser handoff
 uses it, even where a code would have worked, and no code prompt is offered for
-it. A purpose without a handoff, such as a machine reveal grant, is refused with
+it. A purpose without a handoff, such as a grant that lets a machine read or reveal, is refused with
 the reason. So is a chosen browser where an authenticator code would otherwise have
 been offered (the environment's window is above 0) on a host with no graphical
 session: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set) on any platform, or, on any platform

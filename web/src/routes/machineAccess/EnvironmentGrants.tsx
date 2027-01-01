@@ -1,14 +1,14 @@
 import { CeremonyNotice } from '../../ui/CeremonyNotice.tsx';
 import { useRef, useState, type MutableRefObject } from 'react';
 import type { GrantResult } from '@hikyo/client';
-import { createGrantsSequentially, grantFailureText } from '../../api/access.ts';
+import { createGrantsSequentially, grantFailureText, GrantPartialFailure } from '../../api/access.ts';
+import { grantWideningEnvironment } from '../../api/rules.ts';
 import { useReportingSupport } from '../../api/deliveryTargets.ts';
 import {
   disclosureReachText,
   grantableFor,
   grantSubmittable,
   grantWideningReach,
-  identityRefusalText,
   useGrantEnvironment,
   useKeyCatalogue,
   useRefreshGrants,
@@ -18,7 +18,7 @@ import {
   type ServiceAccount,
 } from '../../api/identities.ts';
 import { useNavigationGuard } from '../../app/useNavigationGuard.ts';
-import { runPasskeyCeremony } from '../../api/values.ts';
+import { grantCeremonyFailureText, runPasskeyCeremony } from '../../api/values.ts';
 import { Alert } from '../../ui/Alert.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { Checkbox } from '../../ui/Checkbox.tsx';
@@ -53,6 +53,8 @@ export function GrantDialog({
   project,
   account,
   scope,
+  ruleReads,
+  rulesUnread,
   machineReveal,
   mayGrantReporting,
   liveCredentials,
@@ -62,6 +64,10 @@ export function GrantDialog({
   project: ProjectRef;
   account: ServiceAccount;
   scope: readonly MachineEnvScope[];
+  /** Environments the account already reads through an access rule. */
+  ruleReads: readonly string[];
+  /** The access rules are not read yet or failed, so `ruleReads` proves nothing. */
+  rulesUnread: boolean;
   /** The project's machine-reveal opt-in: reveal is grantable only while it is on. */
   machineReveal: boolean;
   /** whoami's grant hint covers this project's organisation. */
@@ -127,6 +133,8 @@ export function GrantDialog({
           project={project}
           account={account}
           scope={scope}
+          ruleReads={ruleReads}
+          rulesUnread={rulesUnread}
           machineReveal={machineReveal}
           reportGrantable={reportGrantable}
           liveCredentials={liveCredentials}
@@ -150,6 +158,8 @@ function GrantBody({
   project,
   account,
   scope,
+  ruleReads,
+  rulesUnread,
   machineReveal,
   reportGrantable,
   liveCredentials,
@@ -161,6 +171,8 @@ function GrantBody({
   project: ProjectRef;
   account: ServiceAccount;
   scope: readonly MachineEnvScope[];
+  ruleReads: readonly string[];
+  rulesUnread: boolean;
   machineReveal: boolean;
   /** A workload account, and a caller the server lets grant report-delivery-status. */
   reportGrantable: boolean;
@@ -223,8 +235,8 @@ function GrantBody({
   /**
    * What a `read` grant actually delivers, read off the delivery surface rather
    * than guessed: the whole key CATALOGUE, every key's name and its
-   * classification, and no value of any classification, config included. So
-   * the newly reachable set is every key, not only the secrets. The catalogue
+   * classification, and the value of every configuration key. So the newly
+   * reachable set is every key, not only the secrets. The catalogue
    * endpoint is used rather than the value listing on purpose: a value listing
    * is authorized for the HUMAN reading it and carries config plaintext this
    * dialog never renders, and a fetch is a cached copy (see useKeyCatalogue).
@@ -245,7 +257,10 @@ function GrantBody({
   const submittable = grantSubmittable(scope, effectiveEnvironment, effectiveCapability, machineReveal);
   // The mint formula's conjunct for a WIDENING is the delta, not the whole
   // post-state, which is what the server computes in checkMachineWidening.
-  const widening = grantWideningReach(scope, effectiveEnvironment, effectiveCapability);
+  const widening = grantWideningReach(scope, effectiveEnvironment, effectiveCapability, ruleReads);
+  // Without the rules, a read may be there already: then the server decides.
+  const undecided = rulesUnread && effectiveCapability === 'read';
+  const readByRule = effectiveCapability === 'read' && ruleReads.includes(effectiveEnvironment);
 
   const submit = async () => {
     setBusy(true);
@@ -260,21 +275,32 @@ function GrantBody({
       // Each newly reachable environment takes its own reauthentication, in the
       // same purpose the server consumes, deduplicating current and historical
       // disclosure classes that newly reach the same environment.
-      for (const widened of widening) {
-        await runPasskeyCeremony({
-          operation: 'mint',
-          environmentId: widened.id,
-          keyIds: [],
-        });
-      }
-      issued = true;
-      const results = await createGrantsSequentially(capabilities, (capability) =>
-        grant.mutateAsync({
-          environment: effectiveEnvironment,
-          principal: account.principal_id,
-          capability,
-        }),
-      );
+      const confirmed = new Set<string>();
+      const confirm = async (environmentId: string) => {
+        issued = false;
+        await runPasskeyCeremony({ operation: 'mint', environmentId, keyIds: [] });
+        confirmed.add(environmentId);
+      };
+      const send = () => {
+        issued = true;
+        return createGrantsSequentially(capabilities, (capability) =>
+          grant.mutateAsync({
+            environment: effectiveEnvironment,
+            principal: account.principal_id,
+            capability,
+          }),
+        );
+      };
+      if (!undecided) for (const widened of widening) await confirm(widened.id);
+      const results = await send().catch(async (error: unknown) => {
+        // The rules can be unread, or changed since they were read: the server names
+        // the environment it wants confirmed, and nothing landed yet.
+        const refused = error instanceof GrantPartialFailure && error.completed.length === 0 ? error.cause : null;
+        const named = grantWideningEnvironment(refused);
+        if (named === null || confirmed.has(named)) throw error;
+        await confirm(named);
+        return send();
+      });
       onGranted(chosen?.name ?? effectiveEnvironment, results);
       onSubmitting(false);
     } catch (error) {
@@ -282,7 +308,7 @@ function GrantBody({
         refreshGrants();
         setFailure(grantFailureText(error, { operation: 'create', scope: 'environment' }));
       } else {
-        setFailure(identityRefusalText(error));
+        setFailure(grantCeremonyFailureText(error));
       }
     } finally {
       inFlightRef.current = false;
@@ -303,6 +329,7 @@ function GrantBody({
           <select
             id="grant-capability"
             value={effectiveCapability}
+            disabled={busy}
             onChange={(event) =>
               chooseCapability(
                 event.target.value === 'reveal' || event.target.value === 'report-delivery-status'
@@ -328,6 +355,7 @@ function GrantBody({
         <select
           id="grant-environment"
           value={effectiveEnvironment}
+          disabled={busy}
           onChange={(event) => setEnvironment(event.target.value)}
         >
           {grantable.length === 0 ? <option value="">Nothing left to widen</option> : null}
@@ -342,6 +370,7 @@ function GrantBody({
         <Checkbox
           label="Also grant report-delivery-status: its controller may report value-free delivery-target status here"
           checked={withReport}
+          disabled={busy}
           onChange={(event) => setReport(event.target.checked)}
         />
       ) : null}
@@ -353,7 +382,7 @@ function GrantBody({
             : reporting
               ? 'report-delivery-status (value-free delivery-target status reports)'
               : 'reveal (standing secret plaintext decryption)'
-        }${withReport ? ' and report-delivery-status' : ''} on ${chosen?.name ?? 'that environment'} the moment this lands.`}
+        }${withReport ? ' and report-delivery-status' : ''} on ${chosen?.name ?? 'that environment'}${readByRule ? ', which an access rule already gives it' : ''} the moment this lands.`}
       </CeremonyNotice>
 
       <p className="ceremony__stepup">
@@ -363,13 +392,20 @@ function GrantBody({
           {reporting ? (
             'manage-members at organisation or instance scope: no human holds report-delivery-status, so every grant of it is an unheld grant, which a project- or environment-scope member manager may not make. It decrypts nothing, so there is no disclosure conjunct and no reauthentication.'
           ) : (
-            <>
+            widening.length === 0 ? (
+              <>
+                manage-members over the environment; below organisation scope you can only grant what you hold yourself. This grant newly reaches no plaintext, so it asks for no manage-identities and no reauthentication.
+                {withReport
+                  ? ' report-delivery-status additionally takes manage-members at organisation or instance scope: no human holds it, so it is always an unheld grant.'
+                  : ''}
+              </>
+            ) : <>
               manage-identities on this project, manage-members over the environment, and a
-              disclosure capability over every environment this grant NEWLY lets the account
-              decrypt, the delta, not the whole post-state, because that is what the grant adds.{' '}
-              {widening.length === 0
-                ? 'This grant newly decrypts nothing, so the disclosure conjunct is vacuous and no reauthentication is required.'
-                : `It newly decrypts ${disclosureReachText(widening)}, so each distinct environment takes its own passkey reauthentication before the grant lands.`}
+              disclosure capability over every environment this grant NEWLY opens to the
+              account (read for configuration values, reveal or reveal-history for secrets), the delta, not the whole post-state, because that is what the grant adds.{' '}
+              {undecided
+                ? `The access rules have not been read. Unless a rule already gives this read, it newly reaches ${disclosureReachText(widening)}, and the server then asks for a passkey reauthentication if none is still valid.`
+                : `It newly reaches ${disclosureReachText(widening)}, so each distinct environment takes its own passkey reauthentication before the grant lands.`}
               {withReport
                 ? ' report-delivery-status additionally takes manage-members at organisation or instance scope: no human holds it, so it is always an unheld grant.'
                 : ''}
@@ -393,8 +429,10 @@ function GrantBody({
               ? effectiveCapability === 'reveal' && catalogue.length > 0
                 ? 'This project declares no secrets today, so the grant decrypts nothing yet, and every secret declared later.'
                 : 'This project declares no keys, so the grant reaches an empty catalogue today, and every key declared later.'
+              : readByRule
+                ? 'An access rule already gives this read, so every key below is already reachable. The grant keeps it so if the rule is removed.'
               : effectiveCapability === 'read'
-                ? 'Newly reachable: every key below, by name and classification. A read grant delivers configuration values and secret presence. Current plaintext needs reveal; historical plaintext needs reveal-history.'
+                ? `${undecided ? 'Newly reachable unless a rule already gives this read' : 'Newly reachable'}: every key below, by name and classification. A read grant delivers configuration values and secret presence. Current plaintext needs reveal; historical plaintext needs reveal-history.`
                 : 'Newly decryptable: every secret below, as standing authority over its value wherever it is set. Configuration keys are not listed: read already reaches them.'}
           </p>
           {reachable.length === 0 ? null : (
@@ -402,7 +440,7 @@ function GrantBody({
             // be reachable by keyboard.
             <ul
               className="ceremony__keys"
-              aria-label="Keys this grant makes reachable"
+              aria-label="Keys this grant reaches"
               tabIndex={0}
             >
               {reachable.map((key) => (

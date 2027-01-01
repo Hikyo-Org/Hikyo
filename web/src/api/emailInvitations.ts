@@ -98,6 +98,7 @@ export function sendFailureText(error: unknown): string {
       401: commonRefusalText.sessionEnded,
       403: 'Inviting members needs a second factor. Sign in again and present your passkey or a code, then retry.',
       404: 'This organisation is not available to you, or it does not exist. The two are deliberately the same answer.',
+      409: (refusal) => refusal.detail ?? 'The invitation conflicts with the current state of this organisation. Reload and try again.',
       429: commonRefusalText.requests,
     },
     transportRefusalText(error) ?? 'The invitation could not be recorded, or the answer did not match the contract.',

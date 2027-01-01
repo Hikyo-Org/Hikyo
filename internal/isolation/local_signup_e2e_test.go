@@ -312,6 +312,16 @@ func TestLocalSignupTokenRefusalsAndPolicyDelete(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// An open incident on the org holds what the landing gives (#1835), with the
+		// uniform refusal and without spending the token.
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		if err = auth.VerifySignup(ctx, service.SignupVerification{Token: token, DisplayName: "Org User", Password: password, Landing: fragment.Get("landing")}); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("verification under an open incident = %v, want the uniform refusal", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'registration.signup_refused' AND payload LIKE '%"cause":"incident-hold"%'`); n != 1 {
+			t.Fatalf("recorded refusals = %d, want 1", n)
+		}
+		closeIncidentRows(t, db)
 		if err = auth.VerifySignup(ctx, service.SignupVerification{Token: token, DisplayName: "Org User", Password: password, Landing: fragment.Get("landing")}); err != nil {
 			t.Fatal(err)
 		}

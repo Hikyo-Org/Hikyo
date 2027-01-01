@@ -1083,17 +1083,14 @@ func runSCIMGroupDisplayNameIsNotUnique(t *testing.T, db *store.DB) {
 	}
 }
 
-// TestSCIMManualRemainsMeansManual pins §5.3's flag to what it says. A user
-// provisioned by TWO bindings, deprovisioned from one, with no hand-made grant
-// anywhere, must NOT raise "manual grants remain": the surviving row is the
-// other identity provider's assertion, and nothing about it needs a human
-// decision. Widening the flag to cover it would send an operator looking for a
-// manual grant that does not exist.
+// TestSCIMManualRemainsMeansManual: a user provisioned by TWO bindings and
+// deactivated in one loses every grant given by hand, and keeps what the other
+// identity provider still asserts. Neither raises "manual grants remain".
 func TestSCIMManualRemainsMeansManual(t *testing.T) {
-	forEngines(t, runSCIMManualRemainsMeansManual)
+	forEngines(t, runSCIMDeactivationInOneOfTwoBindings)
 }
 
-func runSCIMManualRemainsMeansManual(t *testing.T, db *store.DB) {
+func runSCIMDeactivationInOneOfTwoBindings(t *testing.T, db *store.DB) {
 	s := scimSvc(db)
 	ctx := t.Context()
 	first, firstToken := newSCIMBinding(t, db, "idp-one")
@@ -1131,10 +1128,27 @@ func runSCIMManualRemainsMeansManual(t *testing.T, db *store.DB) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+		if b.id == second { // and a grant that only this one gives
+			if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, b.id, service.SCIMMappingSpec{
+				GroupID: g.ID, Template: domain.TemplateViewer, ProjectID: string(prjA2),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// Given by hand: one grant of its own, and one on the row both bindings hold.
+	for _, c := range []domain.Capability{domain.CapEdit, domain.CapRead} {
+		if _, err := grantSvc(db).Create(ctx, service.LocalPrincipal(orgAdmin), service.GrantSpec{
+			Target: domain.PrincipalID("usr_dual"), Capability: c,
+			Scope: domain.Scope{Org: orgA, Project: prjA1},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Deprovision from the FIRST binding only. The row survives on the second
-	// binding's origin — and that is not a manual grant.
+	// binding's origin alone.
 	off := false
 	if _, err := s.PatchUser(ctx, service.SCIMCredentialActor(firstToken, first),
 		orgA, first, users[first], []service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
@@ -1143,25 +1157,21 @@ func runSCIMManualRemainsMeansManual(t *testing.T, db *store.DB) {
 	if !held(t, db, domain.PrincipalID("usr_dual"), domain.CapRead, domain.Scope{Org: orgA, Project: prjA1}) {
 		t.Fatal("the second binding's origin must still hold the row")
 	}
-	if n := queryInt(t, db,
-		`SELECT COUNT(*) FROM scim_attention WHERE state = 'manual_grants_remain'`); n != 0 {
-		t.Fatal("another binding's surviving origin is not a manual grant and must not raise the flag")
+	if held(t, db, domain.PrincipalID("usr_dual"), domain.CapEdit, domain.Scope{Org: orgA, Project: prjA1}) {
+		t.Fatal("a grant given by hand survived the deactivation")
 	}
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins WHERE kind = 'manual' AND grant_id IN (SELECT id FROM grants WHERE principal_id = 'usr_dual')`); n != 0 {
+		t.Fatalf("%d manual origins survived beside the second binding's", n)
+	}
+	// Another binding's surviving origin is not a grant given by hand.
+	wantManualRecorded(t, db, false)
 
-	// Now give the human a genuinely MANUAL grant and deprovision from the
-	// second binding: THAT is the honest remainder the flag exists for.
-	if _, err := grantSvc(db).Create(ctx, service.LocalPrincipal(orgAdmin), service.GrantSpec{
-		Target: domain.PrincipalID("usr_dual"), Capability: domain.CapEdit,
-		Scope: domain.Scope{Org: orgA, Project: prjA1},
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.PatchUser(ctx, service.SCIMCredentialActor(secondToken, second),
 		orgA, second, users[second], []service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
 		t.Fatal(err)
 	}
 	if n := queryInt(t, db,
-		`SELECT COUNT(*) FROM scim_attention WHERE state = 'manual_grants_remain'`); n != 1 {
-		t.Fatalf("a surviving MANUAL grant must raise the flag, got %d", n)
+		`SELECT COUNT(*) FROM grants WHERE org_id = 'org_a' AND principal_id = 'usr_dual'`); n != 0 {
+		t.Fatalf("%d grants survived deactivation in both bindings", n)
 	}
 }

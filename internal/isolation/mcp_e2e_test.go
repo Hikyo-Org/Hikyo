@@ -144,8 +144,8 @@ func mintMCPAutomation(t *testing.T, db *store.DB, auth *service.Auth, scope dom
 		t.Fatal(err)
 	}
 	if read {
-		grants := &service.Grants{DB: db, Auth: auth}
-		if _, err := grants.Create(t.Context(), service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")), service.GrantSpec{
+		grants := grantSvcWithAuth(db)
+		if _, err := grants.Create(t.Context(), windowedActor(t, db), service.GrantSpec{
 			Target: sa.Principal, Capability: domain.CapRead, Scope: scope,
 		}); err != nil {
 			t.Fatal(err)
@@ -168,8 +168,8 @@ func mintExpiredMCPAutomation(t *testing.T, db *store.DB, auth *service.Auth, sc
 	if err != nil {
 		t.Fatal(err)
 	}
-	grants := &service.Grants{DB: db, Auth: auth}
-	if _, err := grants.Create(t.Context(), service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")), service.GrantSpec{
+	grants := grantSvcWithAuth(db)
+	if _, err := grants.Create(t.Context(), windowedActor(t, db), service.GrantSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Scope: scope,
 	}); err != nil {
 		t.Fatal(err)
@@ -245,8 +245,8 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 		granted := mintMCPAutomation(t, db, auth, projectScope, "mcp-granted", true)
 		ungranted := mintMCPAutomation(t, db, auth, projectScope, "mcp-ungranted", false)
 		workload := mintWorkload(t, db, auth, projectScope, "mcp-workload")
-		if _, err := (&service.Grants{DB: db, Auth: auth}).Create(ctx,
-			service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")),
+		if _, err := grantSvcWithAuth(db).Create(ctx,
+			windowedActor(t, db),
 			service.GrantSpec{Target: workload.Principal, Capability: domain.CapRead, Scope: projectScope}); !errors.Is(err, service.ErrMachineScope) {
 			t.Fatal("workload unexpectedly accepted project-level MCP listing authority")
 		}
@@ -343,7 +343,7 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 		// Read on one environment reaches the two project metadata tools through
 		// navigation, so their audit rows are written for that caller too.
 		narrow := mintMCPAutomation(t, db, auth, projectScope, "mcp-narrow", false)
-		if _, err := (&service.Grants{DB: db, Auth: auth}).Create(ctx, service.LocalPrincipal(domain.PrincipalID("usr_orgadmin")),
+		if _, err := grantSvcWithAuth(db).Create(ctx, windowedActor(t, db),
 			service.GrantSpec{Target: narrow.Principal, Capability: domain.CapRead, Scope: envScope}); err != nil {
 			t.Fatal(err)
 		}
@@ -476,7 +476,7 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 
 		// Keep the credential live while changing only its grant. Both
 		// independently wired replicas must use the committed authority.
-		grants := &service.Grants{DB: db, Auth: auth}
+		grants := grantSvcWithAuth(db)
 		grantActor := service.LocalPrincipal(domain.PrincipalID("usr_orgadmin"))
 		grantSpec := service.GrantSpec{Target: granted.Principal, Capability: domain.CapRead, Scope: projectScope}
 		if err := grants.Revoke(ctx, grantActor, grantSpec); err != nil {
@@ -488,7 +488,7 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 				t.Fatal("replica accepted a credential whose project read grant was removed")
 			}
 		}
-		if _, err := grants.Create(ctx, grantActor, grantSpec); err != nil {
+		if _, err := grants.Create(ctx, windowedActor(t, db), grantSpec); err != nil {
 			t.Fatal(err)
 		}
 		for _, replica := range []http.Handler{handler, other} {
