@@ -155,9 +155,10 @@ func (r *Resolver) StrandedRevealPrincipals(ctx context.Context, org, project, e
 	return out, nil
 }
 
-// GrantsForResetTarget reads the target principal's full grant set for the
-// credential-reset org-bounded test. It is a distinct name from Grants so the
-// reset path's read is visible in the trusted-query registry.
+// GrantsForResetTarget reads the target principal's full stored grant set, for the
+// credential-reset org-bounded test and for the gates that ask what a machine will
+// reach. It must stay without the gates of Grants. It is a distinct name from
+// Grants so these reads are visible in the trusted-query registry.
 func (r *Resolver) GrantsForResetTarget(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {
 	if r.sq != nil {
 		rows, err := r.sq.ListGrantsForResetTarget(ctx, string(p))

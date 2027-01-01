@@ -20,7 +20,7 @@ func socialCredentialFixture(t *testing.T, db *store.DB, kind string) (*signupHa
 	t.Helper()
 	h := newSignupHarness(t, db)
 	grants := &service.Grants{DB: db}
-	invite, err := grants.InviteMember(t.Context(), service.LocalPrincipal(root), service.InviteSpec{Username: "credential-611", Delivery: "terminal"})
+	invite, err := grants.InviteMember(t.Context(), service.LocalPrincipal(root), service.InviteSpec{DisplayName: "credential-611", Delivery: "terminal"})
 	if err != nil {
 		t.Fatal(err)
 	}

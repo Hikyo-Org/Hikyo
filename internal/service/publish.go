@@ -302,14 +302,6 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 	if dup, ok := firstDuplicate(versionIDs); ok {
 		return PublishResult{}, invalidDetail("pending change %q is named more than once", dup)
 	}
-	// § 179 publish concurrency: 4 per org, held for the duration of the publish
-	// fan-out. Acquired at entry, before the transaction, so the bound cannot be
-	// multiplied by the tx retry loop.
-	release, err := s.Budget.acquire(budgetPublish, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return PublishResult{}, err
-	}
-	defer release()
 	// The transaction's first authorization names only the first selected key.
 	// The complete change set, including approval-pinned selections, is proved
 	// later in it, before any detail or material is returned.
@@ -324,10 +316,18 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 		key := authz.KeyPendingVersion(versionIDs[0])
 		publishKey = &key
 	}
+	// § 179 publish concurrency: 4 per org, held for the whole operation. It is
+	// taken in the transaction, once the caller is authorized.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	var out PublishResult
 	var rateCharged bool
 	var publishRefusal error
-	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = PublishResult{}
 		publishRefusal = nil
 		// The clock is read INSIDE the transaction: waiting for it, or minting
@@ -348,9 +348,11 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 		if err != nil {
 			return err
 		}
+		if err := s.Budget.holdOnce(&release, budgetPublish, budgetKeys{Org: scope.Org}); err != nil {
+			return err
+		}
 		// § 179 publish rate: 10/min per principal, charged here (the principal is
-		// only known now) and once across the retry loop. The per-org concurrency
-		// was already taken at entry.
+		// only known now) and once across the retry loop.
 		if err := s.Budget.chargeOnce(&rateCharged, budgetPublishRate, budgetKeys{Principal: caller.Principal}); err != nil {
 			return err
 		}

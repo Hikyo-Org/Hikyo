@@ -46,12 +46,14 @@ WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = s
 INSERT INTO machine_credentials (
     id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
     credential_epoch, created_at, created_by, revoked_at, last_used_at,
-    issuer_id, subject, audience, required_claims, reactivated_at
+    issuer_id, subject, audience, required_claims, reactivated_at, org_id, project_id
 ) VALUES (sqlc.arg(id), sqlc.arg(service_account_id), sqlc.arg(kind), sqlc.arg(verifier),
           sqlc.arg(prefix_hint), sqlc.arg(lifetime), sqlc.arg(expires_at),
           sqlc.arg(credential_epoch), sqlc.arg(created_at), sqlc.arg(created_by), NULL, NULL,
           sqlc.arg(issuer_id), sqlc.arg(subject), sqlc.arg(audience),
-          sqlc.arg(required_claims), NULL);
+          sqlc.arg(required_claims), NULL,
+          (SELECT a.org_id FROM service_accounts a WHERE a.id = sqlc.arg(service_account_id)),
+          (SELECT a.project_id FROM service_accounts a WHERE a.id = sqlc.arg(service_account_id)));
 
 -- Authentication's single indexed read; see the sqlite dialect for why it
 -- filters on nothing but the verifier.
@@ -87,7 +89,7 @@ WHERE service_account_id = sqlc.arg(service_account_id)
 -- name: CountLiveMachineCredentialsInProject :many
 SELECT service_account_id, COUNT(*) AS live FROM machine_credentials
 WHERE service_account_id IN (
-        SELECT id FROM service_accounts WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id)
+        SELECT a.id FROM service_accounts a WHERE a.org_id = sqlc.arg(org_id) AND a.project_id = sqlc.arg(project_id)
     )
   AND revoked_at IS NULL
   AND credential_epoch = sqlc.arg(credential_epoch)
@@ -193,6 +195,29 @@ WHERE c.principal_id = sqlc.arg(principal_id)
   AND EXISTS (SELECT 1 FROM service_accounts AS sa
     WHERE sa.org_id = sqlc.arg(org_id) AND sa.project_id = sqlc.arg(project_id)
       AND sa.principal_id = sqlc.arg(principal_id));
+
+-- Rows that can name a service account whose reference to its principal does not
+-- cascade. Drafts are confined to the org: row-level security needs one.
+-- hikyo:reason Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+-- hikyo:authn-resolution
+-- name: CountServiceAccountRetainedRecords :one
+SELECT COUNT(*) FROM (
+  SELECT l.id FROM dynamic_leases AS l WHERE l.principal_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT c.id FROM pending_changes AS c WHERE c.org_id = sqlc.arg(org_id) AND c.owner_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT d.id FROM definitions_plans AS d WHERE d.created_by = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT a.id FROM approval_requests AS a WHERE a.requester_principal_id = sqlc.arg(principal_id)
+  UNION ALL
+  SELECT b.principal_id FROM approval_policy_bypassers AS b WHERE b.principal_id = sqlc.arg(principal_id)
+) AS retained;
+
+-- Separate from the count above: a schema before 66 has no access policies.
+-- hikyo:reason Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+-- hikyo:authn-resolution
+-- name: CountServiceAccountAccessBypasses :one
+SELECT COUNT(*) FROM access_policy_bypassers WHERE principal_id = sqlc.arg(principal_id);
 
 -- Incident enumeration of the created-by relation: the service accounts one
 -- principal created, in id order and bounded by the limit, narrowed to one org
@@ -302,3 +327,18 @@ WHERE window_total <= window_events AND window_start <= sqlc.arg(started_before)
 SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
 FROM service_accounts
 WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = sqlc.arg(id);
+
+-- The upgrade drill's mint in a source schema older than project-scoped
+-- bindings (before migration 117): the scratch has no org or project column.
+-- hikyo:reason The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database.
+-- hikyo:authn-resolution
+-- name: RecoveryInsertMachineCredentialBeforeBindingScope :exec
+INSERT INTO machine_credentials (
+    id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
+    credential_epoch, created_at, created_by, revoked_at, last_used_at,
+    issuer_id, subject, audience, required_claims, reactivated_at
+) VALUES (sqlc.arg(id), sqlc.arg(service_account_id), sqlc.arg(kind), sqlc.arg(verifier),
+          sqlc.arg(prefix_hint), sqlc.arg(lifetime), sqlc.arg(expires_at),
+          sqlc.arg(credential_epoch), sqlc.arg(created_at), sqlc.arg(created_by), NULL, NULL,
+          sqlc.arg(issuer_id), sqlc.arg(subject), sqlc.arg(audience),
+          sqlc.arg(required_claims), NULL);

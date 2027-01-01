@@ -1223,7 +1223,7 @@ export const applyInstanceTemplate = <ThrowOnError extends boolean = false>(opti
  * exist without host access. Without a template the account can sign in
  * and see nothing until someone grants it something.
  *
- * A username already in use is a `conflict`.
+ * The login handle is generated and returned as `username`.
  *
  */
 export const inviteInstanceMember = <ThrowOnError extends boolean = false>(options: Options<InviteInstanceMemberData, ThrowOnError>): RequestResult<InviteInstanceMemberResponses, InviteInstanceMemberErrors, ThrowOnError> => (options.client ?? client).post<InviteInstanceMemberResponses, InviteInstanceMemberErrors, ThrowOnError>({
@@ -1352,21 +1352,23 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * organisation: grants at organisation, project and environment scope,
  * member access rules, temporary access and developer credentials. It
  * also closes their open access requests and withdraws their pending email
- * invitations to this organisation. It ends their sessions, as any single
- * revocation does. A withdrawn invitation stays listed until it expires, and
- * neither the answer nor an audit event names it, so a removal does not show
- * which address belongs to the person. When open requests are all it finds,
- * sessions and developer credentials stay, as after cancelling one. Either all
- * of it happens or none of it. Each revoked grant, rule, temporary access and
- * developer credential and each cancelled request has its own audit event.
+ * invitations to this organisation. They may have to sign in again. Someone
+ * else who also belongs to an organisation the caller does not administer
+ * stays signed in, as after any single revocation. A withdrawn invitation
+ * stays listed until it expires, and neither the answer nor an audit event
+ * names it, so a removal does not show which address belongs to the person.
+ * When open requests are all it finds, sessions and developer credentials
+ * stay, as after cancelling one. Either all of it happens or none of it. Each
+ * revoked grant, rule, temporary access and developer credential and each
+ * cancelled request has its own audit event.
  *
  * Grants in other organisations and at instance scope stay, and an
- * instance grant can still give access here. The person signs in again to
- * use them, and mints new developer credentials there:
- * the old ones stop working, as after any single revocation. The caller
+ * instance grant can still give access here. If the removal ends the
+ * person's sessions, their developer credentials in other organisations
+ * stop working too and must be minted again. The caller
  * needs the authority that revoking each grant, rule and temporary access
- * alone needs. A caller may remove themselves. A workspace session is
- * answered `not_found`.
+ * alone needs. A caller may remove themselves, which ends their own
+ * sessions. A workspace session is answered `not_found`.
  *
  * Refused as a `conflict`, changing nothing, when the principal is the
  * last who can manage members of the organisation, when SCIM provisioning
@@ -1453,7 +1455,8 @@ export const replaceRules = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Revoke one member access rule.
  *
- * Removes the rule whole and ends its holder's sessions. The caller needs
+ * Removes the rule whole, with immediate effect; the holder may have to
+ * sign in again. The caller needs
  * `manage-members` covering the complete rule selector on every project;
  * a rule it cannot reach answers exactly like one that does not exist.
  *
@@ -1482,7 +1485,7 @@ export const applyOrgTemplate = <ThrowOnError extends boolean = false>(options: 
  *
  * The account-creation path the human-auth ADR names ("accounts are
  * created by invitation from a `manage-members` holder"). In ONE
- * transaction: a human principal and an account with the given login
+ * transaction: a human principal and an account with a generated login
  * handle are created, the optional role template is expanded into
  * grants at organisation scope exactly as `applyOrgTemplate` would
  * write them, and a credential-establishment authority is minted for
@@ -1492,8 +1495,8 @@ export const applyOrgTemplate = <ThrowOnError extends boolean = false>(options: 
  * `establishCredential` and then signs in like anyone else.
  *
  * No session, no assurance and no identity link are created. An
- * invitation carries no email and no delivery channel of its own. A
- * username already in use is a `conflict`.
+ * invitation carries no email and no delivery channel of its own. The
+ * login handle is generated and returned as `username`.
  *
  */
 export const inviteOrgMember = <ThrowOnError extends boolean = false>(options: Options<InviteOrgMemberData, ThrowOnError>): RequestResult<InviteOrgMemberResponses, InviteOrgMemberErrors, ThrowOnError> => (options.client ?? client).post<InviteOrgMemberResponses, InviteOrgMemberErrors, ThrowOnError>({
@@ -3668,6 +3671,10 @@ export const createServiceAccount = <ThrowOnError extends boolean = false>(optio
  * deprovision a compromised workload would be a self-inflicted
  * incident-response delay.
  *
+ * Refused with 409, changing nothing, while a certificate, dynamic lease,
+ * draft, definition plan or approval request still names the account, or a
+ * policy lists it as a bypasser. Revoking its credentials works separately.
+ *
  */
 export const deleteServiceAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteServiceAccountData, ThrowOnError>): RequestResult<DeleteServiceAccountResponses, DeleteServiceAccountErrors, ThrowOnError> => (options.client ?? client).delete<DeleteServiceAccountResponses, DeleteServiceAccountErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -3979,6 +3986,10 @@ export const updateFederationIssuer = <ThrowOnError extends boolean = false>(opt
  * is a credential row, so a second pair of routes over the same rows would
  * be two places for one formula to drift.
  *
+ * An identity already bound in this project is refused with 409, until
+ * that binding is revoked or replaced, even after it expires. Bindings in
+ * other projects do not count.
+ *
  */
 export const createFederatedBinding = <ThrowOnError extends boolean = false>(options: Options<CreateFederatedBindingData, ThrowOnError>): RequestResult<CreateFederatedBindingResponses, CreateFederatedBindingErrors, ThrowOnError> => (options.client ?? client).post<CreateFederatedBindingResponses, CreateFederatedBindingErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -4154,7 +4165,9 @@ export const listScimBindings = <ThrowOnError extends boolean = false>(options: 
  * Create the organisation's SCIM binding for one identity provider.
  *
  * At most one binding per (organisation, provider): the concurrent-create
- * race resolves to one row and the loser is refused with `conflict`. The
+ * race resolves to one row and the loser is refused with `conflict`.
+ * Identity providers are instance-wide, so creation also needs
+ * `instance-config`; the organisation administers the binding from there. The
  * subject source and the NameID profile are immutable after creation, and
  * the provider reference is read-only — creating a binding grants no
  * authority over the provider it names. Creating the binding also creates
@@ -4421,8 +4434,7 @@ export const scimListUsers = <ThrowOnError extends boolean = false>(options: Opt
  * byte-shape-identical response, so a caller cannot tell the two apart.
  * Grants come only from group mappings. The `password` attribute is
  * refused by name: provisioning never establishes credentials. Creating
- * an inactive user for an existing account deactivates the person, as a
- * DELETE does.
+ * an inactive user deactivates the person, as a DELETE does.
  *
  */
 export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Options<ScimCreateUserData, ThrowOnError>): RequestResult<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError> => (options.client ?? client).post<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError>({
@@ -5522,7 +5534,7 @@ export const cancelAccessRequest = <ThrowOnError extends boolean = false>(option
 /**
  * End granted temporary access early.
  *
- * Releases the grants immediately and rotates the holder's sessions. The
+ * Releases the grants immediately; the holder may have to sign in again. The
  * holder may relinquish their own access; an eligible approver of the
  * policy or a project member manager may revoke anyone's. Idempotent.
  *

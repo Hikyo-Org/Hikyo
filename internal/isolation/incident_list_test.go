@@ -105,7 +105,7 @@ func TestIncidentListShowsOnlyWhatTheCallerMayRead(t *testing.T) {
 		}
 		// A credential is named by its service account, through one audited
 		// listing; a caller who may not list it gets no name and no denial.
-		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
+		execRaw(t, db, `INSERT INTO machine_credentials (id, service_account_id, org_id, project_id, kind, verifier, prefix_hint, lifetime, credential_epoch, created_at, created_by) VALUES ('mcr_it', 'sa_it', '`+string(orgA)+`', '`+string(prjA1)+`', 'hikyo-token', `+blobLit(db, []byte("verifier-mcr-it"))+`, 'hk', 'indefinite', (SELECT credential_epoch FROM auth_instance_state WHERE id = 1), `+ts+`, 'usr_itarget')`)
 		open(incResponder, service.IncidentTarget{Kind: domain.IncidentScopeProject, Scope: domain.Scope{Org: orgA, Project: prjA1}})
 		credential := func(actor domain.PrincipalID) string {
 			t.Helper()

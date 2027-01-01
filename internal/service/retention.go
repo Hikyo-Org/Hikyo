@@ -98,6 +98,9 @@ func peakProjectStorage(ctx context.Context, values store.ValueReader, snapshots
 // Retention owns tenant policy settings and the scheduler's payload sweep.
 type Retention struct {
 	AuditPolicy store.AuditRetentionPolicy
+	// PruneFloor is the database's minimum ages when the server runs as a
+	// restricted role. The sweep does not list what it may not delete.
+	PruneFloor  store.AuditRetentionPolicy
 	DB          *store.DB
 	Diagnostics *Diagnostics
 	Now         func() time.Time
@@ -353,14 +356,20 @@ type retentionSweepChunk struct {
 
 func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 	startedAt := store.CanonTime(s.now())
-	if err := s.sweepAudit(ctx, startedAt); err != nil {
-		return 0, s.recordFailedPruneRun(ctx, startedAt, store.CanonTime(s.now()), 0, 0, err)
+	// A failed audit step is reported but does not stop payload cleanup, and it
+	// may use at most half of the job's remaining time.
+	auditCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		auditCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)/2)
+		defer cancel()
 	}
+	auditErr := s.sweepAudit(auditCtx, startedAt)
 	var total, totalCandidates int64
 	plansPruned := false
 	for {
 		if err := ctx.Err(); err != nil {
-			return total, s.recordFailedPruneRun(ctx, startedAt, store.CanonTime(s.now()), totalCandidates, total, err)
+			return total, s.recordFailedPruneRun(ctx, startedAt, store.CanonTime(s.now()), totalCandidates, total, errors.Join(err, auditErr))
 		}
 		now := store.CanonTime(s.now())
 		// Failure telemetry is deliberately attempt-scoped, not a returned
@@ -432,7 +441,8 @@ func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 				}
 				chunk.collected++
 			}
-			if chunk.candidates < RetentionBatchSize {
+			// Pruner health advances only when both halves of the sweep did.
+			if chunk.candidates < RetentionBatchSize && auditErr == nil {
 				finishedAt := store.CanonTime(s.now())
 				if err := r.Retention().SetLastPruneSuccess(ctx, p, finishedAt); err != nil {
 					return retentionSweepChunk{}, err
@@ -450,7 +460,7 @@ func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 		})
 		if err != nil {
 			return total, s.recordFailedPruneRun(ctx, startedAt, store.CanonTime(s.now()),
-				totalCandidates+int64(attemptCandidates), total, err)
+				totalCandidates+int64(attemptCandidates), total, errors.Join(err, auditErr))
 		}
 		if chunk.prunedPlans {
 			plansPruned = true
@@ -458,6 +468,9 @@ func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 		total += chunk.collected
 		totalCandidates += int64(chunk.candidates)
 		if chunk.candidates < RetentionBatchSize {
+			if auditErr != nil {
+				return total, s.recordFailedPruneRun(ctx, startedAt, store.CanonTime(s.now()), totalCandidates, total, auditErr)
+			}
 			return total, nil
 		}
 	}

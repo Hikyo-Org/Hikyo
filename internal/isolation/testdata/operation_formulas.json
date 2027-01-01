@@ -2242,6 +2242,7 @@
     "class": "tenant",
     "level": "org",
     "formula": [
+      "instance-config@instance",
       "manage-members@org"
     ]
   },

@@ -26,7 +26,7 @@ func acctEpoch(t *testing.T, db *store.DB) string {
 
 func acctAccountID(t *testing.T, db *store.DB, username string) string {
 	t.Helper()
-	return queryString(t, db, `SELECT id FROM accounts WHERE username='`+username+`'`)
+	return queryString(t, db, `SELECT id FROM accounts WHERE display_name='`+username+`'`)
 }
 
 // acctLinkOIDC links an identity under the given OIDC provider slug directly,
@@ -570,7 +570,7 @@ func TestPersonalAccountPrivacyEraseDeletesValuesAndNotices(t *testing.T) {
 		ctx := t.Context()
 		auth := e.admin.auth
 		subject := string(e.admin.boot.PrincipalID)
-		other := queryString(t, db, `SELECT principal_id FROM accounts WHERE username='pv-erase-admin'`)
+		other := queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name='pv-erase-admin'`)
 		e.setOwn(t, ceremonySecretA, e.keyA, personalPlain)
 		e.adminTok = personalReauth(t, auth, e.adminTok, e.adminDev, e.keyA)
 		if _, err := e.pv.Set(ctx, service.Bearer(e.adminTok), envScope(envA1), ceremonySecretA, personalPlain); err != nil {

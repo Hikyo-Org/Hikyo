@@ -1414,6 +1414,8 @@ func TestRestoreDrillVerbHybridPostgres(t *testing.T) {
 
 func runRestoreDrillVerb(t *testing.T, target drillTarget, c custody) {
 	db, a := buildInstance(t, target, c)
+	// The drill checks the keys in use only.
+	execRaw(t, db, `INSERT INTO tier3_keys (id,purpose,org_id,project_id,version,master_key_version,state,blob,created_at) SELECT 'stray','project','org_gone','prj_gone',1,master_key_version,'active',blob,created_at FROM tier3_keys WHERE purpose='token' AND state='active'`)
 	// A realistic RTO target: the e2e configs are built by hand, so without
 	// this the target is zero and every drill would "exceed" it.
 	target.cfg.BackupRTOTarget = 30 * time.Minute

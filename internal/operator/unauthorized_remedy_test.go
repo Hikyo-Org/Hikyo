@@ -16,7 +16,7 @@ func TestUnauthorizedRemedyFitsTheCredentialMode(t *testing.T) {
 		t.Fatalf("bootstrap remedy = %q", got)
 	}
 	got := withUnauthorizedRemedy(federated, opclient.ErrUnauthorized).Error()
-	if strings.Contains(got, "bootstrap") || strings.Contains(got, "mint") || !strings.Contains(got, "federation") {
+	if strings.Contains(got, "bootstrap") || strings.Contains(got, "mint") || !strings.Contains(got, "federation") || !strings.Contains(got, "project") {
 		t.Fatalf("federation remedy = %q", got)
 	}
 }

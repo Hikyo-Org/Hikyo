@@ -68,7 +68,7 @@ export function removeSecretFiles(): void {
 }
 
 const zPersonas = z.record(z.string(), z.object({
-  username: z.string(), password: z.string(), principal: z.string(), otpauth: z.string(), last: z.number(), bearer: z.string(),
+  username: z.string(), displayName: z.string(), password: z.string(), principal: z.string(), otpauth: z.string(), last: z.number(), bearer: z.string(),
 }));
 
 function readPersonas(): z.infer<typeof zPersonas> {
@@ -79,7 +79,7 @@ function readPersonas(): z.infer<typeof zPersonas> {
 function savePersona(key: string, account: EnrolledAccount): void {
   const personas = readPersonas();
   personas[key] = {
-    username: account.username, password: account.password, principal: account.principal,
+    username: account.username, displayName: account.displayName, password: account.password, principal: account.principal,
     otpauth: account.ledger.otpauth, last: account.ledger.position, bearer: account.bearer,
   };
   const tmp = `${STORIES_PERSONAS}.${String(process.pid)}.tmp`;
@@ -120,7 +120,7 @@ export async function storyAccount(
         : await status(saved.bearer, 'GET', `/api/v1/orgs/${seed.org}/projects`);
       if (await gone(code, saved.bearer === '' ? 202 : 200, `persona ${key}`)) return false;
       resolved.set(key, {
-        username: saved.username, password: saved.password, principal: saved.principal,
+        username: saved.username, displayName: saved.displayName, password: saved.password, principal: saved.principal,
         ledger: TotpLedger.resumed(saved.otpauth, saved.last), bearer: saved.bearer,
       });
       return true;

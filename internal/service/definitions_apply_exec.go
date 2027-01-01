@@ -495,7 +495,7 @@ func (s *Definitions) executeResolution(ctx context.Context, r store.Repos, az *
 		if _, err := r.ScanningDismissals().DeleteByKey(ctx, p, del.ID); err != nil {
 			return err
 		}
-		if err := releaseKeyRules(ctx, r, az, p, caller.Principal, scope, del.ID); err != nil {
+		if err := releaseKeyRules(ctx, r, az, p, caller, scope, del.ID); err != nil {
 			return err
 		}
 		if err := cascadePersonalForKey(ctx, r, p, caller.Principal, key, PersonalCauseKeyDeleted); err != nil {
@@ -922,7 +922,7 @@ func (s *Definitions) deleteEnvironment(ctx context.Context, r store.Repos, az *
 	if err := purgePersonalForEnvironment(ctx, r, ep, caller.Principal, envScope.Env); err != nil {
 		return 0, err
 	}
-	if err := releaseEnvironmentGrants(ctx, r, az, ep, caller.Principal, envScope); err != nil {
+	if err := releaseEnvironmentGrants(ctx, r, az, ep, caller, envScope); err != nil {
 		return 0, err
 	}
 	return purgedCerts, r.Environments().Delete(ctx, ep)

@@ -351,7 +351,7 @@ func (s *Rules) Create(ctx context.Context, actor Actor, spec RuleSpec) (RuleVie
 		if err := az.CreateRule(ctx, rule, caller.Principal, now, func() (string, error) { return newID("rli") }); err != nil {
 			return err
 		}
-		if err := invalidateGrantChange(ctx, az, spec.Target); err != nil {
+		if err := settleAccessChange(ctx, az, caller, spec.Target, spec.Org); err != nil {
 			return err
 		}
 		if err := insertRuleCreated(ctx, r, p, caller.Principal, rule, add.unheld, widened[0]); err != nil {
@@ -412,15 +412,6 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 	if err != nil {
 		return nil, err
 	}
-	grants, err := az.GrantsOf(ctx, target)
-	if err != nil {
-		return nil, err
-	}
-	held, err := az.MachineRulesOf(ctx, target, class)
-	if err != nil {
-		return nil, err
-	}
-	kept := slices.DeleteFunc(slices.Clone(held), func(r domain.Rule) bool { return slices.Contains(removed, r.ID) })
 	var projects []domain.ProjectID
 	for _, rule := range added {
 		for _, project := range rule.Where.Projects {
@@ -436,6 +427,11 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 		if err != nil {
 			return nil, err
 		}
+		grants, held, err := az.StoredMachineAuthority(ctx, target, class, scope)
+		if err != nil {
+			return nil, err
+		}
+		kept := slices.DeleteFunc(slices.Clone(held), func(r domain.Rule) bool { return slices.Contains(removed, r.ID) })
 		pre := append(slices.Clone(grants), authz.RuleGrants(held, scope, envs)...)
 		post := append(append(slices.Clone(grants), authz.RuleGrants(kept, scope, envs)...), authz.RuleGrants(added, scope, envs)...)
 		delta, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, scope, envs, pre, post, s.now())
@@ -1090,7 +1086,7 @@ func checkRuleReferences(ctx context.Context, az *authz.TxAuthorizer, rule domai
 	return nil
 }
 
-// Revoke removes one rule, killing its holder's sessions in the same
+// Revoke removes one rule and settles its holder's sessions in the same
 // transaction. A rule the caller cannot reach answers exactly like a missing
 // one.
 func (s *Rules) Revoke(ctx context.Context, actor Actor, org domain.OrgID, id string) error {
@@ -1100,7 +1096,7 @@ func (s *Rules) Revoke(ctx context.Context, actor Actor, org domain.OrgID, id st
 		if err != nil {
 			return err
 		}
-		return revokeRule(ctx, r, az, p, caller.Principal, stored, "revoked")
+		return revokeRule(ctx, r, az, p, caller, stored, "revoked")
 	})
 }
 
@@ -1200,18 +1196,18 @@ func storedProjects(s authz.StoredRule) []domain.ProjectID {
 	return out
 }
 
-// revokeRule deletes a rule, invalidates its holder's sessions and records
-// rule.revoked under the caller's proof.
-func revokeRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, stored authz.StoredRule, cause string) error {
-	if err := deleteRule(ctx, r, az, p, actor, stored, cause); err != nil {
+// revokeRule is dropRule followed by settling its holder's sessions.
+func revokeRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, stored authz.StoredRule, cause string) error {
+	if err := dropRule(ctx, r, az, p, caller, stored, cause); err != nil {
 		return err
 	}
-	return invalidateGrantChange(ctx, az, stored.Rule.Principal)
+	return settleAccessChange(ctx, az, caller, stored.Rule.Principal, stored.Rule.Org)
 }
 
-// deleteRule is revokeRule without ending the holder's sessions, which reach
-// beyond the rule's org.
-func deleteRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, stored authz.StoredRule, cause string) error {
+// dropRule deletes a rule and records rule.revoked under the caller's proof.
+// Its holder's sessions are left to the caller's own settleAccessChange; a SCIM
+// deactivation ends none, because they reach beyond the rule's org.
+func dropRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, stored authz.StoredRule, cause string) error {
 	deleted, err := az.DeleteRule(ctx, stored.Rule.ID, stored.Rule.Principal)
 	if err != nil {
 		return err
@@ -1234,7 +1230,7 @@ func deleteRule(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p au
 	}
 	payload := rulePayload(shown)
 	payload["cause"] = cause
-	ev, err := domainEvent(ctx, audit.EventRuleRevoked, actor, audit.Object{Type: "rule", ID: stored.Rule.ID}, payload)
+	ev, err := domainEvent(ctx, audit.EventRuleRevoked, caller.Principal, audit.Object{Type: "rule", ID: stored.Rule.ID}, payload)
 	if err != nil {
 		return err
 	}
@@ -1315,7 +1311,7 @@ func rulePayload(rule domain.Rule) audit.Payload {
 // A rule the upgrade to environment names disabled (#1447) was invalid
 // before: it keeps its fault for a manager to see, and is revoked only when
 // it covers no project any more, where no manager could list it.
-func pruneRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID,
+func pruneRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity,
 	ids []string, gone func(authz.StoredRuleItem) bool) error {
 	for _, id := range ids {
 		stored, validBefore, err := az.GetRule(ctx, id)
@@ -1336,13 +1332,13 @@ func pruneRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p au
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			// Every item went: remove the bare row.
-			if err := revokeRule(ctx, r, az, p, actor, authz.StoredRule{Rule: stored.Rule}, "emptied-by-deletion"); err != nil {
+			if err := revokeRule(ctx, r, az, p, caller, authz.StoredRule{Rule: stored.Rule}, "emptied-by-deletion"); err != nil {
 				return err
 			}
 		case err != nil:
 			return err
 		case !valid && (validBefore || coversNoProject(after)):
-			if err := revokeRule(ctx, r, az, p, actor, after, "emptied-by-deletion"); err != nil {
+			if err := revokeRule(ctx, r, az, p, caller, after, "emptied-by-deletion"); err != nil {
 				return err
 			}
 		}
@@ -1357,31 +1353,31 @@ func coversNoProject(stored authz.StoredRule) bool {
 }
 
 // releaseKeyRules prunes a key being deleted out of every rule naming it.
-func releaseKeyRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, scope domain.Scope, keyID string) error {
+func releaseKeyRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, scope domain.Scope, keyID string) error {
 	project := domain.Scope{Org: scope.Org, Project: scope.Project}
 	ids, err := az.RuleIDsForKey(ctx, project, keyID)
 	if err != nil {
 		return err
 	}
-	return pruneRules(ctx, r, az, p, actor, ids, func(it authz.StoredRuleItem) bool {
+	return pruneRules(ctx, r, az, p, caller, ids, func(it authz.StoredRuleItem) bool {
 		return it.Project == scope.Project && it.KeyID == keyID
 	})
 }
 
 // releaseProjectRules prunes a project being deleted out of every rule
 // naming it (its environments and keys are already gone).
-func releaseProjectRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, scope domain.Scope) error {
+func releaseProjectRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, scope domain.Scope) error {
 	ids, err := az.RuleIDsForProject(ctx, scope)
 	if err != nil {
 		return err
 	}
-	return pruneRules(ctx, r, az, p, actor, ids, func(it authz.StoredRuleItem) bool {
+	return pruneRules(ctx, r, az, p, caller, ids, func(it authz.StoredRuleItem) bool {
 		return it.Project == scope.Project
 	})
 }
 
 // releaseOrgRules removes every rule in an org being deleted.
-func releaseOrgRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, actor domain.PrincipalID, org domain.OrgID) error {
+func releaseOrgRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, caller authz.Identity, org domain.OrgID) error {
 	ids, err := az.RuleIDsForOrg(ctx, org)
 	if err != nil {
 		return err
@@ -1394,7 +1390,7 @@ func releaseOrgRules(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 		if err != nil {
 			return err
 		}
-		if err := revokeRule(ctx, r, az, p, actor, stored, "scope-deleted"); err != nil {
+		if err := revokeRule(ctx, r, az, p, caller, stored, "scope-deleted"); err != nil {
 			return err
 		}
 	}

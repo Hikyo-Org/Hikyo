@@ -45,23 +45,26 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			caller authz.Identity
 			proof  authz.Proof
 		}
+		var caller authz.Identity
 		removes := make([]removal, 0, len(spec.Revoke))
 		adds := make([]preparedRule, 0, len(spec.Create))
 		for _, id := range spec.Revoke {
-			stored, caller, proof, err := prepareRuleRevoke(ctx, az, actor, spec.Org, id, now)
+			stored, by, proof, err := prepareRuleRevoke(ctx, az, actor, spec.Org, id, now)
 			if err != nil {
 				return err
 			}
 			if stored.Rule.Principal != spec.Target {
 				return ErrNoSuchRule
 			}
-			removes = append(removes, removal{stored, caller, proof})
+			caller = by
+			removes = append(removes, removal{stored, by, proof})
 		}
 		for _, add := range spec.Create {
 			prepared, err := prepareRuleCreate(ctx, az, actor, add, now)
 			if err != nil {
 				return err
 			}
+			caller = prepared.caller
 			adds = append(adds, prepared)
 		}
 		revoked := make([]domain.Rule, 0, len(removes))
@@ -113,7 +116,7 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 		// Prepared proofs remain valid for this transaction. In particular, self
 		// changes cannot cancel authorization of later rows in the same card.
 		for _, remove := range removes {
-			if err := revokeRule(ctx, r, az, remove.proof, remove.caller.Principal, remove.stored, "revoked"); err != nil {
+			if err := dropRule(ctx, r, az, remove.proof, remove.caller, remove.stored, "revoked"); err != nil {
 				return err
 			}
 		}
@@ -132,10 +135,8 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			}
 			out = append(out, RuleView{ID: id, Principal: spec.Target, PrincipalName: name, Capability: add.rule.Capability, Org: spec.Org, Where: add.rule.Where, Covers: add.covers, CreatedBy: add.caller.Principal, CreatedAt: now})
 		}
-		if len(adds) > 0 {
-			return invalidateGrantChange(ctx, az, spec.Target)
-		}
-		return nil
+		// Once, after the additions: a rule replaced by an equal one loses nothing.
+		return settleAccessChange(ctx, az, caller, spec.Target, spec.Org)
 	})
 	return out, err
 }

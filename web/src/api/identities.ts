@@ -278,7 +278,8 @@ export function useCreateServiceAccount(p: ProjectRef) {
 /**
  * useDeleteServiceAccount deprovisions a machine principal. The server deletes
  * atomically, every credential revoked and every grant released in ONE
- * transaction (#15), so this is a cascade, never a dependency refusal.
+ * transaction (#15). It refuses with 409 while records such as certificates or
+ * dynamic leases still name the account.
  *
  * The deleted account's credential listing is REMOVED, not invalidated: a
  * refetch of a now-absent account 404s, which would flip the surface's
@@ -971,6 +972,7 @@ export function deleteServiceAccountRefusalText(error: unknown): string {
     401: 'The session could not be authenticated. Reload and sign in before deleting a service account.',
     403: 'Deleting a service account needs manage-identities on this project.',
     404: 'That service account is no longer here; someone may have deleted it already.',
+    409: 'This account cannot be deleted while a certificate, dynamic lease, draft, definition plan or approval request still names it, or a policy lists it as a bypasser. Revoke its credentials instead: that stops its access to Hikyo. Revoke active leases separately. Nothing changed.',
     429: commonRefusalText.requests,
   }, 'The service account could not be deleted.', (error) => `The service account could not be deleted (server error ${String(error.status)}).`);
 }
@@ -994,12 +996,12 @@ export function createServiceAccountFailureText(error: unknown): string {
 /**
  * deleteServiceAccountFailureText is the same honesty for a delete: a lost
  * response may still have removed the account and released its grants. The
- * pre-commit refusals (401/403/429, and 404 which means it was already gone)
+ * pre-commit refusals (401/403/409/429, and 404 which means it was already gone)
  * stay plain.
  */
 export function deleteServiceAccountFailureText(error: unknown): string {
   const base = deleteServiceAccountRefusalText(error);
-  if (error instanceof ApiError && [401, 403, 404, 429].includes(error.status)) {
+  if (error instanceof ApiError && [401, 403, 404, 409, 429].includes(error.status)) {
     return base;
   }
   return `${base} The account may still have been deleted: check the inventory before retrying.`;

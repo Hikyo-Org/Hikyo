@@ -481,6 +481,12 @@ describe('deleteServiceAccountFailureText', () => {
     expect(deleteServiceAccountFailureText(new ApiError(404, 'gone'))).not.toContain('may still');
   });
 
+  it('points a retained account to credential revocation', () => {
+    const text = deleteServiceAccountFailureText(new ApiError(409, 'retained'));
+    expect(text).toContain('Revoke its credentials');
+    expect(text).not.toContain('may still have been deleted');
+  });
+
   it('warns of a possible commit on an ambiguous failure', () => {
     expect(deleteServiceAccountFailureText(new ApiError(500, 'boom'))).toContain('may still');
   });

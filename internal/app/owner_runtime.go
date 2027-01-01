@@ -66,13 +66,21 @@ func newRunningGeneration(graph *applicationGeneration) *runningGeneration {
 	return &runningGeneration{graph: graph, requestContext: ctx, cancelRequests: cancel}
 }
 
+// tenantWorkerLoops is how many loops of each fair per-org worker a node runs: one
+// more than the four jobs one org may have running, so a single org whose jobs all
+// hang never holds every loop.
+const tenantWorkerLoops = store.RotationOrgLeaseCap + 1
+
 // start launches the generation workers under one cancellation and join owner.
 // Refusal accounting shares its bounded service across generation replacements.
 func (g *runningGeneration) start(ctx context.Context) {
 	ctx, g.cancelWorkers = context.WithCancel(ctx)
 	g.workersDone = make(chan struct{})
 	var workers sync.WaitGroup
-	runs := []func(context.Context){g.graph.scheduler.Run, g.graph.adapterWorker.Run, g.graph.dynamicWorker.Run, g.graph.rotationWorker.Run, g.graph.sshSweeper.Run, g.graph.pkiWorker.Run, g.graph.updateReconciler.Run}
+	runs := []func(context.Context){g.graph.scheduler.Run, g.graph.adapterWorker.Run, g.graph.sshSweeper.Run, g.graph.pkiWorker.Run, g.graph.updateReconciler.Run}
+	for range tenantWorkerLoops {
+		runs = append(runs, g.graph.dynamicWorker.Run, g.graph.rotationWorker.Run)
+	}
 	if g.graph.refusals != nil {
 		runs = append(runs, g.graph.refusals.Run)
 	}

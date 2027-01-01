@@ -90,7 +90,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
     expect(JSON.stringify(exported)).toContain(SECRET_VALUE);
     await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'reveal' });
-    return { project, secretKeyId, minted: minted.value, revealerName: revealer.username };
+    return { project, secretKeyId, minted: minted.value, revealerName: revealer.displayName };
   });
   ({ project, secretKeyId, revealerName } = setup);
 
@@ -209,7 +209,7 @@ criterion('US-SEC-01/AC6', async () => {
 
 criterion('US-SEC-01/AC7', async () => {
   // Reading the trail is itself recorded, with the reader's name.
-  const reads = operation('audit.query').filter((event) => event.actor_name === reviewer.username);
+  const reads = operation('audit.query').filter((event) => event.actor_name === reviewer.displayName);
   expect(reads.length).toBeGreaterThan(0);
 });
 
@@ -228,5 +228,5 @@ criterion('US-SEC-01/AC8', async ({ browser }) => {
 });
 
 criterion('US-SEC-01/AC4', async () => {
-  expect(developerDeliveries[0]?.actor_name ?? '', 'the delivery names the person behind the developer credential').toContain(developer.username);
+  expect(developerDeliveries[0]?.actor_name ?? '', 'the delivery names the person behind the developer credential').toContain(developer.displayName);
 });

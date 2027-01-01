@@ -58,7 +58,9 @@ Enable local email in the intended [registration policy](/docs/social-signin/),
 then submit a signup from a signed-out browser. Open the received verification
 link, complete the credential form and sign in normally. The token lasts
 24 hours and is single-use; opening a verification page does not consume it.
-Resending rotates the pending authority. Verification does not sign the user in.
+Resending rotates the pending authority. Each organization, and the instance,
+keeps its own pending signup for an address, and the first one verified takes the
+address. Verification does not sign the user in.
 An address already registered receives a notice without a verification link.
 
 Signup requests share an instance-wide budget of 20 per hour. Mail failure keeps

@@ -42,21 +42,29 @@ func TestVerifyEventRetainsCanonicalBoundaryAndEventAuthorization(t *testing.T) 
 	}
 }
 
-// Boot may write exactly one audit event (tenant-isolation amendment for
-// DEC-05): the compat rollout downgrade. Any other type must be refused.
-func TestBootProofEmitsOnlyTheCompatRolloutEvent(t *testing.T) {
-	if got := systemSiteEvents[SiteBoot]; len(got) != 1 || got[0] != audit.EventConfigRolloutAuthorityCompat {
-		t.Fatalf("boot audit events = %v, want exactly [%s]", got, audit.EventConfigRolloutAuthorityCompat)
-	}
-	tok := NewTxToken()
-	boot, err := SystemAuthority(SiteBoot, tok)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyEvent(boot, StoreAuditInstanceInsert, tok, audit.EventConfigRolloutAuthorityCompat); err != nil {
-		t.Fatalf("boot refused its compat event: %v", err)
-	}
-	if _, err := VerifyEvent(boot, StoreAuditInstanceInsert, tok, audit.EventRootEscrowVerified); err == nil {
-		t.Fatal("boot proof emitted an event outside its one-event set")
+// Boot and break-glass may each write exactly one audit event (tenant-isolation
+// amendments of 2026-12-04 and 2026-12-25). Any other type must be refused.
+func TestSystemProofsEmitOnlyTheirOneEvent(t *testing.T) {
+	for site, event := range map[SystemSite]audit.EventType{
+		SiteBoot:       audit.EventConfigRolloutAuthorityCompat,
+		SiteBreakGlass: audit.EventUnusedProjectKeysDeleted,
+	} {
+		if got := systemSiteEvents[site]; len(got) != 1 || got[0] != event {
+			t.Fatalf("%s audit events = %v, want exactly [%s]", site, got, event)
+		}
+		tok := NewTxToken()
+		proof, err := SystemAuthority(site, tok)
+		if site == SiteBreakGlass {
+			proof, err = (&TxAuthorizer{tok: tok}).BreakGlassAuthority(t.Context())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := VerifyEvent(proof, StoreAuditInstanceInsert, tok, event); err != nil {
+			t.Fatalf("%s refused its event: %v", site, err)
+		}
+		if _, err := VerifyEvent(proof, StoreAuditInstanceInsert, tok, audit.EventRootEscrowVerified); err == nil {
+			t.Fatalf("%s proof emitted an event outside its one-event set", site)
+		}
 	}
 }

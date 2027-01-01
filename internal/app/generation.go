@@ -173,16 +173,18 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	}
 	pkiRuntime := store.NewPKIRuntime(db)
 	rotationRuntime := store.NewRotationRuntime(db)
+	var pruneFloor store.AuditRetentionPolicy
 	if cfg.Store.RuntimeDSN != "" {
 		access, security, err := owner.base.HostAuditRetention()
 		if err != nil {
 			return nil, err
 		}
+		pruneFloor = store.AuditRetentionPolicy{AccessDays: access, SecurityDays: security}
 		if cfg.AuditAccessRetainDays != access || cfg.AuditSecurityRetainDays != security {
 			log.Warn("managed audit retention differs from the host environment, which sets the minimum that SQL cannot change", "host_access_days", access, "host_security_days", security, "managed_access_days", cfg.AuditAccessRetainDays, "managed_security_days", cfg.AuditSecurityRetainDays)
 		}
 	}
-	retentionSvc := &service.Retention{DB: db, PKI: pkiRuntime, Rotation: rotationRuntime, AuditPolicy: store.AuditRetentionPolicy{AccessDays: cfg.AuditAccessRetainDays, SecurityDays: cfg.AuditSecurityRetainDays}, Backup: backupPolicy(cfg), Diagnostics: diagnostics}
+	retentionSvc := &service.Retention{DB: db, PKI: pkiRuntime, Rotation: rotationRuntime, AuditPolicy: store.AuditRetentionPolicy{AccessDays: cfg.AuditAccessRetainDays, SecurityDays: cfg.AuditSecurityRetainDays}, PruneFloor: pruneFloor, Backup: backupPolicy(cfg), Diagnostics: diagnostics}
 	backupSvc := &service.Backup{DB: db, Options: backup.Options{Recipients: cfg.BackupRecipients}, Log: log}
 	approvalsSvc := &service.Approvals{DB: db, Auth: authSvc, Keyring: kr}
 	accessSvc := &service.Access{DB: db, Auth: authSvc}
@@ -458,6 +460,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			RefusePublicAdmin: cfg.RefusePublicAdmin,
 			LoopbackIsHost:    cfg.LoopbackIsHost,
 			Admission:         limiter,
+			Refusals:          budget,
 			Version:           Version,
 			CursorSealer:      cursorSealer,
 			RecordMachineUse: func(ctx context.Context, presented string, activity service.CallerActivity) {
@@ -465,13 +468,13 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 					log.Warn("mcp credential last-use stamp failed", "err", err)
 				}
 			},
-			// The MCP package owns no telemetry sink; a slot release that fails
-			// after a committed call is surfaced through the app's logger here.
 			OnRecordFailure: func(tool string, err error) {
 				log.Warn("mcp read refused: its audit event was not written", "tool", tool, "err", err)
 			},
+			// The MCP package owns no telemetry sink; a failed slot release is
+			// surfaced through the app's logger here.
 			OnReleaseFailure: func(operation string, err error) {
-				log.Warn("mcp admission release failed after a successful call", "operation", operation, "err", err)
+				log.Warn("mcp admission release failed", "operation", operation, "err", err)
 			},
 		})
 		if err != nil {
@@ -524,7 +527,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			Run:  approvalsSvc.ExpireDue,
 		}, {
 			// Temporary access (#152): release grants past their absolute expiry
-			// and requests past their review window, rotate holders' sessions,
+			// and requests past their review window, settle holders' sessions,
 			// and record per-request expiry events. The chokepoint already
 			// stopped honouring expired rows; this is bookkeeping and evidence.
 			Name: "access_expiry_sweep",

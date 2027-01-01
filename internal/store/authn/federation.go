@@ -148,7 +148,7 @@ func issuerConstraint(err error) error {
 }
 
 // bindingConstraint folds the LIVE-ROW partial unique index onto one refusal.
-// Two live bindings claiming one external identity is the state the index
+// Two live bindings in a project claiming one external identity is the state the index
 // exists to prevent, and an operator who tried is owed the reason rather than
 // a driver string.
 func bindingConstraint(err error) error {
@@ -157,11 +157,11 @@ func bindingConstraint(err error) error {
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return fmt.Errorf("%w: a live binding already names this issuer and subject", domain.ErrConflict)
+		return fmt.Errorf("%w: a live binding in this project already names this issuer and subject", domain.ErrConflict)
 	}
 	var sqliteErr *sqlite.Error
 	if errors.As(err, &sqliteErr) && sqliteErr.Code() == sqlitelib.SQLITE_CONSTRAINT_UNIQUE {
-		return fmt.Errorf("%w: a live binding already names this issuer and subject", domain.ErrConflict)
+		return fmt.Errorf("%w: a live binding in this project already names this issuer and subject", domain.ErrConflict)
 	}
 	return err
 }
@@ -282,8 +282,9 @@ func (r *Resolver) BindingsForIssuer(ctx context.Context, id string) (int64, err
 }
 
 // FederatedBindingByIdentity is federated authentication's single indexed
-// read: the LIVE binding naming this `(issuer, subject)` pair, matched
-// byte-for-byte. domain.ErrNotFound means the identity is UNBOUND, which is not
+// read: the LIVE binding naming this `(issuer, subject)` pair in the project the
+// request addresses, matched byte-for-byte. A binding in another project does not
+// exist here. domain.ErrNotFound means the identity is UNBOUND, which is not
 // a login — it creates no principal and authenticates nothing.
 //
 // On a MISS it returns domain.ErrNotFound together with a credential whose
@@ -295,9 +296,10 @@ func (r *Resolver) BindingsForIssuer(ctx context.Context, id string) (int64, err
 // while a bound one ran a JSON claim comparison per pin. The empty identifiers
 // are there so the service-account read that follows resolves nothing, at the
 // same cost, exactly as the bearer path does with the empty id.
-func (r *Resolver) FederatedBindingByIdentity(ctx context.Context, issuerID, subject string) (MachineCredential, error) {
+func (r *Resolver) FederatedBindingByIdentity(ctx context.Context, scope domain.Scope, issuerID, subject string) (MachineCredential, error) {
 	if r.sq != nil {
 		row, err := r.sq.FederatedBindingByIdentity(ctx, sqlitegen.FederatedBindingByIdentityParams{
+			OrgID: string(scope.Org), ProjectID: string(scope.Project),
 			IssuerID: nullString(issuerID), Subject: nullString(subject),
 		})
 		if errors.Is(notFoundOr(err), domain.ErrNotFound) {
@@ -317,6 +319,7 @@ func (r *Resolver) FederatedBindingByIdentity(ctx context.Context, issuerID, sub
 		})
 	}
 	row, err := r.pg.FederatedBindingByIdentity(ctx, pggen.FederatedBindingByIdentityParams{
+		OrgID: string(scope.Org), ProjectID: string(scope.Project),
 		IssuerID: pgText(issuerID), Subject: pgText(subject),
 	})
 	if errors.Is(notFoundOr(err), domain.ErrNotFound) {

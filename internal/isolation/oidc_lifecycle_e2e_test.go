@@ -603,7 +603,7 @@ func runOIDCDirectoryLifecycle(t *testing.T, db *store.DB, auth *service.Auth, a
 	ctx := t.Context()
 	const password = "correct horse battery staple directory"
 	invite, err := (&service.Grants{DB: db, Auth: auth}).InviteMember(ctx, service.LocalPrincipal(admin),
-		service.InviteSpec{Scope: domain.Scope{Org: orgA}, Username: "directory-user", Template: domain.TemplateViewer, Delivery: "response"})
+		service.InviteSpec{Scope: domain.Scope{Org: orgA}, DisplayName: "directory-user", Template: domain.TemplateViewer, Delivery: "response"})
 	if err != nil {
 		t.Fatalf("invite directory user: %v", err)
 	}
@@ -614,7 +614,7 @@ func runOIDCDirectoryLifecycle(t *testing.T, db *store.DB, auth *service.Auth, a
 		DisplayName: "Directory", ClientID: "c", ClientSecret: "s", Scopes: "openid", Enabled: true,
 		LifecycleProfile: strptr(service.LifecycleProfileClerk), LifecycleSecret: lifecycleTestSecret,
 	})
-	login, err := auth.LocalLogin(ctx, "directory-user", password, service.ArtifactCLI)
+	login, err := auth.LocalLogin(ctx, invite.Username, password, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}
