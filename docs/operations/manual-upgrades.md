@@ -293,10 +293,10 @@ that target is remembered once its startup check accepted it:
 - in a manual upgrade, as soon as you run its `hikyo migrate` or start its server, also
   when that then refuses, for example without backup evidence.
 
-If the target can still finish, start it again and change nothing. A container image up
-to and including 1.2.0 instead stops with `stable rollback or equivocation refused`,
+If the target can still finish, start it again and change nothing. A container image from
+before 1.2.0 instead stops with `stable rollback or equivocation refused`,
 when another image recorded a newer release and trust list. In a container, the steps
-below do not help when a target up to and including 1.2.0 recorded itself in
+below do not help when a target from before 1.2.0 recorded itself in
 `unattended/image.json`: follow the
 [limits for containers](unattended-container-upgrades.md#interruption-and-browser-behavior)
 instead.
@@ -419,13 +419,13 @@ hikyo backup upgrade-drill \
   --out /srv/upgrade-attestations
 ```
 
-Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as a
+Before 1.2.0, the drill needs both `--principal` and `--project` as soon as a
 user exists. Without an organization, make one with a project on the running server before
-you export, or make a later release the target: then export, drill, migrate and start with
+you export, or make 1.2.0 or a later release the target: then export, drill, migrate and start with
 that release, because the evidence counts only for the release it was made for. Its release
 notes must list your release as a supported source.
 
-From the release after 1.2.0, leave out both when no organization exists besides the
+From 1.2.0, leave out both when no organization exists besides the
 protected instance configuration. Nobody can hold a machine credential then, and the
 drill reports `credential: authoritatively-no-credential-scope`, or
 `authoritatively-no-unreconciled-principal` when no user exists either. With any other
@@ -620,7 +620,7 @@ The mode is `prior-key` when the prior key signs. A statement is valid only for 
 state that it names. When `rotate` answers `operator transition does not match current
 authority`, make a new one, with another `--out` file, and sign that one.
 
-Releases up to and including 1.2.0 have `rotate` but not `statement`: write the JSON yourself there.
+1.0.0 and 1.1.0 have `rotate` but not `statement`: write the JSON yourself there.
 `instance_id`, `restore_epoch` and `recovery_incarnation` (the column `incarnation`) are
 in the table `upgrade_control`. The `openssl` command above also prints
 `current_key_id`, for the current `operator.pub`. `max_known_credential_epoch` is the
@@ -628,8 +628,8 @@ highest of `credential_epoch` in `auth_instance_state` and `epoch_floor` in
 `operator-custody.json`, `next_epoch` is one more, and `issued_at` is UTC in whole
 seconds.
 
-If `restore run` ended with `the data is restored, do not restore it again`, or in 1.2.0 and
-older with only `predates the durable operator epoch floor`, the data is there. Make a new
+If `restore run` ended with `the data is restored, do not restore it again`, or before
+1.2.0 with only `predates the durable operator epoch floor`, the data is there. Make a new
 operator key pair, rotate with break glass and the root key that was in use when the backup
 was made, and go on with that database.
 

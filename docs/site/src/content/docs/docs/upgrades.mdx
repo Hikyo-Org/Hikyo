@@ -13,7 +13,7 @@ To upgrade the stable release 1.0.0 or 1.1.0, follow
 ## Helm chart operator default upgrade notes
 
 **Operator action if you run the Kubernetes operator from the chart, before you
-upgrade:** from the release after 1.2.0, the chart's `operator.enabled`
+upgrade:** from 1.2.0, the chart's `operator.enabled`
 defaults to `false`. A release
 that relied on the old default loses the operator Deployment, its service
 account and its RBAC at the next `helm upgrade`, and `HikyoSecret` objects stop
@@ -239,7 +239,7 @@ Other changes:
   certificate, a PEM block other than a certificate, or any ML-DSA certificate
   beside anything but ML-DSA-65 roots, in classical bundles too.
   Check existing `HikyoInstance` bundles before upgrading the operator.
-- From the release after 1.2.0, a `HikyoInstance` of the Kubernetes operator has an
+- From 1.2.0, a `HikyoInstance` of the Kubernetes operator has an
   optional `tlsProfile`. Instances without it stay on `compat`. To use `strict`,
   upgrade the custom resource definitions and the operator first, then follow
   [TLS profile of the connection](/docs/kubernetes-operator/#tls-profile-of-the-connection).
@@ -469,7 +469,7 @@ archive from before this upgrade into an older binary is the only way back.
 
 ## Machine read reauthentication upgrade notes
 
-From the release after 1.2.0, giving a machine `read` on an environment where it had none
+From 1.2.0, giving a machine `read` on an environment where it had none
 needs `manage-identities` on the project, your own `read` on each newly readable
 environment, and a fresh reauthentication over each, as `reveal` already did. If the
 machine already holds `reveal` or `reveal-history` there, you need that capability too.
@@ -532,10 +532,7 @@ Finish the rollout, or remove the padding from the environment and files first.
 
 For the mail password specifically: restoring an older revision re-publishes its
 password trimmed. If your relay password intentionally begins or ends with
-whitespace, change it to one without before upgrading. On an instance
-upgraded to 1.2.0 or earlier the configuration page may still describe the
-password as preserved byte-for-byte; that description is stale, and the trim
-applies. A later upgrade replaces the text. See
+whitespace, change it to one without before upgrading. See
 [Mail](/docs/signup-mail/).
 
 ## Dynamic provider and SSH CA upgrade notes
@@ -933,7 +930,7 @@ release with a higher number than the nightly can replace it. `sudo hikyo upgrad
 before it does this, so run it from a terminal. In a container, the image that you choose
 is your answer.
 
-Hikyo `1.2.0` and earlier versions still use the previous update order. On the
+Hikyo versions before `1.2.0` still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
 until the next nightly is published.
 

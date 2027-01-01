@@ -9,8 +9,8 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 
 > **Is 1.2.0 published?** It is if you see it on the
 > [releases page](https://github.com/Hikyo-Org/Hikyo/releases). If you do not see it there,
-> do not follow this page yet. It then describes a plan, and the steps and the way 1.2.0 is
-> signed can still change.
+> do not follow this page yet. It then describes a plan, and the steps
+> can still change.
 
 > **Containers with unattended upgrades move by themselves.**
 >
@@ -35,9 +35,9 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 > - Stop the container and copy its database, with SQLite also the files with the same name plus
 >   `-wal` and `-shm`. Without this copy there is no tested way back if the database change fails
 >   or the Apply was forgotten.
->
-> Otherwise 1.2.0 can refuse to start, and the old image may then not start either. If neither
-> starts, follow
+> Otherwise 1.2.0 can refuse to start. When it refuses before the upgrade begins, set the old
+> image back, do the missing step, and start 1.2.0 again. If neither
+> image starts, follow
 > [When neither image starts](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
 > Do not delete the state directory.
 >
@@ -107,13 +107,14 @@ release that the maintainer checked and signed.
   SQLite installations can skip step 1.
 - **Every upgrade command uses the 1.2.0 binary**, also the two backup commands
   in step 5. The old binary is used only for the backup in step 3.
-- **You need an organization with a project,** and a person who may manage machine identities
-  in it. The test restore in step 5 works with these two. If you have none, make them on the
-  running old release before step 3.
+- **An organization needs a project,** and a person who may manage machine identities
+  in it. The test restore in step 5 works with these two. If your organization lacks one, make
+  it on the running old release before step 3. Only when no organization exists besides the
+  instance configuration, leave out `--principal` and `--project` in step 5.
 - **1.0.0 and 1.1.0 cannot start from their own backups.** After a restore they stop
   with `managed configuration recovery is unfinished`. The backups are fine:
-  restore them with 1.2.0, except the two kinds that
-  [Restore a backup of 1.0.0 or 1.1.0](#restore-a-backup-of-100-or-110) names. To go back to
+  restore them with 1.2.0, as
+  [Restore a backup of 1.0.0 or 1.1.0](#restore-a-backup-of-100-or-110) describes. To go back to
   the old release you need the copy from step 4, so do not skip it.
 - **From 1.0.0: finish every configuration change first.** Before step 3, apply the
   newest published revision of the instance configuration, and finish every Apply, also one that
@@ -122,7 +123,7 @@ release that the maintainer checked and signed.
   step 5 refuses with `managed configuration has a published revision awaiting Apply` or
   `managed configuration Apply is unfinished`. Nothing is upgraded by then: start the old release
   again as described in [If a step fails](#if-a-step-fails), apply the revision, and begin again
-  with step 3. A backup from before the Apply cannot be restored with 1.2.0.
+  with step 3.
 - **Does your server run in a container with a memory limit?** Give it at least 512 MiB before
   step 7. With default settings, 1.2.0 refuses to start below 250 MiB, and the database is
   upgraded by then. You do not have to go back: raise the limit and repeat step 7. For limits
@@ -141,8 +142,9 @@ release that the maintainer checked and signed.
   steps below do not reach them. It keeps running the old release. Ask for help in a
   [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues) first, without any key or secret.
 - Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
-  GitHub Actions federation, session lifetimes, configuration rollouts and dynamic
-  providers can need work from you **before** the upgrade.
+  GitHub Actions federation, session lifetimes, configuration rollouts, dynamic
+  providers, the Helm operator default, machine `read` grants, SCIM and scripts that delete
+  environments or import scaffolds can need work from you **before** the upgrade.
 
 ### When your database login does not own the tables
 
@@ -408,12 +410,11 @@ is older than the rotation as well, so it needs the extra step for
 ### Restore a backup of 1.0.0 or 1.1.0
 
 Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
-for every command. Two kinds of backup need a later release than 1.2.0:
-
-- one with no organization besides the instance configuration, because the test restore of
-  1.2.0 asks for a principal and a project;
-- one of 1.0.0 that was made while a published configuration revision was not applied, or
-  while an Apply was under way.
+for every command. A backup with no organization besides the instance configuration passes
+the test restore without `--principal` and `--project`. A backup of 1.0.0 that was made while
+a published configuration revision was not applied, or while an Apply was under way, restores
+too: see
+[backups with a pending configuration change](/docs/backup-and-restore/#backups-with-a-pending-configuration-change).
 
 A backup with an organization but without a project, or without a person who may manage machine
 identities in a project, cannot pass the test restore of 1.2.0. Make them while the old release

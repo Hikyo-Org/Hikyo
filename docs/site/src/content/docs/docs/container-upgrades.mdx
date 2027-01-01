@@ -83,12 +83,11 @@ login. Delete `admin-authority` from the data directory once you have copied it 
 `hikyo admin`, `backup` and `restore` read back the release and operator pin the
 server admitted and pass the same signed-release and custody gate. They never
 enroll, migrate or start an updater, and they refuse while an upgrade is unfinished.
-From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
-exception: they use only the files that you name, and none of this stops them. In 1.2.0
-they refuse in the same cases as the other commands. 1.0.0 and 1.1.0 do not read back the
+From 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
+exception: they use only the files that you name, and none of this stops them. 1.0.0 and 1.1.0 do not read back the
 release and pin, and have no `hikyo backup rewrap`.
 
-From the release after 1.2.0, `hikyo restore run` and the new `hikyo restore prove` run
+From 1.2.0, `hikyo restore run` and the new `hikyo restore prove` run
 while the server is stopped, also after an upgrade that failed. `restore prove` can also
 upgrade a backup of the release before the installed one. See [Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container).
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
@@ -160,13 +159,13 @@ two cases only:
   newer trust list, and the previous image has a PQ signature set;
 - the server stopped right after its own upgrade, before it recorded its image, and the
   newer image already began to prepare the next upgrade. This needs a previous image from
-  after 1.2.0. A previous 1.2.0 that stopped there is refused, and can also be refused when
+  1.2.0 or later. An older previous image that stopped there is refused, and can also be refused when
   the newer image had not begun to prepare. Only in that second case you can start it with a
   bundle of its own release, as the operations guide below says under its limits. Once the
   newer image has begun to prepare, go on with the newer image, as that guide says under
   "When neither image starts".
 
-All of this needs a newer image from after 1.2.0. An image up to and including 1.2.0
+All of this needs a newer image from 1.2.0 or later. An older image
 records itself first, and the previous image then stops with `stable rollback or
 equivocation refused` or `nightly rollback or equivocation refused`. The
 [operations guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#interruption-and-browser-behavior)
@@ -177,7 +176,7 @@ has the way back. Four cases still refuse the previous image:
 - the previous image is 1.0.0, and the newer one failed while it made its backup;
 - strict release trust with `HIKYO_PQ_EVIDENCE_DIR` is on, and the newer image recorded its
   own PQ-verified release, or it recorded a newer trust list and the previous image has a
-  PQ signature set and is 1.2.0 or older. The
+  PQ signature set and is older than 1.2.0. The
   [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#recover-from-a-refused-release)
   says how to start it then;
 - with the same two settings, the newer image recorded a newer trust list, the previous

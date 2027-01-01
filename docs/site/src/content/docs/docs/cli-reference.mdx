@@ -509,7 +509,7 @@ not spell out.
   [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
 - **Without a server.** `hikyo backup keygen` and `hikyo backup rewrap` use only the files
   that you name. Run them on the machine that keeps the backup identity: they need no
-  server and no `HIKYO_DB`. A release up to and including 1.2.0 asks for `HIKYO_DB`: set it
+  server and no `HIKYO_DB`. A release before 1.2.0 asks for `HIKYO_DB`: set it
   to `sqlite:unused.db`. Neither command creates that file. On a Linux host that uses
   `sudo hikyo upgrade`, root runs them as the user of the service, so that user needs
   access to the files.

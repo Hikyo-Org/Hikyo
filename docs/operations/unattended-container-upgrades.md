@@ -215,10 +215,9 @@ The command refuses, with a distinct message and no change to state, when:
   `HIKYO_UPGRADE_TARGET_MANIFEST`, `HIKYO_UPGRADE_EVIDENCE`, `HIKYO_UPGRADE_BACKUP`
   or `HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED=true` is also set, because an unattended installation has one source for them.
 
-From the release after 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the
-exception. They use only the files that you name, so none of this stops them. In 1.2.0
-they pass the same checks as the other commands. This read-back and its refusals came
-with 1.2.0: 1.0.0 and 1.1.0 do not have them, and have no `hikyo backup rewrap`.
+From 1.2.0, `hikyo backup keygen` and `hikyo backup rewrap` are the exception. They use
+only the files that you name, so none of this stops them. This read-back and its refusals
+came with 1.2.0: 1.0.0 and 1.1.0 do not have them, and have no `hikyo backup rewrap`.
 
 The Compose example sets `HIKYO_ROOT_KEY_FILE` in the container environment, and the
 chart already does, so `docker exec` and `kubectl exec` find the root key. The image
@@ -238,7 +237,7 @@ values this way instead:
   prepared volume on Docker. `docker cp` can also copy a file out of or into a Docker
   container without a tool inside it.
 
-From the release after 1.2.0, `hikyo restore run` and `hikyo restore prove` are an exception
+From 1.2.0, `hikyo restore run` and `hikyo restore prove` are an exception
 to the second point of the list above. `restore prove` also signs backup evidence, can
 migrate, and removes the journal of the failed upgrade; the backup of that upgrade stays.
 The other points still hold. They run in a one-off container while the server is stopped, and
@@ -275,7 +274,7 @@ So the source image starts from its own verified release, without a download. Th
 release is already recorded as the newest accepted one, and that record is never lowered:
 an older image that needs a download is refused, except the installed one, the target of
 an unfinished upgrade, and the image of a first start that already enrolled the
-installation. An installed image up to and including 1.2.0 is refused too. The database
+installation. An installed image from before 1.2.0 that needs a download is refused too. The database
 decides which image is the installed one. While an upgrade or the proof of a restore is
 unfinished, the image that was recorded before it stays the installed one. If an
 interruption left an older record behind, the journal names the installed image instead,
@@ -315,17 +314,17 @@ the security coordinator itself started the upgrade on Compose or Kubernetes, it
 That section says when it refuses. At `rolling-back` the target idles until the
 coordinator has restored the source.
 
-This holds for a target from after 1.2.0, with any source. Limits:
+This holds for a target from 1.2.0 on, with any source. Limits:
 
 - With strict release trust and `HIKYO_PQ_EVIDENCE_DIR`, the source can be refused in two
   ways. When a newer image recorded a newer trust list and the source has a PQ signature
-  set, a source up to and including 1.2.0 refuses its own older list; a later one
+  set, a source from before 1.2.0 refuses its own older list; a later one
   downloads its own release again, with the same needs as the target above. And when a
   target that has a PQ signature set began to prepare the upgrade, no older release starts
   under the pinned PQ root any more.
   [Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release) says
   how to start the source then.
-- A target up to and including 1.2.0 that refused has already named itself in
+- A target from before 1.2.0 that refused has already named itself in
   `image.json`. The source then stops with `rollback or equivocation refused`. To use
   the source again, start its image with `HIKYO_UPGRADE_UNATTENDED=false`,
   `HIKYO_UPGRADE_BUNDLE` naming a
@@ -339,7 +338,7 @@ This holds for a target from after 1.2.0, with any source. Limits:
   target, as [when neither image starts](#when-neither-image-starts) says. See
   [after a failed database change](#after-a-failed-database-change) for the way back with
   your own copy of the database.
-- A 1.2.0 source that stopped after its own upgrade, before its final image record, can
+- A source from before 1.2.0 that stopped after its own upgrade, before its final image record, can
   lose the bundle that it starts from when a target downloads its release. It then stops
   with `rollback or equivocation refused`. Start it as in the previous item, with the same
   condition on the phase.
@@ -407,9 +406,7 @@ With another setup, use the file in your own state directory. Then:
   names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
   image again: it makes and proves a new backup, then upgrades.
 - **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
-  does not try again. If 1.0.0 had an unapplied configuration, follow
-  [its own section](#way-back-for-a-100-container-with-an-unapplied-configuration).
-  Otherwise use explicit operator recovery, for example the [restore of your own
+  does not try again. Use explicit operator recovery, for example the [restore of your own
   archive](https://hikyo.app/docs/backup-and-restore/#restore-an-unattended-container) into an
   empty database. Everything that was written after the archive is lost.
 - **`write-intent` or any other phase:** leave the file where it is, and start the same new image
@@ -481,44 +478,10 @@ used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source
    of the database. Move `unattended/operation.json` out of the state directory and keep it. Set
    `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the new image.
 
-### Way back for a 1.0.0 container with an unapplied configuration
+### A 1.0.0 container with an unapplied configuration
 
 On 1.0.0, apply the newest published revision of the instance configuration **before** the 1.2.0
-image starts. A container finds a missing Apply only after the migration. Its log then says
-`managed configuration has a published revision awaiting Apply`, and the phase is
-`restore-required`.
-
-**You need [your own copy of the database](#before-you-start-a-newer-image)** from before the 1.2.0
-image started. An archive from `hikyo backup export` helps only with a release after 1.2.0, because
-1.2.0 [refuses such a backup](https://hikyo.app/docs/backup-and-restore/#backups-with-a-pending-configuration-change).
-Without a copy, and without such an archive and a later release, there is no tested way back. Keep the state directory and the volume, and ask for help in a
-[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
-
-Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
-nothing is lost if you made the copy when you stopped 1.0.0.
-
-**What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
-members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
-out before you start any image: at your reverse proxy or firewall, allow only your own address.
-Then follow
-[after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
-
-These steps were tested with 1.0.0, built from source with test keys, on SQLite, not on Kubernetes or with
-PostgreSQL:
-
-1. Stop the container. Move the migrated database aside, including its `-wal` and `-shm` files,
-   and put the copy in its place, owned by UID 65532. Leave the state directory as it is.
-2. Assemble a bundle that contains only 1.0.0. Follow step 2 of
-   [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/#2-get-120-and-check-it), but give
-   `--release` once, for 1.0.0. Put the bundle in the state directory, readable for UID 65532.
-3. Start the 1.0.0 image with `HIKYO_UPGRADE_UNATTENDED=false`, `HIKYO_UPGRADE_BUNDLE` set to
-   that bundle and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` set to `unattended/operator.pub` in the
-   state directory. Keep all other settings. Use exactly the 1.0.0 image that ran before, by its
-   digest: this mode does not compare it with the release that the container recorded.
-4. Apply the newest revision. If you do not want it, publish a revision that undoes it and apply
-   that one.
-5. **Only if you put the database copy back in step 1:** stop the container, move
-   `unattended/operation.json` out of the state directory, and keep it. With the migrated
-   database still in place, leave the file where it is.
-6. Set `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the 1.2.0
-   image. It makes a new backup and upgrades.
+image starts. If you did not, the 1.2.0 container refuses before it changes anything, and its log
+says `managed configuration has a published revision awaiting Apply` or `managed configuration
+Apply is unfinished`. Set the 1.0.0 image back, apply the newest revision, or publish and apply a
+revision that undoes it, and then start the 1.2.0 image again.
