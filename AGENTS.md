@@ -244,22 +244,3 @@ the final trailer block next to `Signed-off-by`.
   coderabbit-preflight references, and this guide last.
 - When a `Dev integration is red` issue closes, add its regression to the
   [review eval corpus](docs/development/review-evals.md).
-
-## graphify
-
-Use `rg`, `rg --files`, and focused source reads by default. Graphify is optional
-for explicit requests or scoped relationship and impact exploration; an existing
-graph does not make graph queries a prerequisite for codebase work.
-
-- When the user invokes `/graphify`, follow the installed Graphify skill.
-- Use `graphify query "<terms>"`, `graphify path "<A>" "<B>"`, or
-  `graphify explain "<concept>"` when graph navigation helps the task. Respect
-  truncation and verify important relationships against source.
-- Check `built_at_commit` and account for uncommitted changes before relying on
-  graph output. Treat it as navigation, with current source and runtime evidence
-  governing correctness claims.
-- Build or refresh a graph when requested or needed for an active graph task.
-  Ordinary source reads and code edits do not require a graph rebuild. Follow
-  [graphify-out/README.md](graphify-out/README.md) for setup and refresh details.
-- Generated graphs are local; only `graphify-out/README.md` is committed. Read
-  the wiki or `GRAPH_REPORT.md` when useful for the current investigation.
