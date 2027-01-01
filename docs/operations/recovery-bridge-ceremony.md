@@ -56,7 +56,8 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
 strands every enrolled installation, and signing cannot repair it.
 
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
-   metadata and catalog), and ship a release whose binary embeds that root. Installations
+   metadata and catalog). The second person merges that change. Then ship a release whose
+   binary embeds that root. Installations
    keep their trust floor across the change. The metadata and catalog sequences must
    therefore be **higher** than the last ones published under `recovery-1`, and
    `highest_release_sequence` may not go down. Restarting at 1, or reusing a number,
@@ -362,8 +363,8 @@ sequence (0 if none). Publish `recovery-revocations.json` and
 `Hikyo-Org/Hikyo`, which is the default endpoint
 (`https://github.com/Hikyo-Org/Hikyo/releases/download/trust/recovery-revocations`
 plus `.json` and `.sigstore.json`; operators may mirror it with
-`HIKYO_UPGRADE_REVOCATION_URL`). Uploading or replacing those assets is the
-owner's step after signing; agents never publish them. Clients follow GitHub's
+`HIKYO_UPGRADE_REVOCATION_URL`). The owner signs the list
+offline, and the second person uploads or replaces those assets; agents never publish them. Clients follow GitHub's
 redirect to its asset hosts only. Publish the first list (sequence 1) with the
 bridge so a revocation can later reach hosts that fetch it. Until the assets exist
 the endpoint answers 404, which counts as no answer (like an unreachable endpoint):
@@ -477,7 +478,8 @@ sign each with `recovery-bridge.sh sign`
 (with `RECOVERY_KEY` set to `recovery-2`, after the rotation; a build whose root still pins
 `recovery-1` refuses every routable bridge, legacy `v2` included, and the recovery key never
 leaves the signing machine), catalogue the digests with
-`recovery-bridge.sh reauthorize`, and publish the first revocation list with them. A
+`recovery-bridge.sh reauthorize`, and sign the first revocation list with them. The second
+person publishes them. A
 lapsed legacy bridge is re-authored with a new `--not-after` and re-signed the same
 way; the new statement is a new digest on the same pair, and the old one is dropped
 from the catalog in the same step (a revoked or lapsed statement and its replacement

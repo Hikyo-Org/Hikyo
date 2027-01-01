@@ -188,9 +188,9 @@ apply-time revocation list (options (a) and (c) on
   operator opt-out, and `HIKYO_UPGRADE_REVOCATION_URL` points at a mirror (https with an asset path not ending in `/`, without credentials, a query or a fragment).
   The default endpoint is the two assets `recovery-revocations.json` and
   `recovery-revocations.sigstore.json` of the fixed `trust` release in
-  `Hikyo-Org/Hikyo` (a stable GitHub release download URL). Publishing or
-  replacing those assets is part of the owner's signing step; agents never
-  publish them. GitHub serves release assets by redirect, so the fetcher follows
+  `Hikyo-Org/Hikyo` (a stable GitHub release download URL). The owner
+  signs the list offline, and the second person publishes or replaces those assets
+  (see the two-person rule below); agents never publish them. GitHub serves release assets by redirect, so the fetcher follows
   at most two redirects, each to https on `github.com`,
   `objects.githubusercontent.com` or `release-assets.githubusercontent.com`; any
   other redirect is a reachable but invalid answer. A 404 for the list asset
@@ -367,7 +367,7 @@ apply-time revocation list (options (a) and (c) on
 - Residual limits, accepted by the owner: an instance that never reaches the
   endpoint is bounded by the 30-day expiry, not recalled sooner; the check record
   is local and unsigned; the list endpoint is a GitHub release asset that only the
-  owner publishes; revocation does not recall bundles already distributed, but a
+  second person publishes, after the owner signs; revocation does not recall bundles already distributed, but a
   distributed bundle's bridge stops planning at `not_after` and when listed.
 - Each statement binds the stable policy digest for a workflow-signed release and
   the `root.json` digest for a legacy-signed one. Listing the statements in the
@@ -525,8 +525,8 @@ binaries with their embedded trust root replaced by a throwaway one.
   maintenance and in its `sudo hikyo upgrade --release-identity`. `sudo hikyo upgrade --target` takes only nightlies
   and refuses with `automatic upgrade requires an immutable signed nightly`. For these installations the supported way is the manual procedure with the
   target binary, and they stay on their release until somebody acts. The release notes say so.
-  A Linux host that the security maintenance set up, with the file `/var/lib/hikyo-upgrader/runtime.env`, has no
-  documented procedure yet. Its upgrade settings and its operator key are in other places, so the
+  A Linux host with the file `/var/lib/hikyo-upgrader/runtime.env`, which `sudo hikyo upgrade` and the security
+  maintenance write, has no documented procedure yet. Its upgrade settings and its operator key are in other places, so the
   [upgrade guide](https://hikyo.app/docs/upgrade-to-1-2/) tells its operator not to follow the steps and
   to ask for help first. It keeps running the old release until then.
 - **A container with unattended upgrades is different.** There the new image is the target and checks itself.
@@ -570,9 +570,9 @@ the exact tag and commit. It then regenerates both documents from the trust on `
 [operator guide](../release/online-signing.md) are merged, a rehearsal of the complete path with throwaway
 keys is recorded, and the public upgrade notes describe the route and the
 check by hand of the manifest and the binary against the metadata that `recovery-1` signed. How the releases after the 1.2 line are
-signed is not decided here. Without a new decision option 3 applies to them, and a primary-signed release has
-no direct ordinary route from a workflow-signed one either, so no stable release after the 1.2 line is tagged before
-that decision.
+signed is not decided here, and no stable release after the 1.2 line is tagged before that decision. Without it
+option 3 would apply to them, and a primary-signed release has no direct ordinary route from a workflow-signed
+one either.
 
 *The trade-off, compared with option 3:*
 
