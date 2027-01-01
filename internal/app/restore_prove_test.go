@@ -112,7 +112,13 @@ func TestRequireOneStep(t *testing.T) {
 func restoreProveChild(t *testing.T, fixture unattendedChildFixture, executable string) {
 	t.Helper()
 	ctx, live := t.Context(), fixture.Config
-	copied := filepath.Join(t.TempDir(), "state")
+	// Custody refuses a path through a symbolic link, and macOS keeps its temporary
+	// directory behind one.
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(base, "state")
 	if output, err := exec.CommandContext(ctx, "cp", "-a", live.Upgrade.StateDirectory, copied).CombinedOutput(); err != nil {
 		t.Fatalf("copy the state directory: %v %s", err, output)
 	}
