@@ -400,6 +400,16 @@ func runFederatedSignupLandings(t *testing.T, db *store.DB) {
 	}, ""); err != nil {
 		t.Fatal(err)
 	}
+	// An open incident on org A holds what the landing gives (#1835): the uniform
+	// refusal, and no account.
+	openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+	accountsHeld := h.accounts()
+	_, heldErr := h.login("google", h.fresh(), "sign-up", string(orgA), googleClaims("held@acme.example"))
+	wantUniformRefusal(t, "held by an incident", heldErr)
+	if h.refusedCount("incident-hold") != 1 || h.accounts() != accountsHeld {
+		t.Fatalf("held sign-up: %d refusals and %d new accounts, want 1 and 0", h.refusedCount("incident-hold"), h.accounts()-accountsHeld)
+	}
+	closeIncidentRows(t, db)
 	member := h.fresh()
 	if _, err := h.login("google", member, "sign-up", string(orgA), googleClaims("m@acme.example")); err != nil {
 		t.Fatalf("org sign-up: %v", err)

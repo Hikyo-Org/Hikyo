@@ -62,7 +62,9 @@ not task-owned release evidence.
 Supported writers bootstrap a fresh human custodian, two disjoint organizations,
 projects and one production-named synthetic environment. They create three
 definitions, publish two config values and one secret canary, create automation
-identities and grant through `service.Grants.Create`. No SQL creates grants,
+identities and grant their `read` through `service.Grants.BreakGlassGrant`, the
+host-local recovery writer, because an ordinary machine `read` grant needs a signed-in
+person's reauthentication. So the seed does not exercise the ordinary grant path. No SQL creates grants,
 accounts, definitions or values. The read-only database refusal precedes seed;
 an existing bootstrap or nonempty tenant database fails closed.
 

@@ -33,6 +33,7 @@ type v2Keys struct {
 	ackPQ           *webhookenvelope.MLDSASigner
 	ackPQPub        webhookenvelope.MLDSAPublicKey
 	acker           *webhookenvelope.SignerV2
+	psk             webhookenvelope.PSK // protocol 3 only
 }
 
 // serves selects which protocol versions the receiver speaks.
@@ -139,7 +140,7 @@ func idemOfV2(t *testing.T, body []byte) string {
 	t.Helper()
 	e, err := webhookenvelope.ParseEnvelopeV2(body)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err) // Handlers call this, and only the goroutine of a test may stop it.
 	}
 	return e.IdempotencyKey
 }
@@ -247,7 +248,7 @@ func editAck(t *testing.T, raw []byte, edit func(*webhookenvelope.AckV2)) []byte
 	t.Helper()
 	var a webhookenvelope.AckV2
 	if err := json.Unmarshal(raw, &a); err != nil {
-		t.Fatalf("receiver answer %q: %v", raw, err)
+		t.Errorf("receiver answer %q: %v", raw, err)
 	}
 	edit(&a)
 	out, _ := json.Marshal(a, jsonwire.Stable)
@@ -255,14 +256,15 @@ func editAck(t *testing.T, raw []byte, edit func(*webhookenvelope.AckV2)) []byte
 }
 
 func TestV2ForgedAndStrippedAcknowledgements(t *testing.T) {
+	otherPQ, otherPEM := mustMLDSA(t), mustPEM(t)
 	forged := map[string]func(h *harness, body []byte) []byte{
 		"wrong ml-dsa key": func(h *harness, body []byte) []byte {
-			other, _ := webhookenvelope.NewSignerV2(h.ackKey, mustMLDSA(t))
+			other, _ := webhookenvelope.NewSignerV2(h.ackKey, otherPQ)
 			ack, _ := other.SignAck(webhookenvelope.Digest(body), idemOfV2(t, body), webhookenvelope.AckApplied, "")
 			return ack
 		},
 		"wrong ed25519 key": func(h *harness, body []byte) []byte {
-			rogue, _ := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
+			rogue, _ := webhookenvelope.ParseSigningKeyPEM(otherPEM)
 			other, _ := webhookenvelope.NewSignerV2(rogue, h.k.ackPQ)
 			ack, _ := other.SignAck(webhookenvelope.Digest(body), idemOfV2(t, body), webhookenvelope.AckApplied, "")
 			return ack
@@ -751,7 +753,8 @@ func TestV2TransitionAndRollbackAgainstOneReceiver(t *testing.T) {
 
 	// 4. Sender rollback: the registry returns to the protocol 1 entry (same
 	// generation, same key). The retained v1 route resumes; the v2 route fails
-	// closed.
+	// closed. Steps 4 and 5 show what the module and the receiver do. A server
+	// refuses to start with that registry, because step 3 delivered with protocol 2.
 	requests = len(h.paths())
 	if _, err := syncAs(v1Entry, v2Entry, "tgt_v2", "stage", 2, map[string]string{"V2_ONLY": "y"}, j2, false); !errors.Is(err, adapter.ErrDestinationID) || len(h.paths()) != requests {
 		t.Fatalf("v2-bound route under the v1 entry = %v", err)

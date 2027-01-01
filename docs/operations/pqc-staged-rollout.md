@@ -41,7 +41,7 @@ Nothing was executed against an instance, a cluster or a provider.
 | `hikyo-receiver-example keygen -protocol 2 -dir DIR`, `sender-keygen -dir DIR [-with-ed25519]`, `pubkey -pem FILE`, `fingerprint -protocol 2 -origin -recipient -ack-key -ack-key-mldsa65 -generation` | help | Per-subcommand `-h`. The tool is not shipped in a release; build it from source. Later releases of `hikyo` have the same key commands, checked by their tests: `hikyo adapter webhook --help` |
 | `hikyo transit key create --algorithm ...` | help | Lists only `xchacha20-poly1305\|ed25519\|hmac-sha256`: ML-DSA is unreachable |
 | `hikyo pki issuer create-root --key-algorithm ALG` | help | ALG is open text; the server refuses `mldsa65` (isolation test) |
-| TLS profile selection | none | No `--tls-profile` flag exists in any `hikyo` help. Server: `HIKYO_TLS_PROFILE` through managed configuration. CLI: `tls_profile` in a provisioned trust bundle |
+| TLS profile selection | none | No `--tls-profile` flag exists in any `hikyo` help. Server: `HIKYO_TLS_PROFILE` through managed configuration. CLI: `tls_profile` in a provisioned trust bundle. Added after this candidate: `--tls-profile` on `hikyo login` and `hikyo context create` |
 | `kubectl`, `helm`, `docker`, host service commands | not validated | Cited from the surface runbooks only; all NOTRUN |
 
 Found while validating: `docs/operations/pqc-release-signing-runbook.md` correctly
@@ -129,12 +129,15 @@ reconciles each principal with `hikyo restore reconcile --principal ID`.
 | 2.4 Fence caveat | A node behind the desired generation keeps its old profile and is only reported pending. Strict is per process: the owner accepted this as recorded limit E-22 on 2026-11-04 and the fence stays #1127 work. **No fleet claim is possible until a fence exists** | Per-node statement only | | Recorded limit |
 | 2.5 Observe | `hikyo -vv <verb>` shows the TLS line with `tls1.3` and `x25519mlkem768`; a classical-only client is refused | Observed line; refusal | | NOTRUN |
 
-CLI strict needs a provisioned trust bundle with `tls_profile`; a CLI older than
+At this candidate, CLI strict needs a provisioned trust bundle with `tls_profile`;
+later builds write the first entry for an `https` origin as strict by default, and
+a further entry for that origin keeps the recorded profile. A CLI older than
 the closed-set trust-store decoder silently reads it as `compat`. Since 2026-12-31,
 not at this candidate, the Kubernetes operator has its own setting, which needs an
 upgraded operator and CRD: see the [operator page](../site/src/content/docs/docs/kubernetes-operator.mdx#tls-profile-of-the-connection). Strict gives
-confidentiality only; authentication stays classical (E-20). No external hop
-(adapters, federation, mail, database, update, pairing) is reached.
+confidentiality only; authentication stays classical (E-20). These settings reach no
+external hop (adapters, federation, mail, database, update, pairing). Pairing v2
+requests need no setting: since 2026-12-05 they always require strict.
 
 ### Stage 3: encrypted webhook protocol 2 (#1128), receiver first
 
@@ -145,14 +148,19 @@ the candidate above lacks these commands, use `hikyo-receiver-example` with it);
 the sender pair is pinned and the hybrid members added together; the
 fingerprint is computed with `hikyo adapter webhook fingerprint --protocol 2 ...` and read over an
 independent channel; the registry entry changes in place with
-`max_response_bytes` at least 5120; `hikyo adapter test --target <target>`
-proves the responder holds both acknowledgement keys, **not** the hybrid
-identity. Observable success: only `/hikyo/v2/sync` for the new target in the
+`max_response_bytes` at least 5120; adding the target proves that the receiver
+holds both acknowledgement keys. A build with the change of 2026-12-31 also proves
+the hybrid identity, which the candidate above does not: it sends 16 more test
+messages, about half of them with a wrong binding on purpose, and the receiver must
+answer all of them correctly within 15 seconds. Leave test messages out of any lock
+after wrong bindings first. Observable success: only `/hikyo/v2/sync` for the new target in the
 receiver log, a stripped message refused with no acknowledgement, a replay
-answered `already_applied`. Abort and rollback: restore the v1 registry entry
-(a downgrade; no floor exists, R-1128-B) and remove
-`signing_key_file_mldsa65`. The classical write path stays open until v1 is
-retired on the receiver, a separate recorded decision (R-1128-A). The reference
+answered `already_applied`. Abort and rollback: restore the v1 registry entry, and
+remove `signing_key_file_mldsa65` only when no other target uses protocol 2 or 3.
+The candidate above allows this at any time (a downgrade, R-1128-B). A build with the
+change of 2026-12-31 refuses the v1 entry after the first confirmed protocol 2
+delivery to that origin, for any namespace. The classical write path stays open
+until v1 is retired on the receiver, a separate recorded decision (R-1128-A). The reference
 receiver is not production software. **NOTRUN against any real receiver.**
 
 ### Stage 4: rollout authority (#1131), disposable cluster only

@@ -6,6 +6,8 @@
 
 > **Declared amendment (2026-12-13, [#1569](https://github.com/Hikyo-Org/Hikyo/issues/1569); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** the incident routes move from `x-hikyo-class: unauthenticated` to the [tenant-isolation ADR](./tenant-isolation.md)'s dynamic-authority class, replacing the slice 4 decision's precedent. The disposition is recorded under the [review record](#review-record). No route, authorization formula or response changes.
 
+> **Owner decision, declared amendment (2026-12-31, [#1835](https://github.com/Hikyo-Org/Hikyo/issues/1835); written by Claude Opus 5.6 and reviewed by separate fresh agents of the same model and provider, recorded on the implementing pull request; under the owner's review policy of 2026-10-29 the independent review takes the place of the cross-model review, no cross-provider review ran and none is claimed CLEAN; recorded on the originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when that pull request merges):** while an incident is open, the changes listed under Held are refused in its area unless an incident responder makes them, and resume and close list the scope again first and stop when a new credential, invitation or lease of a listed kind appeared; a trusted responder's replacement machine credential stops only the close. It weakens no protection. The normative text is the [amendment below](#amendment-an-open-incident-holds-new-access-and-credentials-1835).
+
 > **Status: accepted by the owner on 2026-11-12 as recommended, options O1 to O8 as listed in the [Decision record](#decision-record). Operative per scope only when the implementation pull requests merge.**
 > Accepting this ADR selects the options. It adds no command, capability or schema today,
 > and it authorizes no implementation, release or production change. The amendments it
@@ -547,7 +549,7 @@ after the release, with nothing on the rotation to show the incident.
   compares the digest; when another operator has reopened, added or settled items since, the set
   differs (even at the same size) and the call is a `409` that spends no proof. A matching call
   runs exactly the ids it checked, never an item added after, and an item settled meanwhile is
-  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open only enumerates and performs nothing. A
+  skipped. A set the CLI cannot list in full (over 40 pages) is refused before the call. Open enumerates and ends nothing; since #1835 it also holds the changes listed in the amendment below, except for an adapter incident. A
   caller who cannot see the incident gets the uniform not-found before any proof is verified.
 - Limitation: an account with neither a password nor a confirmed factor (for example one that
   only signs in through a linked identity) has no pre-existing credential to prove with and
@@ -666,6 +668,111 @@ after the release, with nothing on the rotation to show the incident.
   `no_proof_credential`, and a release condition not met is `409`. Each proof is spent once.
   The CLI verb is dynamic-class (like resume) and needs a human session, and prompts for the proof
   only after `--yes`.
+
+## Amendment: an open incident holds new access and credentials (#1835)
+
+**Hold.** From opening until closing, the changes listed under Held are refused in the
+incident's area, unless the maker is a responder: someone who holds
+`credential-reset` where the incident is authorized (O2), in a session that could open it, with the
+same second factor and step-up. The answer is a conflict, except for an
+accepted invitation and a sign-up, which keep their uniform refusal and record the cause
+`incident-hold`; a refused developer credential records it too. The check runs in the write's own
+transaction, after its own authorization. It adds no capability and no state: the open incident
+row is the state, and an existing index serves the read. An incident whose org is gone belongs to
+the instance here too.
+
+- **Area.** An org incident covers the org. A project incident covers the project and an org-wide
+  write, because that reaches the project. Both also cover an instance-wide write, for the same
+  reason. An account incident covers what the account receives and what it makes, in the org that
+  owns the incident, or everywhere when no org does. Each of these also covers an instance-wide
+  write. A write in one org never meets another org's incident. An adapter incident holds nothing,
+  because Hikyo issues no access or credential for one adapter.
+- **Maker.** Whoever performs the write. For an accepted invitation and a sign-up that is the
+  person who gets the access, not the inviter or the policy's authority. A SCIM connection is
+  never a responder. The subject of an account incident is never a responder for it: the account
+  may be the attacker's.
+- **Held.** Grants from every source (by hand, template, SCIM, sign-up, invitation), access rules,
+  creating, renaming or deleting an environment and moving a key, by hand or in a definitions
+  apply, and cloning an environment, when that gives somebody access through a rule that selects by
+  name or folder,
+  temporary access, email invitations, machine credentials and federation bindings, developer
+  credentials, SCIM credentials, database leases, SSH and PKI certificates. Some settings
+  are held only in the direction that gives more: turning on machine reveal, widening a service
+  account's allowed networks, adding a key to a file target, pinning a workload to a
+  revision that can show it secrets it does not get now, making a secret readable as config, and letting somebody do more
+  with a transit key (its callers, its state and the oldest versions it accepts). Under an org or
+  project incident an added file target key, a declassified key and a transit key opened to everybody
+  are held without asking who gains; an account incident holds the last two when its subject gains. A SCIM mapping asks for the same
+  session as a direct grant.
+- **Not held.** Every act that takes authority away, narrowing a rule included; a change to an
+  environment, a key or the definitions that gives nobody access; access and credentials that already exist;
+  renewal of a lease or a PKI certificate, so the hold does not end a running workload; sign-in,
+  account setup, linked identities and a person's own password and factors, which containment
+  covers; an account or service account without access, and an SSH profile's requester list, which
+  give nothing until a held write does; a new and still empty project, environment or key that
+  existing access already covers; policies for access and sign-up, which give nothing by themselves;
+  copying, restoring, editing and publishing values, which change a value and not who may read an
+  environment; sending values to another system through an adapter: a new target, more keys or
+  another address needs `reveal` in each environment concerned and a fresh confirmation, and a
+  publish goes only to targets that are already set up; renewing a pin that shows the workload
+  nothing more, now or later, and releasing a pin;
+  the settings of a federation issuer, which instance
+  configuration owns; credentials Hikyo holds for another system and the
+  scheduled rotations that replace them; instance connections; and the host-local
+  commands: `hikyo admin grant`, which is how an org without a member manager recovers (O3), the
+  reconciliation after a restore, and lifting a privacy restriction.
+- **Cost.** A workload that asks for a new lease or certificate in the area is refused until the
+  incident closes. A SCIM push that would give access is refused whole, also when it would take
+  access away from someone else, because a push applies in full or not at all
+  ([scim-provisioning.md](./scim-provisioning.md)); deactivating the user, or a push that only
+  removes, goes through. The restore drill mints on a scratch copy and is not held. Only a person with
+  `credential-reset` opens an incident, so an attacker cannot trigger this by tripping a rule.
+
+**List again before continuing.** After the proof is checked and before it is spent, resume
+enumerates the scope as opening it again does, so it finds the kinds that scope lists: machine
+credentials and leases only for a project, SCIM credentials and invitations only for an org,
+developer credentials for both and for an account. A new one of these is added, with the same `incident.opened` event as a repeated open, and the
+call is a conflict: no item runs and no proof is spent. The operator lists again and confirms, and
+the next pass revokes what was added. Any other new object (a session, a factor, a linked identity, a service account, an
+adapter's work) is added in the transaction that spends the proof and waits for the next resume.
+People make those without a responder, so stopping for them would let a suspected account hold off
+its own containment by signing in again and again. Nothing runs unseen either way. In an org
+incident a person given access since the opening is not listed: a responder or the host-local
+recovery command did that, for instance to add the clean manager a containment waits for. Opening the scope again lists
+them. Newly linked identities are not listed in an org incident either: a release lists those it
+finds. An object the ledger already holds is not reported again, so a cleared adapter or provider
+credential that is set anew does not stop a pass. A scope that no longer resolves, an account
+that is contained and one that no longer belongs to exactly the owning org (it left, joined
+another, or gained an instance grant) are not listed again. A source the caller may not read is left as the ledger
+has it, and adds no `blocked` marker. The bounds of the enumeration apply, and certificates are not
+enumerated. Grants and rules stay census (O4 A), so a responder's new
+grant does not stop a resume.
+
+**List again before closing.** Close lists the scope in the same way first. A new credential of a
+listed kind, invitation or lease, a new replacement, a replacement whose maker no longer qualifies,
+and the marker of a source that grew past its bound join the ledger, and the incident stays open,
+also when residuals were accepted. Other new objects do not join the ledger and do not stop a close.
+The transaction that closes makes the listing itself. Only the readers of SCIM, adapters and
+dynamic providers list right before it, each in a transaction of its own, so a SCIM credential
+a responder makes in that short gap is not seen.
+
+**A responder's replacement.** The exception exists because responders need replacements, so a pass
+must not revoke them. A machine credential or federation binding issued after the incident opened
+is listed as `consumer.adopt`, `unknown`, when the server's own record of its maker names someone
+who held `credential-reset` for the incident before it opened, through a grant that still exists,
+who is not contained or restricted, and who has not been the subject of an account incident or
+contained by any incident that is open or closed after the credential was made. A release does not
+clear that: what the account made before may be the attacker's, and until that other incident
+closes nobody has settled what the account does after it. A credential the ledger already lists to
+revoke stays that. The check spans orgs, as
+containment does, and shows only as an item to revoke. Such an item does not stop a pass, and its owner only reads: it confirms the item once
+the credential is no longer live, and never revokes. Until then a person attests it, or revokes
+the credential by hand. The maker may attest it too, as a responder may already close the incident.
+Someone who became a responder during the incident does not qualify. When the maker stops
+qualifying, the next listing adds the credential as an item to revoke, also after it was attested.
+An item to revoke stays one, even if the maker qualifies again. Other credentials record no
+maker (SCIM) or are the maker's own (developer credentials, leases), and an invitation offers
+access, so those stop a pass and are revoked by the next one, also when a responder made them.
 
 ## Not decided here
 

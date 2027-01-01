@@ -45,3 +45,28 @@ func TestRuleGrantsProjectsReachPerEnvironment(t *testing.T) {
 		t.Fatalf("reach = %+v, want current plaintext in prod only", reach)
 	}
 }
+
+// `read` alone delivers config values, so it is a reach of its own (#1630).
+func TestReachableFromReadAloneReachesConfig(t *testing.T) {
+	project := domain.Scope{Org: "org_a", Project: "prj_a"}
+	at := domain.Scope{Org: "org_a", Project: "prj_a", Env: "env_a"}
+	for _, test := range []struct {
+		held                        []domain.Capability
+		config, current, historical bool
+	}{
+		{held: []domain.Capability{domain.CapRead}, config: true},
+		{held: []domain.Capability{domain.CapRead, domain.CapReveal}, config: true, current: true},
+		{held: []domain.Capability{domain.CapRead, domain.CapRevealHistory}, config: true, historical: true},
+		{held: []domain.Capability{domain.CapReveal, domain.CapRevealHistory}},
+	} {
+		var grants []domain.Grant
+		for _, c := range test.held {
+			grants = append(grants, domain.Grant{Capability: c, Scope: at})
+		}
+		reach := ReachableFrom(project, []domain.EnvID{"env_a", "env_b"}, grants)
+		if reach.Config["env_a"] != test.config || reach.Current["env_a"] != test.current || reach.Historical["env_a"] != test.historical ||
+			reach.Config["env_b"] || reach.Current["env_b"] || reach.Historical["env_b"] {
+			t.Errorf("reach of %v = %+v, want %+v over env_a alone", test.held, reach, test)
+		}
+	}
+}

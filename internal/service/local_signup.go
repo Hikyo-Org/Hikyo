@@ -58,6 +58,11 @@ func (s *Auth) localPolicy(ctx context.Context, az *authz.TxAuthorizer, org doma
 	default:
 		return p, "precondition", nil
 	}
+	if held, err := signupHeld(ctx, az, p); err != nil {
+		return p, "", err
+	} else if held {
+		return p, signupCauseIncidentHold, nil
+	}
 	if !localDomainAdmitted(p, email) {
 		return p, "predicate", nil
 	}

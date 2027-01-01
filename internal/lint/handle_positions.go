@@ -149,6 +149,7 @@ var driverFiles = map[string]bool{
 	"internal/app/backup_upgrade_auto_drill_test.go":                     true, // raw SQLite/pgx connections seed and observe disposable upgrade-drill fixtures for automatic credential-authority selection
 	"internal/app/backup_upgrade_drill_test.go":                          true, // reads untouched rows back through the store handles and builds legacy-drill fixtures with a pgx admin connection on disposable databases
 	"internal/app/catalogue_limits_test.go":                              true, // one read-only SQLiteRead count of keys to assert the project key limit survives owner-runtime reload
+	"internal/app/encrypted_webhook_floor_test.go":                       true, // the write pool renames the floor table to prove that a managed change fails when the floors cannot be read
 	"internal/app/owner_runtime_test.go":                                 true, // pings the read pool and bumps self_config_binding generation on the write pool to drive owner-runtime reload and refusal paths
 	"internal/app/releasecompat_test.go":                                 true, // pgx admin connection creates disposable databases to check both-engine release-compatibility schemas
 	"internal/app/runtime_cleanup_settlement_test.go":                    true, // holds raw SQLite pool connections and transactions to prove shutdown joins a canceled settlement and leaves none in use
@@ -259,6 +260,7 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/schema_postgres_scope_test.go":               true, // raw pgx transactions and connections prove the catalog scope, cancellation and cleanup-failure invalidation
 	"internal/store/upgrade/schema_postgres_test.go":                     true, // pooled database/sql connections prove canonical catalog rendering and caller-transaction preservation
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
+	"internal/store/webhook_protocol_floor_test.go":                      true, // two Postgres transactions act as two nodes that record one floor, and the owner pool reads the locks of its row
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
 	"internal/upgradegate/testfixture/prepare_postgres.go":               true, // owned PostgreSQL schema templates: holds each template's owner session, creates and migrates one per test binary, clones it into the fixture's own database per PrepareTemplate call and drops that database on cleanup, and drops only this role's marked templates without an owner session; reads only catalogs

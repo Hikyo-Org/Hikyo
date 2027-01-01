@@ -279,6 +279,15 @@ type Completion struct {
 	Missing        bool
 	ProviderStatus int
 	Finding        string
+	// ProtocolFloor is what a confirmed encrypted webhook delivery with protocol 2 or 3 proved.
+	// Zero for every other completion.
+	ProtocolFloor ProtocolFloor
+}
+
+// ProtocolFloor is the lowest protocol version that an encrypted webhook origin may still use.
+type ProtocolFloor struct {
+	Origin   string
+	Protocol int
 }
 
 // Journal is the durable half of Sync. Prepare runs immediately before each

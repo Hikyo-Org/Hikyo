@@ -12,6 +12,10 @@ import (
 // in this witness, so a list of today's projects never covers tomorrow's.
 const FutureProjectWitness ProjectID = "~future-project"
 
+// FutureEnvWitness stands for an environment created after the check under a name that
+// no rule lists, so only a Where over all environments reaches it.
+const FutureEnvWitness EnvID = "~future-environment"
+
 // WhereUnionContainsInProject checks the additive union, including selectors
 // whose exceptions complement one another. The finite witnesses partition
 // the symbolic selector space, rather than enumerating the current catalogue:

@@ -87,8 +87,8 @@ func (s *Updates) ReconcileOutcomes(ctx context.Context) error {
 	return nil
 }
 
-// GetStatus authorizes an instance-config read, selects the newest admitted
-// release, then re-authorizes and records the successful answer atomically.
+// GetStatus authorizes an instance-config read, selects a release as updatecheck.Select
+// does, then re-authorizes and records the successful answer atomically.
 func (s *Updates) GetStatus(ctx context.Context, actor Actor) (updatecheck.Status, error) {
 	now := time.Now
 	if s.Now != nil {

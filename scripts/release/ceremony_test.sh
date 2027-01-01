@@ -229,7 +229,7 @@ SH
 	DESKTOP_FAILS=true
 	export DESKTOP_FAILS
 	if (desktop_gate) >"$fixture_dir/gate-desktop.out" 2>&1; then exit 1; fi
-	grep -F 'desktop-v1.0.0 draft is not ready' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
+	grep -F 'desktop-v1.0.0 draft is not ready: its jobs may still be running (wait for the v1.0.0 release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the v1.0.0 draft unless "A failed tag build" in the Online stable release guide says that the version is burned); then retry' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
 	version=1.0.0-alpha.0 tag=v1.0.0-alpha.0
 	: >"$DESKTOP_LOG"
 	desktop_gate

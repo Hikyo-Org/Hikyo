@@ -58,7 +58,7 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 		if _, err := valueSvc(t, db).Get(ctx, machine, dev, "SHARED_KEY", false); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("read before the rule = %v, want not found", err)
 		}
-		view, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(ci, domain.AxisAll))
+		view, err := rules.Create(ctx, windowedActor(t, db), readOn(ci, domain.AxisAll))
 		if err != nil {
 			t.Fatalf("automation read rule: %v", err)
 		}
@@ -75,13 +75,13 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 
 	t.Run("a_workload_rule_lists_its_environments", func(t *testing.T) {
 		wl, _, _ := newAccount(t, "listed-reader", domain.ClassWorkload)
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(wl, domain.AxisAll)); !errors.Is(err, service.ErrMachineScope) {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(wl, domain.AxisAll)); !errors.Is(err, service.ErrMachineScope) {
 			t.Fatalf("workload rule on every environment = %v, want ErrMachineScope", err)
 		}
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(wl, domain.AxisAll, envProd)); !errors.Is(err, service.ErrMachineScope) {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(wl, domain.AxisAll, envProd)); !errors.Is(err, service.ErrMachineScope) {
 			t.Fatalf("workload rule on every environment except one = %v, want ErrMachineScope", err)
 		}
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(wl, domain.AxisOnly, envA1)); err != nil {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(wl, domain.AxisOnly, envA1)); err != nil {
 			t.Fatalf("workload rule on a listed environment: %v", err)
 		}
 	})
@@ -236,7 +236,7 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 
 	t.Run("a_grant_widening_counts_rule_held_read", func(t *testing.T) {
 		wl, _, _ := newAccount(t, "rule-then-grant", domain.ClassWorkload)
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(wl, domain.AxisOnly, envA1)); err != nil {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(wl, domain.AxisOnly, envA1)); err != nil {
 			t.Fatalf("read rule with no reveal held: %v", err)
 		}
 		// Over grants alone this reveal reaches nothing; with the rule it
@@ -250,7 +250,7 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 	t.Run("an_all_except_rule_reaches_a_later_environment", func(t *testing.T) {
 		ci, _, credential := newAccount(t, "all-except", domain.ClassAutomation)
 		machine := service.Bearer(credential)
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(ci, domain.AxisAll, envProd)); err != nil {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(ci, domain.AxisAll, envProd)); err != nil {
 			t.Fatalf("all-except rule: %v", err)
 		}
 		execRaw(t, db, `INSERT INTO environments (id, org_id, project_id, name, note, created_at, display_order) `+
@@ -265,7 +265,7 @@ func runMachineAccessRules(t *testing.T, db *store.DB) {
 
 	t.Run("deleting_a_service_account_removes_its_rules", func(t *testing.T) {
 		ci, saID, _ := newAccount(t, "rule-deleted", domain.ClassAutomation)
-		if _, err := rules.Create(ctx, service.LocalPrincipal(identAdmin), readOn(ci, domain.AxisAll)); err != nil {
+		if _, err := rules.Create(ctx, windowedActor(t, db), readOn(ci, domain.AxisAll)); err != nil {
 			t.Fatal(err)
 		}
 		count := `SELECT COUNT(*) FROM rules WHERE principal_id = '` + string(ci) + `'`

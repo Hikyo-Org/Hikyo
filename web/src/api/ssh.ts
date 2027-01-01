@@ -360,7 +360,7 @@ export function sshIssueFailureText(error: unknown, issued: boolean): string {
         403: 'The server refused this issuance: a human requester needs a fresh passkey reauthentication over this environment. No certificate was issued.',
         404: 'That profile is not here, or you are not on its requester list. No certificate was issued.',
         409: (error) =>
-          withDetail('The profile is disabled or its CA changed. No certificate was issued.', error),
+          `${error.detail ?? 'The profile is disabled or its CA changed'}. No certificate was issued.`,
         429: commonRefusalText.requests,
       },
       fallback,

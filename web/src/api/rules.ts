@@ -144,6 +144,12 @@ export function wideningEnvironment(error: unknown, operation: object = replaceR
   return WIDENING.exec(error.detail ?? '')?.[1];
 }
 
+/** The environment a refused grant names in the same way, or null for any other refusal. */
+export function grantWideningEnvironment(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return WIDENING.exec(error.detail ?? '')?.[1] ?? null;
+}
+
 /**
  * Save one card with no intermediate permission union. A machine rule that
  * makes plaintext newly reachable is refused once per such environment until
