@@ -1242,7 +1242,7 @@ export type IncidentItemList = {
 
 export type IncidentResumeRequest = {
     /**
-     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call.
+     * Your TOTP code, or your password if you have no confirmed factor. A one-time code is spent by this call; a password is checked fresh on each call. Empty for an account with no password, confirmed authenticator or passkey that signed in again at its OIDC provider for this incident.
      */
     proof: string;
     /**
@@ -6095,7 +6095,7 @@ export type OidcStartRequest = {
      */
     signup_org?: string;
     /**
-     * Required for reauth; the window scope. Refused (400) on any other purpose.
+     * Required for reauth; the window scope (`incident:<id>` to resume that incident). Refused (400) on any other purpose.
      */
     environment_id?: string;
     /**

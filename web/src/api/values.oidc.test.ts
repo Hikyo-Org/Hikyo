@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OIDC_REAUTH_REFUSED } from './oidcChannel.ts';
 import { runOIDCCeremony } from './values.ts';
 
 class TestBroadcastChannel {
@@ -97,23 +98,25 @@ describe('runOIDCCeremony', () => {
     const { pending } = await startedCeremony();
     TestBroadcastChannel.latest?.emit({ state: 'state-195', ok: false, error: 'unauthenticated' });
 
-    await expect(pending).rejects.toThrow('unauthenticated');
+    await expect(pending).rejects.toMatchObject({ name: 'OIDCCeremonyError', message: OIDC_REAUTH_REFUSED });
+    // The provider may have accepted: the text blames neither side.
+    expect(OIDC_REAUTH_REFUSED).not.toMatch(/provider refused/i);
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 
   it('times out and closes the channel after the OIDC transaction lifetime', async () => {
     vi.useFakeTimers();
     const { pending } = await startedCeremony();
-    const refusal = expect(pending).rejects.toThrow(
-      'identity provider reauthentication timed out',
-    );
+    const refusal = expect(pending).rejects.toMatchObject({
+      name: 'OIDCCeremonyError', message: 'The identity provider sign-in timed out. Try again.',
+    });
     await vi.advanceTimersByTimeAsync(10 * 60 * 1_000);
 
     await refusal;
     expect(TestBroadcastChannel.latest?.closed).toBe(true);
   });
 
-  it('describes a start refusal as an identity-provider policy refusal', async () => {
+  it('says how to recover from a refused start', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ code: 'unauthenticated', message: 'unauthenticated' }), {
         status: 401,
@@ -122,7 +125,7 @@ describe('runOIDCCeremony', () => {
     );
 
     await expect(runOIDCCeremony('strict', 'env-production')).rejects.toThrow(
-      'identity provider refused this reauthentication',
+      'The identity provider may be unreachable, or your session may have ended. Do not sign out: try again in a moment.',
     );
     expect(popup.close).toHaveBeenCalledOnce();
   });
@@ -135,7 +138,19 @@ describe('runOIDCCeremony', () => {
       }),
     );
 
-    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Enrol WebAuthn or TOTP');
+    await expect(runOIDCCeremony('google', 'env-production')).rejects.toThrow('Use a passkey or an authenticator code instead');
+    expect(popup.close).toHaveBeenCalledOnce();
+  });
+
+  it('does not offer a passkey for an incident when the provider row has no assurance policy', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ error: { code: 'conflict', message: 'the current state of this resource refuses the request' } }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await expect(runOIDCCeremony('google', 'incident:inc_1')).rejects.toThrow('Set a password or add an authenticator');
     expect(popup.close).toHaveBeenCalledOnce();
   });
 });

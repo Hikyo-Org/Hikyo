@@ -279,6 +279,7 @@ export function ConsequencesDialog({
   confirmLabel,
   busyLabel,
   busy,
+  waiting = null,
   stale = false,
   failure,
   onCancel,
@@ -289,6 +290,8 @@ export function ConsequencesDialog({
   confirmLabel: string;
   busyLabel: string;
   busy: boolean;
+  /** Why confirm has to wait, such as a step before the act. Cancel still works. */
+  waiting?: string | null;
   /** What the dialog names has changed since it opened, so it can only be cancelled. */
   stale?: boolean;
   failure: string | null;
@@ -308,7 +311,7 @@ export function ConsequencesDialog({
           <Button type="button" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || stale}>
+          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || stale || waiting !== null}>
             {confirmLabel}
           </Button>
         </>
@@ -319,6 +322,7 @@ export function ConsequencesDialog({
           renders inside a <p> and cannot carry a <p>. */}
       <div className="dialog__lede">{children}</div>
       {busy ? <p role="status">{busyLabel}</p> : null}
+      {waiting === null ? null : <p role="status">{waiting}</p>}
       {failure === null ? null : <Alert>{failure}</Alert>}
     </Dialog>
   );

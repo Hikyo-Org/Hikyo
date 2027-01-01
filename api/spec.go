@@ -739,7 +739,9 @@ func extString(ext map[string]any, key string) (string, error) {
 
 // Reauth presence rules: WHEN the proof members must carry a value.
 const (
-	// ReauthRequired: one member, a required string in the schema.
+	// ReauthRequired: one member, a required string in the schema. One operation
+	// accepts it empty: resumeIncident, from an account with no local credential
+	// that made a fresh OIDC sign-in for that incident (#1590).
 	ReauthRequired = "required"
 	// ReauthSelected: two or more optional string members; the service
 	// selects which one the account's standing credentials make the proof

@@ -195,9 +195,27 @@ Resume runs each open item through its owner function once, and cannot be
 undone. It first lists the open items it will run; without `--yes` that listing
 is all it does. With `--yes` it asks for an **account-security proof**: your
 authenticator code, or your password if you have no authenticator. A one-time
-code is spent by the call. An account that signs in only through a linked
-identity has neither, and is refused with `no_proof_credential`: hand the
-incident to a responder who has one.
+code is spent by the call.
+
+An account with neither and no passkey, signed in through an OIDC provider,
+resumes in the web app, in a browser: confirming the dialog opens the provider to
+sign in again, and that sign-in is spent by the one resume. The provider needs an
+assurance policy, which the sign-in must satisfy, and must report `auth_time`. Its
+`amr` must name a possession factor (`hwk`, `swk` or `otp`; `mfa` alone is refused).
+The `auth_time` must be at most five minutes old and not from before this sign-in
+started, with one minute of clock difference allowed. So a provider that returns without
+asking you to sign in is refused, unless you signed in there within that minute.
+The CLI and the desktop app cannot do this: the CLI shows that your account has no
+password or authenticator, and you continue in the web app.
+
+SAML and plain OAuth 2.0 sign-ins do not count, nor does an account whose only
+local credential is a passkey: the server refuses with `no_proof_credential`. An
+account with no password, authenticator or passkey that signs in through an OIDC or
+OAuth 2.0 provider can also
+[set a password or enrol an authenticator](/docs/account-security/) first. An
+instance administrator cannot while the instance requires the
+[instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up).
+Otherwise hand the incident to a responder who has a proof.
 
 The call carries a digest of exactly the items that were listed. If another
 operator opens, adds or settles items in between, even keeping the same number,
@@ -207,8 +225,9 @@ list with the current items and asks you to confirm again.
 
 Before it runs anything, the server also lists the scope again. When a new
 credential, invitation or lease that the incident lists appeared since the last
-listing, it is added to the incident and the call stops with a conflict: nothing runs and no code is
-spent. List the items, check the new ones and resume again.
+listing, it is added to the incident and the call stops with a conflict: nothing runs and no
+code or sign-in is spent. List the items, check the new ones and resume again. In the web app,
+an account that confirms with a sign-in has to sign in again.
 
 The next resume revokes what was added. A replacement machine credential or
 federation binding is the exception, if its maker was a responder before the

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -696,8 +698,9 @@ const resumePage = 100
 
 // errResumeNoProofCredential is ErrNoProofCredential with a stable wire detail, so
 // the operator surface can tell a responder with neither a password nor a
-// confirmed authenticator (a federated-only account: it cannot resume and must hand
-// the incident to a responder who can, #1590) from any other refused request.
+// confirmed authenticator from any other refusal. Resume and release answer it. For
+// resume, and only without a passkey, a fresh OIDC sign-in for the incident is the
+// other way (#1590); otherwise a responder who has a proof has to act.
 var errResumeNoProofCredential = &detailErr{err: ErrNoProofCredential, detail: "no_proof_credential"}
 
 // incidentProof checks the account-security proof an incident act that changes
@@ -728,6 +731,67 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 	return evidence, err
 }
 
+// incidentReauthPrefix marks an OIDC reauthentication made to resume one
+// incident: "incident:<id>" where an environment id would stand. No
+// environment id has this form, so no disclosure can consume the window.
+const incidentReauthPrefix = "incident:"
+
+// isIncidentID reports whether id has exactly the form newID("inc") produces.
+func isIncidentID(id string) bool {
+	raw, ok := strings.CutPrefix(id, "inc_")
+	parsed, err := uuid.Parse(raw)
+	return ok && err == nil && parsed.String() == raw
+}
+
+// federatedResumeWindow finds the live, unspent OIDC sign-in that is the resume proof
+// of an account with no password, authenticator or passkey (#1590). completeReauth
+// checked auth_time and opened the window; only OIDC is accepted, not SAML.
+func (s *Auth) federatedResumeWindow(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, incidentID string) (authz.ReauthWindow, error) {
+	account, err := az.AccountByPrincipal(ctx, caller.Principal)
+	if err != nil {
+		return authz.ReauthWindow{}, err
+	}
+	local, err := localProofInventory(ctx, az, account.ID)
+	if err != nil {
+		return authz.ReauthWindow{}, err
+	}
+	if local.password || local.totp {
+		return authz.ReauthWindow{}, ErrReauthProofRequired
+	}
+	// A passkey is not a resume proof, and no sign-in stands in for one.
+	if local.passkey {
+		return authz.ReauthWindow{}, errResumeNoProofCredential
+	}
+	w, err := az.ReauthWindowFor(ctx, caller.SessionID, incidentReauthPrefix+incidentID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return authz.ReauthWindow{}, errResumeNoProofCredential
+	}
+	if err != nil {
+		return authz.ReauthWindow{}, err
+	}
+	epoch, err := az.CredentialEpoch(ctx)
+	if err != nil {
+		return authz.ReauthWindow{}, err
+	}
+	now := s.now()
+	if w.Consumed || w.FactorClass != "oidc" || w.CredentialEpoch != epoch || !now.Before(w.WindowExpiresAt) || !now.Before(w.HardExpiresAt) {
+		return authz.ReauthWindow{}, errResumeNoProofCredential
+	}
+	return w, nil
+}
+
+// spendFederatedResumeProof spends the sign-in that federatedResumeWindow found.
+func (s *Auth) spendFederatedResumeProof(ctx context.Context, az *authz.TxAuthorizer, w authz.ReauthWindow) error {
+	claimed, err := az.ConsumeSingleDecisionWindow(ctx, w.ID, s.now())
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return errResumeNoProofCredential
+	}
+	return nil
+}
+
 // Resume re-reads the ledger and re-runs only the open items through their
 // registered owners. Each item records its intent before the owner runs and its
 // outcome after, in separate transactions, so a crash between the owner's own
@@ -751,8 +815,24 @@ func (s *Incidents) incidentProof(ctx context.Context, actor Actor, id, proof st
 func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, confirmed *string) (ResumeResult, error) {
 	var res ResumeResult
 	// Resume performs the containment the ledger enumerated, so it needs a fresh
-	// account-security proof of its own (ADR O2).
-	evidence, err := s.incidentProof(ctx, actor, id, proof)
+	// account-security proof of its own (ADR O2). A session that sends none may
+	// have made a fresh OIDC sign-in for this incident instead, spent below.
+	federated := proof == "" && actor.bearer != "" && s.Auth != nil
+	var evidence ReauthEvidence
+	var err error
+	if !federated {
+		evidence, err = s.incidentProof(ctx, actor, id, proof)
+	} else {
+		// Without a live sign-in nothing is listed again. The write below checks it again.
+		err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+			caller, _, err := s.incidentByID(ctx, az, actor, id, s.now())
+			if err != nil {
+				return err
+			}
+			_, err = s.Auth.federatedResumeWindow(ctx, az, caller, id)
+			return err
+		})
+	}
 	if err != nil {
 		return res, err
 	}
@@ -770,11 +850,22 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is closed", domain.ErrConflict)
 		}
+		var window authz.ReauthWindow
+		if federated {
+			if window, err = s.Auth.federatedResumeWindow(ctx, az, caller, inc.ID); err != nil {
+				return err
+			}
+		}
 		// What appeared commits with this transaction, and the proof stays unspent.
 		if added, err = addNew(ctx, az, caller, inc, covered, s.now()); err != nil || added > 0 {
 			return err
 		}
-		if evidence.kind != reauthEvidenceExempt {
+		switch {
+		case federated:
+			if err := s.Auth.spendFederatedResumeProof(ctx, az, window); err != nil {
+				return err
+			}
+		case evidence.kind != reauthEvidenceExempt:
 			if err := s.Auth.ConsumeReauthEvidence(ctx, az, evidence, caller.Principal); err != nil {
 				return err
 			}

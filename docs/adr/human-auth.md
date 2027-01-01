@@ -258,7 +258,7 @@ This is narrower than a general "WebAuthn-only for reveal" policy, which was rej
 - disclosure for those principals **fails closed** until they enrol, with an error naming the reason and the remedy;
 - **factor enrolment stays reachable** — it is an account-security mutation authorized by a pre-existing credential, never by the reveal gate, so a stranded principal can always self-remedy without an administrator.
 
-**Reauthentication is scoped to the environment**, matching the window it opens. Reauthenticating for `dev` opens no window on `prod`. Without this, the protected-environment cap is bypassable by revealing somewhere permissive first and riding a global window into production.
+**Reauthentication is scoped to the environment**, matching the window it opens. Reauthenticating for `dev` opens no window on `prod`. Without this, the protected-environment cap is bypassable by revealing somewhere permissive first and riding a global window into production. One window is scoped to an incident instead, and opens nothing on an environment: [resume by fresh OIDC sign-in](./incident-containment.md#resume-by-fresh-oidc-sign-in-1590).
 
 **The sliding window has an absolute cap.** A window refreshed by each disclosure has no maximum age, so one ceremony plus a stolen session keeps production unlocked until the far longer session lifetime expires. The server stores, per environment, `(factor ceremony id, authenticated_at, hard_expires_at)`; `hard_expires_at` is measured from the ceremony and is **not** extended by activity. The cap's value → operations spec.
 

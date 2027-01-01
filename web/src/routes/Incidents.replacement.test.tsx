@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({ parsed: vi.fn() }));
 vi.mock('../api/client.ts', async (importActual) => ({
   ...(await importActual<typeof import('../api/client.ts')>()), parsed: mocks.parsed,
 }));
+vi.mock('../api/account.ts', async (importActual) => ({
+  ...(await importActual<typeof import('../api/account.ts')>()), useSessionOIDCProvider: () => null,
+}));
 afterEach(() => vi.clearAllMocks());
 
 const replacement: IncidentItem = {

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { closeIncidentOp, getIncidentOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
+import { closeIncidentOp, getIncidentOp, getTotpStatusOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
 import { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,6 +8,11 @@ import { ApiError } from '../api/client.ts';
 import { resumeBody, type Incident, type IncidentItem } from '../api/incidents.ts';
 import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
 import { Incidents } from './Incidents.tsx';
+
+// These pages render without an auth provider: no OIDC session.
+vi.mock('../api/account.ts', async (importActual) => ({
+  ...(await importActual<typeof import('../api/account.ts')>()), useSessionOIDCProvider: () => null,
+}));
 
 const mocks = vi.hoisted(() => ({ parsed: vi.fn() }));
 vi.mock('../api/client.ts', async (importActual) => ({
@@ -37,6 +42,7 @@ it('refreshes the listed items after a conflict and asks for a new confirmation'
   const resumeCalls: unknown[] = [];
   mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
     if (operation === getIncidentOp) return incident;
+    if (operation === getTotpStatusOp) return { confirmed: true, pending: false, has_password: true, has_passkey: false, can_reauth_oidc: false };
     if (operation === listIncidentItemsOp) return { items: open };
     if (operation === resumeIncidentOp) {
       resumeCalls.push(args.body);
@@ -85,8 +91,8 @@ it('refreshes the listed items after a conflict and asks for a new confirmation'
   } finally { await view.unmount(); }
 });
 
-// A responder with neither a password nor an authenticator cannot resume: the server
-// names that refusal by its detail, and the dialog says what to do, not that the
+// A responder with neither a password nor an authenticator cannot resume without a live
+// OIDC sign-in for this incident: the server names that refusal by its detail, and the dialog says what to do, not that the
 // session ended. A different 400 keeps the generic proof wording.
 it.each([
   ['no_proof_credential', 'Your account has no password or authenticator to confirm this. Ask another responder with one to resume the incident.'],
@@ -94,6 +100,7 @@ it.each([
 ])('words a 400 with detail %s', async (detail, expected) => {
   mocks.parsed.mockImplementation(async (operation: object) => {
     if (operation === getIncidentOp) return incident;
+    if (operation === getTotpStatusOp) return { confirmed: true, pending: false, has_password: true, has_passkey: false, can_reauth_oidc: false };
     if (operation === listIncidentItemsOp) return { items: [item('itm_a')] };
     if (operation === resumeIncidentOp) throw new ApiError(400, 'bad request', detail, undefined, [], undefined, undefined, 'bad_request');
     throw new Error('unexpected operation');

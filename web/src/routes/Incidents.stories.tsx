@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { zIncident, zIncidentItemList } from '@hikyo/zod';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { zAuthMethods, zIncident, zIncidentItemList } from '@hikyo/zod';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import type { z } from 'zod';
 
 import type { MockRoute } from '../../.storybook/withApp.tsx';
 import { expectLeftAlignedPage } from '../../.storybook/layout.ts';
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
+import { authenticatedIdentity } from '../testkit/identity.ts';
 import { Incidents } from './Incidents.tsx';
 
 const incidentId = 'inc_00000000-0000-0000-0000-000000000001';
@@ -132,14 +133,98 @@ export const AttestDialog: Story = {
   },
 };
 
+const factors = { url: '/api/v1/auth/totp', body: { confirmed: true, pending: false, has_password: true, has_passkey: false, can_reauth_oidc: false } };
+
 // Resume lists the open items and asks for the proof before anything runs.
 export const ResumeDialog: Story = {
-  parameters: Ledger.parameters,
+  parameters: { app: { ...Ledger.parameters?.['app'], responses: [itemsRoute({ body: items }), incidentRoute({ body: incident }), factors] } },
   play: async ({ canvas }) => {
     await canvas.findByRole('table');
     await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
     await waitFor(() => expect(canvas.getByText(/Resume runs each open item below/)).toBeVisible());
     await expect(canvas.getByLabelText('Code or password')).toBeVisible();
+  },
+};
+
+const signInApp = (status: MockRoute, ...more: MockRoute[]) => ({
+  app: {
+    ...Ledger.parameters?.['app'],
+    identity: {
+      ...authenticatedIdentity,
+      session: { ...authenticatedIdentity.session, assurance: { ...authenticatedIdentity.session.assurance, method: 'oidc:corp', provider: 'corp' } },
+    },
+    responses: [
+      itemsRoute({ body: items }), incidentRoute({ body: incident }), status, ...more,
+      {
+        url: '/api/v1/auth/methods',
+        body: {
+          local_login_enabled: true, signup_open: false, signup_paused: false, signup_methods: [],
+          providers: [{ slug: 'corp', display_name: 'Corporate IdP', kind: 'oidc' }],
+        } satisfies z.input<typeof zAuthMethods>,
+      },
+    ],
+  },
+});
+const federatedOnly = { url: '/api/v1/auth/totp', body: { ...factors.body, confirmed: false, has_password: false, can_reauth_oidc: true } };
+
+// An account with no local credential confirms with a new sign-in at its provider.
+export const ResumeDialogSignIn: Story = {
+  parameters: signInApp(federatedOnly),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
+    await waitFor(() => expect(canvas.getByText(/Confirming opens Corporate IdP to sign you in again/)).toBeVisible());
+    await expect(canvas.queryByLabelText('Code or password')).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Run open items' })).toBeEnabled();
+  },
+};
+
+// How the account confirms is not known yet: nothing can be confirmed.
+export const ResumeDialogChecking: Story = {
+  parameters: signInApp({ url: '/api/v1/auth/totp', pending: true }),
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
+    await waitFor(() => expect(canvas.getByText(/Checking how your account confirms this/)).toBeVisible());
+    await expect(canvas.getByRole('button', { name: 'Run open items' })).toBeDisabled();
+  },
+};
+
+// The provider's window is open and the dialog waits for it.
+export const ResumeDialogSigningIn: Story = {
+  parameters: signInApp(federatedOnly, { url: '/api/v1/auth/oidc/corp/start', method: 'POST', pending: true }),
+  beforeEach: () => {
+    // A frame stands in for the popup: the start never answers, so nothing loads in it.
+    const frame = document.createElement('iframe');
+    frame.hidden = true;
+    document.body.append(frame);
+    const open = spyOn(globalThis, 'open').mockReturnValue(frame.contentWindow);
+    return () => { open.mockRestore(); frame.remove(); };
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Run open items' })).toBeEnabled());
+    await userEvent.click(canvas.getByRole('button', { name: 'Run open items' }));
+    await waitFor(() => expect(canvas.getByText('Signing in…')).toBeVisible());
+    await expect(canvas.getByRole('button', { name: 'Run open items' })).toBeDisabled();
+  },
+};
+
+// The sign-in could not start: the dialog keeps the list, and names another way.
+export const ResumeDialogSignInFailed: Story = {
+  parameters: signInApp(federatedOnly),
+  beforeEach: () => {
+    const open = spyOn(globalThis, 'open').mockReturnValue(null);
+    return () => { open.mockRestore(); };
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('table');
+    await userEvent.click(canvas.getByRole('button', { name: 'Resume open items' }));
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Run open items' })).toBeEnabled());
+    await userEvent.click(canvas.getByRole('button', { name: 'Run open items' }));
+    await waitFor(() => expect(within(canvas.getByRole('dialog')).getByRole('alert')).toHaveTextContent(/Allow popups.*Another responder/));
+    await expect(canvas.getByRole('button', { name: 'Run open items' })).toBeEnabled();
   },
 };
 

@@ -2,6 +2,7 @@
 import { renderForm } from '../testkit/renderForm.tsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OIDC_REAUTH_REFUSED } from '../api/oidcChannel.ts';
 import { AUTHORITY_REFUSAL } from '../api/session.ts';
 import { OIDCDone } from './OIDCDone.tsx';
 
@@ -62,7 +63,7 @@ describe('OIDC done page', () => {
     globalThis.sessionStorage.setItem('hikyo-oidc-return:establish-refused', '/settings?tab=recovery');
     globalThis.history.replaceState({}, '', '/auth/oidc/done?state=establish-refused&purpose=establish&error=unauthenticated');
     const { container, unmount } = await renderForm(<OIDCDone />);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('refused this verification');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('This verification was not accepted');
     expect(container.querySelector('a')?.getAttribute('href')).toBe('/settings?tab=recovery');
     expect(globalThis.location.replace).not.toHaveBeenCalled();
     expect(globalThis.close).not.toHaveBeenCalled();
@@ -99,7 +100,7 @@ describe('OIDC done page', () => {
     const { container, unmount } = await renderForm(<OIDCDone />);
 
     expect(channels).toEqual([]);
-    expect(container.textContent).toContain('identity provider refused this sign-in');
+    expect(container.textContent).toContain('This sign-in was not accepted');
     expect(container.textContent).toContain('Return to sign in');
     await unmount();
   });
@@ -111,7 +112,7 @@ describe('OIDC done page', () => {
 
     expect(channels[0]?.message).toEqual({ state: 'reauth-state', ok: false, error: 'access_denied' });
     expect(globalThis.close).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('refused this reauthentication');
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(OIDC_REAUTH_REFUSED);
     const back = container.querySelector('a.btn');
     expect(back?.textContent).toBe('Back');
     expect(back?.getAttribute('href')).toBe('/settings#account-security');
@@ -124,7 +125,7 @@ describe('OIDC done page', () => {
     const { container, unmount } = await renderForm(<OIDCDone />);
 
     expect(channels[0]?.message).toEqual({ state: 'link-state', ok: false, error: 'unauthenticated' });
-    expect(container.textContent).toContain('identity provider refused this link');
+    expect(container.textContent).toContain('This link was not accepted');
     expect(container.textContent).toContain('Return to account security');
     await unmount();
   });

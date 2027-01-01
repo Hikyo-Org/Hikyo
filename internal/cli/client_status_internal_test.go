@@ -63,10 +63,11 @@ func TestNoProofCredentialDetailHasItsOwnWording(t *testing.T) {
 	if got := err.Error(); got != noProofCredentialText {
 		t.Fatalf("message = %q, want %q", got, noProofCredentialText)
 	}
-	// Resume and release share the detail: the wording must fit either command.
-	for _, act := range []string{"resume", "release"} {
-		if strings.Contains(noProofCredentialText, act) {
-			t.Fatalf("message %q names %s, but it answers both resume and release", noProofCredentialText, act)
+	// Resume and release share the detail. Only resume has the web app's sign-in, so
+	// the message ties that to resume and keeps the way that fits both.
+	for _, want := range []string{"To resume an incident, you may be able to sign in again in the web app.", "ask another responder"} {
+		if !strings.Contains(noProofCredentialText, want) {
+			t.Fatalf("message %q lacks %q", noProofCredentialText, want)
 		}
 	}
 	other := errorFromResponse(http.StatusBadRequest, http.Header{}, []byte(`{"error":{"code":"bad_request","message":"bad","detail":"other"}}`))

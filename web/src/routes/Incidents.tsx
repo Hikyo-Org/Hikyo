@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
 import {
@@ -17,6 +17,9 @@ import {
   type IncidentScope,
   notYetRun,
 } from '../api/incidents.ts';
+import { useSessionOIDCProvider, useTotpStatus } from '../api/account.ts';
+import { isAppMode } from '../app/shell.ts';
+import { runOIDCCeremony } from '../api/values.ts';
 import { ApiError } from '../api/client.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { formatWhen } from '../lib/formatWhen.ts';
@@ -210,11 +213,74 @@ function Ledger({ id }: { id: string }) {
   // The open items when the close dialog opened. A refused close can add items, and the
   // same dialog must not accept those.
   const [closing, setClosing] = useState<readonly IncidentItem[] | null>(null);
-  const feedback = useFeedback((error) => incidentFailureText(error, closing !== null ? 'close' : releasing === null ? 'resume' : 'release'));
+  const feedback = useFeedback((error) => (releasing === null && closing === null && error instanceof ApiError && error.detail === 'no_proof_credential' && (signInProvider !== null || inventory === undefined)
+    ? signInProvider !== null
+      ? 'Your sign-in for this incident no longer counts. Confirm again to sign in afresh.'
+      // The factor read failed, so the dialog could not offer the sign-in.
+      : 'Your account has no password or authenticator to confirm this. Reload the page: it may offer a new sign-in at your identity provider. Otherwise ask another responder with one to resume the incident.'
+    : incidentFailureText(error, closing !== null ? 'close' : releasing === null ? 'resume' : 'release')));
   // The open items the operator is shown while confirming, frozen when the dialog opens.
   const [resuming, setResuming] = useState<readonly IncidentItem[] | null>(null);
   const [proof, setProof] = useSensitiveState('');
+  // With no password and no authenticator, a fresh sign-in at the OIDC provider
+  // is the resume proof (#1590). Release still needs one of the two.
+  const oidcProvider = useSessionOIDCProvider();
+  const factors = useTotpStatus();
+  const inventory = factors.data;
+  const needsSignIn = inventory?.has_password === false && !inventory.confirmed && !inventory.has_passkey && inventory.can_reauth_oidc;
+  const signInProvider = !isAppMode() && needsSignIn ? oidcProvider : null;
+  // What the dialog cannot ask for yet, or never here: no proof field is shown then. A failed
+  // read shows the field: an account may have a proof, and the server decides.
+  const proofBlocked = factors.isPending || (needsSignIn && !isAppMode() && oidcProvider === null)
+    ? 'Checking how your account confirms this. If this does not finish, reload the page.'
+    : needsSignIn && isAppMode()
+      ? 'Your account confirms this with a new sign-in at your identity provider. The desktop app cannot do that: open this incident in a browser.'
+      : null;
+  // The running sign-in, so Cancel can end it.
+  const [signingIn, setSigningIn] = useState<AbortController | null>(null);
+  // Leaving the page ends it too.
+  useEffect(() => () => signingIn?.abort(), [signingIn]);
   const proofId = useId();
+
+  const confirmResume = async (shown: readonly IncidentItem[]) => {
+    if (signingIn !== null || proofBlocked !== null || (signInProvider === null && proof === '')) return;
+    const sent = signInProvider === null ? proof : '';
+    setProof('');
+    if (signInProvider !== null) {
+      feedback.clear();
+      const cancel = new AbortController();
+      setSigningIn(cancel);
+      try {
+        // A full-page redirect would lose this dialog, so a popup is required.
+        await runOIDCCeremony(signInProvider.slug, `incident:${id}`, { requirePopup: true, signal: cancel.signal });
+      } catch (error) {
+        if (!cancel.signal.aborted) feedback.report(error);
+        return;
+      } finally {
+        setSigningIn(null);
+      }
+      // Cancel can land after the popup returned, while the session is still
+      // being re-read; resume cannot be undone.
+      if (cancel.signal.aborted) return;
+    }
+    actions.resume.mutate({ proof: sent, items: shown }, {
+      onSuccess: (r) => {
+        setResuming(null);
+        feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.${r.stale > 0 ? ` Not recorded, because the item or incident changed: ${r.stale}. Check the ledger below.` : ''}`);
+      },
+      onError: (error) => {
+        feedback.report(error);
+        // The open items changed since they were listed: show the current ones and
+        // make the operator confirm them again; nothing is retried automatically.
+        if (error instanceof ApiError && error.status === 409) {
+          void items.refetch().then((fresh) => {
+            const current = (fresh.data ?? []).filter(isOpenItem);
+            setResuming(current.length === 0 ? null : current);
+          });
+        }
+      },
+    });
+  };
 
   if (incident.isPending || items.isPending) return <p role="status">Loading the incident…</p>;
   if (incident.isError) return <Alert>{incidentFailureText(incident.error)}</Alert>;
@@ -285,32 +351,12 @@ function Ledger({ id }: { id: string }) {
         <ConsequencesDialog
           title="Resume these items?"
           confirmLabel="Run open items"
+          waiting={signingIn === null ? proofBlocked : 'Signing in…'}
           busyLabel="Resuming…"
           busy={actions.resume.isPending}
           failure={feedback.failure}
-          onCancel={() => { setResuming(null); setProof(''); feedback.clear(); }}
-          onConfirm={() => {
-            if (proof === '') return;
-            const sent = proof;
-            setProof('');
-            actions.resume.mutate({ proof: sent, items: resuming }, {
-              onSuccess: (r) => {
-                setResuming(null);
-                feedback.ok(`Resume ran ${r.examined} items: ${r.confirmed} confirmed, ${r.failed} refused, ${r.blocked} blocked, ${r.unconfirmed} unconfirmed.${r.stale > 0 ? ` Not recorded, because the item or incident changed: ${r.stale}. Check the ledger below.` : ''}`);
-              },
-              onError: (error) => {
-                feedback.report(error);
-                // The open items changed since they were listed: show the current ones and
-                // make the operator confirm them again; nothing is retried automatically.
-                if (error instanceof ApiError && error.status === 409) {
-                  void items.refetch().then((fresh) => {
-                    const current = (fresh.data ?? []).filter(isOpenItem);
-                    setResuming(current.length === 0 ? null : current);
-                  });
-                }
-              },
-            });
-          }}
+          onCancel={() => { signingIn?.abort(); setResuming(null); setProof(''); feedback.clear(); }}
+          onConfirm={() => { void confirmResume(resuming); }}
         >
           <p>Resume runs each open item below through its owner function once. It contains the affected scope and cannot be undone.</p>
           <ul className="incident__resume-items">
@@ -318,12 +364,16 @@ function Ledger({ id }: { id: string }) {
               <li key={item.id}>{item.object_kind} {item.object_name === undefined ? null : `${item.object_name} `}<span className="mono">{item.object_id}</span>: {itemStateLabel(item)}</li>
             ))}
           </ul>
-          <div className="field">
-            <label htmlFor={`${proofId}-proof`}>Code or password</label>
-            <input id={`${proofId}-proof`} name="proof" type="password" autoComplete="one-time-code" required
-              value={proof} onChange={(event) => setProof(event.target.value)} />
-            <p className="settings-note">Confirm with your authenticator code if you have one, otherwise your password. A one-time code is spent by this resume; a password is checked fresh each time.</p>
-          </div>
+          {proofBlocked !== null ? null : signInProvider === null ? (
+            <div className="field">
+              <label htmlFor={`${proofId}-proof`}>Code or password</label>
+              <input id={`${proofId}-proof`} name="proof" type="password" autoComplete="one-time-code" required
+                value={proof} onChange={(event) => setProof(event.target.value)} />
+              <p className="settings-note">Confirm with your authenticator code if you have one, otherwise your password. A one-time code is spent by this resume; a password is checked fresh each time.</p>
+            </div>
+          ) : (
+            <p className="settings-note">Confirming opens {signInProvider.display_name} to sign you in again. That sign-in is spent by this resume.</p>
+          )}
         </ConsequencesDialog>
       )}
       {releasing === null ? null : (

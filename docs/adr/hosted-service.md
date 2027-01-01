@@ -254,6 +254,7 @@ Hikyo's documentation and hosted marketing MUST state this, and may not imply mo
 - Direct write access to the live datastore. It can forge a mode, replace a key holder's public key so that a later grant or rotation exposes the data, or roll slots back to an earlier state.
 - Metadata such as names and schemas, at the datastore level.
 - Anything already delivered to a workload, or synced to an adapter's destination.
+- An incident, against whoever controls the identity provider of a responder who has no password, authenticator or passkey. They can sign in there as the responder, open an incident and resume it, and nobody else has to approve.
 - **An environment with unattended access**, and any adapter credential, against a stolen datastore or backup together with the root key, and against a production operator reading data at rest. Instance and support grants do not open it through the application. Anyone able to obtain a token for a bound identity, including the issuer or the customer's CI, can fetch it.
 - Change tokens seen by a removed member or hostile release can still be used to test guesses, until that environment's digest keys are replaced.
 - A customer who loses every key holder, whose data is gone, apart from what workloads can still fetch through unattended access. Support cannot recover it either way.

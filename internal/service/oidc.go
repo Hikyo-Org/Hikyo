@@ -44,6 +44,8 @@ const (
 	// oidcAuthTimeBound is the reauth freshness bound on the provider-asserted
 	// auth_time (A7): older than this is a stale re-login, refused.
 	oidcAuthTimeBound = 5 * time.Minute
+	// oidcAuthTimeSkew is the provider-clock tolerance on auth_time, both ways.
+	oidcAuthTimeSkew = time.Minute
 	// bindingSession and bindingBrowserCookie are the transaction binding kinds
 	// (A2). No default callback branch exists: exactly one is set.
 	bindingSession       = "session"

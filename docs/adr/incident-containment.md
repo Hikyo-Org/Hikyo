@@ -1,5 +1,7 @@
 # Scoped incident containment and credential recovery (ADR, accepted 2026-11-12)
 
+> **Weakening amendment (2026-12-30, [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590); originating ticket [#1039](https://github.com/Hikyo-Org/Hikyo/issues/1039), which is open; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8224800108), corrected on 2026-12-31 ([first](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8240855183), [second](https://github.com/Hikyo-Org/Hikyo/issues/1039#issuecomment-8264946934)), closes (not before 2027-01-14 23:30 UTC), every objection is answered and the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), which defines that notice, is in force). Decided by the owner, 2026-12-30.** An account with no password, no authenticator and no passkey may resume an incident with a fresh sign-in at its OIDC provider. See [Resume by fresh OIDC sign-in](#resume-by-fresh-oidc-sign-in-1590).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("installation" to instance); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Declared amendment (2026-11-23, [#1471](https://github.com/Hikyo-Org/Hikyo/issues/1471), owner decision B; operative when the slice 4 pull request ([#1549](https://github.com/Hikyo-Org/Hikyo/issues/1549)) wires the incident owner functions into the running server; slice 3 adds them, undispatched):** scheduled rotations become an account-scope ledger object kind. A contained account's live rotations are listed by authority principal and halted with the dedicated halt word `incident_contained`, independently of the `account.contain` item. Org scope inherits through the accounts it selects, including one contained before the incident opened (owner answer of 2026-12-03), project and adapter scopes select no account and list no rotation, and release never resumes a halt. The normative text is the [amendment below](#amendment-scheduled-rotations-are-an-account-scope-object-kind-1471). Independent Standards and Spec review ran in rounds on the implementation pull request, which records each round and its repairs; cross-provider review did not run and is not CLEAN. Maintainer security review and the human merge gate remain required. Historical text below is preserved.
@@ -564,6 +566,67 @@ after the release, with nothing on the rotation to show the incident.
 - `attestable` on an item is the server's own verdict (open item, open incident, a kind Hikyo
   cannot observe, not the caller's own containment), so a surface offers Attest only where the
   server would accept it.
+
+### Resume by fresh OIDC sign-in (#1590)
+
+Weakening amendment, decided by the owner, 2026-12-30. It replaces, for resume
+alone and for OIDC alone, the limitation above that an account with no local
+proof credential cannot resume and must hand the incident over.
+
+- **Who.** An account with no password, no confirmed authenticator and no
+  passkey, in a session signed in through an OIDC provider that has an assurance policy. A
+  passkey is not a resume proof, so a responder whose only local credential is a
+  passkey still hands the incident over. The sign-in does not count as the
+  instance-admin step-up: where the instance requires that, an instance administrator
+  without a stepped-up session cannot use any instance-scope grant, also not for an
+  org incident.
+- **Proof.** A new sign-in at that provider, started for the one incident
+  (`prompt=login`, `max_age=0`). The callback refuses it unless `auth_time` is
+  present, at most five minutes old and not from before this sign-in started (one minute
+  of clock difference is allowed), the identity is the account's own and the
+  assurance policy and a possession factor are satisfied, as for any
+  reauthentication window.
+- **Use.** It opens a single-decision window bound to the session and the
+  incident, which ends five minutes after `auth_time` at the latest. Resume spends it in the transaction that
+  compares `items_digest`; a conflict spends nothing. A second resume needs a new
+  sign-in: an `auth_time` that the same session already spent on the incident is refused.
+- **Audit.** The events of a completed sign-in carry the incident it was started
+  for as their correlation. It is what the caller named, in the form of an incident
+  ID, not a checked link. A refused sign-in is recorded without it.
+- **Not accepted.** SAML, plain OAuth 2.0, a sign-in made for an environment or
+  for another incident. Release keeps its password or authenticator proof. The
+  CLI and the desktop app cannot run the sign-in; such a responder resumes in the web app.
+- **Why.** A federated-only responder could open an incident but not contain. They had
+  to find another responder, or first set a password or enrol an authenticator after
+  verifying at the provider, which an instance administrator under the instance-admin
+  step-up cannot do.
+- **What gets weaker.** Resume was proved by a secret Hikyo itself checks. For
+  these accounts it now rests on the identity provider: whoever controls the
+  provider, or can sign in there as the responder, can resume an open incident. The
+  responder's session comes from that same provider, and opening an incident needs no
+  proof, so the same person can open an incident on whatever their grants reach and
+  then resume it, with the provider as the only proof. For an org that contains the
+  members the responder may contain and ends its open email invitations and SCIM
+  credentials; for a project it ends its service-account
+  credentials, developer delegations and leases and pauses its delivery targets, and for an
+  adapter it pauses that adapter's targets, where
+  the responder holds those capabilities. The responder's own account and an org's last
+  manager are never contained, but their delegations and rotations, and in an account
+  incident their sessions, can still be ended. Release still needs a password or an
+  authenticator, and brings back no session or credential. An identity provider that reports a false
+  `auth_time` defeats the freshness check, and one that ignores `prompt=login` can let one
+  authentication from within the allowed minute prove more than one resume, for another
+  incident or from another session. Resume runs only what the ledger lists,
+  and cannot be undone.
+- **Review.** #1039 is open. Author `claude-sonnet-5-6`. An independent review
+  by `claude-opus-5-6`, same provider with fresh context, classified the
+  amendment as weakening. The owner removed the mandatory cross-model review for this
+  repository on 2026-10-29. An independent adversarial review stays required, and it
+  ran, with the same provider. No review by another provider ran. The
+  [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
+  gains one entry about it. `claude-opus-5-6` added the later sentences on 2026-12-31,
+  among them that entry. A fresh session of `claude-sonnet-5-6`, same provider, reviewed
+  those on 2027-01-01 and left the classification as it is.
 
 ### Slice 5: release and restore (O4 A)
 

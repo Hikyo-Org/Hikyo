@@ -534,11 +534,22 @@ not exist: run `hikyo account factor step-up` and retry.
   qualifies, or a source too long to list that the incident does not name yet. Check what it
   added and close again. A close neither adds other new objects nor stops for them; in an
   organisation incident that includes everything about linked identities. Make replacements of SCIM credentials, developer credentials,
-  invitations and leases after closing the incident. An account that has
-  neither a password nor an authenticator (it signs in only through a linked identity) cannot
-  resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
-  the incident to another responder who has a password or an authenticator; federated
-  step-up is tracked in #1590.
+  invitations and leases after closing the incident.
+  An account that has
+  no password, authenticator or passkey resumes in the web app after signing in again at
+  its OIDC provider, in a browser: neither the CLI nor the desktop app can do it. The
+  provider needs an assurance policy, which the sign-in must satisfy. It must report an
+  `auth_time` at most five minutes old and not from before this sign-in started (one minute
+  of clock difference is allowed), and `amr` must name a possession factor (`hwk`, `swk`
+  or `otp`; `mfa` alone is refused). Without such a
+  sign-in the server answers `400` with the detail `no_proof_credential`. If you get that
+  in the CLI, open the incident in the web app first. An account that signs in through SAML
+  or plain OAuth 2.0, or whose only local credential is a passkey, cannot resume this way.
+  An account with no password, authenticator or passkey that signs in through a provider can also
+  [set a password or enrol an authenticator](https://hikyo.app/docs/account-security/)
+  first, after verifying with a linked OIDC or OAuth 2.0 provider; an instance administrator
+  cannot while the instance requires the instance-admin step-up. Otherwise hand the incident
+  to another responder who has a password or an authenticator.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
   that held more objects than the ledger lists: resume skips it, and the objects past it are not in the ledger, so the enumeration

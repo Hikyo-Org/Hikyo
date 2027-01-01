@@ -97,6 +97,11 @@ or support messages.
   `swk` or `otp`, and an `auth_time` no more than five minutes old. `mfa` alone
   is refused. If the provider's token cannot meet this, leave the policy unset
   and use a local authenticator or passkey for disclosure.
+
+  [Resuming an incident](/docs/incident-containment/#resume) without a password,
+  authenticator or passkey needs the same policy and values, and an `auth_time` that is not
+  from before that sign-in started. If the token cannot meet this, such an account needs a
+  password or an authenticator to resume. A passkey does not help there.
 </Callout>
 
 ## Hosted providers
@@ -361,7 +366,8 @@ for a password, `mfa` after an authenticator-validation stage, `user` for
 passwordless WebAuthn and `sc` for a certificate. Check a decoded test token,
 and only then consider `{"amr_sets":[["mfa"]]}`. These values include none of
 `hwk`, `swk` or `otp`, so Hikyo refuses disclosure reauthentication through
-authentik. Use a local authenticator or passkey for it.
+authentik. Use a local authenticator or passkey for it. An account cannot resume
+an incident with an authentik sign-in either: that needs a password or an authenticator.
 
 Keeping users in sync: authentik's built-in SCIM 2.0 provider pushes every
 change and runs a full sync hourly. Create a binding and credential as described

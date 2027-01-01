@@ -235,9 +235,10 @@ func TestIncidentResumeOverHTTPWithAValidProof(t *testing.T) {
 }
 
 // A responder with neither a password nor a confirmed authenticator (a
-// federated-only account) cannot resume: Resume is refused with
+// federated-only account) cannot resume without a live OIDC sign-in for this
+// incident (TestIncidentResumeByFreshOIDCSignIn): Resume is refused with
 // ErrNoProofCredential and a stable wire detail, and runs nothing, spends nothing
-// and leaves the incident open. There is no proof-less path (#1590 tracks step-up).
+// and leaves the incident open.
 func TestIncidentResumeRefusesAResponderWithNoProofCredential(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		f := newResumeFixture(t, db)

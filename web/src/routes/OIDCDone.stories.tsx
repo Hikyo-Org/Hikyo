@@ -46,11 +46,11 @@ export const NoTransaction: Story = {
   },
 };
 
-// The provider refused a sign-in: the way back is the login page.
+// A refused sign-in: the way back is the login page.
 export const LoginRefused: Story = {
   beforeEach: withReturn({ purpose: 'login', state: STATE, error: 'access_denied' }),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole('alert')).toHaveTextContent(/refused this sign-in/i);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(/this sign-in was not accepted\./i);
     await expect(canvas.getByRole('link', { name: /return to sign in/i })).toHaveAttribute(
       'href',
       RETURN_TO,
@@ -58,22 +58,22 @@ export const LoginRefused: Story = {
   },
 };
 
-// The provider refused an identity link: back to account security.
+// A refused identity link: back to account security.
 export const LinkRefused: Story = {
   beforeEach: withReturn({ purpose: 'link', state: STATE, error: 'access_denied' }),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole('alert')).toHaveTextContent(/refused this link/i);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(/this link was not accepted/i);
     await expect(
       canvas.getByRole('link', { name: /return to account security/i }),
     ).toHaveAttribute('href', RETURN_TO);
   },
 };
 
-// The provider refused a reauthentication: back to where it started.
+// A refused reauthentication: back to where it started.
 export const ReauthRefused: Story = {
   beforeEach: withReturn({ purpose: 'reauth', state: STATE, error: 'access_denied' }),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole('alert')).toHaveTextContent(/refused this reauthentication/i);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(/not accepted as confirmation/i);
     await expect(canvas.getByRole('link', { name: 'Back' })).toHaveAttribute('href', RETURN_TO);
   },
 };
