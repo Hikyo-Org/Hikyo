@@ -147,25 +147,34 @@ predecessors as exact-schema upgrade sources, newest first, and the populated
 upgrade proof runs from both the newest and the oldest of them, so a route can
 skip one revoked or missing release without a bridge ceremony as long as an
 older declared predecessor still exists. A run with no signed predecessor release fails
-before building: every nightly declares its predecessor as an upgrade source,
-so a missing one means the chain was cut and every installation below the gap
-would be stranded. Revoke a bad nightly through the policy instead of deleting
-its release. To restart the chain deliberately, send the `nightly-chain-restart`
-repository dispatch with `client_payload.allow_missing_predecessor=true` and
-publish a recovery bridge for the installations below the gap, as catalog 3 did
-after nightly 26 was deleted.
+before building, because a missing one usually means that a release was deleted.
+Do not delete a bad nightly, and do not revoke it only because it has a bug: an
+installation that runs it needs its signed evidence to upgrade. Publish a newer nightly.
+Revoke one through the policy when nobody may trust it. Its installations then get no
+direct upgrade and can leave it only over a recovery bridge. To restart the chain
+deliberately, send the `nightly-chain-restart` repository dispatch with
+`client_payload.allow_missing_predecessor=true`.
+
+The declared predecessors are not the only sources. A nightly also upgrades an
+older nightly or stable release directly when its migrations continue those of the
+installed release, and that release is at least as new as the oldest source in
+[`sources.json`](../../release/compatibility/sources.json) ([direct upgrades
+amendment](../adr/signed-upgrade-compatibility.md#release-identity-and-trust)). The
+program of the new nightly plans that edge from the signed evidence of the installed
+release, also across a change of the nightly policy.
 
 A predecessor signed under a superseded nightly policy is never declared as a
-source, because no route crosses nightly policies without a recovery bridge.
-The first nightly after a recovery-authorized policy change therefore finds no
-current predecessor and needs the same chain restart. Installations from before
-the change keep running but have no upgrade route, as after the 2026-12-11
-Rekor shard re-pin: a release pinning recovery-1 admits no routable bridge, and
-one pinning a rotated root refuses an installation persisted under the old root
-until a root transition exists. Keep the superseded policy authorized in the
-catalog while any installation on it may still need source verification, such
-as in a bridge bundle; that is longer than the eight-predecessor window. A
-predecessor that no longer verifies fails the run instead of being skipped.
+source. The first nightly after a recovery-authorized policy change therefore finds
+no current predecessor and needs the same chain restart. Keep the superseded policy
+authorized in the catalog while any installation may still run one of its nightlies:
+without it, that release cannot be authenticated and the installation has no route.
+That is longer than the eight-predecessor window. A predecessor that no longer
+verifies fails the run instead of being skipped.
+
+The signed `release_sequence` of a nightly is ten times its run number. Stable releases
+take the numbers in between, so both are on one line and an upgrade always goes up.
+Nightlies from before that line have their run number as sequence and cannot be the
+target of a direct upgrade.
 
 ## Container images
 
@@ -428,9 +437,9 @@ scripts/release/assemble-nightly.sh /operator/trust /operator/public/bundle \
 ```
 
 The trust directory uses the public layout above, including every currently
-authorized bridge. The assembler authenticates every payload and bridge,
+authorized bridge and the current nightly policy in `nightly/policy.json`. The assembler authenticates every payload and bridge,
 publishes a new directory durably and refuses an existing output. Use repeatable
-`--nightly` together with `--release` on the underlying
+`--nightly` together with `--release` and `--nightly-policy` on the underlying
 `scripts/release/assemble-upgrade` command for mixed-profile routes.
 
 Follow [manual verified upgrades](manual-upgrades.md) to provision the runtime

@@ -30,8 +30,8 @@ func (d *directories) Set(value string) error {
 }
 
 type options struct {
-	root, recovery, snapshot, keys, output, floor string
-	releases, nightlies, bridges                  directories
+	root, recovery, snapshot, keys, output, floor, nightlyPolicy string
+	releases, nightlies, bridges                                 directories
 }
 
 func main() {
@@ -53,12 +53,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs.StringVar(&o.floor, "floor", "", "optional existing SnapshotFloor JSON; never updated by assembly")
 	fs.Var(&o.releases, "release", "directory containing four stable public release proofs; repeat for source and route hops")
 	fs.Var(&o.nightlies, "nightly", "complete flat signed nightly download; repeat for source and route hops")
+	fs.StringVar(&o.nightlyPolicy, "nightly-policy", "", "currently published nightly policy.json; required with --nightly, a nightly that it revokes is refused")
 	fs.Var(&o.bridges, "bridge", "directory containing statement.json and statement.sigstore.json; repeat for every authorized bridge")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 || o.root == "" || o.recovery == "" || o.snapshot == "" || o.keys == "" || o.output == "" || len(o.releases)+len(o.nightlies) == 0 || len(o.releases)+len(o.nightlies) > upgradecompat.MaxReleases || len(o.bridges) > upgradecompat.MaxEdges {
 		return errors.New("require --root, --recovery-key, --snapshot, --keys, --release and --out with bounded inventories")
+	}
+	if len(o.nightlies) > 0 && o.nightlyPolicy == "" {
+		return errors.New("--nightly requires --nightly-policy")
 	}
 	if err := assemble(ctx, o); err != nil {
 		return err
@@ -89,9 +93,16 @@ func assemble(ctx context.Context, o options) error {
 			return err
 		}
 	}
+	var nightlyPolicy []byte
+	if o.nightlyPolicy != "" {
+		if nightlyPolicy, err = upgradeassembly.ReadDocument(o.nightlyPolicy); err != nil {
+			return err
+		}
+	}
 	return upgradeassembly.Assemble(ctx, upgradeassembly.Options{
 		Pinned: releasetrust.PinnedTrust{Root: root, RecoveryPublicKey: recovery},
 		Floor:  floor, SnapshotDirectory: o.snapshot, KeysDirectory: o.keys,
 		OutputDirectory: o.output, Releases: o.releases, Nightlies: o.nightlies, Bridges: o.bridges,
+		NightlyPolicy: nightlyPolicy,
 	})
 }

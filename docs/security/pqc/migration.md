@@ -196,9 +196,9 @@ nightly, its manifest and its Helm chart are keyless (`.github/workflows/nightly
 installer checks nightly metadata and catalog with `openssl` against the P-256
 recovery key (`install/upgrade-nightly.sh:115`) and the manifest with cosign
 (`:382`); the pinned-key parser rejects ML-DSA; pinned trust carries no floor input
-(`internal/selfupdate/trust.go:186`). `sudo hikyo upgrade` accepts only nightlies
-(`internal/app/automatic_release.go:26,45`), verified keyless only
-(`releasetrust/nightly.go:325`); a replacement image verifies itself with its own
+(`internal/selfupdate/trust.go:186`). `sudo hikyo upgrade` selects a nightly unless
+`--target` names a stable release (`internal/app/automatic_release.go`), and a nightly is
+verified keyless only (`releasetrust/nightly.go:325`); a replacement image verifies itself with its own
 stamped trust (`internal/app/unattended_upgrade.go:81`); gates refuse a changed
 release root (`upgradegate/gate.go:126`, `app/upgrade_gate.go:180`); fresh
 installs receive the install script and trust anchors over classical HTTPS

@@ -28,8 +28,10 @@ It does not invent a previous release or infer compatibility from SemVer.
 ### Release-source edges
 
 An installed stable release is recorded under its release identity, and the
-planner routes it only through an edge whose `source.release` is that exact
-identity. The `fresh/v1` and `legacy/v1` genesis edges never match it. The edge
+planner routes it to another stable release only through an edge whose
+`source.release` is that exact identity. The `fresh/v1` and `legacy/v1` genesis edges
+never match it. (To a nightly it can also go
+[directly](#direct-edges-from-the-installed-release).) The edge
 lives in the declaration of the release that is the **target** of the upgrade,
 and that declaration is signed with the target release. A shipped release
 therefore cannot gain an edge afterwards: v1.1.0 declares none, so an installed
@@ -279,6 +281,20 @@ It carries no invented `source` release or `source_policy_sha256`. Only recovery
 signatures and the current catalog authorize it. An ordinary nightly legacy
 edge is an inspection candidate and cannot create an executable route. Fresh
 installs and existing stable-profile rules are unchanged.
+
+### Direct edges from the installed release
+
+`internal/upgradecompat/span.go` adds edges that no declaration names. They leave only the
+installed release, and go from nightly to nightly or between nightly and stable. The
+[ADR](../adr/signed-upgrade-compatibility.md#release-identity-and-trust) has the rule.
+In short, the target must have a sequence of at least 1751, its migrations must continue
+those of the installed release, and the installed release must be at least as new as the
+target's oldest declared source that is not `fresh/v1`. That source is the `legacy/v1`
+entry in `sources.json`. Do not delete it, and read the ADR before you raise it.
+
+The bundle must contain the installed release itself, as `--release` or `--nightly`,
+because its signed evidence proves the edge. `sudo hikyo upgrade` and unattended
+containers fetch it on their own.
 
 ### Recovery bridges for a missing release edge
 
