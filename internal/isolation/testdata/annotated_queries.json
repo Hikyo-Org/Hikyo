@@ -1089,6 +1089,13 @@
   },
   {
     "engine": "postgres",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
+  },
+  {
+    "engine": "postgres",
     "name": "DeleteRestoredRemotes",
     "annotation": "authn-resolution",
     "hash": "9de916aa030b49d85f876861eaba67c674359d197d7f30d8e2a504dcfc7180ef",
@@ -3676,6 +3683,20 @@
   },
   {
     "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -4214,6 +4235,13 @@
     "name": "SumValuePayloadByProject",
     "annotation": "instance-scoped",
     "hash": "bc7fd275f2fa9a57f8fda1aeadfa66ccff7f8447653899f685df2464b990a7bd"
+  },
+  {
+    "engine": "postgres",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "c4e1429e9224bbd8081c3cee7a83fad7cfc0189f90a49550be2bfca97abeab0b",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
   },
   {
     "engine": "postgres",
@@ -5418,6 +5446,13 @@
     "name": "DeleteRemote",
     "annotation": "instance-scoped",
     "hash": "d70c0f1411f45f78b73c373363e88b9835092a86994919f0d8b0d836b609d2e0"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
   },
   {
     "engine": "sqlite",
@@ -8001,6 +8036,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -8525,6 +8574,13 @@
     "name": "SumValuePayloadByProject",
     "annotation": "instance-scoped",
     "hash": "50670362ba70257c11181a81475773b5199ed67b2e53aeaef5032d363694b93d"
+  },
+  {
+    "engine": "sqlite",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "511b8d59dc172c5283431f16d9e84edf0d94494c35a7ece1fcf9a1faac2941f6",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
   },
   {
     "engine": "sqlite",

@@ -822,8 +822,8 @@ func (a *TxAuthorizer) InvalidateReauthWindowsForEnvironment(ctx context.Context
 	return a.r.DeleteReauthWindowsForEnvironment(ctx, environmentID)
 }
 
-func (a *TxAuthorizer) InvalidateRestoredAdapterCredentials(ctx context.Context) error {
-	return a.r.InvalidateRestoredAdapterCredentials(ctx)
+func (a *TxAuthorizer) InvalidateRestoredAdapterCredentials(ctx context.Context, now time.Time) error {
+	return a.r.InvalidateRestoredAdapterCredentials(ctx, now)
 }
 
 func (a *TxAuthorizer) InvalidateRestoredDynamicProviderCredentials(ctx context.Context) error {
