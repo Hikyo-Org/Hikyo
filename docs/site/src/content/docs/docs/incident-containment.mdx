@@ -225,8 +225,9 @@ list with the current items and asks you to confirm again.
 
 Before it runs anything, the server also lists the scope again. When a new
 credential, invitation or lease that the incident lists appeared since the last
-listing, it is added to the incident and the call stops with a conflict: nothing runs and no code is
-spent. List the items, check the new ones and resume again.
+listing, it is added to the incident and the call stops with a conflict: nothing runs and no
+code or sign-in is spent. List the items, check the new ones and resume again. In the web app,
+an account that confirms with a sign-in has to sign in again.
 
 The next resume revokes what was added. A replacement machine credential or
 federation binding is the exception, if its maker was a responder before the

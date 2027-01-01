@@ -184,6 +184,20 @@ func TestIncidentResumeByFreshOIDCSignIn(t *testing.T) {
 		signIn("incident:" + id)
 		refusedAs("account with a passkey", service.ErrNoProofCredential)
 		execRaw(t, db, `DELETE FROM webauthn_credentials WHERE id = 'pk_resume'`)
+		// The sign-in is checked again in the transaction that spends it: one that ends while
+		// the scope is listed again counts no more.
+		checks := 0
+		auth.Now = func() time.Time {
+			if checks++; checks > 1 {
+				return time.Now().Add(6 * time.Minute)
+			}
+			return time.Now()
+		}
+		refused("sign-in that ended during the listing")
+		auth.Now = nil
+		if checks != 2 {
+			t.Fatalf("the sign-in was checked %d times, want before the listing and when it is spent", checks)
+		}
 		// Release takes no sign-in, and another session of the account cannot spend it.
 		if err := incidents.ReleasePrincipal(ctx, service.Bearer(token), id, "usr_oidc_member", ""); !errors.Is(err, service.ErrNoProofCredential) {
 			t.Fatalf("release with a live incident sign-in = %v, want the proof refusal", err)
