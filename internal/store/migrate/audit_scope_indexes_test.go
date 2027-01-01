@@ -53,8 +53,9 @@ func testAuditScopeIndexes(t *testing.T, cfg store.Config) {
 		{"env", "org_id = 'org_test' AND project_id = 'project_1' AND env_id = 'env_1'"},
 	} {
 		for _, query := range []string{
+			// PostgreSQL stamps recorded_at with the real time, so the window has to stay open.
 			"SELECT seq, payload FROM audit_tenant_events WHERE " + scope.predicate +
-				" AND seq > 0 AND recorded_at >= '2025-01-01T00:00:00Z' AND recorded_at <= '2027-01-01T00:00:00Z' ORDER BY seq LIMIT 10",
+				" AND seq > 0 AND recorded_at >= '2025-01-01T00:00:00Z' AND recorded_at <= '9999-12-31T00:00:00Z' ORDER BY seq LIMIT 10",
 			"SELECT COALESCE(MAX(seq), 0) FROM audit_tenant_events WHERE " + scope.predicate,
 		} {
 			prefix := "EXPLAIN "
