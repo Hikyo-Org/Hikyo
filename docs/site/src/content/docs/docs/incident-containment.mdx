@@ -119,6 +119,12 @@ incident can open: an account with an instance-scope grant, one whose only organ
 instance's own, one that is already contained, and one whose data is privacy-restricted
 or erased. The last two have no live delegation. It refuses the id of a machine identity.
 
+No account incident can be opened on an account with an instance-scope grant, or on one whose
+only organisation is the instance's own, so none holds what it adds. One with instance-scope
+`credential-reset` can still add things under any other incident. For these accounts, run the
+command again after you removed the access and reset the account, with
+`--halt-rotations --confirm` if you halted rotations.
+
 ## Open an incident
 
 ```sh

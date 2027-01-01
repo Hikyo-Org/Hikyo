@@ -243,7 +243,11 @@ For an account no incident can open, first run `hikyo admin machine-access --pri
 PRINCIPAL` on the server host. It lists the developer delegations to handle in 4.2, the
 service accounts to handle in 4.3, and the scheduled rotations, which it can halt. How to
 replace the credentials those rotations delivered, and what the listing leaves out, is
-in [the incident ledger commands](#the-incident-ledger-commands).
+in [the incident ledger commands](#the-incident-ledger-commands). No account incident
+can be opened on an account with an instance-scope grant, or on one whose only organisation is
+the instance's own, so none holds what it adds. One with instance-scope `credential-reset` can
+still add things under any other incident. For these accounts, run the command again after the
+last step below, with `--halt-rotations --confirm` if you halted rotations.
 
 1. Remove every effective grant and rule of the principal, one exact row at a time,
    re-listing after each. Include instance scope, every org, project and environment
