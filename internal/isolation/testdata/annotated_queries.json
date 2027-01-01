@@ -144,7 +144,7 @@
     "engine": "postgres",
     "name": "AuditPrunedSince",
     "annotation": "instance-scoped",
-    "hash": "793d3c22bdb6ec6a1897137a4dbe8f599c171acf8fc899e8482d189589aba201"
+    "hash": "9c9ed6059f10724e3c3ad04810c43f8679a73c36b539e889d5215cf61b4296f2"
   },
   {
     "engine": "postgres",
@@ -697,7 +697,7 @@
     "engine": "postgres",
     "name": "CountLiveMachineCredentialsInProject",
     "annotation": "authn-resolution",
-    "hash": "d043bf0100fd0838fe814b8f3abfd2a2bf2b5b586b6964100940cacff1e09f57"
+    "hash": "ce954044022246996ce0a2721b84648c94fb65da2b34112af44d9bcd54d0c6a4"
   },
   {
     "engine": "postgres",
@@ -738,6 +738,13 @@
     "annotation": "authn-resolution",
     "hash": "87d93900f668d62efb48fc275c78e10cd3b42df78f872d3c568c04f1a000cb69",
     "reason": "Close asks whether an incident still holds a contained principal, because closing would strand it with no ledger left to release it; it returns a count and nothing else."
+  },
+  {
+    "engine": "postgres",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "59b19158bfb019ec9ca3dbcbf009e454be132b7bccb786c6ca4fd0acf80a3d6d",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
   },
   {
     "engine": "postgres",
@@ -818,9 +825,23 @@
   },
   {
     "engine": "postgres",
+    "name": "CountServiceAccountAccessBypasses",
+    "annotation": "authn-resolution",
+    "hash": "00f607c7b8c273de44897609d0cbb80faaa34c4dc6a6cabf50556f050a180cca",
+    "reason": "Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
+  },
+  {
+    "engine": "postgres",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
+  },
+  {
+    "engine": "postgres",
+    "name": "CountServiceAccountRetainedRecords",
+    "annotation": "authn-resolution",
+    "hash": "d6f12739e9fa37029f7f217fa47af527531573f5f3a5fe483e2661ed23b74c21",
+    "reason": "Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
   },
   {
     "engine": "postgres",
@@ -828,6 +849,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "postgres",
@@ -1204,6 +1232,20 @@
   },
   {
     "engine": "postgres",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
+  },
+  {
+    "engine": "postgres",
     "name": "DeleteWebAuthnCredential",
     "annotation": "authn-resolution",
     "hash": "92093928e009648fe75728b93f7d6cd033a5b0683e47fee32f0fed97d21f88b4"
@@ -1270,7 +1312,7 @@
     "engine": "postgres",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "1587aa72d8e3afe83ce93d1c5932af6ff6376b70b8936f0d180622bdd0b83910"
+    "hash": "6d6d26893c8bef16b441a538072332d3ebf1dd85894e8d432ca6dc4604708976"
   },
   {
     "engine": "postgres",
@@ -1564,7 +1606,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "85e40f0dbee140378d3219ca8244000b58b56e971c571ab4386c5af22f14832e"
+    "hash": "427dfe27a84c484343c25bcc3f885c3f4558b33fc78dcf7755b41481c2d85b4a"
   },
   {
     "engine": "postgres",
@@ -1665,8 +1707,8 @@
     "engine": "postgres",
     "name": "GetRegistrationSignupByEmail",
     "annotation": "authn-resolution",
-    "hash": "b81c88f6573757e7fda619c86701da174238cc46e10acc3e531237e57e9f8212",
-    "reason": "The admitted signup request resolves its canonical address to one pending signup row before issuing mail."
+    "hash": "d7d776c6b844caa5d01e4e5d1dc60d42845165e8c513ca8550cabb4ed275c94d",
+    "reason": "The admitted signup request resolves its canonical address and scope to one pending signup row before issuing mail."
   },
   {
     "engine": "postgres",
@@ -1996,7 +2038,7 @@
     "engine": "postgres",
     "name": "InsertMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "3087eb28f9dbca80a2ef51c37bc42f965c5354a10d8e0bb15182076cac7d8206"
+    "hash": "5446d93d66a0a697f7aa3b7f3c19c7565943bde265384b8a2bf512bbbcf3d63d"
   },
   {
     "engine": "postgres",
@@ -2279,10 +2321,24 @@
   },
   {
     "engine": "postgres",
+    "name": "ListExpiredInstanceAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "3695ae2fffc6e3ea5b9a85e677bdf4911957716dc787d7c2fdef6dfec0ec8e50",
+    "reason": "the scheduled retention sweep walks the expired rows of the instance trail for the whole instance"
+  },
+  {
+    "engine": "postgres",
     "name": "ListExpiredRegistrationSignups",
     "annotation": "authn-resolution",
     "hash": "c418a2b1947cc1987f86f106fa7909dfa5e764f5d6ba9d49299dc6caba14fb2d",
     "reason": "The singleton registration reaper enumerates only expired pending rows for audited cleanup."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListExpiredTenantAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "a9c697760286149394a839f63ae051a5b54116108bb2fe387e33e2fa5fa8bee1",
+    "reason": "the scheduled retention sweep walks the expired rows of the tenant trail for the whole instance"
   },
   {
     "engine": "postgres",
@@ -2764,6 +2820,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "0308d8267a22d19983c6ae560726fdaa94bbac3c700f9f996c8de58a4c3a9a02"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "67648908ab79a27022239a3fed333334b02aa7a5e681e74b39ea7baf23c5904c",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "postgres",
@@ -3393,7 +3456,7 @@
     "engine": "postgres",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c"
+    "hash": "d63385628f0cd57ee11d3a2127dfb33501dab1d4e78aab8c47d5025670033025"
   },
   {
     "engine": "postgres",
@@ -3413,7 +3476,7 @@
     "engine": "postgres",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9"
+    "hash": "daa7c2b713ddcb9d8bce06b01e96a0fcb878a70d1220fa7d9be57050433df583"
   },
   {
     "engine": "postgres",
@@ -3496,6 +3559,13 @@
     "annotation": "authn-resolution",
     "hash": "537135ac9e23d915b3d657b2126de8574cf153a30a73e16cc417551f686ff680",
     "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
+  },
+  {
+    "engine": "postgres",
+    "name": "RecoveryInsertMachineCredentialBeforeBindingScope",
+    "annotation": "authn-resolution",
+    "hash": "3087eb28f9dbca80a2ef51c37bc42f965c5354a10d8e0bb15182076cac7d8206",
+    "reason": "The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database."
   },
   {
     "engine": "postgres",
@@ -3841,14 +3911,14 @@
     "engine": "postgres",
     "name": "RotationRtClaimDueRun",
     "annotation": "instance-scoped",
-    "hash": "20ac23e94c0d54d284cda7c8db68d32ab81172943caaea748d9c6ba911eebdc7",
+    "hash": "e7eac572ca32ea94c0b0febacd886055487e75244bbcecaca83daee624de49a2",
     "reason": "RotationRuntime closed scheduler claims one due run across tenants under the per-org concurrency cap; writes bind the selected immutable chain and the claim token. Selections: an in-flight run, a pre-publish run whose candidate is not confirmed dropped (the candidate reconciler, published_revision IS NULL only; the in-flight and reconciler selections skip a rotation a restore holds, because the archive may not know a publish the live instance made and a drop would kill a credential consumers fetched), a post-publish run that still owes the revoke of its superseded role (the revoke-obligation loop), and a settled run whose delivered credential is due an extension."
   },
   {
     "engine": "postgres",
     "name": "RotationRtDueRotation",
     "annotation": "instance-scoped",
-    "hash": "cb750408f1c71f116a5394b34fdce7abbf6e25d44f400f49a680af29490ae997",
+    "hash": "65f76b3b2e9e9fc9297f3c469149e46292d679328587b6738294be54671c240e",
     "reason": "RotationRuntime closed scheduler picks one due rotation across tenants under the per-org concurrency cap; the run is then created under the recorded authority's proof and binds the selected immutable chain."
   },
   {
@@ -3883,7 +3953,7 @@
     "engine": "postgres",
     "name": "RuntimeDynamicClaimDueLease",
     "annotation": "instance-scoped",
-    "hash": "29acf34d40a14f9adc61eab1f35f124425ee2a97d76e2f98823cbf49cf072670",
+    "hash": "62a17e6e17a3043df71896a8ac3be0317e06a3820b4c282859a8d2687f706d67",
     "reason": "DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token."
   },
   {
@@ -4041,7 +4111,7 @@
     "engine": "postgres",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "896064f8657efa87226742640506e246641372ce1425156e3f7ac1e2ad3d5d13"
+    "hash": "c0cc5359c849b5af0da45c084ce5133ea3454ef7efe90a5524ce6ba72ddc309b"
   },
   {
     "engine": "postgres",
@@ -4340,7 +4410,7 @@
     "name": "VerifiedAccountEmailExists",
     "annotation": "authn-resolution",
     "hash": "6d9ddf5a71405ca0230c9e26125844eaaeb6dc92ee15d4a73abbebc5361f3158",
-    "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+    "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice and, at verification, to refuse a second account; the request's public answer remains uniform."
   },
   {
     "engine": "postgres",
@@ -4483,7 +4553,7 @@
     "engine": "sqlite",
     "name": "AuditPrunedSince",
     "annotation": "instance-scoped",
-    "hash": "793d3c22bdb6ec6a1897137a4dbe8f599c171acf8fc899e8482d189589aba201"
+    "hash": "9c9ed6059f10724e3c3ad04810c43f8679a73c36b539e889d5215cf61b4296f2"
   },
   {
     "engine": "sqlite",
@@ -5001,7 +5071,7 @@
     "engine": "sqlite",
     "name": "CountLiveMachineCredentialsInProject",
     "annotation": "authn-resolution",
-    "hash": "7f9c91b7d00b8af1671d90ce22512d272d8832873662d915bc7c7c44a497fe60"
+    "hash": "29f12288df166a25e6f25e4cb3d170c67d6b9e6357ea30beb300a4d22aa74167"
   },
   {
     "engine": "sqlite",
@@ -5042,6 +5112,13 @@
     "annotation": "authn-resolution",
     "hash": "87d93900f668d62efb48fc275c78e10cd3b42df78f872d3c568c04f1a000cb69",
     "reason": "Close asks whether an incident still holds a contained principal, because closing would strand it with no ledger left to release it; it returns a count and nothing else."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "cd54966d4dffd133d02883cd765da17f8e4df10f074d4c026b7db7682f1a14eb",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
   },
   {
     "engine": "sqlite",
@@ -5122,9 +5199,23 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountServiceAccountAccessBypasses",
+    "annotation": "authn-resolution",
+    "hash": "00f607c7b8c273de44897609d0cbb80faaa34c4dc6a6cabf50556f050a180cca",
+    "reason": "Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountServiceAccountRetainedRecords",
+    "annotation": "authn-resolution",
+    "hash": "d6f12739e9fa37029f7f217fa47af527531573f5f3a5fe483e2661ed23b74c21",
+    "reason": "Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data."
   },
   {
     "engine": "sqlite",
@@ -5132,6 +5223,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "sqlite",
@@ -5508,6 +5606,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
+  },
+  {
+    "engine": "sqlite",
     "name": "DeleteWebAuthnCredential",
     "annotation": "authn-resolution",
     "hash": "443d5378182f8dd2f6f7612fa18d5b8fdaa5dc76e134182ff77f6bc8f089a0ab"
@@ -5574,7 +5686,7 @@
     "engine": "sqlite",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "10e93932177f4dc72840351e653cbee71dd11c544f48905dc730fca2021d1346"
+    "hash": "b95163fa5b76b6cc2e3df61bf4aa80eb9a6f33cc6c2b1b5a34204f303309c67f"
   },
   {
     "engine": "sqlite",
@@ -5868,7 +5980,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "4829668dff88b356032aebff4ac67804143bb78d286e858a114fddb602c10f55"
+    "hash": "5da4cfa6c5401cfdbcae83e3c0bae5b7148e788847587545b2d97d68cacfee61"
   },
   {
     "engine": "sqlite",
@@ -5969,8 +6081,8 @@
     "engine": "sqlite",
     "name": "GetRegistrationSignupByEmail",
     "annotation": "authn-resolution",
-    "hash": "50e9864bfef9fabd2d88f1cceaf28592a22a10ac160b987eb2e6d609e5e8a0fa",
-    "reason": "The admitted signup request resolves its canonical address to one pending signup row before issuing mail."
+    "hash": "d2d085ef4008d70c9024281c18301deda58aa95dd4fffb74d0bf538f7ae3488b",
+    "reason": "The admitted signup request resolves its canonical address and scope to one pending signup row before issuing mail."
   },
   {
     "engine": "sqlite",
@@ -6300,7 +6412,7 @@
     "engine": "sqlite",
     "name": "InsertMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "15de5dd8c89c656f367c0b5edc583d0b23f253ada778ca06bc2f1e70a9008057"
+    "hash": "5446d93d66a0a697f7aa3b7f3c19c7565943bde265384b8a2bf512bbbcf3d63d"
   },
   {
     "engine": "sqlite",
@@ -6583,10 +6695,24 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListExpiredInstanceAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "5005cbb9947ff5ebaa593e5bcfcdc953b1bd73aa5910fde70631fce4336c22da",
+    "reason": "the scheduled retention sweep walks the expired rows of the instance trail for the whole instance"
+  },
+  {
+    "engine": "sqlite",
     "name": "ListExpiredRegistrationSignups",
     "annotation": "authn-resolution",
     "hash": "dac78a60e167a939304d0b75de7b60a56112573d255088ad0bf2cf2103b643bb",
     "reason": "The singleton registration reaper enumerates only expired pending rows for audited cleanup."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListExpiredTenantAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "5e40263d72487e59707d5bfafc305c5b628a40fe831242af3112ee24b0fb42a2",
+    "reason": "the scheduled retention sweep walks the expired rows of the tenant trail for the whole instance"
   },
   {
     "engine": "sqlite",
@@ -7068,6 +7194,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "8cafda722246f1dac5a7cf505a34933ff686e8b26da8305452bf53b9829cb378"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "5be7d3937cac19593bbe0d761bb641d0efb8d7abd049ddf5021e6bbce03a369a",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "sqlite",
@@ -7690,7 +7823,7 @@
     "engine": "sqlite",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b"
+    "hash": "78dd1314f726a998040fa39f4fa39e57eacd7c01f94790c6f272b40411170aad"
   },
   {
     "engine": "sqlite",
@@ -7710,7 +7843,7 @@
     "engine": "sqlite",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e"
+    "hash": "f2f0bba4adc6b22c1de0c5ade3cae177f30a9fb53389ed67f65f3df4769e9c39"
   },
   {
     "engine": "sqlite",
@@ -7793,6 +7926,13 @@
     "annotation": "authn-resolution",
     "hash": "cb112e0f7ef3984388b343a912b040ea6e57fe84801af4c1e4fa92ff9df7826a",
     "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RecoveryInsertMachineCredentialBeforeBindingScope",
+    "annotation": "authn-resolution",
+    "hash": "15de5dd8c89c656f367c0b5edc583d0b23f253ada778ca06bc2f1e70a9008057",
+    "reason": "The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database."
   },
   {
     "engine": "sqlite",
@@ -8124,14 +8264,14 @@
     "engine": "sqlite",
     "name": "RotationRtClaimDueRun",
     "annotation": "instance-scoped",
-    "hash": "b5fd5d5b839c2421f0a6fee2112102b02d78d7d3156693fd6986ae3398f2df0a",
+    "hash": "056a11fedde5f12c91b0a5455bf0b200bcc7bcd294de136c1205376e871c4ecc",
     "reason": "RotationRuntime closed scheduler claims one due run across tenants under the per-org concurrency cap; writes bind the selected immutable chain and the claim token. Selections: an in-flight run, a pre-publish run whose candidate is not confirmed dropped (the candidate reconciler, published_revision IS NULL only; the in-flight and reconciler selections skip a rotation a restore holds, because the archive may not know a publish the live instance made and a drop would kill a credential consumers fetched), a post-publish run that still owes the revoke of its superseded role (the revoke-obligation loop), and a settled run whose delivered credential is due an extension."
   },
   {
     "engine": "sqlite",
     "name": "RotationRtDueRotation",
     "annotation": "instance-scoped",
-    "hash": "a485fef6d95e79e71b3e4111e8b2024e0241917e019d82b398ca8fb64e1de054",
+    "hash": "e53b6b30d79c7586bac70959cc6e31f236102436b2d0e1a5ef8564f01a2ae36a",
     "reason": "RotationRuntime closed scheduler picks one due rotation across tenants under the per-org concurrency cap; the run is then created under the recorded authority's proof and binds the selected immutable chain."
   },
   {
@@ -8166,7 +8306,7 @@
     "engine": "sqlite",
     "name": "RuntimeDynamicClaimDueLease",
     "annotation": "instance-scoped",
-    "hash": "a3ec69ad8017dc0f7eff8a09cdc0c4f6653403a76cbf39d6e67cde26e69c1ff3",
+    "hash": "e8a1c636dd58e34e92769ac4b2a551d3f78130b787a5a88ebb51d34f8241ce9d",
     "reason": "DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token."
   },
   {
@@ -8324,7 +8464,7 @@
     "engine": "sqlite",
     "name": "SelectExpiredApprovalRequests",
     "annotation": "instance-scoped",
-    "hash": "40062b1fa416bebf73b53261fcbc18accb98220557ddf471cd5a59ddb410b727"
+    "hash": "fc42b9832c86dcd550ad82cba0aa71adc497040b455b714fd38968c9dfce19e2"
   },
   {
     "engine": "sqlite",
@@ -8623,7 +8763,7 @@
     "name": "VerifiedAccountEmailExists",
     "annotation": "authn-resolution",
     "hash": "7b6d92e9eb77d9610d1a35969e8f114629abac226ec957e7962acbfaf6a19ce3",
-    "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+    "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice and, at verification, to refuse a second account; the request's public answer remains uniform."
   },
   {
     "engine": "sqlite",

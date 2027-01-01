@@ -103,10 +103,10 @@ func TestRemoveMemberUnderRowLevelSecurity(t *testing.T) {
 		t.Fatalf("result = %+v, want %d grants, 1 rule, 1 developer credential and 1 personal value", res, before["grants"])
 	}
 	after := memberState(t, owner, leaver)
-	if after["grants"]+after["rules"]+after["credentials"]+after["sessions"] != 0 {
+	if after["grants"]+after["rules"]+after["credentials"] != 0 {
 		t.Fatalf("access left in the org: %v", after)
 	}
-	for _, kept := range []string{"grants_b", "credentials_b", "requests_b", "values"} {
+	for _, kept := range []string{"grants_b", "credentials_b", "live_b", "sessions", "requests_b", "values"} {
 		if before[kept] == 0 || after[kept] != before[kept] {
 			t.Errorf("%s = %d, want %d", kept, after[kept], before[kept])
 		}
@@ -138,17 +138,17 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 			t.Fatalf("result = %+v, want %d grants, 1 rule and 1 developer credential", res, before["grants"])
 		}
 		after := memberState(t, db, leaver)
-		if after["grants"]+after["rules"]+after["credentials"]+after["sessions"] != 0 {
+		if after["grants"]+after["rules"]+after["credentials"] != 0 {
 			t.Fatalf("access left in the org: %v", after)
 		}
 		if after["grants_b"] != 1 || after["credentials_b"] != 1 || after["requests_b"] != 1 || before["values"] != 2 || after["instance"] != before["instance"] || after["origins"] != 1+before["instance"] || after["values"] != before["values"] {
 			t.Fatalf("removal changed something outside the org or a personal value: before %v, after %v", before, after)
 		}
 
-		// The person's session generation is instance-wide (human-auth ADR), so the
-		// other org's credential is not revoked but no longer authenticates.
-		if after["live_b"] != 0 {
-			t.Fatal("a developer credential of an older session generation still counts as live")
+		// The caller does not administer org B, so the person's sessions and their
+		// credential there are not the caller's to end (human-auth ADR).
+		if after["sessions"] != before["sessions"] || after["generation"] != before["generation"] || after["live_b"] != 1 {
+			t.Fatalf("a removal ended a session or a credential of another org: before %v, after %v", before, after)
 		}
 
 		// Each part keeps its own event, one per grant, rule, credential and value.
@@ -177,13 +177,8 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 			t.Fatalf("deleting the value left behind: %v", err)
 		}
 
-		if _, err := (&service.Projects{DB: db}).List(t.Context(), service.Bearer(e.admin.token), orgB); !errors.Is(err, domain.ErrUnauthenticated) {
-			t.Fatalf("the removed member's old session = %v, want unauthenticated", err)
-		}
-		// Org B still admits them after a new sign-in.
-		fresh := service.Bearer(mintStrongSession(t, db, leaver))
-		if _, err := (&service.Projects{DB: db}).List(t.Context(), fresh, orgB); err != nil {
-			t.Fatalf("access in the other org: %v", err)
+		if _, err := (&service.Projects{DB: db}).List(t.Context(), service.Bearer(e.admin.token), orgB); err != nil {
+			t.Fatalf("the open session in the other org: %v", err)
 		}
 		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver); !errors.Is(err, service.ErrNoSuchMember) {
 			t.Fatalf("second removal = %v, want ErrNoSuchMember", err)
@@ -191,7 +186,87 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	})
 }
 
-// Deleting the sessions is the last write. Refusing it must undo every grant,
+// A session that outlives the removal reaches nothing in the org from its next
+// request on, and the org's developer credential stops working.
+func TestRemovedMemberOpenSessionLosesTheOrg(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := ceremonyFixture(t, db, "leaver-open-session")
+		leaver := domain.PrincipalID(f.admin.boot.PrincipalID)
+		minted, token := mintDeveloper(t, db, &f, time.Hour, false)
+		// Membership in both orgs only: no authority from instance scope.
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`'`)
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id = 'org_a' AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id = 'org_a' AND principal_id = '`+string(leaver)+`'`)
+		grantOrgCap(t, db, "g_open_read", leaver, domain.CapRead)
+		grantOrgCap(t, db, "g_open_reveal", leaver, domain.CapReveal)
+		grantInOrgB(t, db, leaver)
+
+		_, projects, _ := services(t, db)
+		delivery := deliverySvc(t, db)
+		if _, err := projects.Get(t.Context(), service.Bearer(token), prjScope()); err != nil {
+			t.Fatalf("the session before the removal: %v", err)
+		}
+		if _, err := delivery.Fetch(t.Context(), minted.Value, envScope(envA1), "", service.FetchOptions{}); err != nil {
+			t.Fatalf("the developer credential before the removal: %v", err)
+		}
+
+		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver); err != nil {
+			t.Fatal(err)
+		}
+		if !sessionLives(t, db, token) {
+			t.Fatal("the removal ended the session")
+		}
+		if _, err := projects.Get(t.Context(), service.Bearer(token), prjScope()); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("the open session in the org after the removal = %v, want not found", err)
+		}
+		if _, err := delivery.Fetch(t.Context(), minted.Value, envScope(envA1), "", service.FetchOptions{}); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("the developer credential after the removal = %v, want unauthenticated", err)
+		}
+	})
+}
+
+// Removing yourself ends your own sessions, also when you belong to an org you
+// do not administer.
+func TestRemoveMemberYourselfEndsSessions(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		_, leaver := leaverFixture(t, db, "leaver-self")
+		// Without instance authority, which would cover org B by itself.
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`')`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id IS NULL AND principal_id = '`+string(leaver)+`'`)
+		grantOrgCap(t, db, "g_self_mm", leaver, domain.CapManageMembers)
+		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(leaver), orgA, leaver); err != nil {
+			t.Fatal(err)
+		}
+		after := memberState(t, db, leaver)
+		if after["grants"]+after["sessions"]+after["live_b"] != 0 || after["grants_b"] != 1 {
+			t.Fatalf("state after removing yourself: %v", after)
+		}
+	})
+}
+
+// A caller who administers every org the person belongs to does end their
+// sessions, and with them the credentials of the other orgs.
+func TestRemoveMemberByInstanceManagerEndsSessions(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		_, leaver := leaverFixture(t, db, "leaver-instance")
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_instance_mm', '`+string(orgAdmin)+`', 'manage-members', `+ts+`)`)
+		seedOrigins(t, db)
+		res, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
+		if err != nil || res.DeveloperCredentials != 1 {
+			t.Fatalf("removal = %+v, %v", res, err)
+		}
+		after := memberState(t, db, leaver)
+		if after["sessions"] != 0 || after["live_b"] != 0 || after["credentials_b"] != 1 {
+			t.Fatalf("sessions left after the removal: %v", after)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE org_id = 'org_a' AND type = 'identity.developer_credential_revoked' AND payload LIKE '%"member-removed"%'`); n != 1 {
+			t.Fatalf("credential events naming the removal = %d, want 1", n)
+		}
+	})
+}
+
+// Removing yourself deletes the sessions as the last write. Refusing it must undo every grant,
 // rule, credential and event before it.
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
@@ -202,7 +277,7 @@ func TestRemoveMemberRollsBackWhole(t *testing.T) {
 			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused'; END; $$; CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
 		}
 		before := memberState(t, db, leaver)
-		_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
+		_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(leaver), orgA, leaver)
 		if err == nil || !strings.Contains(err.Error(), "removal refused") {
 			t.Fatalf("removal = %v, want the injected failure", err)
 		}

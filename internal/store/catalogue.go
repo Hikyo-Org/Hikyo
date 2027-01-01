@@ -122,6 +122,9 @@ const (
 type CatalogueReader interface {
 	Get(ctx context.Context, p authz.Proof, id string) (CatalogueKey, error)
 	List(ctx context.Context, p authz.Proof) ([]CatalogueKey, error)
+	// DeprecatedIDs is List narrowed to the ids of the deprecated keys: a
+	// delivery needs that flag and nothing else.
+	DeprecatedIDs(ctx context.Context, p authz.Proof) ([]string, error)
 	// ListPage is the bounded keyset read (#629): one page of keys ordered by
 	// the UNIQUE name column, strictly past afterName ("" for the first page),
 	// fetching at most limit rows.

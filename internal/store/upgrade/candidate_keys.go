@@ -153,13 +153,14 @@ func (r *candidateKeys) ActiveMasterWrappers(ctx context.Context) ([]crypto.Wrap
 	return out, nil
 }
 
+// AllOpenableTier3 leaves out the keys of projects that do not exist.
 func (r *candidateKeys) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
 	if err := r.check(ctx); err != nil {
 		return nil, err
 	}
 	var out []crypto.WrappedKey
 	if r.session.engine == releaseidentity.SQLite {
-		rows, err := sqlitegen.New(r.session.conn).AllOpenableTier3(ctx)
+		rows, err := sqlitegen.New(r.session.conn).ListTier3KeysInUse(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +182,7 @@ func (r *candidateKeys) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedK
 		if !ok {
 			return errors.New("upgrade: unexpected candidate PostgreSQL driver")
 		}
-		rows, err := pggen.New(conn.Conn()).AllOpenableTier3(ctx)
+		rows, err := pggen.New(conn.Conn()).ListTier3KeysInUse(ctx)
 		if err != nil {
 			return err
 		}

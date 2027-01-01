@@ -42,12 +42,12 @@ func TestEnvironmentDeletionReleasesOnlyScopedGrants(t *testing.T) {
 					Scope            string `json:"scope"`
 					OriginKind       string `json:"origin_kind"`
 					OriginsRemaining int    `json:"origins_remaining"`
-					SessionsRevoked  bool   `json:"sessions_revoked"`
+					SessionsRevoked  *bool  `json:"sessions_revoked"`
 				}
 				if err := json.Unmarshal([]byte(queryStrings(t, db, "SELECT payload FROM audit_tenant_events WHERE type='grant.revoked' AND object_id='"+grantID+"'")), &payload); err != nil {
 					t.Fatal(err)
 				}
-				if payload.TargetPrincipal != string(bob) || payload.Capability != "read" || payload.OriginKind != "manual,scim" || payload.OriginsRemaining != 0 || !payload.SessionsRevoked {
+				if payload.TargetPrincipal != string(bob) || payload.Capability != "read" || payload.OriginKind != "manual,scim" || payload.OriginsRemaining != 0 || payload.SessionsRevoked != nil {
 					t.Fatalf("incomplete revocation event: %+v", payload)
 				}
 				if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE id = '"+f.env+"'"); n != 0 {
@@ -62,8 +62,8 @@ func TestEnvironmentDeletionReleasesOnlyScopedGrants(t *testing.T) {
 				if n := queryInt(t, db, "SELECT COUNT(*) FROM grants"); n != otherGrants {
 					t.Fatal("unrelated grants changed")
 				}
-				if n := queryInt(t, db, "SELECT session_generation FROM principals WHERE id = '"+string(bob)+"'"); n != generation+1 {
-					t.Fatal("removed authority did not invalidate principal generation")
+				if n := queryInt(t, db, "SELECT session_generation FROM principals WHERE id = '"+string(bob)+"'"); n != generation {
+					t.Fatal("deleting org A's environment signed out a member of org B")
 				}
 			})
 		}

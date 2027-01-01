@@ -226,7 +226,7 @@ export function Members({ scope }: { scope: MembersScope }) {
   // the dialog that shows it.
   const [resetPending, setResetPending] = useState<string | null>(null);
   const [resetIssued, setResetIssued] = useSensitiveState<
-    { principal: string; issued: IssuedAuthority } | null
+    { principal: string; issued: IssuedAuthority & { username: string } } | null
   >(null);
 
   const orgName = orgQuery.isError ? org : orgQuery.data?.name ?? org;
@@ -716,7 +716,7 @@ export function Members({ scope }: { scope: MembersScope }) {
       {existingAccess === null || !grants.isSuccess || grants.isFetching ? null : (
         <Dialog
           title={`Edit access for ${memberName(existingAccess.principal)}`}
-          lede={`Permissions on ${existingAccess.scopeLabel}. Removing a permission ends sessions carrying that authority; other origins may keep it effective.`}
+          lede={`Permissions on ${existingAccess.scopeLabel}. Removing a permission applies immediately, and they may have to sign in again; other origins may keep it effective.`}
           onCancel={(event) => { event.preventDefault(); setExistingAccessKey(null); }}
           actions={
             <>
@@ -767,7 +767,7 @@ export function Members({ scope }: { scope: MembersScope }) {
             ruleMutations.remove.mutate(rule, {
               onSuccess: () => {
                 setEditing(null);
-                feedback.ok(`Removed the rule from ${memberName(rule.member)}. Removing a rule ends their sessions.`);
+                feedback.ok(`Removed the rule from ${memberName(rule.member)}. The change applies immediately; they may have to sign in again.`);
               },
               onError: (error) => {
                 setEditing(null);
@@ -785,7 +785,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                 onSuccess: () => {
                   setEditing(null);
                   feedback.ok(
-                    `${before === null ? 'Added a rule for' : 'Saved the rule of'} ${memberName(draft.member)}.${revokes ? ' Replacing a rule ends their sessions.' : ''}`,
+                    `${before === null ? 'Added a rule for' : 'Saved the rule of'} ${memberName(draft.member)}.${revokes ? ' The change applies immediately; they may have to sign in again.' : ''}`,
                   );
                 },
                 onError: (error) => {
@@ -844,7 +844,7 @@ export function Members({ scope }: { scope: MembersScope }) {
         <IssuedAuthorityDialog
           title={`Credential reset for ${principalLabel(resetIssued.principal, lines)}`}
           lede="Their sessions are revoked. Hand this authority to them out of band; it is shown once and only ever establishes a new password."
-          username={null}
+          username={resetIssued.issued.username}
           principalId={resetIssued.principal}
           issued={resetIssued.issued}
           origin={instanceOrigin()}

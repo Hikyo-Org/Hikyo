@@ -55,7 +55,9 @@ type (
 type BindingPredicate func(iss FederationIssuer, b Binding) error
 
 // AuthenticateFederated resolves a validated federated identity to its service
-// account.
+// account in the project the request addresses. A binding in any other project is
+// UNBOUND here, so one project can neither block nor answer for another, and an
+// operation that names no project authenticates no federated caller.
 //
 // The reads are FIXED in number and order, like the bearer path's, and every
 // predicate is evaluated after all of them. Returning as soon as one failed
@@ -81,14 +83,14 @@ type BindingPredicate func(iss FederationIssuer, b Binding) error
 // one the ADR asks for; the request is uniformity "as far as practical, with
 // residuals documented", and this is one. The response shape is identical in
 // every case, which is the half that is not a residual.
-func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subject string, check BindingPredicate, now time.Time) (Identity, error) {
+func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, scope domain.Scope, issuerID, subject string, check BindingPredicate, now time.Time) (Identity, error) {
 	if check == nil {
 		// Fail closed. A caller that forgot the predicate would otherwise
 		// authenticate any identity the `(issuer, subject)` index resolves,
 		// ignoring audience, pinned claims and the restore predicate.
 		return Identity{}, domain.ErrUnauthenticated
 	}
-	if issuerID == "" || subject == "" {
+	if scope.Org == "" || scope.Project == "" || issuerID == "" || subject == "" {
 		return Identity{}, domain.ErrUnauthenticated
 	}
 
@@ -102,7 +104,7 @@ func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subj
 		return Identity{}, issErr
 	}
 
-	cred, credErr := a.r.FederatedBindingByIdentity(ctx, issuerID, subject)
+	cred, credErr := a.r.FederatedBindingByIdentity(ctx, scope, issuerID, subject)
 	if credErr != nil && !errors.Is(credErr, domain.ErrNotFound) {
 		return Identity{}, credErr
 	}
@@ -131,7 +133,7 @@ func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subj
 		return Identity{}, domain.ErrUnauthenticated
 	}
 	// `oidc-federation` is the only kind this index can resolve — the partial
-	// unique index is over `(issuer_id, subject)` and the table's shape CHECK
+	// unique index covers `(issuer_id, subject)` and the table's shape CHECK
 	// makes those NULL for a bearer credential — but the kind is checked anyway,
 	// because a resolution path that infers the kind from the index it used is
 	// one migration away from being wrong.

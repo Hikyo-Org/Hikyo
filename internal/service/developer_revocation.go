@@ -30,6 +30,22 @@ func recordDeveloperRevocations(ctx context.Context, az *authz.TxAuthorizer, act
 	return nil
 }
 
+// recordExpiredDelegations records the credentials that lost their authority
+// when temporary access lapsed. The scheduler is the actor.
+func recordExpiredDelegations(ctx context.Context, az *authz.TxAuthorizer, rows []authz.DeveloperCredential) error {
+	for _, credential := range rows {
+		event, err := developerRevocationEvent(ctx, "", credential, "org-access-lost")
+		if err != nil {
+			return err
+		}
+		event.Actor.Class = audit.ActorSystem
+		if err := az.RecordAuthEvent(ctx, event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func revokeDeveloperProvenance(ctx context.Context, az *authz.TxAuthorizer, actor domain.PrincipalID, kind, id string, now time.Time) error {
 	rows, err := az.RevokeDeveloperCredentialsByProvenance(ctx, kind, id, now)
 	if err != nil {

@@ -170,6 +170,27 @@ func TestListReadsSendAFixedNumberOfStatements(t *testing.T) {
 		})
 	})
 
+	// A listing adds one grant read for its affordances, and a fetch reads the
+	// deprecated flags without the catalogue (CodSpeed regressions on main).
+	t.Run("value listing affordances", func(t *testing.T) {
+		got := counter.during(t, func() error {
+			_, err := valueSvc(t, db).List(t.Context(), actor, env, false)
+			return err
+		})
+		if got["ListGrantsForPrincipal"] != 0 || got["ListGrantsForPrincipalInOrg"] != 2 || got["ResolveEnvChain"] != 1 || got["ResolveProjectChain"] != 0 {
+			t.Errorf("a listing re-read its chain or grants: %v", got)
+		}
+	})
+	t.Run("delivery deprecation flags", func(t *testing.T) {
+		got := counter.during(t, func() error {
+			_, err := deliverySvc(t, db).FetchAs(t.Context(), actor, env, "", service.FetchOptions{})
+			return err
+		})
+		if got["ListKeys"] != 0 || got["ListDeprecatedKeyIDs"] != 1 {
+			t.Errorf("a fetch loaded the catalogue for the deprecated flag: %v", got)
+		}
+	})
+
 	// The copy and clone writes grow with the keys, and so does GetPrincipalKind,
 	// which every audit event they write sends. No other Get or List query may.
 	reads := func(counts map[string]int) map[string]int {

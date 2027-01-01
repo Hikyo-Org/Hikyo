@@ -582,6 +582,9 @@ const (
 	// wraps every tier-3 key and the old master is retired. Instance trail,
 	// payload the new master version only.
 	EventMasterKeyRotated EventType = "crypto.master_key_rotated"
+	// crypto.unused_project_keys_deleted records the local-host act that deletes
+	// the keys of projects that do not exist. Counts only, never key bytes.
+	EventUnusedProjectKeysDeleted EventType = "crypto.unused_project_keys_deleted"
 	// The three crypto.root_key_* events record the crash-safe root rotation
 	// protocol — prepare stores the dual wrapper at the new epoch, verify
 	// confirms the operator installed the new root at the primary source,
@@ -772,8 +775,11 @@ const (
 	// §1), so the binding row has no field a human can address. Registering an
 	// event with no emitter is exactly what the registry-closure invariant
 	// forbids.
-	EventSCIMUserProvisioned   EventType = "scim.user_provisioned"
-	EventSCIMUserUpdated       EventType = "scim.user_updated"
+	EventSCIMUserProvisioned EventType = "scim.user_provisioned"
+	EventSCIMUserUpdated     EventType = "scim.user_updated"
+	// scim.account_linked is the instance trail's half of a provisioning: whether
+	// the account already existed is a fact about the instance, not the org.
+	EventSCIMAccountLinked     EventType = "scim.account_linked"
 	EventSCIMUserDeprovisioned EventType = "scim.user_deprovisioned"
 	EventSCIMUserDeleted       EventType = "scim.user_deleted"
 
@@ -1129,7 +1135,8 @@ var registry = map[EventType]TypeSpec{
 
 	EventAuthProfileUpdated: {
 		SchemaVersion: 1, Retention: RetentionSecurity,
-		Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true},
+		// Failure: a rename refused because the username is taken.
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true},
 		Schema: Schema{"account_id": {Kind: KindString, Required: true}},
 	},
 	EventPrivacySubjectCorrected:  privacySubjectSpec,
@@ -2139,6 +2146,17 @@ var registry = map[EventType]TypeSpec{
 			"key_version": {Kind: KindInt, Required: true},
 		},
 	},
+	EventUnusedProjectKeysDeleted: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"projects":     {Kind: KindInt, Required: true},
+			"keys_in_use":  {Kind: KindInt, Required: true},
+			"keys_deleted": {Kind: KindInt, Required: true},
+		},
+	},
 	EventReencryptCompleted: {
 		SchemaVersion: 1,
 		Retention:     RetentionSecurity,
@@ -2250,7 +2268,9 @@ var registry = map[EventType]TypeSpec{
 			// modification, and is recorded as one; this field says whether
 			// the row survived so the two are never confused.
 			"origins_remaining": {Kind: KindInt, Required: true},
-			"sessions_revoked":  {Kind: KindBool, Required: true},
+			// Instance trail and SCIM releases only: elsewhere the answer would
+			// tell an org that the person belongs to another one.
+			"sessions_revoked": {Kind: KindBool},
 		}),
 	},
 	EventRuleCreated: {
@@ -3368,6 +3388,10 @@ var registry = map[EventType]TypeSpec{
 			// required-and-possibly-empty rather than optional.
 			"issuer": {Kind: KindFreeText, Required: true},
 			"cause":  {Kind: KindString, Required: true},
+			// The scope the request named, recorded once a valid token reached
+			// binding resolution. Caller-asserted, like a denial's.
+			"claimed_org":     {Kind: KindFreeText},
+			"claimed_project": {Kind: KindFreeText},
 		},
 	},
 	EventJWKSRefreshFailed: {
@@ -3787,16 +3811,27 @@ var registry = map[EventType]TypeSpec{
 		"binding":     {Kind: KindString, Required: true},
 		"resource_id": {Kind: KindString, Required: true},
 		"account_id":  {Kind: KindString, Required: true},
-		// create | attach — the #23 oracle criteria turn on the two being
-		// byte-shape identical on the wire; the TRAIL still records which
-		// happened, because the operator is not the adversary.
-		"disposition": {Kind: KindString, Required: true, Enum: []string{"create", "attach"}},
 		// The SHA-256 hex of the derived subject. The subject itself is
 		// identity material and never appears in plaintext anywhere.
 		// §10: the subject never appears in plaintext; this is its SHA-256 hex,
 		// and the shape is enforced so a plaintext subject cannot be written here.
 		"subject_digest": {Kind: KindString, Required: true, Digest: true},
 	}),
+	// Which of create and attach happened is recorded for the instance's
+	// operators only (#23): an org's trail must not say that an account existed.
+	EventSCIMAccountLinked: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailInstance: true},
+		Schema: Schema{
+			"org":         {Kind: KindString, Required: true},
+			"binding":     {Kind: KindString, Required: true},
+			"resource_id": {Kind: KindString, Required: true},
+			"account_id":  {Kind: KindString, Required: true},
+			"disposition": {Kind: KindString, Required: true, Enum: []string{"create", "attach"}},
+		},
+	},
 	EventSCIMUserUpdated: scimWireEvent(Schema{
 		"binding":     {Kind: KindString, Required: true},
 		"resource_id": {Kind: KindString, Required: true},

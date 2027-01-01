@@ -60,7 +60,8 @@ SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
        issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
-WHERE issuer_id = sqlc.arg(issuer_id) AND subject = sqlc.arg(subject) AND revoked_at IS NULL;
+WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id)
+  AND issuer_id = sqlc.arg(issuer_id) AND subject = sqlc.arg(subject) AND revoked_at IS NULL;
 
 -- The restore predicate's writer (section Restore); see the sqlite dialect.
 -- hikyo:authn-resolution

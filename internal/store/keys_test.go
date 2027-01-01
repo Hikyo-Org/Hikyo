@@ -167,6 +167,15 @@ func runKeyRotationInvariants(t *testing.T, db *store.DB) {
 		})
 	})
 
+	t.Run("master_rotation_refuses_deleted_tier3", func(t *testing.T) {
+		withKeyRepo(t, db, func(ctx context.Context, keys store.KeyRepo, proofs keyTestProofs) {
+			mustInsertKeyFixture(t, ctx, keys, proofs.boot, []crypto.WrappedKey{masterKey(1, 1)}, nil)
+			if err := keys.RotateMasterKey(ctx, proofs.master, masterKey(2, 1), []crypto.WrappedKey{projectKey(1, 2)}); !errors.Is(err, store.ErrRotationSuperseded) {
+				t.Fatalf("rotation over a deleted tier-3 key error = %v, want ErrRotationSuperseded", err)
+			}
+		})
+	})
+
 	t.Run("duplicate_master_maps_to_key_exists", func(t *testing.T) {
 		withKeyRepo(t, db, func(ctx context.Context, keys store.KeyRepo, proofs keyTestProofs) {
 			key := masterKey(1, 1)

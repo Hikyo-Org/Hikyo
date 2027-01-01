@@ -127,7 +127,7 @@ func TestAuditRetentionRejectsUnprovedDelete(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = tx.Write(t.Context(), db, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-			_, err := r.Retention().PruneAudit(ctx, stale, time.Now(), time.Now())
+			_, err := r.Retention().PruneAuditUnit(ctx, stale, store.AuditUnit{Org: string(orgA), ID: "unit"}, time.Now(), time.Now())
 			return err
 		})
 		if err == nil || !strings.Contains(err.Error(), "outside its transaction") {

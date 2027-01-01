@@ -59,11 +59,8 @@ func chargeDefaultAtEntryWeighted(ctx context.Context, db *store.DB, budget *Bud
 	}
 	var principal domain.PrincipalID
 	err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		caller, err := actor.resolve(ctx, az, now())
+		caller, _, err := authorize(ctx, az, actor, authOp, scope, now())
 		if err != nil {
-			return err
-		}
-		if _, err := az.Authorize(ctx, caller, authOp, scope); err != nil {
 			return err
 		}
 		principal = caller.Principal
@@ -116,6 +113,8 @@ type Budget struct {
 	// Machine fetches share one token bucket across every credential for a
 	// service-account principal, including federated credentials.
 	machineFetch map[domain.PrincipalID]machineFetchBucket
+	// Recorded refusals of sessionless principals, one token bucket each.
+	machineRefusals map[string]machineFetchBucket
 	// Human network requests share one token bucket per authenticated session.
 	humanAPI map[string]machineFetchBucket
 }
@@ -247,20 +246,21 @@ type budgetCategory struct {
 	concs []budgetConcRule
 }
 
-// The named categories. Every category that a live call site charges is keyed
-// on a dimension the caller can supply AT METHOD ENTRY (before the operation's
-// own transaction), because the tx closure is retried up to four times and an
-// in-closure charge would multiply. Scope-keyed dims (project / org / instance)
-// come from the scope argument, so they are acquired at ENTRY and held. The
-// per-principal RATE dims need the resolved principal, which only exists inside
-// the operation's transaction — so those are charged there via chargeOnce,
-// idempotent across the retry loop. Concurrency and the per-principal rate are
-// two calls on the same shared budget, keyed on the same category name so they
-// share buckets.
+// The named categories. A concurrency slot is taken only after the caller is
+// authorized: the scope argument is what the caller asked for, not what it may
+// act on. An operation with a preflight takes it between that and its
+// transaction. One without takes it inside, with holdOnce because the tx closure
+// is retried up to four times. It is then held for the whole operation. The
+// per-principal RATE dims need the resolved principal: most operations charge
+// them inside their
+// transaction with chargeOnce, idempotent across the retry loop, and audit
+// export charges with the principal its preflight resolved. Concurrency and the
+// per-principal rate are two calls on the same shared budget, keyed on the same
+// category name so they share buckets.
 var (
-	// budgetExport is the tenant audit export: 5/min per principal, 2 concurrent
-	// per org, 6 per instance. Audit export takes the principal as a parameter,
-	// so the per-principal rate is charged at entry.
+	// budgetExport states the whole tenant export bound in one category: 5/min
+	// per principal, 2 concurrent per org, 6 per instance. Operations charge it
+	// in two halves, budgetValuesExport and budgetExportRate.
 	budgetExport = budgetCategory{
 		name:  "export",
 		rates: []budgetRateRule{{dimPrincipal, BudgetExportRatePerMin, time.Minute}},
@@ -274,22 +274,21 @@ var (
 		rates: []budgetRateRule{{dimPrincipal, BudgetExportRatePerMin, time.Minute}},
 		concs: []budgetConcRule{{dimInstance, BudgetExportInstanceConcurrency}},
 	}
-	// budgetExportInstanceConcurrency is the pre-authentication instance-wide
-	// slot for actor-based audit exports. The principal rate is charged after
-	// transaction-local actor resolution through budgetExportRate.
+	// budgetExportInstanceConcurrency is the instance-wide slot for actor-based
+	// instance audit exports, taken after authorization. The principal rate is
+	// charged through budgetExportRate.
 	budgetExportInstanceConcurrency = budgetCategory{
 		name:  "export",
 		concs: []budgetConcRule{{dimInstance, BudgetExportInstanceConcurrency}},
 	}
-	// budgetValuesExport takes the "export" concurrency at entry (org + instance);
-	// its 5/min per-principal rate is charged in-tx via budgetExportRate, so the
-	// two share the "export" rate bucket with audit export.
+	// budgetValuesExport is the slot half (org + instance) of the export budget,
+	// used by values export, revision diff and tenant audit export.
 	budgetValuesExport = budgetCategory{
 		name:  "export",
 		concs: []budgetConcRule{{dimOrg, BudgetExportOrgConcurrency}, {dimInstance, BudgetExportInstanceConcurrency}},
 	}
-	// budgetExportRate is the in-tx, per-principal half of the export budget, for
-	// values export (whose principal resolves inside its transaction).
+	// budgetExportRate is the per-principal rate half of the export budget, used
+	// by values export, revision diff and both audit exports.
 	budgetExportRate = budgetCategory{
 		name:  "export",
 		rates: []budgetRateRule{{dimPrincipal, BudgetExportRatePerMin, time.Minute}},
@@ -331,7 +330,8 @@ var (
 		},
 	}
 	// budgetTransit is the transit data-plane bucket (#156). Both keys resolve
-	// only after authorization, so it is charged in-tx via chargeOnce.
+	// only after authorization, so useKey authorizes in a read transaction and
+	// charges between it and the write.
 	budgetTransit = budgetCategory{
 		name: "transit",
 		rates: []budgetRateRule{
@@ -621,6 +621,22 @@ func (b *Budget) chargeOnce(charged *bool, cat budgetCategory, keys budgetKeys) 
 		return err
 	}
 	*charged = true
+	return nil
+}
+
+// holdOnce takes a concurrency slot from inside a tx closure, after that
+// closure authorized the caller. release is declared and deferred by the caller
+// outside the closure, so a retried attempt keeps the slot it already has. Like
+// acquire it never waits: a full budget refuses at once.
+func (b *Budget) holdOnce(release *func(), cat budgetCategory, keys budgetKeys) error {
+	if *release != nil {
+		return nil
+	}
+	held, err := b.acquire(cat, keys)
+	if err != nil {
+		return err
+	}
+	*release = held
 	return nil
 }
 

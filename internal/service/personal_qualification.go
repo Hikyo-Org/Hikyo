@@ -99,10 +99,8 @@ func identityPassesRevealGate(ctx context.Context, az *authz.TxAuthorizer, ident
 // provider that opened the window must itself be one the account qualifies
 // through, so a second linked provider cannot borrow that qualification.
 //
-// shortcut: only an OIDC window is admitted. SAML reauthentication does not
-// bind the session's provider, so the session cannot name the opener, and
-// reauth_windows cannot store a SAML factor class today; name the opener from
-// the window's SAML transaction once such a window can exist.
+// shortcut: only an OIDC window is admitted. A SAML window is refused here;
+// admit it from the session's SAML provider when personal values need it.
 func admitFederatedPersonalWindow(ctx context.Context, az *authz.TxAuthorizer, w authz.ReauthWindow, now time.Time) error {
 	if w.FactorClass != OIDCKind {
 		return ErrPersonalFactorRequired

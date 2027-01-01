@@ -8,14 +8,14 @@ both call it. Before, the CLI looped over single revocations: the first one ende
 session, so removing yourself stopped after one grant, and access rules were never touched.
 
 One removal revokes the member's grants at every scope in the organisation, access rules, temporary
-access and developer credentials, cancels their open access requests, and ends their sessions. The
+access and developer credentials, cancels their open access requests, and ends their sessions when the caller may (human-auth ADR amendment of 2026-12-23). The
 answer holds counts and the personal values left behind, by key, project and environment.
 
 ## Rules it follows
 
 - Grants, rules and temporary access are authorized under the operations that revoke them alone,
   before the first write. Developer credentials need no authority of their own (`manage-identities`
-  is not checked): any single revocation already ends them. When open requests are
+  is not checked): removal ends every delegation of the person in the organisation. When open requests are
   all it finds, sessions and developer credentials stay: cancelling a request never ended them. A
   person whose only item here is a developer credential, held under an instance grant, is not a member;
   ending that credential alone still needs `manage-identities`. The one new authority is
@@ -53,15 +53,16 @@ answer holds counts and the personal values left behind, by key, project and env
   access.
 - A pending email invitation is not cancelled. The server never tells an administrator whether an
   address matched an account, so linking the two here would disclose it.
-- Sessions end on the whole instance, and developer credentials in other organisations stop working,
-  because the human-auth ADR advances one session generation per person on any revocation. Grants in
-  other organisations stay.
+- Sessions are instance-wide. They end when you remove yourself, when you manage members on the
+  instance, or when you administer every other organisation the person belongs to and they hold no
+  instance-wide grant. Then developer credentials in other organisations stop working too. Otherwise
+  both stay. Grants in other organisations always stay.
 
 ## Decisions
 
 Decided by the maintainer on 2026-12-22:
 
-1. Keep the current rule: a removal ends sessions and developer credentials on the whole instance.
+1. Superseded by the human-auth ADR amendment of 2026-12-23, which a removal now follows. Was: keep the current rule: a removal ends sessions and developer credentials on the whole instance.
    Scoping that to the organisation needs a human-auth ADR amendment, which is deferred, not accepted.
    The proposed text is in the description of pull request #2132.
 2. Keep the personal-values ADR's 14-day rule. A removal does not delete personal values.

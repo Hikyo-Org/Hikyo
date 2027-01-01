@@ -199,8 +199,10 @@ func TestSQLiteLookupsDoNotScanPrincipalsOrSnapshots(t *testing.T) {
 	_, _ = q.ListManageMembersHoldersAtInstance(ctx)
 	_, _ = q.ClearPersonalSuspensionForOwner(ctx, "x")
 	_, _ = q.WorkloadPinState(ctx, sqlitegen.WorkloadPinStateParams{WorkloadPrincipalID: "x", EnvironmentID: "x"})
-	if len(recorder.queries) != 11 {
-		t.Fatalf("recorded %d queries, want 11", len(recorder.queries))
+	_, _ = q.CountProjectKeysInUse(ctx)
+	_, _ = q.ListTier3KeysInUse(ctx)
+	if len(recorder.queries) != 13 {
+		t.Fatalf("recorded %d queries, want 13", len(recorder.queries))
 	}
 	for _, query := range recorder.queries {
 		rows, err := db.sqRead.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)
@@ -215,6 +217,10 @@ func TestSQLiteLookupsDoNotScanPrincipalsOrSnapshots(t *testing.T) {
 			}
 			if strings.HasPrefix(detail, "SCAN principals") || strings.HasPrefix(detail, "SCAN latest") {
 				t.Errorf("%s\nplan: %s", query, detail)
+			}
+			// Project keys are looked up by project.
+			if strings.HasPrefix(detail, "SCAN k") || strings.HasPrefix(detail, "SEARCH k ") && !strings.Contains(detail, "project_id=?") {
+				t.Errorf("%s\nplan does not look project keys up by project: %s", query, detail)
 			}
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {

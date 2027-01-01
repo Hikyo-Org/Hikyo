@@ -41,6 +41,7 @@ func (a *API) ResetCredential(ctx context.Context, req apigen.ResetCredentialReq
 		}
 	}
 	return apigen.ResetCredential200JSONResponse{
+		Username:  result.TargetUser,
 		Authority: result.Authority,
 		ExpiresAt: result.ExpiresAt,
 	}, nil

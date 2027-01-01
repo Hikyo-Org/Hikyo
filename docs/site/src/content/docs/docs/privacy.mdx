@@ -110,6 +110,11 @@ configuration refuses startup. These are product defaults, not legal requirement
 Choose justified periods and preserve independently required evidence before
 starting the upgraded server. The scheduler records policy adoption or change
 before pruning; each deletion transaction records the affected range and counts.
+A receipt covers one trail: its object id is the organization id, or
+`instance_trail`. A running export stops with a retry error only when pruning
+touches the trail it reads. If audit pruning fails for one organization, the
+sweep still prunes the others and collects expired revision payloads, then
+records a failed run.
 Revision payload retention does not configure audit expiry.
 
 Correlated records are retained as a unit until every member has expired, so an

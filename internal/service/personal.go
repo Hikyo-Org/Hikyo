@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"time"
 
@@ -129,13 +130,6 @@ func (s *PersonalValues) caller(ctx context.Context, az *authz.TxAuthorizer, act
 	return caller, nil
 }
 
-func (s *PersonalValues) sealer(ctx context.Context, scope domain.Scope) (*crypto.ProjectSealer, error) {
-	if s.Keyring == nil {
-		return nil, errors.New("service: personal values require a keyring")
-	}
-	return s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
-}
-
 func personalAAD(scope domain.Scope, keyID string, owner domain.PrincipalID) crypto.PersonalValueAAD {
 	return crypto.PersonalValueAAD{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerPrincipalID: string(owner)}
 }
@@ -235,11 +229,7 @@ func (s *PersonalValues) Set(ctx context.Context, actor Actor, scope domain.Scop
 	if len(value) > schema.MaxValueBytes {
 		return PersonalEntry{}, invalidDetail("personal value for %q exceeds %d bytes", keyName, schema.MaxValueBytes)
 	}
-	sealer, err := s.sealer(ctx, scope)
-	if err != nil {
-		return PersonalEntry{}, err
-	}
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (PersonalEntry, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (PersonalEntry, error) {
 		caller, err := s.caller(ctx, az, actor)
 		if err != nil {
 			return PersonalEntry{}, err
@@ -249,6 +239,10 @@ func (s *PersonalValues) Set(ctx context.Context, actor Actor, scope domain.Scop
 			return PersonalEntry{}, err
 		}
 		if err := s.requireQualified(ctx, az, caller); err != nil {
+			return PersonalEntry{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return PersonalEntry{}, err
 		}
 		keys, err := r.Catalogue().List(ctx, p)
@@ -377,11 +371,7 @@ func (s *PersonalValues) personalGate(ctx context.Context, az *authz.TxAuthorize
 // Reveal returns the caller's own plaintext. The disclosure event commits
 // before the value leaves the server.
 func (s *PersonalValues) Reveal(ctx context.Context, actor Actor, scope domain.Scope, keyName string) (PersonalEntry, error) {
-	sealer, err := s.sealer(ctx, scope)
-	if err != nil {
-		return PersonalEntry{}, err
-	}
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (PersonalEntry, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (PersonalEntry, error) {
 		caller, err := s.caller(ctx, az, actor)
 		if err != nil {
 			return PersonalEntry{}, err
@@ -391,6 +381,10 @@ func (s *PersonalValues) Reveal(ctx context.Context, actor Actor, scope domain.S
 			return PersonalEntry{}, err
 		}
 		if err := s.requireQualified(ctx, az, caller); err != nil {
+			return PersonalEntry{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return PersonalEntry{}, err
 		}
 		keys, err := r.Catalogue().List(ctx, p)
@@ -553,11 +547,17 @@ func personalHolders(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	return key, out, nil
 }
 
+// memberIDForm is the form of a principal id: a prefix newID mints principals
+// with, plus a UUID. A member reference in this form is only ever matched as an
+// id, because a username can have the same form. It is narrower than the API's
+// id grammar, which also fits the `scim_` usernames SCIM provisioning generates.
+var memberIDForm = regexp.MustCompile(`^(usr|prn|mch|devp)_[0-9a-fA-F-]{36}$`)
+
 // DeleteMember removes another person's value and leaves them a notice.
-// member names a username or principal id; a person who holds neither a value
-// nor a notice for this key is answered exactly as a nonexistent one. A
-// person holding only a notice succeeds with nothing to delete: they hold no
-// value, and their notice stays until they dismiss it.
+// member names a username or principal id (see memberIDForm); a person who
+// holds neither a value nor a notice for this key is answered exactly as a
+// nonexistent one. A person holding only a notice succeeds with nothing to
+// delete: they hold no value, and their notice stays until they dismiss it.
 func (s *PersonalValues) DeleteMember(ctx context.Context, actor Actor, scope domain.Scope, keyName, member string) error {
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, err := s.caller(ctx, az, actor)
@@ -572,9 +572,14 @@ func (s *PersonalValues) DeleteMember(ctx context.Context, actor Actor, scope do
 		if err != nil {
 			return err
 		}
+		byID := memberIDForm.MatchString(member)
 		var target *PersonalMember
 		for i := range holders {
-			if member != "" && (holders[i].Username == member || string(holders[i].Principal) == member) {
+			ref := holders[i].Username
+			if byID {
+				ref = string(holders[i].Principal)
+			}
+			if member != "" && ref == member {
 				target = &holders[i]
 				break
 			}

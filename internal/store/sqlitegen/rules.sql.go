@@ -822,7 +822,8 @@ type ListRulesForProjectRow struct {
 // authorize() could ever honour, so it deliberately omits the chokepoint's
 // privacy and restore-epoch gates: a principal restricted today whose rule
 // gains on this move would otherwise regain that access later with nobody
-// having confirmed it.
+// having confirmed it. The gates on a mint, a binding, allowed networks, a grant
+// and a rule read it for the same reason.
 // hikyo:authn-resolution
 func (q *Queries) ListRulesForProject(ctx context.Context, arg ListRulesForProjectParams) ([]ListRulesForProjectRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRulesForProject, arg.OrgID, arg.ProjectID)

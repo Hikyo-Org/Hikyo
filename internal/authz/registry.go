@@ -925,6 +925,8 @@ const (
 	StoreCatalogueCreate StoreOp = "catalogue.Create"
 	StoreCatalogueGet    StoreOp = "catalogue.Get"
 	StoreCatalogueList   StoreOp = "catalogue.List"
+	// The ids of the deprecated keys, for a delivery to flag.
+	StoreCatalogueDeprecatedIDs StoreOp = "catalogue.DeprecatedIDs"
 	// The MCP-bounded catalogue reads (#629): a keyset key page, a page's keys
 	// resolved by id, and their presence rows.
 	StoreCatalogueListPage          StoreOp = "catalogue.ListPage"
@@ -1279,7 +1281,8 @@ const (
 
 	StoreRetentionAuditPolicy    StoreOp = "retention.AuditPolicy"
 	StoreRetentionSetAuditPolicy StoreOp = "retention.SetAuditPolicy"
-	StoreRetentionPruneAudit     StoreOp = "retention.PruneAudit"
+	StoreRetentionExpiredAudit   StoreOp = "retention.ExpiredAuditUnits"
+	StoreRetentionPruneAuditUnit StoreOp = "retention.PruneAuditUnit"
 	StoreRetentionEligible       StoreOp = "retention.Eligible"
 	StoreRetentionSnapshotLock   StoreOp = "retention.LockSnapshot"
 	StoreRetentionMarkCollected  StoreOp = "retention.MarkCollected"
@@ -1364,6 +1367,8 @@ const (
 	StoreKeysRootRotatePrepare             StoreOp = "keys.RootKeyRotatePrepare"
 	StoreKeysRootRotateFinalize            StoreOp = "keys.RootKeyRotateFinalize"
 	StoreKeysInsertScopeGeneration         StoreOp = "keys.InsertScopeGeneration"
+	StoreKeysCountProjectKeys              StoreOp = "keys.CountProjectKeys"
+	StoreKeysDeleteUnusedProjectKeys       StoreOp = "keys.DeleteUnusedProjectKeys"
 
 	// Secret-scanning dismissal rows (#74, secret-scanning ADR section 4). The
 	// "keep as config" sticky-dismissal surface. Insert/Exists ride the
@@ -1668,6 +1673,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreEnvironmentsGetSettings:              true,
 	StoreCatalogueGet:                         true,
 	StoreCatalogueList:                        true,
+	StoreCatalogueDeprecatedIDs:               true,
 	StoreCatalogueListPage:                    true,
 	StoreCatalogueListByID:                    true,
 	StoreCataloguePresenceForKeys:             true,
@@ -1697,6 +1703,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreKeysActiveMasterWrappers:             true,
 	StoreKeysActiveTier3:                      true,
 	StoreKeysActiveTokenKeyForReceipt:         true,
+	StoreKeysCountProjectKeys:                 true,
 	StoreKeysTier3Versions:                    true,
 	StoreKeysAllOpenableTier3:                 true,
 	StoreKeysAssertActiveDEKVersion:           true,
@@ -2303,7 +2310,7 @@ var operationTable = map[Operation]opSpec{
 		level:    domain.LevelOrg,
 		formula:  Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}},
 		storeOps: map[StoreOp]bool{StoreOrgsGet: true, StoreOrgsDelete: true, StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventRuleRevoked, audit.EventOrgDeleted},
+		events:   []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked, audit.EventOrgDeleted},
 	},
 
 	// OIDC provider administration (#54). Instance-config, MFA-mandatory. The
@@ -2623,7 +2630,7 @@ var operationTable = map[Operation]opSpec{
 			// Tombstoned dynamic providers go with it; an active one refuses.
 			StoreDynamicProvidersPurgeProject: true,
 		},
-		events: []audit.EventType{audit.EventRuleRevoked, audit.EventProjectDeleted},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked, audit.EventProjectDeleted},
 	},
 
 	// The Environment aggregate (#48). `definitions-edit` is the permission
@@ -2751,7 +2758,7 @@ var operationTable = map[Operation]opSpec{
 		},
 		// Deleting the last environment an `all` rule excepts widens it once
 		// confirmed (#1447), and a gaining machine passes the widening gate.
-		events: []audit.EventType{audit.EventRuleRevoked, audit.EventEnvDeleted, audit.EventGrantRevoked, audit.EventPersonalValueDeleted,
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked, audit.EventEnvDeleted, audit.EventGrantRevoked, audit.EventPersonalValueDeleted,
 			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened},
 	},
 	OpEnvUpdateNote: {
@@ -2931,7 +2938,7 @@ var operationTable = map[Operation]opSpec{
 			// dropped before the key row goes (#74, ADR section 4 lifecycle).
 			StoreScanningDismissalsDeleteByKey: true,
 		},
-		events: []audit.EventType{audit.EventPersonalValueDeleted, audit.EventRuleRevoked, audit.EventKeyDeleted},
+		events: []audit.EventType{audit.EventPersonalValueDeleted, audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked, audit.EventKeyDeleted},
 	},
 	// Reclassification is a DISTINCT operation, never a field of an ordinary
 	// update: the ceremony's gates and its disclosure-class audit exist only
@@ -3108,7 +3115,7 @@ var operationTable = map[Operation]opSpec{
 			StoreDefinitionsPlanGet: true, StoreDefinitionsPlanApply: true,
 			StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventPersonalValueDeleted, audit.EventRuleMoveWideningConfirmed, audit.EventRuleRevoked,
+		events: []audit.EventType{audit.EventPersonalValueDeleted, audit.EventRuleMoveWideningConfirmed, audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked,
 			audit.EventRuleEnvWideningConfirmed, audit.EventMachineGrantWidened,
 			audit.EventDefinitionsApplied, audit.EventGrantRevoked,
 			audit.EventDefinitionsApplyRejectedStale,
@@ -3859,7 +3866,7 @@ var operationTable = map[Operation]opSpec{
 	},
 	// Early revocation of granted access: by the holder, by an eligible
 	// approver of the policy, or by a member manager of the project. Narrowing
-	// authority rotates the holder's sessions in the same transaction.
+	// authority settles the holder's sessions in the same transaction.
 	OpAccessRevoke: {
 		class:              ClassTenant,
 		level:              domain.LevelEnv,
@@ -3871,7 +3878,7 @@ var operationTable = map[Operation]opSpec{
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventAccessRevoked},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventAccessRevoked},
 	},
 	// Emergency access: a named bypasser takes the policy's capabilities
 	// without the quorum, with current reauthentication and a reason, for a
@@ -4413,7 +4420,7 @@ var operationTable = map[Operation]opSpec{
 		// §2.4's deterministic cure runs inside this transaction, so its
 		// events are reachable from this operation.
 		events: append([]audit.EventType{
-			audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 		}, grantCureEvents...),
 	},
 	OpGrantCreateProject: {
@@ -4422,7 +4429,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events: []audit.EventType{
-			audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 			// A widening on a MACHINE principal is a second, separate fact:
 			// the grant re-scopes every credential already in circulation.
 			audit.EventMachineGrantWidened,
@@ -4436,7 +4443,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events: []audit.EventType{
-			audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 			// A widening on a MACHINE principal is a second, separate fact:
 			// the grant re-scopes every credential already in circulation.
 			audit.EventMachineGrantWidened,
@@ -4461,7 +4468,7 @@ var operationTable = map[Operation]opSpec{
 		// A release that leaves the row alive (another origin kind still holds
 		// it) is a MODIFICATION; only the release that deleted the row is a
 		// revocation. Both are reachable from this operation.
-		events: []audit.EventType{audit.EventGrantRevoked, audit.EventGrantModified},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified},
 	},
 	OpRuleCreate: {
 		class:    ClassTenant,
@@ -4470,14 +4477,14 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		// A machine rule that makes plaintext newly reachable is a second
 		// fact, as on the grant routes.
-		events: []audit.EventType{audit.EventRuleCreated, audit.EventMachineGrantWidened},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventRuleCreated, audit.EventMachineGrantWidened},
 	},
 	OpRuleRevoke: {
 		class:    ClassTenant,
 		level:    domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventRuleRevoked},
+		events:   []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventRuleRevoked},
 	},
 	// Listing rules is the membership surface's other half and is audited
 	// like the grant listing, with the membership read event.
@@ -4512,7 +4519,7 @@ var operationTable = map[Operation]opSpec{
 		// A release that leaves the row alive (another origin kind still holds
 		// it) is a MODIFICATION; only the release that deleted the row is a
 		// revocation. Both are reachable from this operation.
-		events: []audit.EventType{audit.EventGrantRevoked, audit.EventGrantModified},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified},
 	},
 	OpGrantRevokeEnv: {
 		class:    ClassTenant,
@@ -4522,7 +4529,7 @@ var operationTable = map[Operation]opSpec{
 		// A release that leaves the row alive (another origin kind still holds
 		// it) is a MODIFICATION; only the release that deleted the row is a
 		// revocation. Both are reachable from this operation.
-		events: []audit.EventType{audit.EventGrantRevoked, audit.EventGrantModified},
+		events: []audit.EventType{audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified},
 	},
 	OpGrantRevokeInstance: {
 		class:    ClassInstance,
@@ -4568,7 +4575,7 @@ var operationTable = map[Operation]opSpec{
 		// §2.4's deterministic cure runs inside this transaction, so its
 		// events are reachable from this operation.
 		events: append([]audit.EventType{
-			audit.EventGrantTemplateApplied, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventGrantTemplateApplied, audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 		}, grantCureEvents...),
 	},
 	OpTemplateApplyProject: {
@@ -4577,7 +4584,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events: []audit.EventType{
-			audit.EventGrantTemplateApplied, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventGrantTemplateApplied, audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 			// A widening on a MACHINE principal is a second, separate fact:
 			// the grant re-scopes every credential already in circulation.
 			audit.EventMachineGrantWidened,
@@ -4589,7 +4596,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events: []audit.EventType{
-			audit.EventGrantTemplateApplied, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventGrantTemplateApplied, audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 			// A widening on a MACHINE principal is a second, separate fact:
 			// the grant re-scopes every credential already in circulation.
 			audit.EventMachineGrantWidened,
@@ -4679,7 +4686,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: withCure(map[StoreOp]bool{StoreAuditTenantInsert: true}),
 		events: append([]audit.EventType{
 			audit.EventMemberEmailInvitationAccepted, audit.EventGrantTemplateApplied,
-			audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 		}, grantCureEvents...),
 	},
 
@@ -5023,6 +5030,7 @@ var operationTable = map[Operation]opSpec{
 			// target's key selection only.
 			StoreFileTargetsForPrincipal: true, StoreFileTargetsKeys: true,
 			StoreCatalogueList:                 true,
+			StoreCatalogueDeprecatedIDs:        true,
 			StoreCataloguePresenceList:         true,
 			StoreCataloguePersonalRequiredList: true,
 			StoreCatalogueRevisionGet:          true,
@@ -5097,10 +5105,16 @@ var operationTable = map[Operation]opSpec{
 	// up narrower than the code it authorizes, which shows up as a runtime
 	// boundary refusal rather than a compile error.
 
+	// A binding lets the org attach any account that signs in through an
+	// instance-wide provider, so creating one also takes the authority that
+	// administers providers. Everything after creation is the org's own.
 	OpSCIMBindingCreate: {
-		class:    ClassTenant,
-		level:    domain.LevelOrg,
-		formula:  scimAdminFormula,
+		class: ClassTenant,
+		level: domain.LevelOrg,
+		formula: Formula{
+			{Cap: domain.CapInstanceConfig, At: domain.LevelNone},
+			{Cap: domain.CapManageMembers, At: domain.LevelOrg},
+		},
 		storeOps: scimOps(scimBase, scimAttentionReadOps, map[StoreOp]bool{StoreSCIMCreateBinding: true}),
 		events: []audit.EventType{
 			audit.EventSCIMBindingCreated, audit.EventGrantCreated,
@@ -5131,7 +5145,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimAdminFormula,
 		storeOps: scimOps(scimBase, scimDirectoryOps, scimTeardownOps, scimCredentialOps),
 		events: []audit.EventType{
-			audit.EventSCIMBindingDeleted, audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventSCIMBindingDeleted, audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -5156,7 +5170,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimAdminFormula,
 		storeOps: scimOps(scimBase, scimDirectoryOps, scimMappingWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMMappingUpdated, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventSCIMMappingUpdated, audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified,
 			audit.EventGrantRevoked, audit.EventSCIMLockoutRetention,
 			audit.EventSCIMLockoutRetentionReleased, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
@@ -5168,7 +5182,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimAdminFormula,
 		storeOps: scimOps(scimBase, scimDirectoryOps, scimMappingWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMMappingDeleted, audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventSCIMMappingDeleted, audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -5241,7 +5255,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMUserProvisioned, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventSCIMUserProvisioned, audit.EventSCIMAccountLinked, audit.EventGrantCreated, audit.EventGrantModified,
 			audit.EventSCIMAttentionCleared,
 		},
 	},
@@ -5279,7 +5293,7 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMUserDeleted, audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventSCIMUserDeleted, audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -5330,7 +5344,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimGroupWriteOps, scimMappingWriteOps),
 		events: []audit.EventType{
 			audit.EventSCIMGroupDeleted, audit.EventSCIMGroupMembership,
-			audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
@@ -6077,7 +6091,7 @@ func withCure(base map[StoreOp]bool) map[StoreOp]bool {
 
 var scimUserMutationEvents = []audit.EventType{
 	audit.EventSCIMUserUpdated, audit.EventSCIMUserDeprovisioned,
-	audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+	audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
 	audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 	audit.EventSCIMAttentionCleared,
 }
@@ -6087,7 +6101,7 @@ var scimUserMutationEvents = []audit.EventType{
 // written about the STATE they reach, never about which verb reached it.
 var scimGroupMutationEvents = []audit.EventType{
 	audit.EventSCIMGroupUpdated, audit.EventSCIMGroupMembership,
-	audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+	audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
 	audit.EventSCIMLockoutRetention, audit.EventSCIMLockoutRetentionReleased,
 	audit.EventSCIMAttentionEntered, audit.EventSCIMAttentionCleared,
 }
@@ -6117,8 +6131,9 @@ const (
 // carries the keyring set the ADR names verbatim ("boot to its pragma/
 // keyring checks") plus the one config_rollout.authority_compat audit
 // insert; migration's DDL runs below the store-method surface,
-// and recovery reconciliation and break-glass arrive with #54/#55 — for
-// those three an empty set is the fail-closed default.
+// and recovery reconciliation arrives with #54. For those two an empty set is
+// the fail-closed default. Break-glass carries only the clean up of unused
+// project keys; its other verbs write through the authorizer.
 var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteSelfConfigSeed:     {StoreSelfConfigSeedInputs: true, StoreSelfConfigHostSeedInputs: true, StoreSelfConfigPutSeedInput: true},
 	SiteSelfConfigRecovery: {StoreSelfConfigBinding: true, StoreSelfConfigJobs: true, StoreSelfConfigNodes: true, StoreSelfConfigRetained: true, StoreSelfConfigRecoverTarget: true, StoreSnapshotsAtRevision: true, StoreSnapshotsEntries: true, StoreSnapshotsParameterContract: true, StoreCatalogueList: true, StoreCatalogueRevisionGet: true, StoreAuditTenantInsert: true},
@@ -6127,13 +6142,14 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 	SiteBoot:               bootKeyringOps,
 	SiteMigration:          {},
 	SiteRecoveryReconcile:  {},
-	SiteBreakGlass:         {},
+	// `hikyo admin project-keys` (tenant-isolation amendment 2026-12-25).
+	SiteBreakGlass: {StoreKeysCountProjectKeys: true, StoreKeysDeleteUnusedProjectKeys: true, StoreAuditInstanceInsert: true},
 	SiteScheduler: {
 		StoreOpsDiagnosticsRead: true,
 		StoreRetentionEligible:  true, StoreRetentionMarkCollected: true,
 		StoreRetentionDeleteEntries: true, StoreRetentionLastSuccess: true,
 		StoreRetentionSetLastSuccess: true, StoreAuditTenantInsert: true,
-		StoreRetentionAuditPolicy: true, StoreRetentionSetAuditPolicy: true, StoreRetentionPruneAudit: true,
+		StoreRetentionAuditPolicy: true, StoreRetentionSetAuditPolicy: true, StoreRetentionExpiredAudit: true, StoreRetentionPruneAuditUnit: true,
 		StoreAuditInstanceInsert: true,
 		// The hourly GC also prunes expired, unapplied definitions plans (#70).
 		StoreDefinitionsPlanPrune: true,
@@ -6146,7 +6162,7 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 		// The same hourly GC sweeps temporary access (#152): open requests past
 		// their review window and granted requests past their expiry. Expiry is
 		// already enforced by the chokepoint's row filter; the sweep releases
-		// the rows, rotates the holder's sessions and records the event.
+		// the rows, settles the holder's sessions and records the event.
 		StoreAccessRequestSelectDue:   true,
 		StoreAccessRequestMarkExpired: true,
 		StoreAccessRequestCounts:      true,
@@ -6210,6 +6226,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},
+	SiteBreakGlass:         {audit.EventUnusedProjectKeysDeleted},
 	SiteScheduler: {
 		audit.EventAuditRetentionChanged, audit.EventAuditRetentionPruned,
 		audit.EventRetentionPayloadGC,
@@ -6218,7 +6235,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 		// Expired change-approval requests swept by the hourly GC (#151).
 		audit.EventApprovalExpired,
 		// Temporary access requests and grants swept by the hourly GC (#152).
-		audit.EventAccessExpired,
+		audit.EventAccessExpired, audit.EventDeveloperCredentialRevoked,
 		// The scheduled export's loud failure (#145): the scheduler is the
 		// only emitter, so it is registered here rather than on an operation.
 		audit.EventBackupExportFailed,

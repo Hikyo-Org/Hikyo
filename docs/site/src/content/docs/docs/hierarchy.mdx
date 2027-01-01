@@ -25,7 +25,8 @@ members. Organisation-scoped capabilities can affect every project below it.
 ## Project
 
 A project owns its environments, catalogue, folders, and project settings.
-Deleting a project is irreversible and shreds its encryption key.
+Deleting a project is irreversible. Its encryption key stays in the database
+until you run `hikyo admin project-keys clean --confirm` on the server host.
 
 Use one project for values that share owners, deployment environments, and an
 access policy. Split projects when any of those boundaries differ.

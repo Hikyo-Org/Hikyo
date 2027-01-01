@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -410,6 +411,7 @@ func (l *Limiter) EnterPoll(ctx context.Context, sourceIP string) (release func(
 	// The position is taken only once the window admits the poll, so requests
 	// being refused (a datastore write in HA) never hold one.
 	held := false
+	sourceIP = sourceKey(sourceIP)
 	admitted, err := l.enter(ctx, func() time.Duration {
 		if l.shared != nil {
 			return l.allowShared(sharedBucketPoll, sourceIP, l.pollPerIP)
@@ -489,6 +491,25 @@ func (l *Limiter) dequeue() {
 	l.mu.Unlock()
 }
 
+// sourceKey is the bucket key for a source address: an IPv4 address as it is,
+// IPv4-mapped IPv6 as that IPv4 address, and any other IPv6 address as its /64,
+// the smallest block normally assigned to one network. Only accounting uses it;
+// audit and session records keep the full address. A value that is not an
+// address keys itself.
+func sourceKey(source string) string {
+	addr, err := netip.ParseAddr(source)
+	if err != nil {
+		return source
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	// Prefix drops the zone; 64 is always in range for an IPv6 address.
+	prefix, _ := addr.Prefix(64)
+	return prefix.String()
+}
+
 // AllowDiscovery admits one unauthenticated discovery request. It has its own
 // bucket rather than sharing the verification budget: /meta performs no
 // expensive work, and a cheap endpoint queued behind a semaphore sized for
@@ -503,6 +524,7 @@ func (l *Limiter) AllowDiscovery(ip string) bool {
 func (l *Limiter) AdmitDiscovery(ip string) error {
 	l.lifecycle.RLock()
 	defer l.lifecycle.RUnlock()
+	ip = sourceKey(ip)
 	var wait time.Duration
 	if l.shared != nil {
 		wait = l.allowShared(sharedBucketMeta, ip, l.discoveryPerIP)
@@ -542,6 +564,7 @@ func (l *Limiter) AllowIssuerRefresh(issuer string) bool {
 // allowIP reports how long sourceIP must wait before the per-IP window admits
 // it, zero when this attempt is admitted and charged.
 func (l *Limiter) allowIP(ip string) time.Duration {
+	ip = sourceKey(ip)
 	if l.shared != nil {
 		return l.allowShared(sharedBucketIP, ip, l.perIP)
 	}

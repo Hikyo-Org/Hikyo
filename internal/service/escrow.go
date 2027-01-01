@@ -28,7 +28,7 @@ func (h escrowHierarchy) ActiveMasterWrappers(ctx context.Context) ([]crypto.Wra
 	return h.keys.ActiveMasterWrappers(ctx, h.proof)
 }
 func (h escrowHierarchy) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
-	return h.keys.AllOpenableTier3(ctx, h.proof)
+	return h.keys.AllOpenableTier3(ctx, h.proof, true)
 }
 
 // Verify consumes the supplied key. The caller checks distinct file custody;

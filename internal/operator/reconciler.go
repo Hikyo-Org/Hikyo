@@ -621,7 +621,7 @@ func withUnauthorizedRemedy(cr *hikyov1.HikyoSecret, err error) error {
 		return err
 	}
 	if cr.Spec.Auth.ServiceAccountRef != nil {
-		return fmt.Errorf("%w; check that the instance's federation issuer is registered and trusts this cluster's ServiceAccount tokens", err)
+		return fmt.Errorf("%w; check that the instance's federation issuer is registered and trusts this cluster's ServiceAccount tokens, and that the project this HikyoSecret names has a live binding for this ServiceAccount", err)
 	}
 	return fmt.Errorf("%w; mint a new one with `hikyo sa credential mint --sa <id>` and update the bootstrap Secret", err)
 }

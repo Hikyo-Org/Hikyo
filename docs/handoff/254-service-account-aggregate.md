@@ -11,6 +11,11 @@ principal, and then owns the complete deprovisioning order:
 3. remove grant origins and grants;
 4. remove the service-account row and principal.
 
+Deletion refuses before its first write (`domain.ErrConflict`, HTTP 409) while a
+certificate, dynamic lease, draft, definition plan or approval request still
+names the account, or a policy lists it as a bypasser. Revoking its credentials
+works separately.
+
 Both methods run through the transaction-bound authn resolver. Authorization,
 display-once credential policy, and audit construction remain in the identities
 service. The aggregate results are detached facts: creation returns the created

@@ -225,7 +225,7 @@ func runGrantTargetFootprint(t *testing.T, db *store.DB) {
 			t.Fatalf("target already inside org A: %v", err)
 		}
 		inv, err := grants.InviteMember(t.Context(), admin, service.InviteSpec{
-			Username: "fp-invitee", Scope: orgAScope, Template: domain.TemplateViewer, Delivery: "terminal",
+			DisplayName: "fp-invitee", Scope: orgAScope, Template: domain.TemplateViewer, Delivery: "terminal",
 		})
 		if err != nil || inv.GrantsCreated == 0 {
 			t.Fatalf("invite with template = %+v, %v", inv, err)

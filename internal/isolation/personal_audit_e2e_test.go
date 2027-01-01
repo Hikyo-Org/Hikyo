@@ -37,7 +37,7 @@ func runPersonalAuditLifecycle(t *testing.T, engine store.Engine) *store.DB {
 	if _, err := e.pv.Members(ctx, admin, scope, ceremonySecretA); err != nil {
 		t.Fatalf("personal members: %v", err)
 	}
-	adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE username = '`+owner+`-admin'`))
+	adminID := domain.PrincipalID(queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name = '`+owner+`-admin'`))
 	grantOrgCap(t, db, "g_pv_audit_read", adminID, domain.CapAuditRead)
 	if _, err := e.pv.OffboardingReport(ctx, admin, scopeProject(orgA, prjA1), owner); err != nil {
 		t.Fatalf("offboarding report: %v", err)
