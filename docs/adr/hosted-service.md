@@ -255,6 +255,7 @@ Hikyo's documentation and hosted marketing MUST state this, and may not imply mo
 - Metadata such as names and schemas, at the datastore level.
 - Anything already delivered to a workload, or synced to an adapter's destination.
 - **An environment with unattended access**, and any adapter credential, against a stolen datastore or backup together with the root key, and against a production operator reading data at rest. Instance and support grants do not open it through the application. Anyone able to obtain a token for a bound identity, including the issuer or the customer's CI, can fetch it.
+- The public address of an instance, against whoever has the signed-in session of an administrator who may change it, and a fresh authenticator code. They can change the hostname while the instance runs. Passkeys then stop working until the old address is set back, and links in emails go to the new hostname, with their one-time tokens. To change only the port, or `https` to `http`, a passkey is enough instead of the code, and passkeys and links follow that address too.
 - Change tokens seen by a removed member or hostile release can still be used to test guesses, until that environment's digest keys are replaced.
 - A customer who loses every key holder, whose data is gone, apart from what workloads can still fetch through unattended access. Support cannot recover it either way.
 
