@@ -32,39 +32,25 @@ func MaterialAADFor(orgID, projectID, envID, keyID, versionRowID string) crypto.
 	}
 }
 
-// ProjectSealers is the slice of the keyring software custody needs.
-// *crypto.Keyring satisfies it.
-type ProjectSealers interface {
-	ForProject(ctx context.Context, orgID, projectID string) (*crypto.ProjectSealer, error)
-}
-
 // Software keeps material sealed under the owning project DEK (transit ADR D3).
-// It is always available while the keyring is.
-type Software struct {
-	Keyring ProjectSealers
-}
+// It holds no key access of its own: every target carries its sealer.
+type Software struct{}
 
 var _ Custody = (*Software)(nil)
 
 // Kind identifies software custody.
 func (s *Software) Kind() CustodyKind { return CustodySoftware }
 
-// Available returns ErrUnavailable if the receiver or keyring is nil.
-// It does not probe keyring or datastore health.
-func (s *Software) Available(context.Context) error {
-	if s == nil || s.Keyring == nil {
-		return ErrUnavailable
-	}
-	return nil
-}
+// Available reports no fault: software custody has no provider to reach.
+func (s *Software) Available(context.Context) error { return nil }
 
-// sealer returns the target project's sealer, propagating availability and
-// keyring errors.
-func (s *Software) sealer(ctx context.Context, t Target) (*crypto.ProjectSealer, error) {
-	if err := s.Available(ctx); err != nil {
-		return nil, err
+// sealer returns the sealer the target carries. It never resolves one: that can
+// take a pooled connection, and the caller may hold a transaction.
+func (s *Software) sealer(t Target) (*crypto.ProjectSealer, error) {
+	if t.Sealer == nil {
+		return nil, errors.New("transit: software custody requires the target's project sealer")
 	}
-	return s.Keyring.ForProject(ctx, t.Binding.OrgID, t.Binding.ProjectID)
+	return t.Sealer, nil
 }
 
 // Create seals fresh material under the project DEK.
@@ -74,11 +60,11 @@ func (s *Software) sealer(ctx context.Context, t Target) (*crypto.ProjectSealer,
 // transaction that writes the row (service.Transit.fenceSealed), so material
 // sealed under a DEK version a concurrent rotate-dek is retiring is refused
 // rather than stranded.
-func (s *Software) Create(ctx context.Context, t Target) (Version, error) {
+func (s *Software) Create(_ context.Context, t Target) (Version, error) {
 	if t.VersionRowID == "" {
 		return Version{}, errors.New("transit: software custody requires the version row id")
 	}
-	sealer, err := s.sealer(ctx, t)
+	sealer, err := s.sealer(t)
 	if err != nil {
 		return Version{}, err
 	}
@@ -99,45 +85,46 @@ func (s *Software) Create(ctx context.Context, t Target) (Version, error) {
 }
 
 // with opens the sealed material for exactly one operation and zeroes it after.
-func (s *Software) with(ctx context.Context, t Target, v Version, fn func(*crypto.TransitKey) ([]byte, error)) ([]byte, error) {
+func (s *Software) with(t Target, v Version, fn func(*crypto.TransitKey) ([]byte, error)) ([]byte, error) {
 	if len(v.Sealed) == 0 {
 		return nil, ErrMaterialMissing
 	}
-	sealer, err := s.sealer(ctx, t)
+	sealer, err := s.sealer(t)
 	if err != nil {
 		return nil, err
 	}
 	material, err := sealer.OpenField(MaterialAAD(t), v.Sealed)
 	if err != nil {
-		return nil, err
+		// Not wrapped: a caller reads ErrDecrypt as a bad ciphertext.
+		return nil, errors.New("transit: open sealed key material: " + err.Error())
 	}
 	defer crypto.Zero(material)
 	return Operate(material, t, fn)
 }
 
 // Encrypt seals plaintext with this version and binds aad as caller context.
-// Missing material, keyring, unsealing, and TransitKey.Encrypt errors propagate.
-func (s *Software) Encrypt(ctx context.Context, t Target, v Version, plaintext, aad []byte) ([]byte, error) {
-	return s.with(ctx, t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Encrypt(plaintext, aad) })
+// Missing material, missing sealer, unsealing, and TransitKey.Encrypt errors propagate.
+func (s *Software) Encrypt(_ context.Context, t Target, v Version, plaintext, aad []byte) ([]byte, error) {
+	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Encrypt(plaintext, aad) })
 }
 
 // Decrypt opens a transit record with matching caller context in aad.
-// Missing material, keyring, unsealing, and TransitKey.Decrypt errors propagate.
-func (s *Software) Decrypt(ctx context.Context, t Target, v Version, record, aad []byte) ([]byte, error) {
-	return s.with(ctx, t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Decrypt(record, aad) })
+// Missing material, missing sealer, unsealing, and TransitKey.Decrypt errors propagate.
+func (s *Software) Decrypt(_ context.Context, t Target, v Version, record, aad []byte) ([]byte, error) {
+	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Decrypt(record, aad) })
 }
 
 // Sign returns the signature payload (raw Ed25519, or algorithm-prefixed
 // ML-DSA-65) for message under this version.
-// Missing material, keyring, unsealing, and TransitKey.Sign errors propagate.
-func (s *Software) Sign(ctx context.Context, t Target, v Version, message []byte) ([]byte, error) {
-	return s.with(ctx, t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Sign(message) })
+// Missing material, missing sealer, unsealing, and TransitKey.Sign errors propagate.
+func (s *Software) Sign(_ context.Context, t Target, v Version, message []byte) ([]byte, error) {
+	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Sign(message) })
 }
 
 // MAC returns a raw HMAC-SHA256 for message under this version.
-// Missing material, keyring, unsealing, and TransitKey.MAC errors propagate.
-func (s *Software) MAC(ctx context.Context, t Target, v Version, message []byte) ([]byte, error) {
-	return s.with(ctx, t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.MAC(message) })
+// Missing material, missing sealer, unsealing, and TransitKey.MAC errors propagate.
+func (s *Software) MAC(_ context.Context, t Target, v Version, message []byte) ([]byte, error) {
+	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.MAC(message) })
 }
 
 // Destroy has nothing to erase at a provider: the material exists only in the

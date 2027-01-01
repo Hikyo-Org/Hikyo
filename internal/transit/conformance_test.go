@@ -80,25 +80,29 @@ func (m *memKeys) CreateTier3(_ context.Context, k crypto.WrappedKey) error {
 	return nil
 }
 
-func newKeyring(t *testing.T) *crypto.Keyring {
-	t.Helper()
+// testSealer seals for org_1/prj_1, the project of every target here.
+var testSealer = sync.OnceValue(func() *crypto.ProjectSealer {
 	root := make([]byte, crypto.KeySize)
 	if _, err := rand.Read(root); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	kr, err := crypto.LoadKeyring(t.Context(), &memKeys{tier3: map[string][]crypto.WrappedKey{}}, root)
+	kr, err := crypto.LoadKeyring(context.Background(), &memKeys{tier3: map[string][]crypto.WrappedKey{}}, root)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	return kr
-}
+	sealer, err := kr.ForProject(context.Background(), "org_1", "prj_1")
+	if err != nil {
+		panic(err)
+	}
+	return sealer
+})
 
 func target(a crypto.TransitAlgorithm, version uint32) transit.Target {
 	return transit.Target{
 		Binding: crypto.TransitBinding{
 			Algorithm: a, OrgID: "org_1", ProjectID: "prj_1", EnvID: "env_1", KeyID: "tk_1", Version: version,
 		},
-		VersionRowID: "tkv_1_" + string(rune('0'+version)),
+		VersionRowID: "tkv_1_" + string(rune('0'+version)), Sealer: testSealer(),
 	}
 }
 
@@ -107,7 +111,7 @@ func target(a crypto.TransitAlgorithm, version uint32) transit.Target {
 // test below pins holds for software and external custody alike.
 func providers(t *testing.T) map[string]transit.Custody {
 	return map[string]transit.Custody{
-		"software": &transit.Software{Keyring: newKeyring(t)},
+		"software": &transit.Software{},
 		"external": transittest.NewExternal(),
 	}
 }
@@ -298,7 +302,7 @@ func TestExternalUnavailableFailsClosed(t *testing.T) {
 	}
 	// The registry resolves by recorded kind only: with no external provider
 	// registered, an external key is unavailable, never served by software.
-	reg := transit.NewRegistry(&transit.Software{Keyring: newKeyring(t)})
+	reg := transit.NewRegistry(&transit.Software{})
 	if _, err := reg.Resolve(transit.CustodyExternal); !errors.Is(err, transit.ErrUnavailable) {
 		t.Errorf("unregistered external kind resolved: %v", err)
 	}
@@ -321,7 +325,7 @@ func TestExternalUnavailableFailsClosed(t *testing.T) {
 // version row: presenting it for another row or another key refuses.
 func TestSoftwareMaterialIsRowBound(t *testing.T) {
 	ctx := t.Context()
-	p := &transit.Software{Keyring: newKeyring(t)}
+	p := &transit.Software{}
 	tg := target(crypto.TransitXChaCha20Poly1305, 1)
 	v, err := p.Create(ctx, tg)
 	if err != nil {
@@ -350,5 +354,24 @@ func TestParseCustodyKind(t *testing.T) {
 	}
 	if _, err := transit.ParseCustodyKind("hsm"); err == nil {
 		t.Error("unknown custody accepted")
+	}
+}
+
+// A sealer that cannot open the stored key material is a key fault. It must not
+// read as a bad ciphertext, which callers blame on the input.
+func TestSoftwareCustodyKeyFaultIsNotABadCiphertext(t *testing.T) {
+	p := &transit.Software{}
+	tg := target(crypto.TransitXChaCha20Poly1305, 1)
+	v, err := p.Create(t.Context(), tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Sealed[len(v.Sealed)-1] ^= 1
+	if _, err := p.Decrypt(t.Context(), tg, v, []byte("record"), nil); err == nil || errors.Is(err, crypto.ErrDecrypt) {
+		t.Fatalf("damaged key material = %v, want an error that is not ErrDecrypt", err)
+	}
+	tg.Sealer = nil
+	if _, err := p.Create(t.Context(), tg); err == nil {
+		t.Fatal("software custody worked without a sealer")
 	}
 }

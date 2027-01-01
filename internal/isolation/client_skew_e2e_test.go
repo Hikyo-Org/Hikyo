@@ -67,7 +67,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_admin_manage','`+string(admin.boot.PrincipalID)+`','crypto-manage','`+org.ID+`','`+project.ID+`',NULL,`+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_admin_use','`+string(admin.boot.PrincipalID)+`','crypto-use','`+org.ID+`','`+project.ID+`','`+env.ID+`',`+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_root_crypto','`+string(root)+`','crypto-manage','`+org.ID+`','`+project.ID+`',NULL,`+ts+`)`)
-		transitSvc := &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: keyring})}
+		transitSvc := &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{})}
 		for _, req := range []service.CreateTransitKeyRequest{
 			{Name: "skew-signing", Algorithm: "ed25519", AllowedOperations: []string{"sign", "verify"}},
 			{Name: "skew-sealing", Algorithm: "xchacha20-poly1305", AllowedOperations: []string{"encrypt", "decrypt"}},
