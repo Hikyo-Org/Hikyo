@@ -557,8 +557,14 @@ func TestIncidentHoldsAccessThroughExistingRules(t *testing.T) {
 				t.Errorf("%s was refused and changed something:\n%s\n%s", c.name, before, after)
 			}
 			makeResponder(t, db, alice)
-			if err := do(confirm); err != nil {
-				t.Errorf("%s by a responder: %v", c.name, err)
+			// A responder passes the hold. The machine widening gate still refuses a new
+			// environment whose name gives a machine `read` (#1630).
+			var want error
+			if c.gains == machine {
+				want = service.ErrDisclosureAuthority
+			}
+			if err := do(confirm); !errors.Is(err, want) {
+				t.Errorf("%s by a responder = %v, want %v", c.name, err, want)
 			}
 			execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_alice'`)
 			execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_alice'`)
