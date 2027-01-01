@@ -89,6 +89,7 @@ const siteLinks = new Map([
   ['../adr/stable-workflow-signing.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/stable-workflow-signing.md'],
   ['../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/stable-workflow-signing.md#accepted-limitations-and-alternatives'],
   ['../operations/signed-nightlies.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/signed-nightlies.md'],
+  ['../operations/signed-nightlies.md#re-authorize-trust-over-workflow-signed-metadata', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/signed-nightlies.md#re-authorize-trust-over-workflow-signed-metadata'],
   ['../research/release-signing-ceremonies.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/research/release-signing-ceremonies.md'],
   ['./CONTRIBUTING.md', '/contributing/'],
   ['./.agents/skills/hikyo-contributor-bootstrap/SKILL.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/.agents/skills/hikyo-contributor-bootstrap/SKILL.md'],

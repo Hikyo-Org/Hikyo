@@ -515,24 +515,41 @@ changed the running Vaultwarden instance or its backups.
 For a compromised GitHub account or workflow, first stop release authority and
 revoke affected GitHub credentials. Audit source, workflow changes, tags and
 published subjects; do not assume keyless signing makes malicious releases safe.
-Withdraw an affected stable release with recovery-signed metadata that no longer
-lists it, and a recovery-signed catalog that binds the digest of that metadata.
-`hikyo update` refuses one without the other. Do not lower `highest_release_sequence`, even
-if you withdraw the newest release: a verifier that has seen the higher number refuses
-the update. The release workflow refuses the next release while the withdrawn one is
-still public on GitHub, or while `highest_release` names a release that is not public
-(`scripts/release/require-synced-trust.sh`). The owner decides how to resolve that
-before the next release. Do not add the release to `revoked_manifests` in the stable policy: that changes
+
+To withdraw an affected stable release, change the trust files in one explicitly
+reviewed, recovery-signed update. It is not another ordinary release signature.
+
+1. Stop the workflow from signing first. Newer verifiers also accept workflow-signed
+   metadata, and they would accept such a copy with a higher `sequence` than yours.
+2. Start from the metadata published with the newest release if `main` is behind it.
+   Remove the withdrawn release from `releases` in `metadata.json`. Keep
+   `highest_release_sequence`, even if you withdraw the newest release: a verifier
+   that has seen it refuses a lower one. In that case set `highest_release` to an
+   older public release. Never reuse the withdrawn version.
+3. Sign the metadata and a matching catalog with the recovery key, as in the
+   [re-authorization steps](../operations/signed-nightlies.md#re-authorize-trust-over-workflow-signed-metadata).
+   They also say which fields to remove from workflow-signed metadata. Use the
+   `event.type` `revocation`. Skip step 2 there, and keep `stable-policy.json` and its
+   signature. Give each file a higher `sequence` than any published, drafted or
+   workflow-signed copy. `hikyo update` refuses one file without the other.
+
+Leave the stable policy as it is. Adding the release to its `revoked_manifests` changes
 the policy digest, and v1.0.0 and v1.1.0 depend on it
 ([signing decision](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
-Newer verifiers also accept workflow-signed metadata, so stop the workflow from
-signing first, and give the recovery-signed metadata and catalog each a higher
-`sequence` than any published or workflow-signed copy. A workflow-signed copy with a
-higher `sequence` would still be accepted. Nightlies have
-their own policy, where `revoked_manifests`
-[still applies](../operations/signed-nightlies.md). Both changes require an explicitly
-reviewed recovery-signed update, not another ordinary release signature. A root change remains an out-of-band
-rebootstrap for already installed verifiers.
+Nightlies have their own policy, where `revoked_manifests`
+[still applies](../operations/signed-nightlies.md).
+
+Plan a fixed release together with the withdrawal:
+
+- From 1.2.0, any withdrawal stops `hikyo update` until a newer stable release. Hosts
+  running the withdrawn release then still need a recovery bridge for `hikyo upgrade`.
+- New stable installs can fail until the next stable release, as the warning in the
+  re-authorization steps explains.
+- The release workflow refuses the next release while the withdrawn one is still public
+  on GitHub, or while `highest_release` names a release that is not public
+  (`scripts/release/require-synced-trust.sh`). The owner decides how to resolve that.
+
+A root change remains an out-of-band rebootstrap for already installed verifiers.
 
 Loss of recovery custody requires out-of-band recovery-root replacement.
 Workstation compromise can also expose local recovery custody; assess it as a
