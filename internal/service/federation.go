@@ -524,6 +524,9 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			return err
 		}
 
+		if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+			return err
+		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialOIDCFederation,
 			Binding: authz.Binding{

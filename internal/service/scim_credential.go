@@ -110,7 +110,7 @@ func (s *SCIM) MintCredential(ctx context.Context, actor Actor, org domain.OrgID
 			return ErrSCIMCredentialLimit
 		}
 		rotated := live > 0
-		value, minted, err := s.mintCredential(ctx, r, az, p, c.binding, indefinite, now)
+		value, minted, err := s.mintCredential(ctx, r, az, p, c.binding, caller, indefinite, now)
 		if err != nil {
 			return err
 		}

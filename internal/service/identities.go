@@ -90,7 +90,11 @@ var (
 // opens one transaction, authorizes inside it, and performs the whole
 // mutation before it commits.
 type Identities struct {
-	DB *store.DB
+	// drill marks the restore drill, which mints and revokes one credential on a
+	// scratch copy: an incident recorded there holds nothing, and the copy of an old
+	// release has no incidents table to ask.
+	drill bool
+	DB    *store.DB
 	// Auth supplies the reauthentication conjunct. Machines never
 	// reauthenticate; the human minting one does.
 	Auth *Auth
@@ -450,6 +454,11 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		hint, err := prefixHint(value)
 		if err != nil {
 			return err
+		}
+		if !s.drill {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
 		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialHikyoToken,

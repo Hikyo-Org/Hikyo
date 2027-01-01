@@ -2653,6 +2653,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2731,6 +2733,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2985,6 +2989,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3297,6 +3303,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3443,6 +3451,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3675,6 +3685,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3852,6 +3864,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3901,6 +3915,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3974,6 +3990,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -4355,6 +4373,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "429": {$ref: "#/components/responses/TooManyRequests"}
         "500": {$ref: "#/components/responses/Internal"}
 
@@ -6858,6 +6877,11 @@ paths:
         open incident enumerates again and adds only the objects the ledger lacks
         (`reopened`), so a repeat never resets a recorded outcome.
 
+        Until an account, org or project incident is closed, new grants, access
+        rules, credentials and some settings in its scope need an incident
+        responder. For anyone else that is a `409`; accepting an invitation and signing up keep their uniform
+        refusal.
+
         The caller needs credential-reset at the incident's owning org, or at the
         instance for an incident that spans orgs. This route dispatches between the
         two by the target. Every failure that could enumerate an account target
@@ -6974,10 +6998,20 @@ paths:
       tags: [incidents]
       summary: Run the open items and report what the pass did.
       description: |
-        Opening an incident only enumerates what the scope leaves behind; this route
-        does the work. It re-reads each open item and runs its owner function once.
+        Opening an incident enumerates what the scope leaves behind and ends nothing;
+        this route does the work. It re-reads each open item and runs its owner function once.
         Only an owner's confirmation writes `done`; anything else leaves the item
         open. The counts describe this pass only.
+
+        It first lists the incident's scope again. When it finds a credential,
+        invitation or lease to revoke that the ledger does not list as such yet,
+        that joins the ledger and the call is a `409` that runs nothing and spends
+        no proof. Other new objects join the ledger and wait for the next resume; in
+        an org incident, new people and linked identities are left out. A replacement
+        machine credential also joins and waits, if its maker was a responder before
+        the incident opened, still is, and was not contained, or the subject of an
+        account incident, in an incident that was open when the credential was made
+        or later.
 
         Resume performs the containment, so it needs a fresh account-security
         proof (your TOTP code, or your password if you have no factor) of its own,
@@ -7064,6 +7098,15 @@ paths:
         contained: release it first (`releaseIncidentPrincipal`), because a closed
         incident can no longer release it. A principal another open incident also
         recorded as contained is handed to that incident, still contained.
+
+        It first lists the incident's scope again. When it finds a credential,
+        invitation or lease that the ledger does not list yet (a responder's
+        replacement included), a replacement whose maker is no longer a trusted
+        responder, or a source too long to list that the ledger does not name yet,
+        that joins the ledger and the call is a `409` that leaves the incident open,
+        also with residuals accepted. Close again after checking it. Other new
+        objects neither join the ledger nor stop the call, and in an org incident
+        nothing about linked identities does.
       x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
@@ -10382,6 +10425,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10514,6 +10559,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10595,6 +10642,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10794,6 +10843,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10920,6 +10971,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10999,6 +11052,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -18485,8 +18540,9 @@ components:
       description: |
         The caller is authorized, but the current state refuses: a name already
         in use among live siblings, a parent that still has children (deletes
-        never cascade), or a structural bound reached (`limit_exceeded`, whose
-        message names the bound). Decided after authorization, so it discloses
+        never cascade), a structural bound reached (`limit_exceeded`, whose
+        message names the bound), or an open incident that holds this change until
+        it is closed or an incident responder makes it. Decided after authorization, so it discloses
         nothing a caller could not already read.
       content:
         application/json:
