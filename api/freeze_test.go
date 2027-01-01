@@ -362,3 +362,51 @@ func TestFreezeAllowsOnlyTheDynamicClassAmendment(t *testing.T) {
 		refused(t, base, current, reset)
 	})
 }
+
+// The one-time SCIM binding formula amendment (api-cli-surface, 2027-01-01).
+// The base is the current spec with the creation formula put back.
+func TestFreezeAllowsOnlyTheSCIMBindingFormulaAmendment(t *testing.T) {
+	current := string(mustRead(t, "openapi.yaml"))
+	const create, remove = "scim-binding.create", "scim-binding.delete"
+	const frozen, amended = "[manage-members@org]", "[instance-config@instance, manage-members@org]"
+	// reformulate sets the formula of one operation.
+	reformulate := func(spec, operation, from, to string) string {
+		t.Helper()
+		const sep = "\n      x-hikyo-formula: "
+		old := "x-hikyo-operation: " + operation + sep + from + "\n"
+		if n := strings.Count(spec, old); n != 1 {
+			t.Fatalf("%s has formula %s %d times, want once", operation, from, n)
+		}
+		return strings.Replace(spec, old, "x-hikyo-operation: "+operation+sep+to+"\n", 1)
+	}
+	base := reformulate(current, create, amended, frozen)
+
+	if got := contractViolations(t, base, current); len(got) > 0 {
+		t.Fatalf("the exact formula change was refused:\n%s", render(got))
+	}
+	refused := func(t *testing.T, base, revised string) {
+		t.Helper()
+		got := contractViolations(t, base, revised)
+		if len(got) != 1 || got[0].ID != "hikyo-contract-changed" || !strings.Contains(got[0].Text, "x-hikyo-formula") {
+			t.Errorf("guard reported:\n%s", render(got))
+		}
+	}
+	for name, tc := range map[string]struct{ base, revised string }{
+		"creation to another formula":   {base, reformulate(current, create, amended, "[instance-config@instance]")},
+		"creation from another formula": {reformulate(current, create, amended, "[manage-projects@org]"), current},
+		"the amended pair reordered":    {base, reformulate(current, create, amended, "[manage-members@org, instance-config@instance]")},
+		"the amendment reversed":        {current, base},
+		"another operation":             {current, reformulate(current, remove, frozen, amended)},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, tc.base, tc.revised) })
+	}
+	t.Run("without the allowance", func(t *testing.T) {
+		all := api.SCIMBindingFormulaAmendment
+		t.Cleanup(func() { api.SCIMBindingFormulaAmendment = all })
+		if len(all) != 1 {
+			t.Fatalf("the amendment names one finding, the exception lists %d", len(all))
+		}
+		api.SCIMBindingFormulaAmendment = nil
+		refused(t, base, current)
+	})
+}
