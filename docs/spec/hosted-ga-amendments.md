@@ -459,7 +459,7 @@ The member key ticket says KC9 needs no amendment, because it fits D3. This prop
 
 ## 21. oss-mechanics
 
-**Ticket:** [33][t33]. **Decisions:** CR3, CR5, CR6, CR10, BR3, BR6, and G1, G2, G7, G9, G12 through the governance change. **Why it starts as weakening:** the governance part (#2057) adds a waiver clause (G1), which can skip a step of the review procedure for one named decision. It also adds classification and a stricter tier for weakening amendments (G2, G9). It has its own notice. The owner removed the cross-model review separately on 2026-12-31, without a notice: see the first banner of the [ADR](../adr/oss-mechanics.md). The rest is a separate, later amendment.
+**Ticket:** [33][t33]. **Decisions:** CR3, CR5, CR6, CR10, BR3, BR6, and G1, G2, G7, G9, G12, G15 through the governance change. **Why it starts as weakening:** the governance part (#2057) adds a waiver clause (G1, G15): for one named amendment that an independent reviewer has classified as not weakening, a waiver may skip the full Standards and Spec review and the reopening of the originating ticket. It also adds classification and a stricter tier for weakening amendments (G2, G9). It has its own notice. The owner removed the cross-model review separately on 2026-12-31, without a notice: see the first banner of the [ADR](../adr/oss-mechanics.md). The rest is a separate, later amendment.
 
 | Now | Proposed |
 | --- | --- |
