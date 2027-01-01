@@ -143,7 +143,7 @@ func (s *Auth) chargeUsernameChange(ctx context.Context, principal domain.Princi
 		}
 		if count == bucket.limit+1 {
 			// Only this attempt records the crossing, so a disconnect must not drop it.
-			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tx.CallDeadline)
 			defer cancel()
 			err = tx.Write(recordCtx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 				event, err := newAuditEvent(ctx, audit.EventAuthThrottleCrossed, principal, audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "",
@@ -265,7 +265,7 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 }
 
 func (s *Auth) recordRefusedRename(ctx context.Context, principal domain.PrincipalID, accountID string) error {
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tx.CallDeadline)
 	defer cancel()
 	return tx.Write(recordCtx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		event, err := newAuditEvent(ctx, audit.EventAuthProfileUpdated, principal, audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "", audit.Payload{"account_id": accountID})
