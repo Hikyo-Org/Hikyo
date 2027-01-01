@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -12,14 +13,18 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Masterminds/semver/v3"
 )
 
@@ -48,6 +53,7 @@ func run(args []string, output io.Writer) error {
 	trustOnly := fs.Bool("trust-only", false, "authenticate current trust without selecting a release")
 	historical := fs.Bool("historical", false, "verify an authorized older release against current trust")
 	only := fs.String("artifact", "", "verify: authenticate only this release archive and the documents that authorize it")
+	signed := fs.Int64("sequence", 0, "candidate: rederive with the sequence an earlier job resolved")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -59,6 +65,9 @@ func run(args []string, output io.Writer) error {
 	}
 	if *only != "" && (args[0] != "verify" || *trustOnly || *historical) {
 		return errors.New("artifact selection applies only to verification of a current release")
+	}
+	if *signed != 0 && args[0] != "candidate" {
+		return errors.New("sequence applies only to candidate")
 	}
 	loaded, err := loadTrust(*trust)
 	if err != nil {
@@ -75,13 +84,13 @@ func run(args []string, output io.Writer) error {
 		_, err := fmt.Fprintln(output, "Authenticated stable keyless release policy")
 		return err
 	case "candidate":
-		candidate, err := nextCandidate(loaded, *version, *commit)
+		candidate, err := nextCandidate(loaded, *version, *commit, *signed)
 		if err != nil {
 			return err
 		}
 		return writeCandidate(*out, candidate)
 	case "verify-draft":
-		if _, err := verifyDraft(loaded, *directory, *version, *commit, *published); err != nil {
+		if _, _, err := verifyDraft(loaded, *directory, *version, *commit, *published); err != nil {
 			return err
 		}
 		_, err := fmt.Fprintln(output, "Authenticated signed draft; its trust metadata still needs the recovery signature")
@@ -239,19 +248,42 @@ func createPolicy(t publicTrust, directory, out string) error {
 	return writeNewJSON(out, policy)
 }
 
-func nextCandidate(t publicTrust, version, commit string) (releasetrust.Candidate, error) {
+// nextCandidate resolves the next stable release. Stable releases and nightlies
+// share one sequence line: a nightly takes ten times its run number, and a stable
+// release goes above the highest stable and every nightly in its history. A
+// nonzero signed is the sequence an earlier step already resolved for commit.
+func nextCandidate(t publicTrust, version, commit string, signed int64) (releasetrust.Candidate, error) {
 	var result releasetrust.Candidate
 	v, err := semver.StrictNewVersion(version)
 	if err != nil || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(commit) {
 		return result, errors.New("strict version and full source commit required")
 	}
-	sequence := int64(1)
+	highest := int64(0)
 	if t.metadata.HighestReleaseSequence != nil {
-		sequence = *t.metadata.HighestReleaseSequence + 1
+		highest = *t.metadata.HighestReleaseSequence
 		previous, err := semver.StrictNewVersion(*t.metadata.HighestRelease)
 		if err != nil || !v.GreaterThan(previous) {
 			return result, errors.New("new version must be greater than signed latest")
 		}
+	}
+	run, err := highestNightlyRun(commit)
+	if err != nil {
+		return result, err
+	}
+	sequence := max(highest, 10*run) + 1
+	if signed != 0 {
+		// A nightly tagged on the commit or an ancestor after that step raises the
+		// computed value, so requiring equality would break a release halfway.
+		if signed <= highest || signed > sequence {
+			return result, fmt.Errorf("release sequence %d is not above the highest stable %d and at most %d; run git fetch --tags if the nightly tags are stale", signed, highest, sequence)
+		}
+		sequence = signed
+	}
+	if sequence < upgradecompat.FirstSpanSequence {
+		return result, fmt.Errorf("release sequence %d is below %d, the first of the shared release line; run git fetch --tags", sequence, upgradecompat.FirstSpanSequence)
+	}
+	if sequence%10 == 0 {
+		return result, fmt.Errorf("release sequence %d belongs to nightly run %d; publish a nightly from this history first", sequence, sequence/10)
 	}
 	if sequence < 1 || sequence > 9007199254740991 || sequence == math.MaxInt64 {
 		return result, errors.New("release sequence exhausted")
@@ -272,17 +304,69 @@ func nextCandidate(t publicTrust, version, commit string) (releasetrust.Candidat
 	return result, nil
 }
 
+var nightlyTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.([1-9][0-9]{0,14})\.g([0-9a-f]{8})$`)
+
+// highestNightlyRun is a variable so that tests of other rules need no tagged history.
+var highestNightlyRun = taggedNightlyRun
+
+// taggedNightlyRun returns the highest run number of a nightly tag on commit or
+// one of its ancestors, in the repository of the working directory.
+func taggedNightlyRun(commit string) (int64, error) {
+	git := func(args ...string) (string, error) {
+		// #nosec G204 -- Fixed command; the only variable is the commit, 40 hex digits checked by nextCandidate.
+		out, err := exec.CommandContext(context.Background(), "git", args...).Output()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, bytes.TrimSpace(exit.Stderr))
+		}
+		return string(out), err
+	}
+	shallow, err := git("rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return 0, err
+	}
+	if strings.TrimSpace(shallow) != "false" {
+		return 0, errors.New("shallow clone hides nightly tags; fetch full history and tags")
+	}
+	// The last field is the commit: *objectname is empty for a lightweight tag.
+	tags, err := git("tag", "--merged", commit, "--list", "v*-nightly.*", "--format=%(refname:strip=2) %(objectname) %(*objectname)")
+	if err != nil {
+		return 0, err
+	}
+	highest, matches := int64(0), false
+	for line := range strings.Lines(tags) {
+		fields := strings.Fields(line)
+		parts := nightlyTag.FindStringSubmatch(fields[0])
+		if parts == nil {
+			return 0, fmt.Errorf("malformed nightly tag %q", fields[0])
+		}
+		run, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			return 0, err
+		}
+		named := strings.HasPrefix(fields[len(fields)-1], parts[2])
+		if run > highest {
+			highest, matches = run, named
+		} else if run == highest {
+			matches = matches && named
+		}
+	}
+	if highest == 0 {
+		return 0, errors.New("no nightly tag in the history of the release commit; fetch full history and tags")
+	}
+	if !matches {
+		return 0, fmt.Errorf("nightly tag of run %d does not point at the commit that it names", highest)
+	}
+	return highest, nil
+}
+
 // prepare writes the metadata and catalog that authorize a verified draft into the
 // new directory out, for the maintainer to sign with the recovery key. Both come
 // from the committed trust and the draft's manifest digest alone: a recovery
 // signature may change any trust field, so nothing the workflow produced may
 // reach it (stable-workflow-signing ADR).
 func prepare(t publicTrust, directory, version, commit, out string) error {
-	manifest, err := verifyDraft(t, directory, version, commit, false)
-	if err != nil {
-		return err
-	}
-	candidate, err := nextCandidate(t, version, commit)
+	manifest, candidate, err := verifyDraft(t, directory, version, commit, false)
 	if err != nil {
 		return err
 	}

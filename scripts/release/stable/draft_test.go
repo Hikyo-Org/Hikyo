@@ -42,7 +42,7 @@ func TestPrepareAddsOnlyTheReviewedRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, sequence := "1.0.0", int64(1)
+	version, sequence := "1.0.0", int64(1751)
 	want := before
 	want.Sequence++
 	want.Event.Type = "release"
@@ -109,7 +109,7 @@ func TestDraftIsVerifiedBeforeItsMetadataIsPrepared(t *testing.T) {
 		"missing artifact":          {"install.sh": nil},
 		"extra file":                {"unreviewed.txt": []byte("x")},
 		"unsigned manifest change":  {"release-manifest.json": append(bytes.Clone(manifest), ' ')},
-		"other release sequence":    changedManifest(`"release_sequence": 1`, `"release_sequence": 2`),
+		"other release sequence":    changedManifest(`"release_sequence": 1751`, `"release_sequence": 1752`),
 		"other tag":                 changedManifest(`"tag": "v1.0.0"`, `"tag": "v1.0.1"`),
 		"other commit":              changedManifest(`"source_commit": "a`, `"source_commit": "b`),
 		"other signer":              changedManifest(`"signing_key_id": "`+keylessID, `"signing_key_id": "primary-1`),
@@ -297,7 +297,7 @@ func TestDraftMustBeTheNextRelease(t *testing.T) {
 	bind("build-provenance.json", testfixture.StableProvenance(t, policy, described))
 	write("release-manifest.json", "release-manifest.sigstore.json", testfixture.JSON(t, manifest))
 	err := run(draftArgs("verify-draft", trust, directory), &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "not the next authorized candidate") {
+	if err == nil || !strings.Contains(err.Error(), "release sequence 1752") {
 		t.Errorf("draft with another sequence: %v", err)
 	}
 }

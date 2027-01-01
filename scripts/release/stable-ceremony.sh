@@ -17,7 +17,8 @@ confirm() {
 }
 clean_main() {
 	[ -z "$(git status --porcelain)" ] || fail 'use a clean release checkout'
-	git fetch origin main
+	# The release sequence comes from the nightly tags.
+	git fetch --tags origin main
 	[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'checkout must match current origin/main'
 }
 pr_branch_exists() {
@@ -130,7 +131,7 @@ download_verify() {
 # signed on exactly that commit, and that its build succeeded.
 require_main_source() {
 	is_full_sha "$commit" || fail 'the draft names no full source commit'
-	git fetch origin main || fail 'cannot fetch origin/main'
+	git fetch --tags origin main || fail 'cannot fetch origin/main'
 	git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit of the draft is not on main"
 	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit, or a check above did not accept this commit"
 	"$script_dir/require-release-run.sh" "$repository" "v$version" "$commit" || fail "the release run of v$version did not succeed"

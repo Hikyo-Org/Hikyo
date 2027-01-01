@@ -77,6 +77,7 @@ jobs:
       candidate_sha256: ${{ steps.candidate.outputs.sha256 }}
       version: ${{ steps.candidate.outputs.version }}
       commit: ${{ steps.candidate.outputs.commit }}
+      sequence: ${{ steps.candidate.outputs.sequence }}
       image: ${{ steps.identity.outputs.image }}
       compatibility_sha256: ${{ steps.compatibility.outputs.sha256 }}
       non_darwin_sha256: ${{ steps.input-digests.outputs.non_darwin_sha256 }}
@@ -157,8 +158,9 @@ jobs:
           candidate_sha256=$(sha256sum "$candidate" | awk '{print $1}')
           resolved_version=$(jq -r '.version' "$candidate")
           resolved_commit=$(jq -r '.commit' "$candidate")
-          printf 'path=%s\nsha256=%s\nversion=%s\ncommit=%s\n' \
-            "$candidate" "$candidate_sha256" "$resolved_version" "$resolved_commit" >>"$GITHUB_OUTPUT"
+          resolved_sequence=$(jq -r '.sequence' "$candidate")
+          printf 'path=%s\nsha256=%s\nversion=%s\ncommit=%s\nsequence=%s\n' \
+            "$candidate" "$candidate_sha256" "$resolved_version" "$resolved_commit" "$resolved_sequence" >>"$GITHUB_OUTPUT"
 
       - name: Revalidate release source proof
         id: release-source
@@ -339,11 +341,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           COMMIT: ${{ github.sha }}
           EXPECTED_SHA256: ${{ needs.build-artifacts.outputs.candidate_sha256 }}
+          # A nightly tagged since build-artifacts must not change the candidate.
+          SEQUENCE: ${{ needs.build-artifacts.outputs.sequence }}
         run: |
           test "$(git rev-parse HEAD)" = "$COMMIT"
           candidate="$RUNNER_TEMP/release-candidate.json"
           go run ./scripts/release/stable candidate --trust release/trust \
-            --version "${TAG#v}" --commit "$COMMIT" --out "$candidate"
+            --version "${TAG#v}" --commit "$COMMIT" --sequence "$SEQUENCE" --out "$candidate"
           sha256=$(sha256sum "$candidate" | awk '{print $1}')
           test "$sha256" = "$EXPECTED_SHA256"
           printf 'path=%s\nsha256=%s\nversion=%s\ncommit=%s\n' \

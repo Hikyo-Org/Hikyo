@@ -297,7 +297,7 @@ func TestNightlyNotarizationOutcomeControlsPublishedDMGs(t *testing.T) {
 				write("scripts/release/apple_notary_state.py", "import sys\nassert sys.argv[1] == 'append-evidence'\n")
 				cmd := exec.Command("bash", "-e", "-o", "pipefail", "-c", stage.Run)
 				cmd.Dir = dir
-				cmd.Env = append(os.Environ(), "VERSION="+version, "COMMIT="+strings.Repeat("a", 40), "GITHUB_RUN_NUMBER=1", "RUNNER_TEMP="+filepath.Join(dir, "temp"), "APPLE_NOTARIZATION_RESULT="+outcome)
+				cmd.Env = append(os.Environ(), "VERSION="+version, "COMMIT="+strings.Repeat("a", 40), "SEQUENCE=10", "RUNNER_TEMP="+filepath.Join(dir, "temp"), "APPLE_NOTARIZATION_RESULT="+outcome)
 				output, err := cmd.CombinedOutput()
 				wantSuccess := outcome == "failure" || outcome == "success" && !missing
 				if (err == nil) != wantSuccess {
