@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -803,7 +802,7 @@ func TestSelectAutomaticReleaseByExactVersion(t *testing.T) {
 		{Version: "1.3.0-nightly.1", Prerelease: true, Immutable: true, Assets: signed},
 	}
 	stable, err := selectAutomaticRelease(t.Context(), releases, "1.2.0")
-	if err != nil || stable.Channel != updatecheck.ChannelStable || stable.LatestVersion != "1.2.0" || stable.Prerelease || !reflect.DeepEqual(stable.Assets, signed) || stable.URL != releases[0].URL {
+	if err != nil || stable.Channel != updatecheck.ChannelStable || stable.LatestVersion != "1.2.0" || stable.Prerelease || !slices.Equal(stable.Assets, signed) || stable.URL != releases[0].URL {
 		t.Fatalf("stable selection: %+v %v", stable, err)
 	}
 	nightly, err := selectAutomaticRelease(t.Context(), releases, "1.3.0-nightly.1")
