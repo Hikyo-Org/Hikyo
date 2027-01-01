@@ -462,10 +462,11 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// mutable ledger state, separate from the append-only audit tables, written
 	// on the resolution surface after the incident service proved its own
 	// chokepoint operation. No row carries a secret or a free-text field.
-	"OpenIncident":           true,
-	"CloseIncident":          true,
-	"AddIncidentItem":        true,
-	"TransitionIncidentItem": true,
+	"OpenIncident":               true,
+	"CloseIncident":              true,
+	"AddIncidentItem":            true,
+	"ReopenCleanupAbandonedItem": true,
+	"TransitionIncidentItem":     true,
 
 	// Approval-mediated temporary access (#152): the time-bound grant rows are
 	// read by authorize(), so they are written on the resolution surface after
@@ -689,12 +690,15 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// acceptance resolves an opaque bearer verifier for a caller who holds no
 	// grant in the inviting org. Send, list and revoke authorize
 	// manage-members at the org before these run; acceptance runs after the
-	// inviter's re-authorization, and erasure with the account it names.
-	"UpsertOrgEmailInvitation":        true,
-	"DeleteOrgEmailInvitationInOrg":   true,
-	"ConsumeOrgEmailInvitation":       true,
-	"PruneExpiredOrgEmailInvitations": true,
-	"eraseOrgEmailInvitations":        true,
+	// inviter's re-authorization, and erasure with the account it names. A SCIM
+	// deactivation authorizes scim-provision at the org first, the removal of a
+	// member manage-members.
+	"UpsertOrgEmailInvitation":              true,
+	"DeleteOrgEmailInvitationInOrg":         true,
+	"UnbindOrgEmailInvitationsForPrincipal": true,
+	"ConsumeOrgEmailInvitation":             true,
+	"PruneExpiredOrgEmailInvitations":       true,
+	"eraseOrgEmailInvitations":              true,
 	// OIDC federation (#62). Issuer configuration is authorized at the
 	// chokepoint under `instance-config` before it runs; the write rides this
 	// surface because federation_issuers is class=authn, exactly as OIDC and
@@ -739,6 +743,9 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// helper. Pending human proofs lack an epoch and must die with the bump.
 	"retireRestoredPendingHumanProofs":     true,
 	"InvalidateRestoredAdapterCredentials": true,
+	// Only InvalidateRestoredAdapterCredentials calls this private helper. It puts the
+	// adapters and targets of the canceled moves back in use on their old route.
+	"releaseRestoredAdapterMoves": true,
 	// #147: like adapter PATs, a dynamic-secret provider's admin credential
 	// authenticates to an external engine with no Hikyo credential epoch, so the
 	// same local-host restore act erases it.

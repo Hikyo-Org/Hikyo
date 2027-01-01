@@ -40,9 +40,10 @@ import (
 //	    plain manage-identities. NO disclosure gate, because incident
 //	    response must never be gated on disclosure rights.
 //
-// "Disclosure" is two capabilities, never one: `reveal` over newly reachable
-// CURRENT plaintext and `reveal-history` over newly reachable HISTORICAL
-// plaintext, computed independently. Auth.RequireDisclosureAuthority is the
+// "Disclosure" is never one capability: `reveal` over newly reachable CURRENT
+// plaintext, `reveal-history` over newly reachable HISTORICAL plaintext, and in
+// the widening row `read` over newly reachable config values (#1630), computed
+// independently. Auth.RequireDisclosureAuthority is the
 // single implementation both rows call.
 
 // DefaultCredentialLifetime is the per-credential default when a mint names
@@ -90,7 +91,11 @@ var (
 // opens one transaction, authorizes inside it, and performs the whole
 // mutation before it commits.
 type Identities struct {
-	DB *store.DB
+	// drill marks the restore drill, which mints and revokes one credential on a
+	// scratch copy: an incident recorded there holds nothing, and the copy of an old
+	// release has no incidents table to ask.
+	drill bool
+	DB    *store.DB
 	// Auth supplies the reauthentication conjunct. Machines never
 	// reauthenticate; the human minting one does.
 	Auth *Auth
@@ -435,7 +440,13 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 			return errors.New("service: the identity surface has no reauthentication seam wired")
 		}
 		current, historical := slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical))
-		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, current, historical, now); err != nil {
+		// Before the reauthentication, so that nobody does one for a held change.
+		if !s.drill {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
+		}
+		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil, current, historical, now); err != nil {
 			return err
 		}
 
@@ -558,6 +569,49 @@ func (s *Identities) ListCredentials(ctx context.Context, actor Actor, scope dom
 		return r.Audit().InsertTenant(ctx, p, e)
 	})
 	return out, err
+}
+
+// CredentialAccountNames maps every machine credential of the project's service
+// accounts to its account's name, under the authority listing both takes and as
+// one audited credential listing.
+func (s *Identities) CredentialAccountNames(ctx context.Context, actor Actor, scope domain.Scope) (map[string]string, error) {
+	now := s.now()
+	var names map[string]string
+	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		names = map[string]string{}
+		if _, _, err := authorize(ctx, az, actor, authz.OpServiceAccountList, scope, now); err != nil {
+			return err
+		}
+		caller, p, err := authorize(ctx, az, actor, authz.OpCredentialList, scope, now)
+		if err != nil {
+			return err
+		}
+		accounts, err := az.ServiceAccountsIn(ctx, scope)
+		if err != nil {
+			return err
+		}
+		for _, account := range accounts {
+			creds, err := az.MachineCredentialsFor(ctx, account.ID)
+			if err != nil {
+				return err
+			}
+			for _, c := range creds {
+				names[c.ID] = account.Name
+			}
+		}
+		e, err := domainEvent(ctx, audit.EventCredentialsListed, caller.Principal,
+			audit.Object{Type: "project", ID: string(scope.Project)}, audit.Payload{
+				"scope": renderScope(scope), "row_count": len(names),
+			})
+		if err != nil {
+			return err
+		}
+		return r.Audit().InsertTenant(ctx, p, e)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return names, nil
 }
 
 // RevokeCredential kills one credential. It bites at the NEXT request: the

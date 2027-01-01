@@ -534,7 +534,7 @@ func runAuthorizationMovementInvalidatesCursor(t *testing.T, db *store.DB) {
 	// MOVEMENT 1: a grant lands on the principal. Nothing about the delivered
 	// content changed, so this is exactly the case a content-only cursor gets
 	// wrong.
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), service.LocalPrincipal(identAdmin),
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db),
 		service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envProd)}); err != nil {
 		t.Fatalf("grant read(env_prod): %v", err)
 	}

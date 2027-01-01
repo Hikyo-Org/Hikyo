@@ -147,6 +147,14 @@ func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
 	if srv.Addr != oldAddress || ownerHTTPStatus(t, srv, http.MethodGet, "/api/v1/meta") != http.StatusOK {
 		t.Fatal("preparation changed active endpoint")
 	}
+	// Without a managed origin the listener names the address that passkeys belong to.
+	_, port, err := net.SplitHostPort(newAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current, next := prepared.Origins(); current != srv.owner.current.graph.cfg.ExternalOrigin || next != "http://localhost:"+port {
+		t.Fatalf("the origin goes from %q to %q", current, next)
+	}
 	if err := prepared.Activate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -160,10 +168,36 @@ func TestNodeRuntimeReservesMovesAndSwapsListeners(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("retired socket still accepts")
 	}
+	again, err := srv.owner.Prepare(t.Context(), bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := again.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if current, next := again.Origins(); current != "http://localhost:"+port || next != current {
+		t.Fatalf("an unchanged configuration moves the origin from %q to %q", current, next)
+	}
 	// Both occupied addresses are reused when their roles swap.
-	activateNode(t, srv, nodeCandidate(t, srv, func(_ map[string]string, node map[string]string) {
+	swap, err := srv.owner.Prepare(t.Context(), nodeCandidate(t, srv, func(_ map[string]string, node map[string]string) {
 		node["HIKYO_LISTEN"], node["HIKYO_OPERATIONAL_LISTEN"] = oldOperational, newAddress
 	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := swap.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if current, _ := swap.Origins(); current != "http://localhost:"+port {
+		t.Fatalf("after the move the node serves %q", current)
+	}
+	if err := swap.Activate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if srv.Addr != oldOperational || srv.OperationalAddr != newAddress {
 		t.Fatal("listener role swap failed")
 	}

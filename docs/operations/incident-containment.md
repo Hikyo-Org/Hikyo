@@ -23,8 +23,8 @@ Operators lose time by mistaking one of these for containment.
 | --- | --- | --- |
 | Reset issuance (`account reset-credential`, `admin reset-credential`) | Advances the target's generation, deletes its sessions, revokes its developer delegations, issues a one-time establishment authority | It does not replace the password. The old password and every enrolled factor or linked IdP still sign in until establishment completes, and even then they are not revoked |
 | Ordinary `logout` | Ends one session | Leaves developer delegations active until expiry or explicit revocation (a locked decision) |
-| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs |
-| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role, and leaves `revoking` or `unknown` leases unable to finish |
+| `adapter credential revoke` | Clears Hikyo's encrypted copy of the PAT and retires its jobs | Does not revoke the PAT at the provider, and removes the credential a later remote scrub needs. Refused while a scrub job or route move is pending |
+| `dynamic-provider credential revoke` | Clears the stored admin credential | Does not drop any lease role. Refused while a lease or rotation run still needs the credential |
 | `lease revoke` | Queues a revoke that a worker performs later | Is not immediate. `revoking` and `unknown` are pending, not revoked. A dropped PostgreSQL role does not end sessions already connected |
 | `remote remove` | Deletes the local stored credential for a peer | Does not revoke the credential on the serving instance |
 | `instance-config provider disable` | Stops new sign-in through that provider and revokes delegations minted through it | Does not log the user out of the provider, and does not end sessions minted through other methods |
@@ -52,7 +52,12 @@ an old value.
    `credential-reset` and an MFA-mandatory session. Org-scope holders reach only
    targets whose grants lie in exactly one org. Instance-capability targets have no
    network reset path and need the host-local command. Removing a member needs
-   `manage-members` at the addressed scope.
+   `manage-members` at the addressed scope. While an incident is open, only a holder of
+   `credential-reset`, signed in with a second factor, can give access or mint credentials in
+   its area, and still needs the permission for that action. Before you open one, make sure that somebody holds
+   `credential-reset` together with `manage-members` and `manage-identities` there.
+   Afterwards only a responder can make a second such person, or `hikyo admin grant` on the
+   server host.
 4. **A clean second manager** at every affected org and at instance scope, with
    independent authentication and recoverable custody, before any grant is removed.
    The last-manager invariant refuses removal of the last holder. Do not widen a
@@ -144,6 +149,91 @@ Do these in order inside each affected principal's scope, with the isolation in 
 
 ### 4.1 A human principal
 
+Contain the account through the incident ledger ([commands below](#the-incident-ledger-commands)).
+Containment stops every sign-in method and every use of the account's grants without
+removing a grant, so there is no grant to remember and restore. It does revoke developer
+delegations for good, and `resume` halts the account's scheduled rotations: resume those
+yourself after release.
+
+Before you start: you need `credential-reset` (no role template seeds it; the first
+administrator does not hold it) at the account's one organisation, or at the instance,
+and a session that passed multi-factor sign-in. Granting it to yourself ends your
+session, and a host-local `hikyo admin grant` is the other way to add it.
+
+For an already contained account `incident open` answers not found, and no command looks
+an incident up by account. Take the incident ID from your handoff, or from the instance
+audit trail:
+
+```sh
+hikyo audit query --instance-scope --operation incident.principal_contained -o json
+```
+
+This needs `audit-read` at the instance, which `credential-reset` does not include and an
+organisation's `audit-read` does not reach; without it, ask someone who holds it. In the
+newest event whose `payload.principal` is the account, `object_id` is the incident ID.
+The oldest events come first: while `exhausted` is false, repeat with `--after-seq` set to
+`next_after_seq` and `--to-seq` set to `upper_seq`. Then read it with
+`hikyo incident show INCIDENT`.
+Containing the last `manage-members` holder of an organisation, or your own account, is
+refused and the item reads `refused`: assign another clean manager first, and have another operator
+contain your own account. An account incident holds only what that account receives or makes, so
+anybody who may grant `manage-members` can assign the new manager. When an incident on the
+organisation or one of its projects is open too, it takes a responder.
+
+```sh
+hikyo incident open --scope account --account PRINCIPAL          # lists; holds new grants, rules, credentials
+hikyo incident resume INCIDENT                                   # lists what it would run
+hikyo incident resume INCIDENT --yes                             # contains; asks for your code
+hikyo incident items INCIDENT                                    # account.contain and session.revoke read done
+```
+
+Expected result: the account's sessions answer `authentication required`, a new login
+is refused with the right password, and `hikyo access grant list` still shows its grants.
+
+Recover and release, only when no compromised factor, identity provider or policy
+writer can still act (4.5):
+
+```sh
+hikyo account reset-credential PRINCIPAL --output-file ./reset-authority   # while contained
+hikyo admin reset-credential --principal PRINCIPAL --output-file ./reset-authority   # instead, on the host
+hikyo account establish-credential --instance INSTANCE --as USER           # run by the owner
+hikyo incident attest INCIDENT ITEM                                        # each linked identity, if any
+hikyo incident release INCIDENT PRINCIPAL --yes                            # asks for your code
+hikyo incident close INCIDENT
+```
+
+Expected result: before release the new password is still refused, and `release` is
+refused until the credential is established. After release the owner signs in and holds
+the grants the account had. Release restores no session or delegation.
+
+- An account with a linked identity refuses the network reset (it answers as for an
+  unknown account): use the host command. An account with a linked identity and no
+  password needs no reset, only the attestations. One with neither must get a password
+  through a reset before release.
+- A reset replaces at most the password. A contained owner cannot sign in to replace a
+  factor, so for a compromised authenticator, passkey or recovery code add `--factors` to
+  the host command. It removes every second factor and recovery code, and deletes the
+  person's personal values if that leaves the account unqualified for them.
+- Enrolled authenticators, passkeys and service accounts the person created are listed as
+  items that nothing resolves or attests, so `close` needs `--with-residuals`, which
+  records them as residuals.
+
+#### When the ledger cannot contain the account
+
+An account with instance rights, or whose only organisation is the instance's own (the
+`Hikyo` organisation), is handled on the server host; `incident open` answers not found
+for it. No single host command contains an account yet. What the host offers:
+
+- `hikyo admin reset-credential --principal PRINCIPAL --output-file ./reset-authority`
+  ends the account's sessions and developer delegations and issues a new establishment
+  authority; with `--factors` it also removes every second factor and recovery code. The
+  old password works until the new one is established.
+- `hikyo admin revoke-sessions --confirm` ends every session and developer delegation of
+  everyone on the instance. It changes no password, factor or grant.
+
+Use the sequence below with them. It also applies to any account that still answers not
+found after you have checked your authority.
+
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
 a session created by a still-valid old password or factor cannot read or regrant.
@@ -163,7 +253,7 @@ a session created by a still-valid old password or factor cannot read or regrant
    and deletes them after 14 days (`PersonalRetentionWindow`,
    `internal/service/personal.go:696`). If the person must stay without authority for
    longer, tell them, or regrant read and reveal where the incident allows. The
-   accepted ADR (O8) will pause this clock once implemented.
+   containment in 4.1 does not start this clock: it pauses it (ADR O8).
 
 2. Issue the final reset. Use the tier that applies:
 
@@ -212,13 +302,16 @@ Federation bindings are listed and revoked through `sa credential`. Removing an 
 revoking its bindings. `sa delete --id ID` releases the identity's grants, so use it
 deliberately. `sa credential rotate` revokes its predecessor right after delivery of
 the replacement, without waiting for adoption, and a failed final revoke leaves both
-live, so check its result. Turn off a project's machine delivery where it is not needed
+live, so check its result. Under an open incident on the project or organisation, only a
+responder can run it. Turn off a project's machine delivery where it is not needed
 with `hikyo project-settings machine-reveal set --enabled false`. That does not disable
 human access.
 
 ### 4.4 SCIM
 
-Fence the provisioner first. A still-authorized provisioner can regrant.
+Fence the provisioner first. While an incident is open on the organisation or project, a
+push that would give access there is refused. Without one, a still-authorized
+provisioner can regrant.
 
 ```sh
 hikyo scim credential revoke BINDING CREDENTIAL
@@ -227,7 +320,8 @@ hikyo scim binding delete BINDING
 
 Grants that come from SCIM origins are released through SCIM, not by a manual grant
 removal. A surviving lockout-retention origin means the org has no other manager:
-assign and verify a clean manager first.
+assign and verify a clean manager first. When an incident on the organisation or
+one of its projects is open, a responder does that.
 
 ### 4.5 Login providers and linked identities
 
@@ -266,7 +360,7 @@ For a confirmed compromise, revoke exposed authority promptly even if that inter
 service. For planned rotation, mint the replacement, deploy and test all consumers, then
 revoke the predecessor. Scheduled provider rotation belongs to
 [#148](https://github.com/Hikyo-Org/Hikyo/issues/148); this runbook is manual.
-Once the ledger ships, an incident on an account lists the account's scheduled rotations
+An incident on an account lists the account's scheduled rotations
 and halts each with `incident_contained`. An incident on an org halts only the rotations
 in that org whose recorded authority is an account it selects; the same account's
 rotations in other orgs are not touched. A release never resumes a halted rotation: resume
@@ -371,24 +465,47 @@ items through the owner functions. They need a human session that passed
 multi-factor sign-in, with `credential-reset` at the incident's organisation, or at
 the instance for an incident that spans several organisations or none. An account
 incident's organisation comes from the account's footprint: every organisation that
-holds any row about the account (a grant, an access grant, a rule, its service account,
-its developer credential or its SCIM provisioning), not its grants alone. An account
+holds any row about the account (a grant, an access grant, a rule or its SCIM
+provisioning; for a machine principal also its service account or developer
+credential), not its grants alone. An account
 whose footprint is one organisation needs that organisation's authority; a footprint of
 several organisations, or none, needs the instance's. An account that holds an
 instance-scope grant is host-local: its incident is refused as one that does not exist,
-and 4.1 applies. A
+and [the fallback in 4.1](#when-the-ledger-cannot-contain-the-account) applies. A
 session that did not pass multi-factor sign-in reads every incident as one that does
 not exist: run `hikyo account factor step-up` and retry.
 
-- `hikyo incident open --scope account|org|project|adapter ...` only enumerates what
-  the scope leaves behind, as items, and performs nothing. Opening a scope that
+- `hikyo incident open --scope account|org|project|adapter ...` enumerates what
+  the scope leaves behind, as items, and ends nothing. It also holds new
+  grants, access rules, credentials and some settings there, except for `adapter` (see below). Opening a scope that
   already has an open incident adds only the missing objects.
+- `hikyo incident list --org <org>` lists that organisation's open incidents, and
+  `hikyo incident list --instance-wide` those no organisation owns. Each needs the
+  credential-reset that reading one of them needs. The web page lists both, as far
+  as you may read them.
 - `hikyo incident show <incident>` and `hikyo incident items <incident>` read the
-  ledger. The `items` table has the columns `ID`, `OBJECT`, `STATE`, `REASON`,
+  ledger. The `items` table has the columns `ID`, `OBJECT`, `NAME` (what your own
+  listings call a service account, dynamic provider or adapter; `-` when you may
+  not list it), `STATE`, `REASON`,
   `ROTATION`, `OWNER` (the owner function that acts on the item) and `ATTESTABLE`
   (`yes` or `no`); `-o json` carries the same fields as `owner_function` and
   `attestable`. An item its owner refused reads apart from one that has not yet run,
   and a rotation shows its own state as the server read it just now.
+- `hikyo incident open --scope account` answers "not found" both for an unknown
+  account and when you lack credential-reset where the account holds access: its
+  organisation, or the instance when it spans several.
+- From opening until closing an account, organisation or project incident, new grants, access rules, credentials and some
+  settings in its area need an incident responder. The
+  [user page](https://hikyo.app/docs/incident-containment/#what-is-held-while-an-incident-is-open)
+  lists what is held and what is not. A workload that asks for a new lease or certificate
+  there is refused, so plan that interruption before you open an organisation incident.
+- A `delivered_plaintext` item is out of scope: nothing recalls a value already
+  delivered. Rotate it. List the keys of every environment in scope
+  (`hikyo values list`) and the deliveries and reveals (`hikyo audit query`). Issue
+  a new value at the system that accepts it and revoke the old one there. Store it
+  (`hikyo values set <KEY> --stdin`, then the `hikyo values publish --versions` command it prints), or run the key's
+  scheduled rotation (`hikyo rotation run-now`). Restart the consumers so they
+  fetch it.
 - `hikyo incident resume <incident> --yes` does the work. It lists the open items and
   stops unless you pass `--yes`, then asks for your authenticator code (or your
   password if you have no authenticator) and runs each open item through its owner
@@ -400,16 +517,33 @@ not exist: run `hikyo account factor step-up` and retry.
   is refused with a conflict and spends nothing: list again and confirm the new set. Nothing
   binds an earlier `resume` listing to a later `resume --yes` run, so check the list printed
   before the prompt. It never runs an item you did not see. In the web dialog, a conflict
-  replaces the list with the current one and asks you to confirm again. An account that has
+  replaces the list with the current one and asks you to confirm again. The server also
+  lists the scope again before it runs anything. It finds only the kinds an incident on that
+  scope lists: machine credentials and leases only in a project incident, SCIM credentials and
+  invitations only in an organisation incident, developer credentials in both and in an account
+  incident. If one of those appeared since the last listing, it joins the incident and the call stops with the same
+  conflict. The next resume revokes it. A replacement machine credential or federation
+  binding made by someone who was a responder before the incident opened, and still is, is
+  listed as `consumer.adopt` instead: attest it, or revoke it by hand if nobody knows it. When
+  its maker stops being one, or came under suspicion since, the next resume or close stops and lists it to
+  revoke, also after a release. A responder whom another incident contained and released makes
+  replacements after that incident is closed: earlier ones are listed to revoke. Other new objects, such as a session, join it without stopping
+  the resume and wait for the next one. Close lists the scope again too. The incident stays open
+  when it finds such a credential, invitation or lease (a responder's replacement included), a
+  replacement whose maker no longer
+  qualifies, or a source too long to list that the incident does not name yet. Check what it
+  added and close again. A close neither adds other new objects nor stops for them; in an
+  organisation incident that includes everything about linked identities. Make replacements of SCIM credentials, developer credentials,
+  invitations and leases after closing the incident. An account that has
   neither a password nor an authenticator (it signs in only through a linked identity) cannot
   resume, and the server refuses with a `400` whose detail is `no_proof_credential`. Hand
   the incident to another responder who has a password or an authenticator; federated
   step-up is tracked in #1590.
 
   Resume does not run every open item. An `enumeration_truncated` item marks a source
-  that held more objects than the ledger lists: resume skips it, it cannot be attested,
-  and the objects past it are not in the ledger, so the enumeration is incomplete. List
-  and contain them by hand with sections 3 and 4, then close with `--with-residuals`,
+  that held more objects than the ledger lists: resume skips it, and the objects past it are not in the ledger, so the enumeration
+  is incomplete. If it is about a person's linked identities, attest it, then attest each
+  identity that this adds. No other such item can be attested: list and contain those objects by hand with sections 3 and 4, then close with `--with-residuals`,
   which records the marker as a residual. An open item no owner function acts on is
   skipped the same way. Resume reports both in its `skipped` count.
 - `hikyo incident attest <incident> <item>` records your statement that an open item
@@ -418,7 +552,7 @@ not exist: run `hikyo account factor step-up` and retry.
   consumer's adoption, an external identity, or an item whose reason is
   `upstream_not_observable`. The item list marks these `yes` under `ATTESTABLE`, and the web offers
   Attest only on them. The server refuses any other item with a conflict, including a
-  blocked item, an enumeration marker, and work Hikyo observes itself, such as a
+  blocked item, an enumeration marker that is not about linked identities, and work Hikyo observes itself, such as a
   session, a developer credential, an account containment or a rotation halt: have the
   item's owner resolve it, or another authorized operator resume it. The account the
   incident was opened on cannot attest its own items.
@@ -457,14 +591,54 @@ The incident commands above implement part of the accepted decisions:
   listing loop in section 3 for what it lists; an `enumeration_truncated` item marks
   where it stopped, and the objects past it still need that loop.
 - Resuming an `account.contain` item puts the account in the reversible contained
-  state, and `hikyo incident release` lifts it. This runbook does not yet use it in
-  place of the grant sweep in 4.1.
+  state, and `hikyo incident release` lifts it. Section 4.1 uses it; the grant sweep is
+  its fallback.
 
-Not implemented yet:
+### Clearing a credential that cleanup still needs
 
-- A replace-before-clear guard for provider admin credentials.
+`adapter credential revoke` and `dynamic-provider credential revoke` refuse with a
+conflict while Hikyo still needs the credential to finish cleanup: a queued or running
+scrub job or an unfinished route move on the adapter, or a lease that is not yet
+revoked, expired or failed, or an unsettled rotation run, on the provider. The refusal
+names the counts. To replace a compromised credential, set the new one over it with
+`credential set`: that needs no clear. An adapter accepts a new credential only while it
+has an active target; with none, let the cleanup finish or abandon it.
+
+`--abandon-cleanup` (API: `abandon_cleanup=true`) clears it anyway and needs the same
+authority. Hikyo can then not remove the remote material or drop the database roles
+until a working credential is set again. The audit event of the revocation records who
+did it and the counts. Each open incident that already lists the adapter or provider
+gains an open `cleanup.abandoned` item in the same transaction: clean up at the
+provider by hand, then attest it, or close the incident with `--with-residuals`. With
+no such incident, the audit event is the only record. A script that revoked while
+cleanup was pending is now refused until it passes the flag.
 
 ## Evidence and limits
+
+### Rehearsal of section 4.1
+
+Run on 2026-12-27 against a disposable `hikyo server --dev` instance (SQLite, loopback)
+built from `dev` at `5d52c6a21`, with synthetic accounts and passwords: a first
+administrator holding a host-local `credential-reset` grant and a target holding `read`
+on one organisation.
+
+| Step | Observed |
+| --- | --- |
+| `incident open --scope account` | `account.contain` and `session.revoke` items not yet run; five items out of scope |
+| `resume` without `--yes` | Listed 2 open items and refused |
+| `resume --yes` with an authenticator code | 2 examined, 2 confirmed; both items done |
+| Target's old session, then a password login | `authentication required` both times |
+| `access grant list` while contained | The target's `read` grant still listed |
+| `release --yes` before a reset | Refused |
+| `account reset-credential`, then `establish-credential` | Credential established; login still `authentication required` |
+| `release --yes` | Released; login succeeds; `read` grant unchanged; no session restored |
+| `close` | Closed with 2 done, 5 out of scope |
+
+Not rehearsed: an enrolled factor or passkey on the target, a linked identity and its attestation, an instance-capability target,
+developer delegations, a second containing incident, PostgreSQL, and notification
+delivery.
+
+### Earlier verification
 
 Source-verified at `426bf59ce`. Tests that cover the behavior this runbook relies on:
 
@@ -479,6 +653,6 @@ Source-verified at `426bf59ce`. Tests that cover the behavior this runbook relie
 | Restore clears outbound credentials | `TestCompleteRestoreClearsEveryRestoredOutboundCredential` |
 | Recovery order on live data | `TestFullRecoveryOrderOnLiveData` |
 
-This PR ran none of them. It changes no product code. Running them, a disposable
-exercise of this procedure, notification delivery, provider cleanup and deployed
+The first version of this runbook ran none of them. Running them, an exercise of
+anything beyond section 4.1, notification delivery, provider cleanup and deployed
 behavior are separate claims that remain open.

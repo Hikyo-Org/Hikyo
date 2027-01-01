@@ -3,6 +3,8 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 )
@@ -115,7 +119,7 @@ func (ios IO) terminalSession() (*disclose.TerminalSession, error) {
 	if ios.TerminalSession != nil {
 		return ios.TerminalSession, nil
 	}
-	return nil, errors.Join(disclose.ErrNoDestination, ios.TerminalError)
+	return nil, cmp.Or(ios.TerminalError, errors.New("no controlling terminal"))
 }
 
 func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSink, error) {
@@ -124,7 +128,7 @@ func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSin
 		var err error
 		session, err = ios.terminalSession()
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(disclose.ErrNoDestination, err)
 		}
 	}
 	return disclose.Prepare(options, session)
@@ -272,6 +276,7 @@ contexts:
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
   hikyo context delete --instance <ref>            forget a trust-store entry
+  hikyo context export-trust <name>                print the trust bundle for --trust-file
   hikyo config get <key> [--instance REF]
   hikyo config set <key> <value> [--instance REF]
       the one key is reauth.method: auto (default) asks for an authenticator code first and
@@ -294,19 +299,20 @@ managed configuration:
                                                  preview or adopt effective settings
   hikyo instance-config apply --revision N --expected-generation N
       [--idempotency-key KEY] [--confirm-restored-credentials]
+  hikyo instance-config cancel [--job ID]        cancel an apply still being prepared
   hikyo instance-config test-email --revision N --expected-generation N --to ADDRESS
 
 diagnostics:
   hikyo audit query (--instance-scope | --org O [--project P [--env E]]) [-o table|json]
-      [--limit N] [--after-seq N --to-seq N]
+      [--limit N] [--after-seq N --to-seq N] [--newest-first]
       Filters: --from/--to RFC3339, --actor ID, --actor-name GLOB,
       --operation GLOB, --outcome VALUE (repeatable), --object-type GLOB,
-      --object-id GLOB, --correlation-id ID. Login failures are instance events.
+      --object-id GLOB, --correlation-id ID, --key ID|NAME. Login failures are instance events.
   hikyo audit export (--instance-scope | --org O [--project P [--env E]])
       emits JSONL to stdout; instance collection requires a human session
       Filters: --from/--to RFC3339, --actor ID, --actor-name GLOB,
       --operation GLOB, --outcome VALUE (repeatable), --object-type GLOB,
-      --object-id GLOB, --correlation-id ID. Login failures are instance events.
+      --object-id GLOB, --correlation-id ID, --key ID|NAME. Login failures are instance events.
   hikyo doctor [--instance REF] [-o table|json] [--evidence]
                                                  report health or JSON collection evidence
   hikyo update channel stable|nightly|off           choose local release track
@@ -322,26 +328,31 @@ hierarchy:
   hikyo org create --name <name>
   hikyo org rename <org> --name <new-name>
   hikyo org delete <org>
-  hikyo org retention get|set --org <org> [--max-age 2160h --last-revisions 10 | --unlimited]
+  hikyo org retention get|set --org <org> [--max-age 2160h --last-revisions 10 | --unlimited] [-o table|json]
   hikyo project list|show|create|rename|delete      --org selects the organisation
+      [-o table|json]
   hikyo project create --name <name>
   hikyo project rename <project> --name <new-name>
   hikyo project delete <project> --confirm <project-name>   irreversible: shreds the key
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
-  hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
+      [-o table|json]
+  hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit] [-o table|json]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project
-  hikyo env param list --env <env>
-  hikyo env param add --env <env> --name <NAME> --pattern <RE2>
-  hikyo env param delete --env <env> --name <NAME>
+      [-o table|json]
+  hikyo env param list --env <env> [-o table|json]
+  hikyo env param add --env <env> --name <NAME> --pattern <RE2> [-o table|json]
+  hikyo env param delete --env <env> --name <NAME> [-o table|json]
   hikyo env create --name <name> [--clone-from <env>]   clone copies that env's values
   hikyo env rename <env> --name <new-name>
+  hikyo env delete <env> [--confirm <env-name>]   its name, unless it is known to be empty
       env create, rename and delete take [--confirm-widening <principal>]...:
       the principals the change gives access through their access rules
   hikyo env reorder <env,env,...>                     the whole ordered set, once each
   hikyo folder list|show|create|rename|delete       --org/--project select the project
+      [-o table|json]
   hikyo folder create --path <path>
   hikyo folder rename <folder> --path <new-path>
-  hikyo key list|show|create|rename|declare|reclassify|update|set-group|delete
+  hikyo key list|show|create|rename|declare|reclassify|update|set-group|delete [-o table|json]
   hikyo key create --name <NAME> --classification secret|config --declaration <json>
       [--required-in all|none|<ids>] [--forbidden-in all|none|<ids>] [--group G]
       [--personal-required-in none|<ids>]
@@ -351,7 +362,7 @@ hierarchy:
   hikyo key declare <key> --declaration <json> [--required-in all|none|<ids>]
       [--forbidden-in all|none|<ids>] [--personal-required-in none|<ids>]
   hikyo key reclassify <key> --classification secret|config    the ceremony, never update
-  hikyo key group list|show|create|rename|delete
+  hikyo key group list|show|create|rename|delete [-o table|json]
   hikyo key group create --name <name>
   hikyo key group rename <group> --name <new-name>
 
@@ -360,7 +371,7 @@ hierarchy:
   prior refusal printed, once you have reviewed them.
 
 values:                                            --env selects the environment
-  hikyo values list [--reveal] [--output-file PATH | --dangerously-print]
+  hikyo values list [--reveal] [--output-file PATH | --dangerously-print] [-o table|json]
   hikyo values get <KEY> [--reveal] [--output-file PATH | --dangerously-print | --clipboard]
                                                  also shows your pending draft, if any
   hikyo values set <KEY> (--stdin | --value-file PATH)   stages; publish commits
@@ -371,8 +382,12 @@ values:                                            --env selects the environment
   hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
-  hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
+      [-o table|json]
+  hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
+      [--overwrite KEY,KEY]
+      [-o table|json]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
+  hikyo values discard --versions <id,id>           drop your own drafts before they publish
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
                                                  restore preview token; protected envs reviewed by automation
@@ -383,6 +398,7 @@ values:                                            --env selects the environment
 import:                                            authors artifacts, then stops
   hikyo import --from <k8s|sops|vault|infisical> --project <p> --environment <e>
       --file <path> [--env <slug>] [--out-dir <dir>]
+      [--context <name>] [--instance <ref>] [--org <org>] [--auth human]
   hikyo import --from k8s --live --namespace <ns> [--name <secret>] [--kube-context <ctx>]
       --project <p> --environment <e> [--out-dir <dir>]
   hikyo import --from vault --live --mount <mount> [--path <prefix>] [--kv-version <1|2>]
@@ -398,7 +414,8 @@ import:                                            authors artifacts, then stops
   nothing already set is overwritten without naming it.
 
 definitions:                                       reviewable Git-managed catalogue flow
-  hikyo definitions scaffold --from <.env>          offline: an additive bundle, every key config + TODO
+  hikyo definitions scaffold --from <.env> [--output-file PATH]
+                                                    offline: an additive bundle, every key config + TODO
   hikyo definitions export [--portable] [--output-file PATH] [--project P]
   hikyo definitions check --file PATH [-o table|json]
       exits 0 when equal, 1 when different, 2 on error
@@ -421,31 +438,52 @@ secret scanning:                                   local only: nothing is sent t
 
 revisions:                                         --env selects the environment
   hikyo revision list [--limit N] [--before N]      lineage only, never values; one page per call
+      [-o table|json]
   hikyo revision show [<N>|latest]                  carries the change token
+      [-o table|json]
   hikyo revision rollback <N> [--key KEY]           stage a restore as ordinary drafts
+      [-o table|json]
   hikyo pin create --workload ID --revision N       create, re-pin, or renew
       [--expires-at RFC3339] [--override-schema]    default expiry 180 days; override pins past a schema failure
+      [-o table|json]
   hikyo pin list                                    show pins and expired status
+      [-o table|json]
   hikyo pin release <workload-principal>            release a durable pin
+      [-o table|json]
   hikyo approval policy list                        list change-approval policies
+      [-o table|json]
   hikyo approval policy create --min-approvals N    bind an approval policy to a project or env
       [--covers ENV] [--ttl SECONDS] [--allow-self-approval] [--disabled]
       [--approver principal:<id>|group:<groupId>:<bindingId>]... [--bypasser <id>]...
+      [-o table|json]
   hikyo approval policy update <policy>             replace an approval policy's fields and members
       (same flags as create)
+      [-o table|json]
   hikyo approval policy delete <policy>             delete an approval policy
+      [-o table|json]
   hikyo approval request list                       the environment's change-approval requests
+      [-o table|json]
   hikyo approval request approve <request>          approve a change-approval request
+      [-o table|json]
   hikyo approval request reject <request>           reject a change-approval request
+      [-o table|json]
   hikyo approval request merge <request>            merge an approved request via the publish path
-  hikyo approval request bypass <request> --reason R emergency-bypass a request's quorum
+      [-o table|json]
+  hikyo approval request bypass <request> --reason R emergency-bypass a request's quorum [-o table|json]
   hikyo rotate-token-key --yes                      new token key; one full fetch, no restart wave
+      [-o table|json]
   hikyo rotate-scanning-key --yes                   new scanning key; every dismissal is dropped
+      [-o table|json]
   hikyo rotate-dek --instance-scope --yes           new instance DEK version (old stays readable)
+      [-o table|json]
   hikyo rotate-dek --org O --project P --yes         new project DEK version; follow with reencrypt
+      [-o table|json]
   hikyo rotate-master-key --yes                     new master; re-wrap every tier-3 key
+      [-o table|json]
   hikyo rotate-root-key --prepare|--verify|--finalize --yes  crash-safe root rotation, one phase per run
+      [-o table|json]
   hikyo reencrypt --org O --project P                complete a project rotate-dek; --instance-scope for instance
+      [-o table|json]
     --instance <ref> selects the server; --instance-scope selects its DEK, never --env.
 
 adapters:
@@ -494,7 +532,7 @@ adapters:
       [--aws-auth ambient|assume-role|web-identity] [--aws-role-arn <arn>]
       [--aws-external-id <id>] [--aws-session-seconds 900-3600]
       [--aws-region <region>] [--aws-sts-origin <https-origin>]
-  hikyo adapter credential revoke --adapter <adapter>
+  hikyo adapter credential revoke --adapter <adapter> [--abandon-cleanup]
   hikyo adapter target add --adapter <adapter> --env E --kind <kind> --owner <owner>
       [--repo <repo>] [--destination-environment <name>]
       [--visibility all|private|selected] [--selected-repository-ids <id,...>]
@@ -503,13 +541,24 @@ adapters:
       [--prefix <prefix>] --keys <id,...> [--names <NAME,...>]
       [--include <glob,...>] [--exclude <glob,...>] [--classification secret|config]
       [--create-environment]
-  hikyo adapter target list --adapter <adapter>
-  hikyo adapter target show <target> [--format detail|workflow]
+      [--mount <mount>] [--path <prefix>] [-o table|json]
+  hikyo adapter target list --adapter <adapter> [-o table|json]
+  hikyo adapter target show <target> [--format detail|workflow] [-o table|json]
   hikyo adapter target pause <target>                stop pushes; ledger and remote names kept
+      [-o table|json]
   hikyo adapter target resume <target>               queue one catch-up converge
-  hikyo adapter target remove <target> [--keep-remote]
+      [-o table|json]
+  hikyo adapter target remove <target> [--keep-remote] [-o table|json]
   hikyo adapter adopt --target <target> [--artifact <id>] <NAME>...
-  hikyo adapter plan|sync|test --target <target>     sync is the idempotent resync
+  hikyo adapter plan|sync|test --target <target> [-o table|json]     sync is the idempotent resync
+  hikyo adapter webhook keygen --dir DIR             make the keys of an encrypted-webhook receiver
+  hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+                                                 make the signing keys of this instance
+  hikyo adapter webhook psk-keygen --dir DIR         make the pre-shared key of a protocol 3 target
+  hikyo adapter webhook pubkey --pem FILE            print the public key and key ids of a signing key
+  hikyo adapter webhook fingerprint --protocol 2|3 --origin <https-origin> --recipient <recipient_key>
+      --ack-key <ack_key> --ack-key-mldsa65 <ack_key_mldsa65> [--generation N]
+                                                 print the fingerprint the instance admin confirms
   hikyo file-target list [-o table|json]
   hikyo file-target create --env E --name <name> --sa <service-account> [--keys <id,...>]
       [--names <name,...>] [--include <glob,...>] [--exclude <glob,...>] [--classification secret|config]
@@ -544,7 +593,7 @@ dynamic secrets:
   hikyo dynamic-provider list [-o table|json]
   hikyo dynamic-provider show <provider> [-o table|json]
   hikyo dynamic-provider credential set --provider <provider> [--stdin | --value-file PATH]
-  hikyo dynamic-provider credential revoke --provider <provider>
+  hikyo dynamic-provider credential revoke --provider <provider> [--abandon-cleanup]
   hikyo dynamic-provider delete <provider> [--revoke-all]
   hikyo lease mint --provider <provider> --env E --ttl <duration>
       [--output-file PATH | --dangerously-print]
@@ -603,6 +652,7 @@ incident containment:
   hikyo incident open --scope org --org O [-o table|json]
   hikyo incident open --scope project --org O --project P [-o table|json]
   hikyo incident open --scope adapter --org O --project P --adapter A [-o table|json]
+  hikyo incident list (--org O | --instance-wide) [-o table|json]
   hikyo incident show <incident> [-o table|json]
   hikyo incident items <incident> [--open] [--limit N] [--after ITEM] [-o table|json]
   hikyo incident resume <incident> [--yes] [-o table|json]
@@ -610,29 +660,39 @@ incident containment:
   hikyo incident attest <incident> <item> [-o table|json]
   hikyo incident close <incident> [--with-residuals] [-o table|json]
 
-  open only enumerates what the scope leaves behind, as items, and performs
-  nothing; opening a scope that already has an open incident adds only the
-  missing objects. resume does the work: it lists the open items and stops
-  unless you confirm them with --yes, then asks for your TOTP code (or password
-  if you have no factor), runs each item through its owner function once and
-  cannot be undone. It is refused, spending nothing, if the open items changed
-  since the listing. items shows a refused item (its owner said no) apart from
-  one that is not yet run, and a rotation's own state as the server read it
-  just now. attest records your statement that an open item was dealt with
-  outside this system; it is not a confirmation. release lifts one contained
-  account the incident holds: without --yes it only says what it would do, then
-  it asks for your TOTP code (or password); an account with a password needs a
+  open enumerates what the scope leaves behind, as items, and ends nothing.
+  Except for an adapter incident, it holds new grants, access rules,
+  credentials and some settings there until the incident closes, unless an
+  incident responder makes them. The account an incident was opened on is held
+  even if it is a responder. Opening a scope that already has an open incident
+  adds only the missing objects. resume does the work: it lists the open items
+  and stops unless you confirm them with --yes, then asks for your TOTP code
+  (or password if you have no factor), runs each item through its owner
+  function once and cannot be undone. It is refused, spending nothing, if the
+  open items changed since the listing, or if the server lists the scope again
+  and finds a credential, invitation or lease to revoke that the incident does
+  not list yet. items shows a refused item (its owner said no) apart from one
+  that is not yet run, and a rotation's own state as the server read it just
+  now. attest records your statement that an open item was dealt with outside
+  this system; it is not a confirmation. release lifts one contained account
+  the incident holds: without --yes it only says what it would do, then it asks
+  for your TOTP code (or password); an account with a password needs a
   credential established while this incident holds it, and every linked
   identity needs an attested item (an account with neither is not released). It
-  restores no session, grant or delegation. close needs --with-residuals while
+  restores no session, grant or delegation. close first lists the scope again.
+  If it finds a credential, invitation or lease that the incident does not list
+  yet, a replacement whose maker is no longer a trusted responder, or a source
+  too long to list that the incident does not name yet, it adds that and the
+  incident stays open: check what was added and close again. In an organisation
+  incident it leaves out linked identities. close needs --with-residuals while
   items are open, and is refused (with or without it) while the incident still
   holds a contained account: release it first, or, when another open incident
   also recorded that account as contained, close hands it to that incident and
-  succeeds. Requires credential-reset at the incident's
-  organisation, or at the instance for one that spans several organisations or
-  none, and a session that passed multi-factor sign-in: a weaker session sees
-  the same answer as for an incident that does not exist, so step up
-  first (account factor step-up) and retry. Human session only.
+  succeeds. Requires credential-reset at the incident's organisation, or at the
+  instance for one that spans several organisations or none, and a session that
+  passed multi-factor sign-in: a weaker session sees the same answer as for an
+  incident that does not exist, so step up first (account factor step-up) and
+  retry. Human session only.
 
 ssh certificates:
   hikyo ssh-ca create <name> --env E [--algorithm ed25519|ecdsa-p256|rsa-3072]
@@ -761,21 +821,24 @@ instance configuration:
       (--metadata-file <xml> | --metadata-url <url>) [--display-name NAME]
       [--assurance-context URI]... [--confirm-fingerprint FP]... [--confirm-endpoint URL]...
       [--allow-email-nameid] [--force-sign-requests]
+      [-o table|json]
   hikyo instance-config provider list|show|update|disable|remove
+      [-o table|json]                             list, show and remove only
   hikyo instance-config provider update <name> [--kind oidc|saml] [--display-name NAME]
       [--assurance-context URI]... | [--clear-assurance-policy]
-      [--allow-email-nameid BOOL] [--force-sign-requests BOOL] [--enabled BOOL]
+      [--allow-email-nameid=BOOL] [--force-sign-requests=BOOL] [--enabled=BOOL]
       [--lifecycle-profile clerk|none] [--lifecycle-secret-file <path>] [--client-secret-file <path>]
       (OIDC takes --display-name, --enabled and the lifecycle flags; secrets come from a file or a prompt)
   hikyo instance-config provider disable <name> [--kind oidc|saml]
   hikyo instance-config provider refresh-metadata <name> [--metadata-file <xml>]
       [--confirm-fingerprint FP]... [--confirm-endpoint URL]...
   hikyo instance-config oauth2-provider create --slug <slug> --profile github --origin https://github.com
+      [--enabled=true|false] [-o table|json]
     --display-name <name> --client-id <id> --client-secret-file <path>
-  hikyo instance-config oauth2-provider list|show|update|delete [<slug>]
+  hikyo instance-config oauth2-provider list|show|update|delete [<slug>] [-o table|json]
 
-  hikyo instance-config saml-sp-key list|rotate
-  hikyo instance-config saml-sp-key retire|compromise-retire <fingerprint>
+  hikyo instance-config saml-sp-key list|rotate [-o table|json]
+  hikyo instance-config saml-sp-key retire|compromise-retire <fingerprint> [-o table|json]
 
 access:
   hikyo access grant list [--org O] [--project P] [--instance-scope] [-o table|json]
@@ -794,7 +857,7 @@ access:
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
-  hikyo access member remove --principal <id>
+  hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
   hikyo access invitation revoke <id> [--org O]
@@ -814,7 +877,7 @@ access:
   hikyo access request emergency --env E --capability C --reason R [--duration D]
   hikyo project-settings get --env E [-o table|json]
   hikyo project-settings set --env E [--protected true|false] [--reauth-window-seconds N|inherit]
-  hikyo project-settings machine-reveal get|set --enabled true|false
+  hikyo project-settings machine-reveal get|set --enabled true|false [-o table|json]
 
 developer credentials:
   hikyo dev session --env E [--ttl 8h] [--personal] [-o table|json]
@@ -890,6 +953,7 @@ oidc federation:
   hikyo sa binding create --sa <id> --issuer <url> --subject <sub>
       --audience <aud> --claim name=value [--claim ...]
       [--lifetime 720h | --indefinite] [--replaces <credential-id>]
+      [-o table|json]
 
   a binding names ONE service account by byte-exact (issuer, subject). No
   wildcards, no namespace patterns, no prefixes: a pattern rule would hand a
@@ -919,13 +983,18 @@ scim provisioning (org scope; the identity provider's own wire is not a CLI surf
       [--subject-source ATTR]                      default externalId; userName is refused
       [--nameid-format URI] [--nameid-qualifier Q] [--nameid-qualifier-present]
       [--nameid-sp-qualifier Q] [--nameid-sp-qualifier-present]   SAML only
-  hikyo scim binding list|show|delete [<binding>]
+      [-o table|json]
+  hikyo scim binding list|show|delete [<binding>] [-o table|json]
   hikyo scim mapping add <binding> --group <idp-group-id> --template <name> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping update <binding> --group <idp-group-id> --template <name> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping remove <binding> --group <idp-group-id> (--project P [--env E] | --org-scope)
+      [-o table|json]
   hikyo scim mapping list <binding> [-o table|json]
   hikyo scim credential mint <binding> [--output-file PATH | --dangerously-print] [--indefinite]
-  hikyo scim credential list|show|revoke <binding> [<credential-id>]
+      [-o table|json]
+  hikyo scim credential list|show|revoke <binding> [<credential-id>] [-o table|json]
   hikyo scim user list <binding> [-o table|json]
   hikyo scim group list <binding> [-o table|json]
 multi-instance:
@@ -935,13 +1004,15 @@ multi-instance:
   hikyo remote remove <name>                       interactive: type the name back to confirm
   hikyo remote-credential create --label <peer> [--lifetime 720h | --indefinite]
       [--output-file PATH | --dangerously-print]
-  hikyo remote-credential list|show|revoke [--id <connection-id>]
-  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print]
-  hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH]
+      [-o table|json]
+  hikyo remote-credential list|show|revoke [--id <connection-id>] [-o table|json]
+  hikyo remote-pairing prepare [--output-file PATH | --dangerously-print] [-o table|json]
+  hikyo remote-pairing accept <name> [--request-file PATH] [--invite-file PATH] [-o table|json]
   hikyo remote-invite create --label <peer>
       [--lifetime 10m] [--credential-lifetime 720h] [--output-file PATH | --dangerously-print]
+      [-o table|json]
   hikyo remote-invite list [-o table|json]
-  hikyo remote-invite revoke --id <invitation-id>
+  hikyo remote-invite revoke --id <invitation-id> [-o table|json]
 
   a remote's URL and pinned key are IMMUTABLE: re-pointing is remove + add,
   which re-runs the fingerprint confirmation. 'remote remove' destroys the
@@ -1070,6 +1141,189 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	return nil
 }
 
+// readTrustBundle parses a provisioned bundle into the entry it describes.
+func readTrustBundle(path string) (TrustEntry, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return TrustEntry{}, failf(ExitRefused, "reading the trust bundle: %v", err)
+	}
+	var bundle TrustBundle
+	if err := decodeTrustJSON(raw, &bundle); err != nil {
+		return TrustEntry{}, failf(ExitRefused, "trust bundle %s is not valid JSON: %v", path, err)
+	}
+	origin, err := CanonicalOrigin(bundle.Origin)
+	if err != nil {
+		return TrustEntry{}, err
+	}
+	return TrustEntry{Name: bundle.Name, Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}, nil
+}
+
+// envBundlePath is HIKYO_TRUST_BUNDLE. A relative path resolves against the
+// working directory, where a repository could supply its own bundle.
+func envBundlePath(ios IO) (string, error) {
+	path := ios.Env.Getenv("HIKYO_TRUST_BUNDLE")
+	if path != "" && !filepath.IsAbs(path) {
+		return "", failf(ExitRefused, "HIKYO_TRUST_BUNDLE must be an absolute path to a file outside the repository, got %q", path)
+	}
+	return path, nil
+}
+
+// refuseBesideStoredCredential keeps a bundle that only the environment named
+// from choosing the server for a stored human session (kept by entry name) or
+// developer credential (kept by origin): both outlive a deleted trust entry.
+func refuseBesideStoredCredential(st *State, entry TrustEntry, path, remedy string) error {
+	sessions, err := st.Sessions()
+	if err != nil {
+		return err
+	}
+	_, stored := sessions[entry.Name]
+	developer, err := st.DeveloperCredentials()
+	if err != nil {
+		return err
+	}
+	for _, c := range developer {
+		stored = stored || sameOrigin(c.Origin, entry.Origin)
+	}
+	if !stored {
+		return nil
+	}
+	return failf(ExitRefused, "a stored session or developer credential exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
+		"Record the entry deliberately: %s", entry.Name, remedy)
+}
+
+// establishFromBundle is provisioned establishment: it records the bundle's
+// entry, after checking it against what the caller asked for.
+func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM string, custody func() error) (TrustEntry, error) {
+	if socket != "" && socket != entry.CLISocket {
+		return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
+	}
+	entry.Name = cmp.Or(name, entry.Name)
+	if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameCA(caPEM, entry)); err != nil {
+		return TrustEntry{}, err
+	}
+	if entry.TLSProfile == "" {
+		entry.TLSProfile = TLSProfile(tlsProfile)
+	}
+	if err := requireSameTLSProfile(tlsProfile, entry); err != nil {
+		return TrustEntry{}, err
+	}
+	if entry.Name == "" {
+		return TrustEntry{}, failf(ExitRefused, "trust bundle %s names no instance reference", bundlePath)
+	}
+	if err := validateCredentialTransport(entry); err != nil {
+		return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", entry.Origin, err)
+	}
+	// If the caller named an explicit URL, the bundle must agree with it.
+	// Silently using the bundle's origin instead would let a provisioned
+	// file redirect a command whose target the operator typed by hand:
+	// the credential would still be correctly bound to that origin, but
+	// to the wrong one.
+	if !strings.Contains(target, "://") && target != entry.Name {
+		return TrustEntry{}, failf(ExitRefused, "instance reference %q does not match provisioned reference %q", target, entry.Name)
+	}
+	if err := requireSameOrigin(target, entry.Origin); err != nil {
+		return TrustEntry{}, err
+	}
+	var err error
+	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
+		return TrustEntry{}, err
+	}
+	if err := store.put(entry, custody); err != nil {
+		return TrustEntry{}, err
+	}
+	return entry, nil
+}
+
+// checkBundlePairing refuses an entry HIKYO_TRUST_BUNDLE does not describe: the
+// credential goes only where its paired bundle says.
+func checkBundlePairing(ios IO, entry TrustEntry) error {
+	path, err := envBundlePath(ios)
+	if err != nil || path == "" {
+		return err
+	}
+	bundle, err := readTrustBundle(path)
+	if err != nil {
+		return err
+	}
+	if !bundleDescribes(bundle, entry) {
+		return bundleDisagrees(path, entry.Name)
+	}
+	return nil
+}
+
+func bundleDisagrees(path, name string) error {
+	return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
+		"Aim the command at the server the bundle names, or set the bundle that came with this credential. "+
+		"Only if this server's identity really changed, or the name belongs to another server, run `hikyo context delete --instance %s` to provision it again", path, name, shellWord(name))
+}
+
+// bundleDescribes reports whether entry is the server and policy the bundle
+// names. An omitted profile takes the entry's, as on `context create`.
+func bundleDescribes(bundle, entry TrustEntry) bool {
+	bundle.TLSProfile = cmp.Or(bundle.TLSProfile, entry.TLSProfile)
+	return sameOrigin(bundle.Origin, entry.Origin) && samePolicy(bundle, entry)
+}
+
+// provisionFromEnv records HIKYO_TRUST_BUNDLE before a command that presents a
+// machine credential looks ref up: the CI path's provisioned establishment
+// (api-cli-surface ADR), arriving through the same protected channel as the
+// credential. The bundle answers only for the reference or origin it names, and
+// an established entry that differs from it is refused, never replaced.
+func provisionFromEnv(ios IO, st *State, ref string) error {
+	path, err := envBundlePath(ios)
+	if err != nil || path == "" || ref == "" {
+		return err
+	}
+	bundle, err := readTrustBundle(path)
+	if err != nil {
+		return err
+	}
+	store := st.Trust()
+	byOrigin := strings.Contains(ref, "://") && sameOrigin(ref, bundle.Origin)
+	if ref != bundle.Name && !byOrigin {
+		// The credential is paired with the bundle (api-cli-surface ADR), so a
+		// command aimed at an entry it does not describe sends nothing.
+		entry, err := store.Lookup(ref)
+		if errors.Is(err, ErrUntrusted) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !bundleDescribes(bundle, entry) {
+			return bundleDisagrees(path, entry.Name)
+		}
+		return nil
+	}
+	entries, err := store.Load()
+	if err != nil {
+		return err
+	}
+	known := false
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		entry := entries[name]
+		// ref too: Lookup prefers an exact name, even one spelled like a URL.
+		if name != bundle.Name && name != ref && !sameOrigin(entry.Origin, bundle.Origin) {
+			continue
+		}
+		if !bundleDescribes(bundle, entry) {
+			return bundleDisagrees(path, name)
+		}
+		known = known || name == ref || byOrigin
+	}
+	if known {
+		return nil
+	}
+	// The reference was matched above, so a differently spelled URL is not compared again.
+	// Not `--trust-file` on this command: machine commands have no such flag.
+	custody := func() error {
+		return refuseBesideStoredCredential(st, bundle, path,
+			fmt.Sprintf("run `hikyo context create <name> --instance %s --trust-file %s`", shellWord(bundle.Name), shellWord(path)))
+	}
+	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "", custody)
+	return err
+}
+
 // establish records an instance in the trust store by one of the two
 // permitted acts, and only those two.
 func establish(ios IO, st *State, target, name, trustFile, socket string) (TrustEntry, error) {
@@ -1103,59 +1357,31 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	store := st.Trust()
 
 	// Provisioned establishment: trust arrives through the same protected
-	// channel as the credential. No terminal is involved and none is needed —
+	// channel as the credential. No terminal is involved and none is needed:
 	// an attacker who cannot read that channel cannot redirect the credential,
 	// and one who can already holds it.
-	if bundlePath := cmp.Or(trustFile, ios.Env.Getenv("HIKYO_TRUST_BUNDLE")); bundlePath != "" {
-		raw, err := os.ReadFile(bundlePath)
+	bundlePath := trustFile
+	if bundlePath == "" {
+		var err error
+		if bundlePath, err = envBundlePath(ios); err != nil {
+			return TrustEntry{}, err
+		}
+	}
+	if bundlePath != "" {
+		bundle, err := readTrustBundle(bundlePath)
 		if err != nil {
-			return TrustEntry{}, failf(ExitRefused, "reading the trust bundle: %v", err)
-		}
-		var bundle TrustBundle
-		if err := decodeTrustJSON(raw, &bundle); err != nil {
-			return TrustEntry{}, failf(ExitRefused, "trust bundle %s is not valid JSON: %v", bundlePath, err)
-		}
-		origin, err := CanonicalOrigin(bundle.Origin)
-		if err != nil {
 			return TrustEntry{}, err
 		}
-		if socket != "" && socket != bundle.CLISocket {
-			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
+		var custody func() error
+		if trustFile == "" {
+			recorded := bundle
+			recorded.Name = cmp.Or(name, bundle.Name)
+			custody = func() error {
+				return refuseBesideStoredCredential(st, recorded, bundlePath,
+					fmt.Sprintf("repeat this command with `--trust-file %s`", shellWord(bundlePath)))
+			}
 		}
-		entry := TrustEntry{Name: cmp.Or(name, bundle.Name), Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}
-		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameCA(caPEM, entry)); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.TLSProfile == "" {
-			entry.TLSProfile = TLSProfile(tlsProfile)
-		}
-		if err := requireSameTLSProfile(tlsProfile, entry); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.Name == "" {
-			return TrustEntry{}, failf(ExitRefused, "trust bundle %s names no instance reference", bundlePath)
-		}
-		if err := validateCredentialTransport(entry); err != nil {
-			return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", origin, err)
-		}
-		// If the caller named an explicit URL, the bundle must agree with it.
-		// Silently using the bundle's origin instead would let a provisioned
-		// file redirect a command whose target the operator typed by hand —
-		// the credential would still be correctly bound to that origin, but
-		// to the wrong one.
-		if !strings.Contains(target, "://") && target != entry.Name {
-			return TrustEntry{}, failf(ExitRefused, "instance reference %q does not match provisioned reference %q", target, entry.Name)
-		}
-		if err := requireSameOrigin(target, entry.Origin); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
-			return TrustEntry{}, err
-		}
-		if err := store.Put(entry); err != nil {
-			return TrustEntry{}, err
-		}
-		return entry, nil
+		return establishFromBundle(store, bundle, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM, custody)
 	}
 
 	// A bare reference (not a URL) must already be established. This is the
@@ -1201,6 +1427,9 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
+	if originReference(origin, name) == manualValue {
+		return TrustEntry{}, errPlaceholderName() // before the fingerprint prompt
+	}
 	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CAPEM: caPEM, CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
@@ -1210,7 +1439,8 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	}
 	session, err := ios.terminalSession()
 	if err != nil {
-		return TrustEntry{}, failf(ExitRefused, "establishing an instance requires an interactive terminal so a human can confirm its trust mode and identity: %v", err)
+		return TrustEntry{}, failf(ExitRefused, "establishing an instance requires an interactive terminal so a human can confirm its trust mode and identity; "+
+			"without one, use --trust-file with a bundle from `hikyo context export-trust`: %v", err)
 	}
 	var pin string
 	var anchors string
@@ -1339,6 +1569,9 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("logout"); err != nil {
+		return err
+	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
@@ -1360,7 +1593,7 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err := st.DeleteSession(session.Instance); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all to end delegations.\n", session.Origin)
+	_, _ = fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all%s to end delegations.\n", session.Origin, client.instanceFlag())
 	return nil
 }
 
@@ -1370,6 +1603,9 @@ func runWhoami(ctx context.Context, ios IO, args []string) error {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("whoami"); err != nil {
 		return err
 	}
 	f, err := ParseFormat(format)
@@ -1385,9 +1621,9 @@ func runWhoami(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	return Render(ios.Stdout, f, Table{
-		Columns: []string{"PRINCIPAL", "KIND", "ARTIFACT", "METHOD", "FACTORS", "IDLE EXPIRY"},
+		Columns: []string{"PRINCIPAL", "KIND", "ARTIFACT", "METHOD", "FACTORS", "IDLE EXPIRY"}, KeepBackslashes: []string{"PRINCIPAL"},
 		Rows: [][]string{{
-			who.Principal.Id, string(who.Principal.Kind), who.Session.Artifact,
+			idWithName(who.Principal.Id, who.Principal.DisplayName), string(who.Principal.Kind), who.Session.Artifact,
 			who.Session.Assurance.Method, strings.Join(who.Session.Assurance.Factors, ","),
 			who.Session.IdleExpiresAt.Format("2006-01-02 15:04 MST"),
 		}},
@@ -1512,6 +1748,9 @@ func runEstablishCredential(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("account establish-credential"); err != nil {
+		return err
+	}
 	target := flags.Instance
 	if target == "" {
 		target = ios.Env.Getenv("HIKYO_INSTANCE")
@@ -1620,6 +1859,9 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("account factor enrol-totp"); err != nil {
+		return err
+	}
 	deliver := disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout}
 	sink, err := ios.prepareDisclosure(deliver)
 	if err != nil {
@@ -1649,7 +1891,7 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if _, err := sink.WriteOnce("otpauth provisioning URI", start.OtpauthUri); err != nil {
 		return failf(ExitRefused, "disclosing the otpauth URI: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -1657,6 +1899,9 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("account factor confirm-totp", ios, args, nil)
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account factor confirm-totp"); err != nil {
 		return err
 	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
@@ -1679,7 +1924,7 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	if err := persistRotatedSession(st, session, result); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -1687,6 +1932,9 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 func runFactorStepUp(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("account factor step-up", ios, args, nil)
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account factor step-up"); err != nil {
 		return err
 	}
 	client, artifact, err := authenticatedClient(st, ios, flags)
@@ -1725,6 +1973,9 @@ func runRecoveryCodes(ctx context.Context, ios IO, args []string) (returnErr err
 		fs.BoolVar(&dangerous, "dangerously-print", false, "print the codes to stdout")
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account recovery-codes regenerate"); err != nil {
 		return err
 	}
 	deliver := disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout}
@@ -1783,6 +2034,9 @@ func runRecovery(ctx context.Context, ios IO, args []string) (returnErr error) {
 		fs.BoolVar(&dangerous, "dangerously-print", false, "print the authority to stdout")
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("account recovery begin"); err != nil {
 		return err
 	}
 	if as == "" {
@@ -1846,7 +2100,7 @@ func persistRotatedSession(st *State, artifact SessionArtifact, r apigen.LoginRe
 	artifact.Token = token
 	artifact.SessionID = r.Session.Id
 	artifact.ExpiresAt = r.Session.AbsoluteExpiresAt.Format("2006-01-02T15:04:05Z")
-	return st.PutSession(artifact)
+	return st.ReplaceAccountSession(artifact)
 }
 
 // cliSessionToken derefs the token the server returns to a CLI caller. A CLI
@@ -1866,7 +2120,7 @@ func cliSessionToken(t *string) (string, error) {
 
 func runContext(_ context.Context, ios IO, args []string) error {
 	if len(args) == 0 {
-		return failf(ExitUsage, "usage: hikyo context create|list|show|delete")
+		return failf(ExitUsage, "usage: hikyo context create|list|show|delete|export-trust")
 	}
 	st, err := NewState(ios.Env)
 	if err != nil {
@@ -1894,10 +2148,10 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err := validateTLSModeFlag(fs, *tlsMode); err != nil {
 			return err
 		}
-		name := first(positional)
-		if name == "" || *instance == "" {
+		if len(positional) != 1 || *instance == "" {
 			return failf(ExitUsage, "usage: hikyo context create <name> --instance <url|ref>")
 		}
+		name := positional[0]
 		entry, err := establishWithTLSMode(ios, st, *instance, "", *trustFile, *socket, *tlsMode, *tlsProfile, *caFile)
 		if err != nil {
 			return err
@@ -1910,8 +2164,12 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		fs := flag.NewFlagSet("context list", flag.ContinueOnError)
 		fs.SetOutput(ios.Stderr)
 		format := fs.String("o", "table", "output format")
-		if _, err := parseInterspersed(fs, rest); err != nil {
+		positional, err := parseInterspersed(fs, rest)
+		if err != nil {
 			return err
+		}
+		if len(positional) != 0 {
+			return failf(ExitUsage, "usage: hikyo context list [-o table|json]")
 		}
 		f, err := ParseFormat(*format)
 		if err != nil {
@@ -1947,10 +2205,10 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err != nil {
 			return err
 		}
-		name := first(positional)
-		if name == "" {
+		if len(positional) != 1 {
 			return failf(ExitUsage, "usage: hikyo context show <name>")
 		}
+		name := positional[0]
 		all, err := st.Contexts()
 		if err != nil {
 			return err
@@ -1965,6 +2223,18 @@ func runContext(_ context.Context, ios IO, args []string) error {
 			JSON:    c,
 		})
 
+	case "export-trust":
+		fs := flag.NewFlagSet("context export-trust", flag.ContinueOnError)
+		fs.SetOutput(ios.Stderr)
+		positional, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(positional) != 1 {
+			return failf(ExitUsage, "usage: hikyo context export-trust <name>")
+		}
+		return exportTrust(ios, st, positional[0])
+
 	case "delete":
 		fs := flag.NewFlagSet("context delete", flag.ContinueOnError)
 		fs.SetOutput(ios.Stderr)
@@ -1973,7 +2243,7 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		if err != nil {
 			return err
 		}
-		if *instance != "" {
+		if *instance != "" && len(positional) == 0 {
 			// Settings first: a damaged settings.json then refuses before any
 			// state changes, instead of leaving the entry gone and the file stale.
 			if err := st.ForgetInstanceSettings(*instance); err != nil {
@@ -1981,15 +2251,44 @@ func runContext(_ context.Context, ios IO, args []string) error {
 			}
 			return st.Trust().Delete(*instance)
 		}
-		name := first(positional)
-		if name == "" {
+		if len(positional) != 1 || *instance != "" {
 			return failf(ExitUsage, "usage: hikyo context delete <name> | --instance <ref>")
 		}
-		return st.DeleteContext(name)
+		return st.DeleteContext(positional[0])
 
 	default:
-		return failf(ExitUsage, "unknown context verb %q: use create, list, show or delete", sub)
+		return failf(ExitUsage, "unknown context verb %q: use create, list, show, delete or export-trust", sub)
 	}
+}
+
+// exportTrust prints the trust bundle of a context's instance, or of a trust
+// entry by its own name. A bundle is a binding, not a credential: origin, pin or
+// anchors, mode, profile and socket path are all a client needs and no secret.
+func exportTrust(ios IO, st *State, name string) error {
+	contexts, err := st.Contexts()
+	if err != nil {
+		return err
+	}
+	reference := name
+	if c, ok := contexts[name]; ok {
+		reference = c.Instance
+	}
+	entry, err := st.Trust().Lookup(reference)
+	if err != nil {
+		return err
+	}
+	bundle := TrustBundle{Name: entry.Name, Origin: entry.Origin, SPKIPin: entry.SPKIPin, CAPEM: entry.CAPEM, TLSMode: entry.TLSMode, CLISocket: entry.CLISocket, TLSProfile: entry.TLSProfile}
+	// An omitted profile means compat in a store entry, but strict when a new
+	// entry is established from a bundle, so it is written out.
+	if strings.HasPrefix(entry.Origin, "https://") {
+		bundle.TLSProfile = TLSProfile(effectiveTLSProfile(entry))
+	}
+	raw, err := json.Marshal(bundle, jsonwire.Stable, jsontext.WithIndent("  "))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(ios.Stdout, "%s\n", raw)
+	return err
 }
 
 // ---------------------------------------------------------------------------
@@ -2312,6 +2611,12 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
+	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
+	if machinePresent && flags.Auth != "human" && flags.kinds.Allows(AuthKindMachineCredential) {
+		if err := provisionFromEnv(ios, st, instance); err != nil {
+			return nil, nil, Resolved{}, err
+		}
+	}
 	entry, err := st.Trust().Lookup(instance)
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2323,7 +2628,6 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	humanSession, humanPresent := sessions[instance]
-	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
 	selected, err := selectAuthKind(flags.operation, flags.kinds, flags.Auth, humanPresent, machinePresent)
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2400,8 +2704,9 @@ func (ios IO) readPassword(prompt string) (string, error) {
 	session, err := ios.terminalSession()
 	if err != nil {
 		return "", failf(ExitRefused,
-			"a password can only be read from an interactive terminal, and this process has none. "+
-				"There is no --password flag: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history: %v", err)
+			"this command has to ask for a secret (a password, a code or a value) on an interactive terminal, and this process has none. "+
+				"Run it from a terminal, or use --stdin or a file flag where the command offers one. A secret is never taken on argv, "+
+				"where `ps`, /proc/*/cmdline and shell history show it: %v", err)
 	}
 	password, err := session.ReadPassword(prompt)
 	if err != nil {

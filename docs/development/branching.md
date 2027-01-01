@@ -59,12 +59,21 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 3. A release candidate is a fixed branch created from a selected `dev` commit.
    Further movement of `dev` cannot mutate that branch or cancel its validation.
    Its PR to `main` enters the existing mandatory single-entry queue, which runs
-   the full graph on the exact current-main integration result.
+   the full graph on the exact current-main integration result, or a
+   [reduced graph](ci.md#promotions-with-a-proven-tree) for a nightly promotion. A
+   [CI-only pull request](ci.md#merge-groups-that-race-only-affected-packages) runs every
+   test but races only the packages it can affect.
 4. A complete, authenticated full validation for the identical landed commit may
    satisfy the source-validation requirement of main and stable-tag consumers.
    Docs-only or selective proof, missing jobs, failed or cancelled attempts,
-   changed workflow authority and ambiguous provenance cannot qualify. A newer
-   failed qualifying attempt cannot hide behind an older success.
+   changed workflow authority and ambiguous provenance cannot qualify. Two narrowed queue
+   runs qualify, each only together with the runs that proved the rest: a
+   [promotion with a proven tree](ci.md#promotions-with-a-proven-tree) with the complete
+   `ci-dev` run of the identical tree, and a
+   [CI-only pull request](ci.md#merge-groups-that-race-only-affected-packages) with the
+   queue runs of its bases, back to one that raced everything, and with what that one
+   needs. The CI-only run counts for `main` and nightlies only: a stable tag needs a run of
+   its own commit that raced every package. A newer failed qualifying attempt cannot hide behind an older success.
 5. Release-shaped builds, final-artifact vulnerability scans, upgrade compatibility,
    native installation, signing, notarization and publication retain their own
    acceptance requirements. Reused source proof does not establish those results.
@@ -76,13 +85,13 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 8. PRs merge into `dev` with merge commits only. Squash and rebase rewrite
    signed-off commits, which promotion's DCO range check would refuse with no way
    to repair protected history.
-9. Dev runs cap their widest matrices: web at 6 and isolation at 6. The isolation
-   suite has 6 shards, so its cap runs every shard at once and only the web
+9. Dev runs cap their widest matrices: web at 6 and isolation at 3. The isolation
+   suite has 3 shards, so its cap runs every shard at once and only the web
    matrix is held back. A dev push does not run the race detector: a complete run plans every
-   domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
-   pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
+   domain but `race`, and `ci-required` accepts a skipped `race_shard` only for dev
+   pushes, docs-only merge groups and CI-only ones that affect no Go package. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
    under the dev cap of 7, and in every full merge-queue run (a docs-only queue
-   run skips it; promotions on `release/` branches always run the full graph).
+   run skips it, a CI-only one races only affected packages; promotions on `release/` branches always run race).
    The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
    integration is red". Dev source proof no longer includes race, so a race
    regression on dev holds promotion until it is fixed or reverted: the nightly
@@ -97,7 +106,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
     it to dev, unless it is a same-repository `release/` or `hotfix/` branch, a
     vouch-sync's same-repository `automation/vouch/` branches, a Dependabot PR (security updates ignore `target-branch`) or a change dev admission
     would refuse, such as a CI definition. This only routes work: anything let through
-    still runs the full queue, so a branch name grants no authority.
+    still runs the queue, so a branch name grants no authority.
 
 ## Rollout
 
@@ -165,7 +174,7 @@ trap - EXIT HUP INT TERM
 ```
 
 Promote regularly. Main-scoped compile caches follow main, so dev runs and PR
-feedback recompile more as dev drifts from it. A promotion is one full run, and
+feedback recompile more as dev drifts from it. A promotion is one queue run, and
 it does not have to be a tagged release. [Nightlies](#nightlies) promote green dev
 commits daily.
 
@@ -183,7 +192,8 @@ first, cutting the release branch from a green `ci-dev` commit, which resolves t
 conflict on main. Then backmerge.
 
 New dev pushes do not move that release branch. Branches under `release/` always
-select the full main queue graph, including docs-only promotions. A changed
+select the full main queue graph, including docs-only promotions, except a nightly
+promotion [with a proven tree](ci.md#promotions-with-a-proven-tree). A changed
 candidate or base needs fresh integration proof. Main retains its single-entry
 queue and protected merge requirements. Backmerge main hotfixes before the next
 promotion.
@@ -217,7 +227,30 @@ Promotion runs daily at 22:17 UTC, well before the 02:23 UTC nightly, and on dem
 gh workflow run nightly-promote.yml --repo Hikyo-Org/Hikyo --ref main
 ```
 
-It does the following:
+**To pause it,** for example to keep `main` at the commit that was rehearsed for a stable
+release, an administrator sets a variable on the repository, not on an environment or the
+organisation. `dev` stays open, and `main` is still merged back into `dev`:
+
+```sh
+gh variable set NIGHTLY_PROMOTION_PAUSED --body true --repo Hikyo-Org/Hikyo
+# Repeat until this prints nothing: a run that had already started does not see the variable.
+# It reads every page, because an old run that somebody re-runs keeps its old place in the list.
+gh api --paginate 'repos/Hikyo-Org/Hikyo/actions/workflows/nightly-promote.yml/runs?per_page=100' --jq '.workflow_runs[] | select(.status != "completed") | "\(.status) \(.html_url)"'
+# Must print nothing. Close each one: gh pr close NUMBER --delete-branch --repo Hikyo-Org/Hikyo
+gh pr list --repo Hikyo-Org/Hikyo --base main --search 'head:release/nightly-'
+# Must print the commit that main is held at.
+gh api repos/Hikyo-Org/Hikyo/commits/main --jq .sha
+```
+
+To resume, remove it with `gh variable delete NIGHTLY_PROMOTION_PAUSED --repo Hikyo-Org/Hikyo`.
+
+While it is paused, each run says so and succeeds, and the nightly shows a warning. A run
+still fails when the back-merge fails, when a promotion is open or lands, or when the variable
+has another value than `true`. Start a run only with `gh workflow run`: re-running one from
+before this switch existed uses its old script, which promotes. The pause stops only this workflow, not
+another pull request to `main`.
+
+Unless it is paused, it does the following:
 
 1. Exits quietly while `dev` does not exist. The App token is minted before this
    check, so a missing App permission fails the run even then.
@@ -237,18 +270,20 @@ It does the following:
    has not landed after 3 hours. A younger PR, such as one from a manual run, stays green.
 5. Creates `release/nightly-<date>-<short commit>` at that commit, opens a PR to
    main as the nightly App and queues it. The queue runs the full graph on the exact
-   current-base result.
+   current-base result, or a [reduced graph](ci.md#promotions-with-a-proven-tree) when
+   the tree is identical.
 
 When the promotion merges, a second job in the same workflow starts the nightly at
 once and deletes the branch. The 02:23 run covers any miss. `nightly.yml` verifies
-the complete queue proof of its own main commit instead of running the graph a
+the complete proof of its own main commit instead of running the graph a
 second time, and its existing identity step skips a commit that is already
 published, so a day without a newer main commit publishes nothing.
 
 What this means for main:
 
-- Main moves whenever a newer green dev commit exists. A stable release is a tag on
-  any main commit, and every main commit passed the full queue.
+- Main moves whenever a newer green dev commit exists. A stable release is a tag on a
+  main commit whose own run raced every package. After a CI-only pull request, a release may
+  need a full `ci-main` run first ([release guide](../release/online-signing.md)).
 - A failed promotion leaves main unchanged, so no new dev code reaches a nightly. The
   scheduled nightly still publishes main's tip if that has none yet. A failed queue run shows as a red `trusted-merge-ci` run on the promotion PR, which stays
   open. The next promotion queues it again for the same commit, or replaces it.
@@ -332,7 +367,9 @@ dev, fix the conflicts, sign the merge commit, and open a reviewed PR into `dev`
 the automatic PR first; the manual PR then takes precedence. Never force-push either
 branch. Back-merge only when main has real commits dev lacks, such as CI definitions or
 a hotfix; a back-merge after a clean promotion adds only a merge commit and cannot pass
-admission.
+admission. The pre-push hook asks for a local review score. The changes from main were
+reviewed there, so review only your conflict resolutions, then push with
+`HIKYO_PREPUSH_REVIEW=skip`.
 
 Known limit: the dev gate lets dev's `.github/workflows/ci-dev-gate.yml` differ from
 main's only when the PR head is main's exact SHA (`devPublisherContract`). A hotfix that

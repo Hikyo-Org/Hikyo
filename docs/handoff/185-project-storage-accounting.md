@@ -140,8 +140,8 @@ failed.
 Four other causes remain, and none is part of this change:
 
 1. The planner scans small tables whole. Of the tables a publish writes,
-   `pending_changes` is the one that stays small on a real instance. A second PR
-   follows for this.
+   `pending_changes` is the one that stays small on a real instance. Fixed in
+   [project writes read small tables through indexes](./185-publish-index-plans.md).
 2. The audit `commit_seq` trigger, which belongs to #2087.
 3. Rows written at the same moment share heap pages, and PostgreSQL locks a whole
    page after three reads on it. Publishes that change many values can meet that way
@@ -167,12 +167,12 @@ changed here:
 
 ## Tests
 
-- `TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres`: two orgs each publish 40
+- `TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres`: two orgs each publish
   changed values at the same moment through the service, and neither may need a
-  second attempt. It keeps the four causes above out. On the old code every round
-  needs a retry.
+  second attempt. It keeps causes 2 to 4 out. On the old code every round needs a
+  retry.
 - `TestProjectStorage*`: the backfill, every trigger, that a read touches one row on
-  both engines, that no predicate lock is left on PostgreSQL even after 200 updates, and
+  both engines, that no predicate lock is left on `project_storage` even after 200 updates, and
   that a missing row is refused.
 - The conformance corpus ends by comparing every project's row with the payload
   tables, and the restore drill compares the rows before and after.

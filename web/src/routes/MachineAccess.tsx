@@ -58,7 +58,7 @@ import { useTabParam } from './Sections.tsx';
 import { BindingDialog, BindingCard } from './machineAccess/FederationBindings.tsx';
 import { GrantDialog } from './machineAccess/EnvironmentGrants.tsx';
 import { MachineRules } from './machineAccess/MachineRules.tsx';
-import { rulesFromServer, type World } from './accessRules/model.ts';
+import { reach, rulesFromServer, type World } from './accessRules/model.ts';
 import { CreateAccountDialog, DeleteAccountDialog } from './machineAccess/AccountDialogs.tsx';
 import {
   CreateProviderDialog,
@@ -406,13 +406,21 @@ export function MachineAccessPage() {
       ),
     ),
   };
+  // The environments an access rule (#838) lets an account read.
+  const ruleReadsFor = (sa: ServiceAccount): string[] =>
+    environments.filter((environment) => ruleWorld.rules.some((rule) => {
+      if (rule.member !== sa.principal_id) return false;
+      const result = reach(ruleWorld, rule, 'read', project.project, environment.id, undefined);
+      // A hit that is not ok is an environment the rule excepts.
+      return result.hit && result.ok;
+    })).map((environment) => environment.id);
   const rulesUnavailable = rulesQuery.isError
     ? rulesListingText(rulesQuery.error)
     : rulesQuery.isSuccess
       ? null
       : 'Reading access rules…';
   const rulesReady =
-    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && environmentsKnown;
+    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && (environmentsKnown || environmentsUnavailable);
 
   const activeMintLifecycle = mint.active;
   // The account whose detail the side panel shows; gone from the listing (a
@@ -531,6 +539,7 @@ export function MachineAccessPage() {
                       scopeKnown={grantsQuery.isSuccess && environmentsKnown}
                       machineReveal={machineReveal}
                       lastUsed={newest === undefined ? 'never' : isoDay(newest)}
+                      granterName={(id) => grants.find((grant) => grant.principal_id === id)?.principal_name}
                       onOpen={() => setPanelAccountId(sa.id)}
                     />
                   );
@@ -950,6 +959,7 @@ export function MachineAccessPage() {
             world={ruleWorld}
             unavailable={rulesUnavailable}
             ready={rulesReady}
+            topologyOnly={environmentsUnavailable}
           />
         </SidePanel>
       )}
@@ -972,6 +982,14 @@ export function MachineAccessPage() {
             const sa = accounts.find((candidate) => candidate.id === accountId);
             return sa === undefined ? [] : postStateReach(scopeFor(sa));
           }}
+          readableFor={(accountId) => {
+            const sa = accounts.find((candidate) => candidate.id === accountId);
+            if (sa === undefined) return [];
+            // A grant or an access rule can each give the read.
+            const ruleReads = ruleReadsFor(sa);
+            return scopeFor(sa).filter((environment) => environment.read || ruleReads.includes(environment.id));
+          }}
+          rulesUnread={rulesUnavailable !== null}
           onClose={() => setDialog(null)}
           onCreated={(message) => {
             setDialog(null);
@@ -985,6 +1003,8 @@ export function MachineAccessPage() {
           project={project}
           account={currentAccount(dialog.account)}
           scope={scopeFor(dialog.account)}
+          ruleReads={ruleReadsFor(dialog.account)}
+          rulesUnread={rulesUnavailable !== null}
           machineReveal={machineReveal}
           mayGrantReporting={
             reportGrant !== undefined &&

@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -716,6 +717,46 @@ func (h *gateHost) Complete(ctx context.Context) error {
 		h.onComplete()
 	}
 	return h.rollbackDriverHost.Complete(ctx)
+}
+
+// The bundle of the update holds the source under the newer trust list that the update
+// brought, so it goes first: a rollback then needs no network and no newer list.
+func TestNativeRollbackProvesTheSourceFromTheBundleOfTheUpdate(t *testing.T) {
+	t.Parallel()
+	absent, older := errors.New("release absent from the route"), fmt.Errorf("source proof: %w", releasetrust.ErrPQRollback)
+	for _, test := range []struct {
+		name  string
+		asked map[string]error
+		order []string
+	}{
+		{name: "bundle of the update", asked: map[string]error{"source bundle": older}, order: []string{"update bundle"}},
+		{name: "route that leaves the source out", asked: map[string]error{"update bundle": absent}, order: []string{"update bundle", "source bundle"}},
+		{name: "refused by both", asked: map[string]error{"update bundle": absent, "source bundle": older}, order: []string{"update bundle", "source bundle"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			f := nativeFixture(t)
+			driver := newNativeDriverFixture(t)
+			record := nativeSourceRecord{Source: f.plan.Source().Release, BinarySHA256: releaseidentity.Hash([]byte("source binary")), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: "source bundle"}}
+			journal := &automaticJournal{Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: "update bundle"}}
+			host := &gateHost{rollbackDriverHost: &rollbackDriverHost{nativeDriverHost: driver.host}}
+			var order []string
+			rollback := nativeRollback{host: host, database: f.cfg,
+				verifySource: func(_ context.Context, installation nativeSecurityInstallation, _ upgrade.State) (preparedSecurityRelease, error) {
+					order = append(order, installation.SourceBundle)
+					return preparedSecurityRelease{Target: selfupdate.PreparedNightly{Identity: record.Source, BinarySHA256: record.BinarySHA256}}, test.asked[installation.SourceBundle]
+				}}
+			err := rollback.reinstallSource(t.Context(), driver.host.configuration, record, journal)
+			refused := len(test.asked) == 2
+			if !slices.Equal(order, test.order) || errors.Is(err, absent) != refused || errors.Is(err, older) != refused || (err != nil) != refused {
+				t.Fatalf("asked %q, err=%v", order, err)
+			}
+			// The source starts from its own evidence again, whichever bundle proved it.
+			if configured := slices.Contains(host.calls, "configure"); configured == refused || configured && host.evidence != record.Runtime {
+				t.Fatalf("calls %q, evidence %+v", host.calls, host.evidence)
+			}
+		})
+	}
 }
 
 // A native target past its final gate is started again and its journal finished; when that fails the service

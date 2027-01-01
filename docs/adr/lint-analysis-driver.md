@@ -95,7 +95,7 @@ The spike also established that:
    justification and no inline exemption markers. A test file outside the
    inventory is reported like a production file; the `badhandle` fixture
    (`harness_test.go`) pins that. The one exception is `externalTestFiles` in
-   the same file: the 10 reviewed inventory files whose package clause is
+   the same file: the reviewed inventory files whose package clause is
    `<pkg>_test` may use their entry under the external test package, and every
    other external test file stays strict. With both analyzers clean, `strictDeferred`,
    the driver test's deferred-site bookkeeping and `deferred_sites.json` were
@@ -420,3 +420,40 @@ changes.
   every test package in every context. Vet needs 161 of the module's 517 package
   variants compiled. The test variants among those, and the roughly 200
   third-party packages only tests import, now compile inside the lint test.
+
+### Results shared between checkouts (owner-accepted, 2026-12-31)
+
+Checkouts on one developer machine share their vet results. This weakens no
+required check; the local run carries the accepted limit below.
+`claude-opus-5-6` wrote the change and `claude-opus-5-5` reviewed it: another
+model of the same provider. No other provider was available.
+
+- **Problem.** The vet cache key held the checkout's directory: in the compile
+  action of every package, in the vet tool's own build and in the literal
+  `-root` flags. Every new worktree therefore vetted the whole module cold.
+- **Decision.** Outside GitHub Actions the contexts build with `-trimpath`, and
+  the driver passes the repository's own root as `-<analyzer>.root=env` with the
+  path in `LINTVET_ROOT`, which vet does not key on. GitHub Actions checks out at
+  one path and shares its seeds with plain builds, so it keeps its build flags
+  and its literal roots.
+- **Why a shared result is still valid.** What the analyzers read under the root
+  stays in the key: Go files through the package, declared inputs through the
+  `-inputs` digest. The driver always sets `LINTVET_ROOT`; an analyzer that reads
+  the root refuses without it. A root inside `testdata` stays literal, so the
+  foreign-root refusal is tested as before.
+- **Accepted limit.** Go hashes a source file before the vet tool reads it, so
+  a file edited during a run can store its result under the earlier content's
+  key. That was already so within one checkout; now other local checkouts with
+  the earlier content would replay it too. GitHub Actions never shares a cache
+  with a developer machine, so the required checks are not affected.
+- **Reported paths.** `gofile` summaries are relative to the root. A finding
+  replayed from another checkout is reported at this checkout's path, in its
+  position and in its message, when it lies in its package's directory: the
+  package path tells where that checkout is. A `//line` directive that points
+  elsewhere keeps the other path; the repository has none outside `testdata`.
+- **Same findings (local, measured at `731fff272`).** The previous driver and the
+  one of that commit reported the same 15,385 findings and summaries over the four contexts, byte
+  for byte, and so did a second worktree that replayed the first one's results. A planted `encoding/json`
+  import was reported in both, each at its own path.
+- **Measured time (same commit).** On a loaded 12-core laptop, the four contexts took 1,596 s
+  (1,736 s of CPU) in the first worktree and 64 s (35 s of CPU) in the second.

@@ -1788,7 +1788,7 @@ func (q *queueController) compatibleDefinition(ctx context.Context, reads *passR
 	}
 	// The reusable workflow executes the group version, compared with current
 	// main by groupSource. Planning/aggregate tools come from the original base.
-	paths := []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"}
+	paths := []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/go-affected-packages.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"}
 	var pairs [][2]string
 	for _, path := range paths {
 		pairs = append(pairs, [2]string{path, original}, [2]string{path, current})

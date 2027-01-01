@@ -123,7 +123,7 @@ func runDynamicLifecycle(t *testing.T, db *store.DB) {
 	}
 	worker("reconcile-settle") // unknown lease resumes the revoke and settles revoked
 
-	if err := svc.RevokeCredential(ctx, service.LocalPrincipal(alice), projScope, provider.ID); err != nil {
+	if err := svc.RevokeCredential(ctx, service.LocalPrincipal(alice), projScope, provider.ID, false); err != nil {
 		t.Fatalf("dynamic revoke credential: %v", err)
 	}
 	if _, err := svc.Delete(ctx, service.LocalPrincipal(alice), projScope, provider.ID, false); err != nil {

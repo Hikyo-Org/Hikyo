@@ -71,7 +71,9 @@ The fingerprint is a SHA-256 over the rule's semantic digest, the path, the
 line, and the commit (or `worktree` for the working tree and the index). It
 contains no part of the matched text, so it cannot be used to guess a token. It
 changes when the finding moves to another line or file, and when a ruleset
-upgrade changes what the rule matches.
+upgrade changes what the rule matches. Because the commit is part of it, a
+staged finding and the same finding in history have different fingerprints: a
+fingerprint suppression for one does not cover the other.
 
 ## Exit codes
 
@@ -112,7 +114,7 @@ exclude_rules = ["slack-bot-token"]
 [[suppressions]]
 fingerprint = "4b1f...e07c"          # the full 64-character fingerprint
 reason = "documentation example, not a live token"
-expires = 2026-12-31                 # optional; the suppression stops applying after this date
+expires = 2028-12-31                 # optional, choose your own; the suppression stops applying after this date
 ```
 
 - `exclude_paths` are slash-separated globs relative to the repository top

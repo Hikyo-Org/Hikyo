@@ -60,6 +60,31 @@ var ErrApprovalNotSatisfied = fmt.Errorf("%w: service: the approval request has 
 // set, so a covered publish must address that environment alone.
 var ErrApprovalGatedMultiEnv = fmt.Errorf("%w: service: a publish into a policy-covered environment must address that environment alone", domain.ErrInvalid)
 
+// errMultiEnvFor is ErrApprovalGatedMultiEnv naming the covered environment, for
+// the caller who already addressed it and holds publish there.
+func errMultiEnvFor(env domain.EnvID) error {
+	return &detailErr{
+		detail: fmt.Sprintf("environment %s is covered by an approval policy and must be published on its own; publish the other environments separately", env),
+		err:    ErrApprovalGatedMultiEnv,
+	}
+}
+
+// errRequestExpired names a request past its lifetime, swept or not.
+func errRequestExpired() error {
+	return &detailErr{
+		detail: "the approval request has expired; publish again to create a new one",
+		err:    fmt.Errorf("%w: the request has expired", domain.ErrConflict),
+	}
+}
+
+// errRequestResolved refuses an action on a request that is no longer active.
+func errRequestResolved(state store.ApprovalRequestState) error {
+	if state == store.ApprovalStateExpired {
+		return errRequestExpired()
+	}
+	return fmt.Errorf("%w: the request is %s", domain.ErrConflict, state)
+}
+
 // Approvals is the change-approval service.
 type Approvals struct {
 	DB   *store.DB
@@ -117,6 +142,21 @@ type ApprovalVoteView struct {
 	CreatedAt     time.Time
 }
 
+// selfApprovalError names the refusal of one's own approval. It is still an
+// unauthorized outcome; only an eligible approver of their own request gets it,
+// so the wire's 403 may carry the reason.
+type selfApprovalError struct{ detail string }
+
+func (e selfApprovalError) Error() string      { return "unauthorized: service: " + e.detail }
+func (e selfApprovalError) Unwrap() error      { return domain.ErrUnauthorized }
+func (e selfApprovalError) SafeDetail() string { return e.detail }
+
+var (
+	ErrApprovalSelfApproval error = selfApprovalError{"you cannot approve your own request under this policy"}
+	// ErrAccessSelfApproval is the same refusal for temporary access.
+	ErrAccessSelfApproval error = selfApprovalError{"you cannot approve your own access request under this policy"}
+)
+
 // ApprovalRequestView is a request as the review surface reads it.
 type ApprovalRequestView struct {
 	RequesterName    string
@@ -137,6 +177,10 @@ type ApprovalRequestView struct {
 	Approvals        int
 	KeyIDs           []string
 	Votes            []ApprovalVoteView
+	// SelfApprovalRefused is set in the list for the caller's own request
+	// when its policy does not let them approve it.
+	SelfApprovalRefused bool
+	allowSelfApproval   *bool
 }
 
 // ApprovalCeremonyBinding is the approval-authorized preflight used by clients
@@ -184,6 +228,9 @@ func (s *Approvals) CreatePolicy(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyWrite, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		if err := validatePolicyEnvironment(ctx, az, scope, input.EnvironmentID); err != nil {
@@ -234,6 +281,9 @@ func (s *Approvals) UpdatePolicy(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyWrite, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		current, err := r.Approvals().GetPolicy(ctx, p, id)
@@ -302,6 +352,9 @@ func (s *Approvals) DeletePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		policy, err := r.Approvals().GetPolicy(ctx, p, id)
 		if err != nil {
 			return err
@@ -335,6 +388,9 @@ func (s *Approvals) ListPolicies(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyRead, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		policies, err := r.Approvals().ListPolicies(ctx, p)
@@ -391,8 +447,11 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 	var out []ApprovalRequestView
 	var truncated bool
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
-		_, p, err := authorize(ctx, az, actor, authz.OpApprovalRequestRead, scope, now)
+		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalRequestRead, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		requests, cut, err := r.Approvals().ListRequests(ctx, p)
@@ -405,6 +464,12 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 			if err != nil {
 				return err
 			}
+			// Past its lifetime is expired whether or not the sweep has run.
+			if isActiveRequest(req.State) && !now.Before(req.ExpiresAt) {
+				view.State = string(store.ApprovalStateExpired)
+			}
+			view.SelfApprovalRefused = isActiveRequest(req.State) && now.Before(req.ExpiresAt) &&
+				view.Requester == string(caller.Principal) && view.allowSelfApproval != nil && !*view.allowSelfApproval
 			out = append(out, view)
 		}
 		return nil
@@ -427,6 +492,9 @@ func (s *Approvals) CeremonyBinding(ctx context.Context, actor Actor, scope doma
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorizeKey(ctx, az, actor, authz.OpApprovalVote, scope, authz.KeyApprovalRequest(requestID), now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)
@@ -467,6 +535,9 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)
 		if err != nil {
 			return err
@@ -488,11 +559,11 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 				view, err = requestViewWithVotes(ctx, r, az, p, scope, req)
 				return err
 			}
-			return fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+			return errRequestResolved(req.State)
 		}
 		// The request must be live: open or approved, not resolved, not expired.
 		if !now.Before(req.ExpiresAt) {
-			return fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+			return errRequestExpired()
 		}
 		policy, err := r.Approvals().GetPolicy(ctx, p, req.PolicyID)
 		if err != nil {
@@ -518,7 +589,7 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
-		eligible, err := approverEligible(ctx, r, az, p, approvers, caller.Principal)
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, caller.Principal)
 		if err != nil {
 			return err
 		}
@@ -528,7 +599,7 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		}
 		self := caller.Principal == domain.PrincipalID(req.RequesterPrincipalID)
 		if decision == store.ApprovalDecisionApprove && self && !policy.AllowSelfApproval {
-			return fmt.Errorf("%w: the requester cannot approve their own change under this policy", domain.ErrUnauthorized)
+			return ErrApprovalSelfApproval
 		}
 		digest, err := s.requestPreviewDigest(ctx, r, az, caller, p, scope, req)
 		if err != nil {
@@ -672,7 +743,7 @@ func (s *Approvals) ExpireDue(ctx context.Context) error {
 // for the label-free /metrics gauges, read under scheduler authority. Best
 // effort: a scrape reads it and reports zeros on error rather than failing.
 func (s *Approvals) OperationalCounts(ctx context.Context) (active, expired int64, err error) {
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		p, pErr := authz.SystemAuthority(authz.SiteScheduler, az.Token())
 		if pErr != nil {
 			return pErr
@@ -848,7 +919,7 @@ func staleRefusal(cause string) error {
 // approverEligible reports whether principal is a currently-eligible approver:
 // named directly, or an active member of a named SCIM group. A machine
 // principal (no account) is never eligible.
-func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
+func approverEligible(ctx context.Context, scim store.SCIMMembershipReader, az *authz.TxAuthorizer, p authz.Proof,
 	approvers []store.ApprovalApprover, principal domain.PrincipalID) (bool, error) {
 	for _, a := range approvers {
 		if a.Kind == store.ApprovalApproverPrincipal && a.SubjectID == string(principal) {
@@ -866,7 +937,7 @@ func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer
 		if a.Kind != store.ApprovalApproverSCIMGroup {
 			continue
 		}
-		user, err := r.SCIM().UserByAccount(ctx, p, a.ScopeBindingID, account.ID)
+		user, err := scim.UserByAccount(ctx, p, a.ScopeBindingID, account.ID)
 		if errors.Is(err, domain.ErrNotFound) {
 			continue
 		}
@@ -876,7 +947,7 @@ func approverEligible(ctx context.Context, r store.Repos, az *authz.TxAuthorizer
 		if !user.Active {
 			continue
 		}
-		members, err := r.SCIM().MembershipsForUser(ctx, p, a.ScopeBindingID, user.ID)
+		members, err := scim.MembershipsForUser(ctx, p, a.ScopeBindingID, user.ID)
 		if err != nil {
 			return false, err
 		}
@@ -907,7 +978,7 @@ func countEligibleApprovals(ctx context.Context, r store.Repos, az *authz.TxAuth
 		if v.PrincipalID == req.RequesterPrincipalID && !policy.AllowSelfApproval {
 			continue
 		}
-		eligible, err := approverEligible(ctx, r, az, p, approvers, domain.PrincipalID(v.PrincipalID))
+		eligible, err := approverEligible(ctx, r.SCIM(), az, p, approvers, domain.PrincipalID(v.PrincipalID))
 		if err != nil {
 			return 0, err
 		}
@@ -1020,7 +1091,7 @@ func requestViewWithVotes(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	// Report the same live quorum merge enforces. A recorded vote stops counting
 	// when its principal loses approver membership or publish authority.
 	if policy, err := r.Approvals().GetPolicy(ctx, p, req.PolicyID); err == nil {
-		view.MinApprovals = policy.MinApprovals
+		view.MinApprovals, view.allowSelfApproval = policy.MinApprovals, &policy.AllowSelfApproval
 		approvers, err := r.Approvals().ListApprovers(ctx, p, req.PolicyID)
 		if err != nil {
 			return ApprovalRequestView{}, err
@@ -1126,7 +1197,7 @@ func approvalGate(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, au
 		return approvalOutcome{}, nil
 	}
 	if len(selection) > 1 {
-		return approvalOutcome{}, ErrApprovalGatedMultiEnv
+		return approvalOutcome{}, errMultiEnvFor(domain.EnvID(coveredEnv))
 	}
 	p := proofs[coveredEnv]
 	keyIDs := selectionKeyIDs(selection[coveredEnv])
@@ -1204,10 +1275,10 @@ func approvalMergeGate(ctx context.Context, r store.Repos, az *authz.TxAuthorize
 		return approvalOutcome{}, fmt.Errorf("%w: the request does not belong to this environment", domain.ErrConflict)
 	}
 	if req.State != store.ApprovalStateOpen && req.State != store.ApprovalStateApproved {
-		return approvalOutcome{}, fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+		return approvalOutcome{}, errRequestResolved(req.State)
 	}
 	if !now.Before(req.ExpiresAt) {
-		return approvalOutcome{}, fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+		return approvalOutcome{}, errRequestExpired()
 	}
 	// The merger must be the proposer: publish materializes the caller's OWN
 	// drafts, so only the requester can commit the reviewed set.
@@ -1263,10 +1334,10 @@ func approvalBypassGate(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 		return approvalOutcome{}, fmt.Errorf("%w: the request does not belong to this environment", domain.ErrConflict)
 	}
 	if req.State != store.ApprovalStateOpen && req.State != store.ApprovalStateApproved {
-		return approvalOutcome{}, fmt.Errorf("%w: the request is %s", domain.ErrConflict, req.State)
+		return approvalOutcome{}, errRequestResolved(req.State)
 	}
 	if !now.Before(req.ExpiresAt) {
-		return approvalOutcome{}, fmt.Errorf("%w: the request has expired", domain.ErrConflict)
+		return approvalOutcome{}, errRequestExpired()
 	}
 	if caller.Principal != domain.PrincipalID(req.RequesterPrincipalID) {
 		return approvalOutcome{}, fmt.Errorf("%w: only the proposer may commit their own change set", domain.ErrUnauthorized)

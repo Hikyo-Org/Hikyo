@@ -97,10 +97,10 @@ func runAccessInvitation(ctx context.Context, ios IO, args []string) error {
 		}
 		// Uniform on purpose: the answer is the same whether or not the
 		// address belongs to an account, so the wording never says it matched.
-		fmt.Fprintf(ios.Stderr,
+		_, _ = fmt.Fprintf(ios.Stderr,
 			"invitation %s recorded for %s as %s at %s, valid until %s.\n"+
 				"If that address belongs to an account with a verified email on this instance, the person receives the invitation by email.\n",
-			out.Id, out.Email, templateLabel(out.Template), scope.label, out.ExpiresAt.UTC().Format(time.RFC3339))
+			out.Id, cleanName(out.Email), templateLabel(out.Template), scope.label, out.ExpiresAt.UTC().Format(time.RFC3339))
 		return nil
 
 	case "list":
@@ -210,7 +210,7 @@ func runAccessInvitationAccept(ctx context.Context, ios IO, args []string) error
 	}
 	warning := "Accepting may sign you out on every device and end your developer credentials."
 	summary := fmt.Sprintf("Organisation: %s\nTemplate: %s\nExpires: %s\n%s",
-		preview.OrgName, templateLabel(preview.Template), preview.ExpiresAt.UTC().Format(time.RFC3339), warning)
+		cleanName(preview.OrgName), templateLabel(preview.Template), preview.ExpiresAt.UTC().Format(time.RFC3339), warning)
 	if !yes {
 		// Standard input carries the token, so the answer comes from the
 		// controlling terminal; with none, --yes is the only way through.
@@ -239,7 +239,7 @@ func runAccessInvitationAccept(ctx context.Context, ios IO, args []string) error
 		// local artifact the way `hikyo logout` does. The notice comes before
 		// the result so a failed render cannot hide it.
 		cleanupErr = st.DeleteSession(session.Instance)
-		fmt.Fprintf(ios.Stderr, "You were signed out on every device and your developer credentials ended. Run `hikyo login` again.\n")
+		_, _ = fmt.Fprintf(ios.Stderr, "You were signed out on every device and your developer credentials ended. Run `%s` again.\n", client.loginCommand())
 	}
 	if err := Render(ios.Stdout, f, Table{
 		Columns: []string{"ORGANISATION", "TEMPLATE", "GRANTS CREATED"},
@@ -247,18 +247,18 @@ func runAccessInvitationAccept(ctx context.Context, ios IO, args []string) error
 		JSON:    out,
 	}); err != nil {
 		// Acceptance already committed: keep a cleanup failure visible too.
-		return errors.Join(err, cleanupFailure(cleanupErr))
+		return errors.Join(err, cleanupFailure(cleanupErr, client.instanceFlag()))
 	}
 	// Acceptance already committed, so a failed local cleanup is reported
 	// after the result rather than instead of it.
-	return cleanupFailure(cleanupErr)
+	return cleanupFailure(cleanupErr, client.instanceFlag())
 }
 
-func cleanupFailure(err error) error {
+func cleanupFailure(err error, instance string) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("the invitation was accepted, but removing the local session failed (run `hikyo logout`): %w", err)
+	return fmt.Errorf("the invitation was accepted, but removing the local session failed (run `hikyo logout%s`): %w", instance, err)
 }
 
 // invitationNotFound collapses the server's uniform 404 into one generic

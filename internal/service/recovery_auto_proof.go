@@ -29,18 +29,37 @@ var ErrNoCredentialScope = fmt.Errorf("%w: the only organisation is the instance
 // database, reconciles it and exercises the normal credential lifecycle. No
 // method on the live Restore surface performs automatic reconciliation.
 func (s *Recovery) AutoCredentialProof(ctx context.Context, kr *crypto.Keyring) error {
-	if s == nil || s.DB == nil {
-		return errors.New("automatic credential proof requires authenticated scratch custody")
-	}
-	if err := s.DB.CheckScratch(ctx); err != nil {
-		return err
-	}
-	status, err := s.Status(ctx)
+	principal, scope, err := s.selectCredentialPrincipal(ctx, true)
 	if err != nil {
 		return err
 	}
+	return s.MintAndRevoke(ctx, kr, principal, scope)
+}
+
+// CheckCredentialScope returns ErrNoCredentialScope exactly where AutoCredentialProof
+// does. It reconciles nobody, so a manual drill can ask before it names a principal.
+func (s *Recovery) CheckCredentialScope(ctx context.Context) error {
+	_, _, err := s.selectCredentialPrincipal(ctx, false)
+	return err
+}
+
+var errDrillCandidateNotTaken = errors.New("scratch principal is eligible")
+
+// selectCredentialPrincipal finds the principal and project to prove credentials
+// with. Only with take does the principal stay reconciled.
+func (s *Recovery) selectCredentialPrincipal(ctx context.Context, take bool) (domain.PrincipalID, domain.Scope, error) {
+	if s == nil || s.DB == nil {
+		return "", domain.Scope{}, errors.New("automatic credential proof requires authenticated scratch custody")
+	}
+	if err := s.DB.CheckScratch(ctx); err != nil {
+		return "", domain.Scope{}, err
+	}
+	status, err := s.Status(ctx)
+	if err != nil {
+		return "", domain.Scope{}, err
+	}
 	if len(status.Pending) == 0 || len(status.Pending) > 1024 {
-		return errors.New("automatic scratch credential proof requires 1 to 1024 pending principals")
+		return "", domain.Scope{}, errors.New("scratch credential proof without a named principal requires 1 to 1024 pending principals")
 	}
 	slices.SortFunc(status.Pending, func(a, b authz.PrincipalRef) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	onlyProtected := false
@@ -97,6 +116,9 @@ func (s *Recovery) AutoCredentialProof(ctx context.Context, kr *crypto.Keyring) 
 					}
 					if found {
 						scope = resolved
+						if !take {
+							return errDrillCandidateNotTaken
+						}
 						return nil
 					}
 				}
@@ -109,15 +131,15 @@ func (s *Recovery) AutoCredentialProof(ctx context.Context, kr *crypto.Keyring) 
 		if errors.Is(err, ErrNoDrillCandidate) {
 			continue
 		}
-		if err != nil {
-			return fmt.Errorf("select scratch credential principal: %w", err)
+		if err != nil && !errors.Is(err, errDrillCandidateNotTaken) {
+			return "", domain.Scope{}, fmt.Errorf("select scratch credential principal: %w", err)
 		}
-		return s.MintAndRevoke(ctx, kr, candidate.ID, scope)
+		return candidate.ID, scope, nil
 	}
 	if onlyProtected {
-		return ErrNoCredentialScope
+		return "", domain.Scope{}, ErrNoCredentialScope
 	}
-	return ErrNoDrillCandidate
+	return "", domain.Scope{}, ErrNoDrillCandidate
 }
 
 // noteOnlyProtectedOrgs sets *only when the caller may list organisations and

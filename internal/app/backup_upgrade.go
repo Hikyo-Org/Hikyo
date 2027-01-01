@@ -99,6 +99,9 @@ func runUpgradeExport(ctx context.Context, cfg *config.Config, args []string, ou
 		if err != nil {
 			return err
 		}
+		if err := authority.CheckConfigurationApplied(ctx); err != nil {
+			return err
+		}
 		db, err := store.OpenPreparation(ctx, database, authority)
 		if err != nil {
 			return err
@@ -160,7 +163,7 @@ func runUpgradeDrill(ctx context.Context, cfg *config.Config, args []string, out
 	rootFile := fs.String("root-key-file", "", "separately escrowed source root key")
 	sqlitePath := fs.String("target-sqlite", "", "empty scratch SQLite path")
 	postgresFile := fs.String("target-postgres-dsn-file", "", "file selecting an empty scratch PostgreSQL database")
-	principal := fs.String("principal", "", "one scratch reconciliation principal, required when principals exist")
+	principal := fs.String("principal", "", "one scratch reconciliation principal; leave out only without an organization besides the instance configuration")
 	project := fs.String("project", "", "scratch reconciliation ORG/PROJECT")
 	dir := fs.String("out", "", "public signed attestation destination")
 	signer := fs.String("cosign", "cosign", "local maintained cosign executable")

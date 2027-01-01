@@ -321,12 +321,16 @@ func (a *API) DeleteSshProfile(ctx context.Context, req apigen.DeleteSshProfileR
 // --- Certificates -----------------------------------------------------------------
 
 func (a *API) ListSshCertificates(ctx context.Context, req apigen.ListSshCertificatesRequestObject) (apigen.ListSshCertificatesResponseObject, error) {
-	rows, err := a.SSH.ListCertificates(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment))
+	page, err := a.SSH.ListCertificates(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment),
+		deref(req.Params.After), certificateLimit(req.Params.Limit))
 	if err != nil {
 		return nil, err
 	}
-	out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
-	for _, row := range rows {
+	out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}, NextAfter: optStr(page.NextAfter)}
+	if page.HistoryTruncated {
+		out.HistoryTruncated = &page.HistoryTruncated
+	}
+	for _, row := range page.Items {
 		resp, err := sshCertificateResponse(row)
 		if err != nil {
 			return nil, err

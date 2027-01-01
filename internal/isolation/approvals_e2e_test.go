@@ -3,6 +3,8 @@ package isolation
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -151,12 +153,48 @@ func runApprovalLifecycle(t *testing.T, db *store.DB) {
 	// 9. Expiry sweep resolves an open request past its TTL.
 	req3 := stagePublish("APPROVAL_THREE").CreatedApprovalRequest.ID
 	future := &service.Approvals{DB: db, Auth: auth, Keyring: kr, Now: func() time.Time { return time.Now().UTC().Add(2 * time.Hour) }}
+	// Past its lifetime the request reads as expired before any sweep, and the
+	// refusal names it on both sides of the sweep.
+	wantExpired := func(when string) {
+		t.Helper()
+		listed, _, err := future.ListRequests(ctx, service.LocalPrincipal(alice), envScope)
+		if err != nil {
+			t.Fatalf("list %s: %v", when, err)
+		}
+		i := slices.IndexFunc(listed, func(v service.ApprovalRequestView) bool { return v.ID == req3 })
+		if i < 0 || listed[i].State != "expired" {
+			t.Fatalf("listed %s = %+v, want %s expired", when, listed, req3)
+		}
+		_, err = future.Vote(ctx, service.LocalPrincipal(custodian), envScope, req3, "approve")
+		wantSafeDetail(t, err, domain.ErrConflict, "has expired")
+	}
+	wantExpired("before the sweep")
 	if err := future.ExpireDue(ctx); err != nil {
 		t.Fatalf("expiry sweep: %v", err)
 	}
 	if state := requestState(t, db, req3); state != "expired" {
 		t.Fatalf("request %s state = %s, want expired", req3, state)
 	}
+	wantExpired("after the sweep")
+
+	// A selection that mixes a covered environment with another is refused by
+	// name, so the caller knows which one to publish on its own.
+	other, err := environments.CreateConfirming(ctx, service.LocalPrincipal(alice), projectScope, "approvals-open", nil, nil)
+	if err != nil {
+		t.Fatalf("create uncovered env: %v", err)
+	}
+	mixed := []string{}
+	for _, id := range []string{envID, other.ID} {
+		scope := domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(id)}
+		staged, err := values.Set(ctx, service.LocalPrincipal(alice), scope, "APPROVAL_THREE", "v2", nil)
+		if err != nil {
+			t.Fatalf("stage mixed: %v", err)
+		}
+		mixed = append(mixed, staged.VersionID)
+	}
+	_, err = revisions.PublishPlanned(ctx, service.LocalPrincipal(alice), envScope, service.PublishRequest{VersionIDs: mixed})
+	// The web sheet reads this wording to split the publish.
+	wantSafeDetail(t, err, service.ErrApprovalGatedMultiEnv, "environment "+envID+" is covered by an approval policy ")
 
 	// 10. Emergency bypass: alice is added as a bypasser, the quorum is raised
 	// out of reach, and she force-merges a fresh request with a reason through a
@@ -270,6 +308,21 @@ func runApprovalEdges(t *testing.T, db *store.DB) {
 		t.Fatalf("edited request state = %s, want invalidated", state)
 	}
 	_ = envA
+
+	// A discarded draft follows the edited one: the merge invalidates.
+	_, scopeX := newCoveredEnv("edges-discard")
+	createdX := stage(scopeX, "EDGE_DISCARD")
+	reqX := createdX.CreatedApprovalRequest.ID
+	pinned := queryString(t, db, "SELECT id FROM pending_changes WHERE environment_id = '"+string(scopeX.Env)+"'")
+	if _, err := values.Discard(ctx, service.LocalPrincipal(alice), scopeX, []string{pinned}); err != nil {
+		t.Fatalf("discard pinned draft: %v", err)
+	}
+	if _, err := revisions.PublishPlanned(ctx, service.LocalPrincipal(alice), scopeX, service.PublishRequest{ApprovalRequestID: reqX}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("merge after discard = %v, want conflict", err)
+	}
+	if state := requestState(t, db, reqX); state != "invalidated" {
+		t.Fatalf("discarded request state = %s, want invalidated", state)
+	}
 
 	// (b) A merge after the policy is deleted invalidates, never publishes.
 	envB, scopeB := newCoveredEnv("edges-b")
@@ -543,6 +596,14 @@ func runApprovalEdges(t *testing.T, db *store.DB) {
 	if _, _, err := values.Declare(ctx, service.LocalPrincipal(alice), projectScope,
 		[]string{open1.ID, string(declareCovered.Env)}, "EDGE_DECLARE", "overwrite"); !errors.Is(err, service.ErrApprovalRequired) {
 		t.Fatalf("declare into [protected uncovered, covered] = %v, want approval required", err)
+	}
+}
+
+func wantSafeDetail(t *testing.T, err, sentinel error, fragment string) {
+	t.Helper()
+	var detail interface{ SafeDetail() string }
+	if !errors.Is(err, sentinel) || !errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), fragment) {
+		t.Fatalf("error = %v, want %v with a safe detail naming %q", err, sentinel, fragment)
 	}
 }
 
@@ -834,5 +895,57 @@ func TestApprovalPolicyNames(t *testing.T) {
 		if _, err := approvals.ListPolicies(ctx, service.LocalPrincipal(bob), scope); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("unauthorized policy names read = %v", err)
 		}
+	})
+}
+
+// A requester who is also an approver is told why they cannot approve their own
+// change request, and the list says so before they try (#1833).
+func TestApprovalOwnRequestIsNamed(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		kr := probeKeyring(t, db)
+		auth := authService(t, db)
+		approvals := &service.Approvals{DB: db, Auth: auth, Keyring: kr}
+		project := domain.Scope{Org: orgA, Project: prjA1}
+		env, err := (&service.Environments{DB: db, Keyring: kr}).CreateConfirming(ctx, service.LocalPrincipal(alice), project, "own-env", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(env.ID)}
+		if _, err := approvals.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), project, service.ApprovalPolicyInput{
+			EnvironmentID: env.ID, MinApprovals: 1, RequestTTLSeconds: 3600, Enabled: true,
+			Approvers: []service.ApprovalApproverSpec{
+				{Kind: "principal", SubjectID: string(custodian)}, {Kind: "principal", SubjectID: string(alice)},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&service.Keys{DB: db, Keyring: kr}).Create(ctx, service.LocalPrincipal(alice), project, service.KeySpec{
+			Name: "OWN_REQUEST", Classification: string(schema.Config),
+			Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}},
+			Presence:    schema.DefaultPresenceRules(),
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		staged, err := (&service.Values{DB: db, Keyring: kr, Auth: auth}).Set(ctx, service.LocalPrincipal(alice), scope, "OWN_REQUEST", "v1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := (&service.Revisions{DB: db, Keyring: kr, Auth: auth}).PublishPlanned(ctx, service.LocalPrincipal(alice), scope,
+			service.PublishRequest{VersionIDs: []string{staged.VersionID}})
+		if err != nil || res.CreatedApprovalRequest == nil {
+			t.Fatalf("gated publish: %+v %v", res, err)
+		}
+		for actor, want := range map[domain.PrincipalID]bool{alice: true, custodian: false} {
+			requests, _, err := approvals.ListRequests(ctx, service.LocalPrincipal(actor), scope)
+			if err != nil || len(requests) != 1 {
+				t.Fatalf("list as %s: %+v %v", actor, requests, err)
+			}
+			if requests[0].SelfApprovalRefused != want {
+				t.Fatalf("self approval refused for %s = %t, want %t", actor, requests[0].SelfApprovalRefused, want)
+			}
+		}
+		_, err = approvals.Vote(ctx, service.LocalPrincipal(alice), scope, res.CreatedApprovalRequest.ID, "approve")
+		wantSafeDetail(t, err, service.ErrApprovalSelfApproval, "your own request")
 	})
 }

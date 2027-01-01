@@ -43,7 +43,7 @@ type Definitions struct {
 	Keyring               *crypto.Keyring
 	Advisory              *Advisory
 	// Budget applies the § 151 schema-revision rate limit (60/h per project) to
-	// the definitions-apply path, via prepareSchemaPublish. Nil disables it.
+	// the definitions-apply path. Nil disables it.
 	Budget *Budget
 	// Scan is the secret-scanning Surface-2 seam (#74 SS3, ADR §7 (b)/(c)): the
 	// plan/apply chokepoints scan every author-controlled bundle leaf before an
@@ -52,12 +52,10 @@ type Definitions struct {
 	// (a pre-#74 test); a booted server always wires it.
 	Scan *scanning.Ruleset
 	// Auth is the reauthentication seam an environment rename, create or delete
-	// consumes when it makes secret plaintext newly reachable to a machine
-	// through its rules, by `read` with `reveal` or `reveal-history` (#1447).
-	// Nil refuses only such a plan, loudly; a machine gain without secret
-	// plaintext, such as `edit` or `read` alone (which still delivers config
-	// values, follow-up #1630), needs the widening confirmation but no
-	// reauthentication.
+	// consumes when it gives a machine a newly readable environment through its
+	// rules, config values included (#1447, #1630). Nil refuses only such a
+	// plan, loudly; a machine gain without `read` needs the widening
+	// confirmation but no reauthentication.
 	Auth *Auth
 	Now  func() time.Time
 }

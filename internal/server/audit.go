@@ -188,6 +188,8 @@ func wireAuditEvent(e service.AuditEvent) (apigen.AuditEvent, error) {
 func (a *API) QueryOrgAudit(ctx context.Context, req apigen.QueryOrgAuditRequestObject) (apigen.QueryOrgAuditResponseObject, error) {
 	p := req.Params
 	f := auditQueryFilter(p.From, p.To, p.AfterSeq, p.ToSeq, p.Limit, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
+	f.Newest = p.Order != nil && *p.Order == "newest"
 	page, err := a.Audits.QueryActor(ctx, service.Bearer(bearer(ctx)), domain.Scope{Org: domain.OrgID(req.Org)}, f)
 	if err != nil {
 		return nil, err
@@ -202,6 +204,8 @@ func (a *API) QueryOrgAudit(ctx context.Context, req apigen.QueryOrgAuditRequest
 func (a *API) QueryProjectAudit(ctx context.Context, req apigen.QueryProjectAuditRequestObject) (apigen.QueryProjectAuditResponseObject, error) {
 	p := req.Params
 	f := auditQueryFilter(p.From, p.To, p.AfterSeq, p.ToSeq, p.Limit, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
+	f.Newest = p.Order != nil && *p.Order == "newest"
 	page, err := a.Audits.QueryActor(ctx, service.Bearer(bearer(ctx)), projectScope(req.Org, req.Project), f)
 	if err != nil {
 		return nil, err
@@ -216,6 +220,8 @@ func (a *API) QueryProjectAudit(ctx context.Context, req apigen.QueryProjectAudi
 func (a *API) QueryEnvAudit(ctx context.Context, req apigen.QueryEnvAuditRequestObject) (apigen.QueryEnvAuditResponseObject, error) {
 	p := req.Params
 	f := auditQueryFilter(p.From, p.To, p.AfterSeq, p.ToSeq, p.Limit, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
+	f.Newest = p.Order != nil && *p.Order == "newest"
 	page, err := a.Audits.QueryActor(ctx, service.Bearer(bearer(ctx)), envScope(req.Org, req.Project, req.Environment), f)
 	if err != nil {
 		return nil, err
@@ -230,6 +236,8 @@ func (a *API) QueryEnvAudit(ctx context.Context, req apigen.QueryEnvAuditRequest
 func (a *API) QueryInstanceAudit(ctx context.Context, req apigen.QueryInstanceAuditRequestObject) (apigen.QueryInstanceAuditResponseObject, error) {
 	p := req.Params
 	f := auditQueryFilter(p.From, p.To, p.AfterSeq, p.ToSeq, p.Limit, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
+	f.Newest = p.Order != nil && *p.Order == "newest"
 	page, err := a.Audits.InstanceQueryActor(ctx, service.Bearer(bearer(ctx)), f)
 	if err != nil {
 		return nil, err
@@ -246,6 +254,7 @@ func (a *API) QueryInstanceAudit(ctx context.Context, req apigen.QueryInstanceAu
 func (a *API) ExportOrgAudit(ctx context.Context, req apigen.ExportOrgAuditRequestObject) (apigen.ExportOrgAuditResponseObject, error) {
 	p := req.Params
 	f := auditFilterFields(p.From, p.To, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
 	return auditExportStream{
 		export: func(w io.Writer) (service.ExportReceipt, error) {
 			return a.Audits.ExportActor(ctx, service.Bearer(bearer(ctx)), domain.Scope{Org: domain.OrgID(req.Org)}, f, auditExportPageSize, w)
@@ -258,6 +267,7 @@ func (a *API) ExportOrgAudit(ctx context.Context, req apigen.ExportOrgAuditReque
 func (a *API) ExportProjectAudit(ctx context.Context, req apigen.ExportProjectAuditRequestObject) (apigen.ExportProjectAuditResponseObject, error) {
 	p := req.Params
 	f := auditFilterFields(p.From, p.To, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
 	return auditExportStream{
 		export: func(w io.Writer) (service.ExportReceipt, error) {
 			return a.Audits.ExportActor(ctx, service.Bearer(bearer(ctx)), projectScope(req.Org, req.Project), f, auditExportPageSize, w)
@@ -270,6 +280,7 @@ func (a *API) ExportProjectAudit(ctx context.Context, req apigen.ExportProjectAu
 func (a *API) ExportEnvAudit(ctx context.Context, req apigen.ExportEnvAuditRequestObject) (apigen.ExportEnvAuditResponseObject, error) {
 	p := req.Params
 	f := auditFilterFields(p.From, p.To, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
 	return auditExportStream{
 		export: func(w io.Writer) (service.ExportReceipt, error) {
 			return a.Audits.ExportActor(ctx, service.Bearer(bearer(ctx)), envScope(req.Org, req.Project, req.Environment), f, auditExportPageSize, w)
@@ -282,6 +293,7 @@ func (a *API) ExportEnvAudit(ctx context.Context, req apigen.ExportEnvAuditReque
 func (a *API) ExportInstanceAudit(ctx context.Context, req apigen.ExportInstanceAuditRequestObject) (apigen.ExportInstanceAuditResponseObject, error) {
 	p := req.Params
 	f := auditFilterFields(p.From, p.To, p.Actor, p.ActorName, p.Operation, outcomeStr(p.Outcome), p.ObjectType, p.ObjectId, p.CorrelationId, derefStrings(p.Outcomes))
+	f.Key = deref(p.Key)
 	return auditExportStream{
 		export: func(w io.Writer) (service.ExportReceipt, error) {
 			return a.Audits.InstanceExportActorReceipt(ctx, service.Bearer(bearer(ctx)), f, auditExportPageSize, w)

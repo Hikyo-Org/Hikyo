@@ -58,6 +58,8 @@ type Installer struct {
 	executablePath func() (string, error)
 	config         Config
 	stageNightlies bool
+	// retainedBundles are bundles that a start may still need. See RetainBundle.
+	retainedBundles []string
 	// Each upgrade run builds its own Installer. Within that run, trust
 	// metadata is fetched once from the rate-limited raw host and reverified
 	// on every use.
@@ -80,6 +82,15 @@ func NewInstaller(config Config) (*Installer, error) {
 
 func newInstaller(client *http.Client, executablePath func() (string, error)) *Installer {
 	return &Installer{client: client, executablePath: executablePath, stageNightlies: StagesNightlies()}
+}
+
+// RetainBundle keeps a bundle while bundles for another release are assembled or
+// the cache is cleaned: the one of the release that still runs the installation,
+// which starts from it again when the other one refuses to upgrade, the one that an
+// unfinished upgrade resumes from, and the one that just proved the installed release
+// to the security coordinator. RetainProof finds that one for the host command.
+func (i *Installer) RetainBundle(directory string) {
+	i.retainedBundles = append(i.retainedBundles, filepath.Base(directory))
 }
 
 // Apply replaces the resolved current executable with the selected release.
@@ -108,8 +119,8 @@ func (i *Installer) Apply(ctx context.Context, status updatecheck.Status) (err e
 	if err != nil {
 		return fmt.Errorf("selfupdate: installed version is not SemVer: %w", err)
 	}
-	if releaseidentity.CompareUpdateVersions(selectedVersion, installed) <= 0 {
-		return errors.New("selfupdate: selected release is not newer than the installed version")
+	if !releaseidentity.IsUpdate(selectedVersion, installed) {
+		return fmt.Errorf("selfupdate: selected release %s is not newer than the installed version %s; from a nightly, wait for a stable release with a higher number or stay on nightly", status.LatestVersion, status.CurrentVersion)
 	}
 	// Refuse an unreplaceable executable before any download writes state.
 	target, mode, err := resolveExecutable(i.executablePath)
@@ -296,46 +307,56 @@ func assetDigest(asset updatecheck.Asset) ([]byte, error) {
 }
 
 func (i *Installer) download(ctx context.Context, asset updatecheck.Asset, limit int64) ([]byte, error) {
+	var raw bytes.Buffer
+	if err := i.downloadTo(ctx, asset, limit, &raw); err != nil {
+		return nil, err
+	}
+	return raw.Bytes(), nil
+}
+
+// downloadTo streams one asset, so a release archive never sits in memory.
+// Bytes reach out before the digest is known: on error the caller discards them.
+func (i *Installer) downloadTo(ctx context.Context, asset updatecheck.Asset, limit int64, out io.Writer) error {
 	started := time.Now()
 	defer func() {
 		diagnostics.Printf(ctx, 3, "Download %s finished in %s", asset.Name, time.Since(started).Round(time.Millisecond))
 	}()
 	if asset.Size > limit {
-		return nil, fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
+		return fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.URL, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	request.Header.Set("Accept", "application/octet-stream")
 	request.Header.Set("User-Agent", "hikyo-self-update")
 	response, err := i.client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("selfupdate: download %s: %w", asset.Name, err)
+		return fmt.Errorf("selfupdate: download %s: %w", asset.Name, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("selfupdate: download %s returned HTTP %d", asset.Name, response.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("selfupdate: read %s: %w", asset.Name, err)
-	}
-	if int64(len(raw)) > limit {
-		return nil, fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
-	}
-	if int64(len(raw)) != asset.Size {
-		return nil, fmt.Errorf("selfupdate: asset %s size is %d, expected %d", asset.Name, len(raw), asset.Size)
+		return fmt.Errorf("selfupdate: download %s returned HTTP %d", asset.Name, response.StatusCode)
 	}
 	want, err := assetDigest(asset)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	got := sha256.Sum256(raw)
-	if !bytes.Equal(want, got[:]) {
-		return nil, fmt.Errorf("selfupdate: GitHub digest mismatch for %s", asset.Name)
+	hash := sha256.New()
+	count, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(response.Body, limit+1))
+	if err != nil {
+		return fmt.Errorf("selfupdate: read %s: %w", asset.Name, err)
 	}
-	return raw, nil
+	if count > limit {
+		return fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
+	}
+	if count != asset.Size {
+		return fmt.Errorf("selfupdate: asset %s size is %d, expected %d", asset.Name, count, asset.Size)
+	}
+	if !bytes.Equal(want, hash.Sum(nil)) {
+		return fmt.Errorf("selfupdate: GitHub digest mismatch for %s", asset.Name)
+	}
+	return nil
 }
 
 func (i *Installer) downloadURL(ctx context.Context, source string, limit int64) ([]byte, error) {

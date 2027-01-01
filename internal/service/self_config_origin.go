@@ -10,73 +10,50 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// Only the runtime worker derives this metadata from authenticated snapshots.
+// Only the runtime worker derives this metadata, from authenticated snapshots and the prepared
+// activation.
 // Apply reads it atomically inside its final transaction, never acquiring the
 // worker mutex or minting runtime payload authority on the request stack.
 type selfConfigOriginReview struct {
 	owner, incarnation, oldSnapshot, candidateSnapshot string
 	generation, candidateRevision                      int64
-	oldOrigin, candidateOrigin                         string
+	oldOrigin, candidateOrigin                         string // the committed and the new managed origin
+	// What this node serves before and after the candidate. Without a managed origin it comes from
+	// the listener, also when the parser takes the managed one for a derived address.
+	servedOrigin, nextOrigin string
 	// tlsCause is the downgrade audit cause, "" when there is nothing to audit.
 	tlsCause string
 }
 
-type selfConfigRepairOrigin struct {
-	owner, incarnation, origin string
-}
-
-// RecordRepairOrigin records the RP of a validated, app-owned repair graph for
-// an unconfigured joining node. It grants no active bundle or acknowledgement.
-// A network caller cannot replace this evidence with a claimed request origin.
-func (s *SelfConfig) RecordRepairOrigin(ctx context.Context, origin string) error {
-	if operation.IsNetwork(ctx) {
-		return domain.ErrUnauthorized
-	}
-	if _, ok := selfConfigRPHost(origin); !ok {
-		return domain.ErrInvalid
-	}
-	owner, incarnation, err := s.DB.RecoveryIdentity()
-	if err != nil {
-		return err
-	}
-	s.repairOrigin.Store(&selfConfigRepairOrigin{owner: owner, incarnation: incarnation, origin: origin})
-	return nil
-}
-
 func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.SelfConfigBinding, job store.SelfConfigJob, candidate *runtimeconfig.Bundle) error {
-	active := s.installed.Load()
-	var previous *runtimeconfig.Bundle
-	var oldOrigin string
-	if active != nil && active.owner == binding.OwnerInstanceID && active.incarnation == binding.Incarnation {
-		// A failed installation can leave the usable graph behind the durable
-		// target. Retrying that target still retires this graph's RP hostname.
-		previous = active.bundle
-		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
-	} else if repair := s.repairOrigin.Load(); repair != nil && repair.owner == binding.OwnerInstanceID && repair.incarnation == binding.Incarnation {
-		oldOrigin = repair.origin
-	} else {
-		// A restored/suspended instance keeps no active outbound bundle. Read
-		// its retained desired policy here so recovery does not depend on
-		// stale process environment or on resuming outgoing work first.
+	var committed *runtimeconfig.Bundle
+	if active := s.installed.Load(); active != nil && active.owner == binding.OwnerInstanceID && active.incarnation == binding.Incarnation && active.snapshotID == binding.DesiredSnapshotID {
+		committed = active.bundle
+	}
+	if committed == nil {
+		// This node can be behind the committed revision, serve a repair graph, or be restored
+		// or suspended without an active bundle. Other nodes can serve the committed origin already.
 		var err error
-		previous, err = s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
-		if err != nil {
+		if committed, err = s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision); err != nil {
 			return err
 		}
-		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
 	}
-	cause, err := s.tlsDowngrade(ctx, binding, previous, candidate)
+	// The usable graph of this node can still have an older hostname than the committed revision.
+	var servedOrigin, nextOrigin string
+	if s.prepared != nil {
+		servedOrigin, nextOrigin = s.prepared.activation.Origins()
+	}
+	cause, err := s.tlsDowngrade(ctx, binding, committed, candidate)
 	if err != nil {
 		return err
 	}
 	s.originReview.Store(&selfConfigOriginReview{tlsCause: cause, owner: binding.OwnerInstanceID, incarnation: binding.Incarnation,
 		oldSnapshot: binding.DesiredSnapshotID, generation: binding.Generation, candidateSnapshot: job.SnapshotID, candidateRevision: job.Revision,
-		oldOrigin: oldOrigin, candidateOrigin: candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]})
+		oldOrigin: committed.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"], candidateOrigin: candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"], servedOrigin: servedOrigin, nextOrigin: nextOrigin})
 	return nil
 }
 
@@ -144,26 +121,32 @@ func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuth
 	if review == nil || review.owner != binding.OwnerInstanceID || review.incarnation != binding.Incarnation || review.oldSnapshot != binding.DesiredSnapshotID || review.generation != binding.Generation || review.candidateSnapshot != job.SnapshotID || review.candidateRevision != job.Revision {
 		return nil, domain.ErrConflict
 	}
-	// An unchanged absent value means this revision leaves node-derived origin
-	// selection untouched. A change from or to an unknown origin must not be
-	// guessed from a request Host header or current process environment.
-	if review.oldOrigin == review.candidateOrigin {
-		return review, nil
-	}
+	// Neither side of a change is guessed from a request Host header. A first
+	// managed origin always needs the independent credential proof, as
+	// replacing a hostname does.
 	oldHost, oldOK := selfConfigRPHost(review.oldOrigin)
 	newHost, newOK := selfConfigRPHost(review.candidateOrigin)
-	if !oldOK || !newOK {
-		return nil, invalidDetail("Origin changes require explicit current and target origins before applying")
+	if review.oldOrigin != review.candidateOrigin && (!newOK || (!oldOK && review.oldOrigin != "")) {
+		return nil, invalidDetail("The selected revision must set a valid external origin: a managed origin cannot be removed")
 	}
-	if oldHost == newHost {
+	// The hostname that this node serves can change while the managed origin does not,
+	// and the managed origin can change to a hostname that this node serves already.
+	servedHost, _ := selfConfigRPHost(review.servedOrigin)
+	nextHost, _ := selfConfigRPHost(review.nextOrigin)
+	if oldHost == newHost && servedHost == nextHost {
 		return review, nil
+	}
+	// Passkeys belong to the exact text of the hostname, but a browser writes it in lower case.
+	// A node that serves capitals already goes on doing so until its hostname changes.
+	if nextHost != servedHost && nextHost != strings.ToLower(nextHost) {
+		return nil, invalidDetail("The passkey hostname must be in lower case. It comes from HIKYO_EXTERNAL_ORIGIN or HIKYO_LISTEN")
 	}
 	window, err := az.ReauthWindowFor(ctx, caller.SessionID, intent.environmentID)
 	if err != nil {
 		return nil, err
 	}
 	if window.FactorClass != "totp" {
-		return nil, invalidDetail("Changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires fresh TOTP reauthentication and a current local password credential")
 	}
 	if err := validateExactIntentFactor(window, now); err != nil {
 		return nil, err
@@ -181,14 +164,14 @@ func (s *SelfConfig) requireOriginRecovery(ctx context.Context, az *authz.TxAuth
 		return nil, err
 	}
 	if err != nil || password.CredentialEpoch != epoch || len(password.Verifier) == 0 {
-		return nil, invalidDetail("Changing the passkey hostname requires a current local password credential on the applying account")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires a current local password credential on the applying account")
 	}
 	factor, err := az.ConfirmedTOTP(ctx, account.ID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return nil, err
 	}
 	if err != nil || !factor.Confirmed || factor.CredentialEpoch != epoch || len(factor.Seed) == 0 {
-		return nil, invalidDetail("Changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
+		return nil, invalidDetail("Setting or changing the passkey hostname requires a current confirmed TOTP factor on the applying account")
 	}
 	// The normal consumer immediately following this guard still checks the
 	// exact owner/revision/schema/generation binding, epoch and single-use CAS.
@@ -200,5 +183,5 @@ func selfConfigRPHost(origin string) (string, bool) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
-	return strings.ToLower(u.Hostname()), true
+	return u.Hostname(), true
 }

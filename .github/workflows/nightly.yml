@@ -40,6 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PROMOTION_PAUSED: ${{ vars.NIGHTLY_PROMOTION_PAUSED }}
         run: ./scripts/release/promotion-health.sh
 
   # Every main commit passed the merge queue, and nightly-promote.yml lands the
@@ -111,7 +112,7 @@ jobs:
         # github.sha before the protected publication job starts; no earlier main
         # commit can substitute.
         run: test "$VALIDATION_RESULT" = success
-      - name: Resolve stable-base nightly identity
+      - name: Resolve next nightly identity
         id: identity
         env:
           GH_TOKEN: ${{ github.token }}

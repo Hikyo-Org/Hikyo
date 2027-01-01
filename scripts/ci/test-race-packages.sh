@@ -15,16 +15,17 @@ isolation_package=$(go list ./internal/isolation)
 app_package=$(go list ./internal/app)
 service_package=$(go list ./internal/service)
 store_package=$(go list ./internal/store)
+store_migrate_package=$(go list ./internal/store/migrate)
 store_upgrade_package=$(go list ./internal/store/upgrade)
 upgradegate_package=$(go list ./internal/upgradegate)
 upgradecustody_package=$(go list ./internal/upgradecustody)
 scripts_ci_package=$(go list ./scripts/ci)
 api_package=$(go list ./api)
 go list ./... >"$work/all"
-printf '%s\n' "$isolation_package" "$app_package" "$service_package" "$store_package" "$store_upgrade_package" "$upgradegate_package" \
+printf '%s\n' "$isolation_package" "$app_package" "$service_package" "$store_package" "$store_migrate_package" "$store_upgrade_package" "$upgradegate_package" \
   "$upgradecustody_package" "$scripts_ci_package" "$api_package" >"$work/expected"
 if [[ -n $(sort "$work/expected" | uniq -d) || -n $(sort "$work/all" | uniq -d) ]] ||
-  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 9 ]]; then
+  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 10 ]]; then
   echo 'test race: package inventory is missing or duplicates an expected package' >&2
   exit 1
 fi
@@ -46,7 +47,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     exit 1
   fi
   if [[ "$package" == "$app_package" || "$package" == "$service_package" ||
-    "$package" == "$store_package" || "$package" == "$store_upgrade_package" ||
+    "$package" == "$store_package" || "$package" == "$store_migrate_package" || "$package" == "$store_upgrade_package" ||
     "$package" == "$upgradegate_package" || "$package" == "$upgradecustody_package" ||
     "$package" == "$scripts_ci_package" || "$package" == "$api_package" ]]; then
     # Only the planner's split suites (raceTargetSeconds) may carry an anchored
@@ -81,8 +82,9 @@ jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {Package: .[0], Fi
 # the linker keeps one copy of each generic instantiation, so a package
 # compiled without the detector can strip instrumentation from std and Hikyo
 # code (every sync.Map lost its happens-before edges once modernc.org/sqlite
-# was excluded; cut 4 of docs/adr/ci-coverage-cuts.md). Leave tests out and
-# run them plainly instead, as the SQLite pass below does.
+# was excluded; cut 4 of docs/adr/ci-coverage-cuts.md). Go does not support a
+# package-level race opt-out (golang/go#83598, closed as not planned). Leave
+# tests out and run them plainly instead, as the SQLite pass below does.
 run_race() {
   local timing started elapsed filter='' result=0
   timing=$(mktemp "$RACE_TIMINGS_DIR/invocation.XXXXXX") || return

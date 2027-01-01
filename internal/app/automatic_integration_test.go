@@ -168,9 +168,9 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	if err != nil {
 		t.Fatal(err)
 	}
-	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.1", 2, strings.Repeat("a", 40)
+	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.20261208.144.gaaaaaaaa", 2, strings.Repeat("a", 40)
 	first := trustfixture.JSON(t, declaration)
-	f, material, _ := trustfixture.Nightly(t, first, false)
+	f, _, _ := trustfixture.Nightly(t, first, false)
 	writeRelease := func(material releasetrust.NightlyMaterial) releasetrust.VerifiedRelease {
 		t.Helper()
 		payloads := t.TempDir()
@@ -189,7 +189,8 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 		}
 		return release
 	}
-	previous := writeRelease(material)
+	// Nightly signs its own fixed version; this route starts at an old-style one.
+	previous := writeRelease(f.SignNightly(first, declaration.Version, declaration.Sequence))
 	var sqlite upgradecompat.EngineDeclaration
 	for _, engine := range declaration.Engines {
 		if engine.Migrations.Engine == releaseidentity.SQLite {
@@ -204,7 +205,9 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	for i, engine := range declaration.Engines {
 		declaration.Engines[i].Sources = append(engine.Sources, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: previous.Identity()}, Migrations: engine.Migrations, SchemaSHA256: engine.SchemaSHA256, Mode: upgradecompat.Maintenance})
 	}
-	declaration.Version, declaration.Sequence = "1.1.0-nightly.2", 3
+	// The last hop crosses the numbering change: from the number of the stable release
+	// before the nightly to the next patch version.
+	declaration.Version, declaration.Sequence = "1.1.1-nightly.20270102.150.gaaaaaaaa", 3
 	second := trustfixture.JSON(t, declaration)
 	target := writeRelease(f.SignNightly(second, declaration.Version, declaration.Sequence))
 	bridgeDigest := releaseidentity.Hash(bridge.Statement)
@@ -231,7 +234,8 @@ func automaticProcessRoute(t *testing.T, source upgradeDrillFixture) (automaticR
 	claims := [][]byte{first, second}
 	for i, identity := range []releaseidentity.Identity{previous.Identity(), target.Identity()} {
 		binary := filepath.Join(work, fmt.Sprintf("hikyo-%d", i))
-		flags := "-X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
+		// -w as in .goreleaser.yaml: debug data doubles the cost of the link.
+		flags := "-w -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedRecoveryPublicKey=" + base64.StdEncoding.EncodeToString(f.Pinned.RecoveryPublicKey) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedDeclaration=" + base64.StdEncoding.EncodeToString(claims[i]) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.declarationSHA256=" + string(releaseidentity.Hash(claims[i]))

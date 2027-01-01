@@ -151,6 +151,24 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 		t.Fatalf("unknown requester accepted: %v", err)
 	}
 
+	// An open incident holds new certificates (#1835), and nobody reauthenticates for one.
+	person := service.Bearer(seedSessionFactors(t, db, alice, `["password"]`))
+	issueAsPerson := func() error {
+		_, err := nodeA.svc.Issue(ctx, person, env, service.IssueSSHCertificateRequest{ProfileID: profile.ID, Principals: []string{"deploy"}})
+		return err
+	}
+	if err := issueAsPerson(); !errors.Is(err, service.ErrReauthRequired) {
+		t.Fatalf("issue without reauthentication = %v, want ErrReauthRequired", err)
+	}
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+	if _, err := nodeA.svc.Issue(ctx, workload, env, service.IssueSSHCertificateRequest{ProfileID: profile.ID, Principals: []string{"deploy"}}); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("issue under an open incident = %v, want ErrIncidentHold", err)
+	}
+	if err := issueAsPerson(); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("held issue without reauthentication = %v, want ErrIncidentHold", err)
+	}
+	closeIncidentRows(t, db)
+
 	// Machine issuance with a supplied public key.
 	userKey, _ := sshca.GenerateKey(sshca.AlgorithmEd25519)
 	userPub, _ := sshca.PublicKeyOf(userKey)
@@ -330,6 +348,16 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 	if _, err := nodeB.svc.Issue(ctx, workload, env, service.IssueSSHCertificateRequest{ProfileID: profile.ID, PublicKey: sshca.AuthorizedKey(userPub, ""), Principals: []string{"deploy"}}); !errors.Is(err, service.ErrSSHProfileDisabled) {
 		t.Fatalf("issue through a disabled profile: %v", err)
 	}
+	// An open incident changes neither that answer nor the one for somebody who may not request.
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+	request := service.IssueSSHCertificateRequest{ProfileID: profile.ID, Principals: []string{"deploy"}}
+	if _, err := nodeB.svc.Issue(ctx, workload, env, request); !errors.Is(err, service.ErrSSHProfileDisabled) {
+		t.Fatalf("issue through a disabled profile under an open incident: %v", err)
+	}
+	if _, err := nodeB.svc.Issue(ctx, service.LocalPrincipal(custodian), env, request); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("issue by somebody who is no requester under an open incident: %v", err)
+	}
+	closeIncidentRows(t, db)
 	if v, _ := nodeB.svc.GetCertificate(ctx, admin, env, after.Certificate.ID); v.Status != "active" {
 		t.Fatalf("disable revoked an issued certificate: %q", v.Status)
 	}
@@ -427,7 +455,7 @@ func finishSSHLifecycle(t *testing.T, db *store.DB, node *sshHarness, admin serv
 	if _, err := node.svc.ListProfiles(ctx, admin, env); err != nil {
 		t.Fatalf("workload profile list: %v", err)
 	}
-	if _, err := node.svc.ListCertificates(ctx, admin, env); err != nil {
+	if _, err := node.svc.ListCertificates(ctx, admin, env, "", 500); err != nil {
 		t.Fatalf("certificate list: %v", err)
 	}
 	if err := node.svc.DeleteCA(ctx, admin, env, caID); !errors.Is(err, service.ErrSSHCAHasProfiles) {

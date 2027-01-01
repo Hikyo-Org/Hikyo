@@ -195,3 +195,32 @@ func TestParseEncryptedWebhookConfigProtocolThree(t *testing.T) {
 		t.Fatalf("missing pre-shared key file = %v", err)
 	}
 }
+
+func TestParseEncryptedWebhookConfigReadsCABundle(t *testing.T) {
+	dir := t.TempDir()
+	key := func(string) ([]byte, error) { return []byte("PEM"), nil }
+	raw := []byte(strings.Replace(encryptedWebhookJSONV2, `"protocol": 2`, `"protocol": 2, "ca_bundle_file": "home-ca.pem"`, 1))
+	if _, err := parseEncryptedWebhookConfig(raw, dir, key); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing CA bundle = %v", err)
+	}
+	unnamed := []byte(strings.Replace(string(raw), "home-ca.pem", "", 1))
+	if _, err := parseEncryptedWebhookConfig(unnamed, dir, key); err == nil || !strings.Contains(err.Error(), "names no file") {
+		t.Fatalf("empty ca_bundle_file = %v", err)
+	}
+	for _, content := range []string{"", "CERTIFICATES"} {
+		if err := os.WriteFile(filepath.Join(dir, "home-ca.pem"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := parseEncryptedWebhookConfig(raw, dir, key)
+		if content == "" {
+			// An empty file must not fall back to the system roots.
+			if err == nil {
+				t.Fatal("empty CA bundle accepted")
+			}
+			continue
+		}
+		if err != nil || cfg.Targets[0].CABundlePEM != content {
+			t.Fatalf("cfg = %+v, %v", cfg, err)
+		}
+	}
+}

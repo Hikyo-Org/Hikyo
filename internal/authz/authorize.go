@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -807,6 +808,63 @@ func (a *TxAuthorizer) CallerHolds(ctx context.Context, caller Identity,
 	// surface that offered `reveal` to a password-only session would be
 	// offering something the chokepoint is about to refuse.
 	return !a.assuranceInadequate(caller, op), nil
+}
+
+// CallerHoldsKeys is CallerHolds for one operation on each of many keys, with
+// the grants and rules read once: a listing that says which of its rows the
+// caller may act on. The same checks as CallerHolds with a key target apply,
+// no operation or denial is recorded, and it answers only about the caller.
+// The keys are ones the caller already listed, so they are not resolved again.
+func (a *TxAuthorizer) CallerHoldsKeys(ctx context.Context, caller Identity,
+	op Operation, scope domain.Scope, keys []domain.RuleKey) ([]bool, error) {
+	if caller.Principal == "" {
+		return nil, errors.New("authz: empty principal")
+	}
+	spec, ok := registry.authorizationSpec(op)
+	if !ok {
+		return nil, fmt.Errorf("authz: operation %q is not in the operation registry", op)
+	}
+	out := make([]bool, len(keys))
+	chain, err := a.r.ResolveChain(ctx, scope)
+	if errors.Is(err, domain.ErrNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	grants, err := a.callerGrants(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	protected, permitted, err := a.selfConfigProfile(ctx, caller, op, chain, grants)
+	if err != nil {
+		return nil, err
+	}
+	if !permitted || protected && !selfConfigSessionEligible(caller) || a.assuranceInadequate(caller, op) {
+		return out, nil
+	}
+	held := evaluate(spec.formula, chain, grants)
+	var rules []domain.Rule
+	if !held && rulesApply(caller) && ruleSatisfiable(spec.formula) {
+		if rules, err = a.callerRules(ctx, caller, chain.Org, chain.Project); err != nil {
+			return nil, err
+		}
+	}
+	// Validate each rule once, not once per key: validation is quadratic in a
+	// rule's items and this runs for every listed key.
+	rules = slices.DeleteFunc(slices.Clone(rules), func(r domain.Rule) bool {
+		return !slices.ContainsFunc(spec.formula, func(atom Atom) bool { return atom.Cap == r.Capability }) || r.Validate() != nil
+	})
+	// Which atoms the grants leave open does not depend on the key.
+	open := slices.DeleteFunc(slices.Clone(spec.formula), func(atom Atom) bool {
+		return evaluate(Formula{atom}, chain, grants)
+	})
+	for i := range keys {
+		out[i] = held || !slices.ContainsFunc(open, func(atom Atom) bool {
+			return !slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(atom.Cap, atom.At, chain, &keys[i]) })
+		})
+	}
+	return out, nil
 }
 
 // HoldsInstanceCapability reports whether the caller's own grants satisfy an

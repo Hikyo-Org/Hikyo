@@ -439,15 +439,29 @@ func (a *API) ListCertificates(ctx context.Context, req apigen.ListCertificatesR
 	if err != nil {
 		return nil, err
 	}
-	views, err := svc.ListCertificates(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment))
+	page, err := svc.ListCertificates(ctx, service.Bearer(bearer(ctx)), dynamicEnvScope(req.Org, req.Project, req.Environment),
+		deref(req.Params.After), certificateLimit(req.Params.Limit))
 	if err != nil {
 		return nil, err
 	}
-	out := apigen.CertificateList{Certificates: make([]apigen.Certificate, 0, len(views))}
-	for _, v := range views {
+	out := apigen.CertificateList{Certificates: make([]apigen.Certificate, 0, len(page.Items))}
+	out.NextAfter = optStr(page.NextAfter)
+	if page.HistoryTruncated {
+		out.HistoryTruncated = &page.HistoryTruncated
+	}
+	for _, v := range page.Items {
 		out.Certificates = append(out.Certificates, certificateResponse(v))
 	}
 	return apigen.ListCertificates200JSONResponse(out), nil
+}
+
+// certificateLimit is the page's valid-certificate limit, the whole page when
+// the caller names none.
+func certificateLimit(limit *int) int {
+	if limit == nil {
+		return service.CertificatePageLimit
+	}
+	return *limit
 }
 
 func stringsOf(p *[]string) []string {

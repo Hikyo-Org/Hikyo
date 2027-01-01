@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -70,8 +71,7 @@ func (r *RecoveryDB) BeginPostgres(ctx context.Context, options pgx.TxOptions) (
 	if err := r.authority.Check(ctx, upgradeConfig(r.config)); err != nil {
 		return nil, err
 	}
-	readonly := options.AccessMode == pgx.ReadOnly
-	options.AccessMode = pgx.ReadWrite
+	options.AccessMode = cmp.Or(options.AccessMode, pgx.ReadWrite)
 	tx, err := r.db.pool.BeginTx(ctx, options)
 	if err != nil {
 		return nil, err
@@ -79,12 +79,6 @@ func (r *RecoveryDB) BeginPostgres(ctx context.Context, options pgx.TxOptions) (
 	if err := r.authority.GuardPostgres(ctx, tx); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
-	}
-	if readonly {
-		if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-			_ = tx.Rollback(ctx)
-			return nil, err
-		}
 	}
 	// Host recovery covers the whole instance, and must never act on a part of it.
 	if _, err := showEveryRow(ctx, tx); err != nil {

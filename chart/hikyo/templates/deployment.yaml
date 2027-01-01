@@ -1,3 +1,4 @@
+{{- if include "hikyo.server.enabled" . }}
 {{- include "hikyo.server.validate" . -}}
 {{- include "hikyo.rollout.validate" . -}}
 {{- $trustedProxyCIDRs := join "," .Values.network.trustedProxyCIDRs }}
@@ -541,3 +542,4 @@ spec:
         {{- with include "hikyo.releaseTrust.volumes" . }}
         {{- . | nindent 8 }}
         {{- end }}
+{{- end }}

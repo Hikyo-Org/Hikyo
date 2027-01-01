@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -140,6 +141,36 @@ func openGateStore(t *testing.T, cfg upgrade.Config) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// ExecForTest changes the gate's store the way an old release would have.
+func ExecForTest(t *testing.T, cfg upgrade.Config, statement string) {
+	t.Helper()
+	if _, err := openGateStore(t, cfg).ExecContext(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ConfigurationBindingForTest is the managed configuration row, to see it unchanged.
+func ConfigurationBindingForTest(t *testing.T, cfg upgrade.Config) string {
+	t.Helper()
+	rows, err := openGateStore(t, cfg).QueryContext(t.Context(), "SELECT * FROM self_config_binding WHERE id=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil || !rows.Next() {
+		t.Fatalf("managed configuration row: %v %v", err, rows.Err())
+	}
+	values, targets := make([]any, len(columns)), make([]any, len(columns))
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	if err := rows.Scan(targets...); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%q %#v", columns, values)
 }
 
 // ConfigurationIncarnationForTest reads which recovery incarnation the managed

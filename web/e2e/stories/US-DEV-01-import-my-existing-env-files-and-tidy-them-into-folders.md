@@ -9,27 +9,22 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "Multi-line double-quoted values (a PEM key) import with their newlines intact."
-    mode: known-gap
-    issue: 1794
+    mode: auto
   - id: AC2
     text: "The review shows every key with its classification, value (masked for secrets) and target folder before anything is written."
-    mode: known-gap
-    issue: 1796
+    mode: auto
   - id: AC3
     text: "The web wizard says before confirmation that import writes live values, not drafts."
     mode: auto
   - id: AC4
-    text: "A key that already exists with a different value is named as a conflict and needs `--overwrite KEY` (or the UI equivalent); nothing is overwritten silently."
-    mode: known-gap
-    issue: 1796
+    text: "A config key that already exists with a different value is named as a conflict and needs `--overwrite KEY` (or the UI equivalent); nothing is overwritten silently. Secret values are never compared."
+    mode: auto
   - id: AC5
     text: "On a fresh project before any web import, the CLI refusal for undeclared keys names `hikyo definitions scaffold`."
-    mode: known-gap
-    issue: 1852
+    mode: auto
   - id: AC6
     text: "Web and CLI agree on the default classification of new keys, or a key left as `TODO: classify` cannot be applied as config without an explicit acknowledgement."
-    mode: known-gap
-    issue: 1797
+    mode: auto
   - id: AC7
     text: "Cleanup does not strip a prefix when keys have no shared namespace."
     mode: auto
@@ -41,19 +36,16 @@ criteria:
     mode: auto
   - id: AC10
     text: "Empty values import."
-    mode: known-gap
-    issue: 1793
+    mode: auto
   - id: AC11
     text: "Quoted values and `export KEY=` lines import with their values intact."
     mode: auto
   - id: AC12
     text: "An unquoted value that keeps an inline `# comment` is flagged before the import writes it."
-    mode: known-gap
-    issue: 1795
+    mode: auto
   - id: AC13
     text: "The CLI says that import writes live values, not drafts."
-    mode: known-gap
-    issue: 1795
+    mode: auto
   - id: AC14
     text: "An environment under an approval policy refuses the import with a named reason."
     mode: auto
@@ -66,8 +58,7 @@ criteria:
     mode: auto
   - id: AC17
     text: "The review makes trimming visible: a value stored without its surrounding whitespace says so before the import writes it."
-    mode: known-gap
-    issue: 1796
+    mode: auto
 ---
 As a developer moving off `.env` files, I want to paste or upload my `.env.development` and `.env.production` and get them into the matching environments, grouped sensibly, so that migrating takes minutes.
 
@@ -90,13 +81,13 @@ As a developer moving off `.env` files, I want to paste or upload my `.env.devel
 
 ## Hands-on result (2026-12-12)
 
-- AC1: BROKEN: `export`, quotes, `=` spacing and quoted `#` work. Multi-line double-quoted values are refused by both parsers. Unquoted inline comments are kept in the value without any notice. (gap: #1794)
-- AC2: CONFUSING: Step 3 lists keys + secret checkbox + type; no values, no trimming, no folder.
+- AC1: BROKEN (fixed since, #1794): `export`, quotes, `=` spacing and quoted `#` work. Multi-line double-quoted values are refused by both parsers. Unquoted inline comments are kept in the value without any notice. (gap: #1794)
+- AC2: CONFUSING (fixed since, #1796): Step 3 lists keys + secret checkbox + type; no values, no trimming, no folder.
 - AC3: CONFUSING: Web step 4: "Import publishes values immediately" (works). CLI: no confirmation, `values --help` says import "stage[s] a plaintext .env". Approval-covered env refusal is generic. Protected-env ceremony NOT-TESTED (needs a passkey).
-- AC4: BROKEN: Changed value is reported as "skipped (already set)" alongside identical ones; `--overwrite` is rejected with `--from-dotenv`. Nothing is overwritten silently (good). (gap: #1796)
-- AC5: NOT-TESTED: Keys had been declared by the web import first. Docs and matrix empty state do point to scaffold.
+- AC4: BROKEN (fixed since, #1796): Changed value is reported as "skipped (already set)" alongside identical ones; `--overwrite` is rejected with `--from-dotenv`. Nothing is overwritten silently (good). (gap: #1796)
+- AC5: NOT-TESTED (fixed since, #1852): Keys had been declared by the web import first. Docs and matrix empty state do point to scaffold.
 - AC6: BROKEN: Web: all secret. CLI scaffold: all config, `definitions plan` shows no warning. A credential-shaped value imported into a config key only warns and goes live. (gap: #1797)
 - AC7: WORKS: Proposed `Aws/`, `Db/`, `Smtp/`, `Stripe/`; no stripping.
 - AC8: CONFUSING: CLI prints it (works, also on "imported 0 value(s)"). Web step 5 has no reminder.
 - AC9: BROKEN: the web wizard preselects every environment as an import target (all three ticked at step 2), so a user importing one file writes to all of them unless they untick. (gap: #1793)
-- AC10: BROKEN: an empty value aborts the whole import after the keys are declared: `Refused: value for "EMPTY_VALUE" is invalid (allow_empty: value is empty and allow_empty is not declared)`. (gap: #1793)
+- AC10: BROKEN (fixed since, #1793): an empty value aborts the whole import after the keys are declared: `Refused: value for "EMPTY_VALUE" is invalid (allow_empty: value is empty and allow_empty is not declared)`. (gap: #1793)

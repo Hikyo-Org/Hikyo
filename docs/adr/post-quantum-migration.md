@@ -2,6 +2,10 @@
 
 > **Worst-case amendments (2026-12-04):** the owner added DEC-21 to DEC-28 and amended DEC-02, DEC-05, DEC-13 and DEC-14 on the assumption that 256-bit curves and RSA are broken now and lattices may be weakened; see [worst-case amendments](#worst-case-amendments-2026-12-04). Not operative until each implementing pull request merges.
 
+> **Owner decisions (2026-12-30):** DEC-07, DEC-05 (protocol 1 only), DEC-23 and DEC-25 are amended or confirmed as built; see [owner decisions of 2026-12-30](#owner-decisions-of-2026-12-30).
+
+> **Owner decision (2026-12-31):** DEC-05 is applied to the Kubernetes operator through an optional setting; see [owner decision of 2026-12-31](#owner-decision-of-2026-12-31).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) (the spec path to `docs/spec/encrypted-webhook.md`); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Status: Proposed. Not operative. Nothing here is locked or authorized.** The
@@ -196,10 +200,14 @@ maintainer), and the rows above carry the confirmed text:
 10. DEC-02: SLH-DSA also covers every offline-signed release manifest signature set, and the private PKI, including the DEC-19 offline root, does not use it. The recommendation said roots only.
 11. DEC-22: replacement secrets need recipient or channel authentication that survives Tier A, not only a hybrid hop.
 
-### Review-derived choices from #1654, pending owner confirmation
+<a id="review-derived-choices-from-1654-pending-owner-confirmation"></a>
 
-The #1654 review added these. They were not in the list confirmed on 2026-12-05,
-and the owner has not confirmed them:
+### Review-derived choices from #1654, confirmed 2026-12-30
+
+The #1654 review added these. They were not in the list confirmed on 2026-12-05.
+The owner confirmed all four on 2026-12-30
+([amendment 3](#owner-decisions-of-2026-12-30)); wherever this file still marks
+one of them "pending owner confirmation", that mark is replaced:
 
 1. DEC-23 (#1654): an SPKI pin on an ML-DSA-65 leaf key authenticates the server, as a third route beside the private CA and WireGuard.
 2. DEC-23 (#1654): chain selection also requires TLS 1.3 and coverage of the requested server name, or of the local address when no name is sent.
@@ -207,6 +215,68 @@ and the owner has not confirmed them:
 4. DEC-23 (#1654): the confirmed refusal of a classical chain is narrowed to owned clients with ML-DSA trust, which is what allows classical `system-ca` clients under strict. This matches the shipped behaviour.
 
 The exception register reconciliation is in [migration](../security/pqc/migration.md#worst-case-reconciliation-2026-12-04).
+
+## Owner decisions of 2026-12-30
+
+Decided by the owner, 2026-12-30, accepting the recommendation on each open
+issue. These amend this register only; no locked ADR text changes. No
+cross-model review was done; an independent review by a model of one provider
+reads these amendments with the change that records them.
+
+1. **Key identifiers stay as built, per surface (#1124, packet C-01).**
+   Replaces the DEC-07 (a) requirement of new algorithm-bearing namespaces and
+   labels wherever a surface spells them differently, including the #1133
+   `sha256:` fingerprint over the SPKI. #1129's signed bytes were already
+   accepted on 2026-11-04. Reason: the algorithm is carried by the prefix, the
+   hashed label or the hashed key encoding, and changing a spelling would
+   reinterpret identities that operators have already confirmed and pinned.
+   A new surface still follows DEC-07.
+2. **Exception terms stay as written, per surface (#1124).** The
+   [exception register](../security/pqc/migration.md#exception-register), its
+   companion registers and their separate ID spaces are accepted as built.
+   This makes no further row effective: DEC-10 still needs an exact peer and
+   version, so E-02 to E-05, E-07 and E-13 stay accepted in principle only.
+3. **DEC-23 is confirmed (#1654).** The four
+   [#1654 choices](#review-derived-choices-from-1654-confirmed-2026-12-30) are
+   accepted as built, including classical `system-ca` trust and classical
+   operator bundles under strict, registered in E-20 until 2027-06-02. Replaces
+   "pending owner confirmation". Reason: refusing public or classical private
+   CA chains would break every such install, and the clients report the hop as
+   degraded.
+4. **Protocol 3 is accepted as built (#1128).** The seven choices of the
+   [protocol 3 handoff](../handoff/1128-webhook-v3.md#owner-decisions) stand:
+   one deadline date, a 30-day rotation overlap cap, file-reference key custody
+   only, associated data bound as endpoint id and instance id, a fingerprint
+   that excludes the pre-shared key, the primitive allowlist entry and the
+   store lint exceptions. Narrows DEC-25, which also allowed a managed secret
+   sealed under the project DEK and bound "destination and sender".
+5. **The protocol 1 deadline is 2027-06-02 (#1128).** Replaces, for protocol 1
+   only, the DEC-05 count of 180 days from the first release that contains the
+   rule. The date no longer moves when that release is cut. It is never later
+   than DEC-05 allows as long as that release is cut after 2026-12-04. The
+   other surfaces that share the date keep the DEC-05 rule.
+6. **ML-DSA private certificates stay off (#1133)** until the relying-party
+   matrix has been run. Replaces the recommendation in the #1133 handoff to
+   confirm the five choices and enable on the Go and OpenSSL matrix. The
+   `sha256:` fingerprint spelling, one of the five, is accepted by amendment 1;
+   the other four stay deferred.
+
+## Owner decision of 2026-12-31
+
+Decided by the owner on the open items of #1127. Cross-model review did not run
+and is not CLEAN; the owner's standing review policy of 2026-10-29, outside this
+repository, makes it optional. An independent review by a model of one provider
+reads this with the change that records it.
+
+1. **Operator instances (#1127, DEC-05).** New instances use strict through a new
+   optional setting, `HikyoInstance.spec.tlsProfile`, and existing instances do
+   not change. Manifests for new instances set `strict`. Kubernetes cannot tell a
+   new object that omits the field from a stored one, so an omitted field is
+   `compat` in both cases. This is narrower than the DEC-05 default: such a new
+   instance is `compat` without an explicit choice. The operator logs a warning;
+   there is no audit event and no dated diagnostic for this hop.
+2. **Host-authority recovery (#1127, E-21).** Lowering the listener profile from
+   the server itself is recorded as `transport.tls_profile_downgraded`.
 
 ## Proposed amendments to locked ADRs
 

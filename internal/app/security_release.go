@@ -176,29 +176,40 @@ type environmentValues map[string]string
 func (v environmentValues) Environment() map[string]string { return v }
 
 // reportReleaseTrust says, on every maintenance run, when updates are accepted on
-// classical signatures only or will be refused.
-func reportReleaseTrust(c SecurityMaintenanceConfiguration) {
-	trust, err := coordinatorReleaseTrust(c, os.Getenv)
+// classical signatures only or will be refused. An ECS or host-run Kubernetes
+// coordinator compares itself with the server here too, so that a mismatch shows
+// before there is an update to prepare.
+func reportReleaseTrust(ctx context.Context, c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) {
+	trust, err := maintenanceReleaseTrust(ctx, c, driver)
 	switch {
 	case err != nil:
-		slog.Warn("security maintenance cannot read release trust; updates are refused until it can", "err", err)
+		slog.Warn("security maintenance cannot use its release trust; updates are refused until this is fixed", "err", err)
 	case !trust.Strict():
 		slog.Warn(releasetrust.CompatWarning)
 	}
 }
 
+// maintenanceReleaseTrust is the coordinator's posture. A deployment driver also
+// holds the server's settings to compare it with.
+func maintenanceReleaseTrust(ctx context.Context, c SecurityMaintenanceConfiguration, driver *securityDeploymentDriver) (releasetrust.ReleaseTrustSettings, error) {
+	if driver != nil {
+		return driver.releaseTrust(ctx)
+	}
+	return coordinatorReleaseTrust(c, os.Getenv)
+}
+
 // prepareSecurityRelease treats a feed's identity as an untrusted locator.
 // Existing independently pinned release authority authenticates every byte.
-func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
+func prepareSecurityRelease(ctx context.Context, identity releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings, retain ...string) (preparedSecurityRelease, error) {
 	if identity.Validate() != nil {
 		return preparedSecurityRelease{}, errors.New("security maintenance requires an exact release identity")
 	}
-	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory, trust)
+	return prepareSecurityReleaseVersion(ctx, identity.Version, &identity, directory, trust, retain...)
 }
 
 // prepareSecurityReleaseVersion derives the exact identity from the signed
 // release itself when expected is nil, as publishers do when authoring a target.
-func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings) (preparedSecurityRelease, error) {
+func prepareSecurityReleaseVersion(ctx context.Context, version string, expected *releaseidentity.Identity, directory string, trust releasetrust.ReleaseTrustSettings, retain ...string) (preparedSecurityRelease, error) {
 	var result preparedSecurityRelease
 	pinned, err := buildcompat.ProductionTrust()
 	if err != nil {
@@ -207,6 +218,9 @@ func prepareSecurityReleaseVersion(ctx context.Context, version string, expected
 	installer, err := newSecurityImageInstaller(directory, pinned, trust)
 	if err != nil {
 		return result, err
+	}
+	for _, bundle := range retain {
+		installer.RetainBundle(bundle)
 	}
 	client, err := updatecheck.NewHTTPClient(60 * time.Second)
 	if err != nil {

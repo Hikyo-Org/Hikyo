@@ -407,6 +407,10 @@ func TestIncidentWireRefusalsAreUniformAcrossTenants(t *testing.T) {
 				got := run(tok, http.MethodPost, "/incidents", o.foreign)
 				same("open "+o.name+" as "+string(p), "http:POST /api/v1/incidents", got, want)
 			}
+			// Listing another organisation's incidents reads like listing one
+			// that does not exist.
+			same("list as "+string(p), "http:GET /api/v1/incidents",
+				run(tok, http.MethodGet, "/incidents?org="+orgReal, nil), run(tok, http.MethodGet, "/incidents?org="+orgMissing, nil))
 		}
 		if after := ledger(); after != before {
 			t.Fatalf("refused probes moved the ledger:\n before %s\n after  %s", before, after)

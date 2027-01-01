@@ -25,6 +25,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -200,7 +201,7 @@ func vettedHTTPClient(deadline time.Duration, tlsConfig *tls.Config, dialer *net
 		Transport: transport,
 		Timeout:   deadline,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errors.New("aws-secrets-manager: redirects are refused")
+			return fmt.Errorf("aws-secrets-manager: %w", adapter.ErrRedirectRefused)
 		},
 	}
 }
@@ -305,7 +306,7 @@ func (c *Client) do(ctx context.Context, operation string, in, out any) error {
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("aws-secrets-manager: provider response could not be read")
+		return fmt.Errorf("aws-secrets-manager: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("aws-secrets-manager: provider response exceeded 1 MiB")
@@ -369,8 +370,41 @@ func retryAfter(header string, now time.Time) time.Time {
 	return now.Add(defaultThrottleWait)
 }
 
+// opaqueFailure hides an SDK failure's text. Only a failure on the network is
+// marked as a transport one: a missing token file is this node's own.
+func opaqueFailure(message string, cause error) error {
+	var (
+		send      *smithyhttp.RequestSendError
+		operation *net.OpError
+	)
+	if errors.As(cause, &send) || errors.As(cause, &operation) || errors.Is(cause, io.ErrUnexpectedEOF) ||
+		errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", message, adapter.SafeTransportError(cause))
+	}
+	return errors.New(message)
+}
+
+// sourceRefusal is the status a credential source answered with. It is not a
+// ResponseError: that would let a source's "not found" read as an absent secret,
+// or its 4xx as a definite refusal of a write.
+type sourceRefusal struct {
+	status int
+	code   string
+}
+
+func (e sourceRefusal) Error() string {
+	return "aws-secrets-manager: credential source status " + strconv.Itoa(e.status)
+}
+
+func (e sourceRefusal) HTTPStatus() int {
+	if e.code == "AccessDenied" || e.code == "AccessDeniedException" {
+		return http.StatusForbidden
+	}
+	return e.status
+}
+
 // credentialError keeps credential-source refusals (an STS or IMDS answer)
-// fatal while leaving transport failures retryable.
+// fatal while leaving transport failures, outages and throttling retryable.
 func credentialError(err error) error {
 	var api smithy.APIError
 	if errors.As(err, &api) {
@@ -378,12 +412,26 @@ func credentialError(err error) error {
 		if throttleCodes[code] {
 			return errors.Join(adapter.ErrRateLimited, errors.New("aws-secrets-manager: credential source throttled"))
 		}
-		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"))
+		if code == "IDPCommunicationError" { // An outage, although STS answers 400.
+			return errors.New("aws-secrets-manager: STS could not reach the identity provider")
+		}
+		refused := sourceRefusal{code: code}
+		var answer interface{ HTTPStatusCode() int }
+		if errors.As(err, &answer) {
+			refused.status = answer.HTTPStatusCode()
+		}
+		switch status := refused.HTTPStatus(); {
+		case status == http.StatusTooManyRequests:
+			return errors.Join(adapter.ErrRateLimited, refused)
+		case status == http.StatusRequestTimeout, status >= http.StatusInternalServerError:
+			return refused
+		}
+		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"), refused)
 	}
 	if errors.Is(err, ErrWorkloadIdentityDisabled) {
 		return errors.Join(adapter.ErrProviderAuth, ErrWorkloadIdentityDisabled)
 	}
-	return errors.New("aws-secrets-manager: credentials could not be obtained")
+	return opaqueFailure("aws-secrets-manager: credentials could not be obtained", err)
 }
 
 func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
@@ -396,7 +444,7 @@ func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
 		if errors.As(err, &api) {
 			return Identity{}, credentialError(err)
 		}
-		return Identity{}, errors.New("aws-secrets-manager: STS caller identity could not be resolved")
+		return Identity{}, opaqueFailure("aws-secrets-manager: STS caller identity could not be resolved", err)
 	}
 	return Identity{Account: aws.ToString(out.Account), ARN: aws.ToString(out.Arn)}, nil
 }
@@ -584,4 +632,16 @@ func (c *Client) DeleteSecret(ctx context.Context, name string) error {
 		RecoveryWindowInDays int    `json:"RecoveryWindowInDays"`
 	}{SecretID: name, RecoveryWindowInDays: recoveryWindowDays}
 	return c.do(ctx, "delete-secret", request, nil)
+}
+
+// HTTPStatus lets a connection test name a missing destination, which AWS
+// reports by code on a 400.
+func (e *ResponseError) HTTPStatus() int {
+	switch e.Code {
+	case "ResourceNotFoundException":
+		return http.StatusNotFound
+	case "AccessDeniedException":
+		return http.StatusForbidden
+	}
+	return e.Status
 }

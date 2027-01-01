@@ -27,9 +27,13 @@ type automaticTestInspection struct {
 	absent         bool
 	installed      upgrade.InstalledSource
 	installedCalls int
+	controlErr     error
 }
 
 func (d *automaticTestInspection) Control(context.Context) (upgrade.State, error) {
+	if d.controlErr != nil {
+		return upgrade.State{}, d.controlErr
+	}
 	if d.absent {
 		return upgrade.State{}, upgrade.ErrAbsent
 	}
@@ -59,6 +63,8 @@ type automaticTestHost struct {
 	running   bool
 	completed bool
 	current   int
+	onMigrate func()
+	onFence   func()
 }
 
 func (h *automaticTestHost) event(name string) error {
@@ -70,6 +76,9 @@ func (h *automaticTestHost) event(name string) error {
 }
 func (h *automaticTestHost) FenceAndStop(context.Context) error {
 	h.running = false
+	if h.onFence != nil {
+		h.onFence()
+	}
 	return h.event("fence")
 }
 func (h *automaticTestHost) Migrate(_ context.Context, candidate string, _ hostupgrade.RuntimeEvidence) ([]byte, error) {
@@ -77,6 +86,9 @@ func (h *automaticTestHost) Migrate(_ context.Context, candidate string, _ hostu
 	persisted, err := readAutomaticJournal(h.path)
 	if err != nil || persisted.Phase != "write-intent" || persisted.Hop != index {
 		h.t.Fatalf("migration preceded durable exact write intent: %+v %v", persisted, err)
+	}
+	if h.onMigrate != nil {
+		h.onMigrate()
 	}
 	h.current = index
 	h.db.absent = false
@@ -182,6 +194,85 @@ func TestAutomaticRouteMaintainsFenceAcrossHopsAndPersistsExactIntent(t *testing
 	}
 }
 
+// Both coordinators print the kept backup, and only a container names a restore; a migration that
+// stopped before the schema write is run again, so it prints neither.
+func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
+	for phase, written := range map[upgrade.Phase]bool{upgrade.SchemaWriteStarted: true, upgrade.Prepared: false} {
+		route, journal, host, staged := automaticApplyFixture(t, 1)
+		host.failAt, host.failPhase = "migrate-0", phase
+		err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "migration failed; service remains stopped") {
+			t.Fatalf("%s: %v", phase, err)
+		}
+		requireMigrationRecovery(t, err, written)
+		if written && !strings.Contains(err.Error(), "https://hikyo.app/docs/upgrades/#if-the-database-change-fails ") {
+			t.Fatalf("a host is not sent to its guide: %v", err)
+		}
+		if strings.Contains(err.Error(), "Restore an unattended container") {
+			t.Fatalf("a host got the advice for a container: %v", err)
+		}
+	}
+	container := &automaticJournal{Format: containerJournalFormat}
+	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") || !strings.Contains(text, "Restore an unattended container") {
+		t.Fatalf("a container is not sent to its guide: %s", text)
+	}
+}
+
+func TestAutomaticRefusedRerunNamesTheSavedOutput(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 1)
+	journal.Phase = "write-intent"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaWriteStarted)
+	saved := filepath.Join(filepath.Dir(host.path), migrationErrorFile)
+	if err := os.WriteFile(saved, []byte("cause"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "error output is in "+saved) {
+		t.Fatalf("rerun lost the cause: %v", err)
+	}
+}
+
+// A later step of the same upgrade never ran a child, so an earlier step's saved
+// output is not its cause.
+func TestAutomaticLaterHopRefusalDoesNotNameAnEarlierOutput(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 2)
+	journal.Phase = "write-intent"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaApplied)
+	saved := filepath.Join(filepath.Dir(host.path), migrationErrorFile)
+	if err := os.WriteFile(saved, []byte("first step"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The second step is refused before any migration of its own.
+	host.onFence = func() { host.db.controlErr = errors.New("connection refused") }
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "uncertain database state") || strings.Contains(err.Error(), migrationErrorFile) {
+		t.Fatalf("second step named the first step's output: hop=%d %v", journal.Hop, err)
+	}
+}
+
+// An outage must not read as a dead end: the rerun may still succeed.
+func TestAutomaticFailedMigrationWithUnreadableDatabaseAsksForARerun(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 1)
+	host.failAt = "migrate-0"
+	host.onMigrate = func() { host.db.controlErr = errors.New("connection refused") }
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "run the upgrade again") || !strings.Contains(err.Error(), "Do not start the previous release") || !strings.Contains(err.Error(), "backup.age") {
+		t.Fatalf("unreadable database: %v", err)
+	}
+	requireMigrationRecovery(t, err, false)
+}
+
+func requireMigrationRecovery(t *testing.T, err error, printed bool) {
+	t.Helper()
+	for _, want := range []string{"may restore the backup itself", "your own copy of the stopped database", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
+		if strings.Contains(err.Error(), want) != printed {
+			t.Fatalf("recovery text %q printed=%t wanted %t: %v", want, !printed, printed, err)
+		}
+	}
+}
+
 func TestAutomaticFinalHealthyResumeRestartsBeforeCompletion(t *testing.T) {
 	route, journal, host, staged := automaticApplyFixture(t, 2)
 	journal.Phase, journal.Hop = "hop-healthy", 2
@@ -210,6 +301,7 @@ func TestAutomaticWriteIntentReconcilesOnlyProvenPrewriteOrAppliedStates(t *test
 				if err == nil || host.running || host.completed || strings.Join(host.events, ",") != "fence" {
 					t.Fatalf("ambiguous write outcome restarted: %v %v", host.events, err)
 				}
+				requireMigrationRecovery(t, err, true)
 				return
 			}
 			if err != nil {
@@ -329,6 +421,16 @@ func TestAutomaticPrewriteRetryMeasuresRealSQLiteAndRestoreProof(t *testing.T) {
 
 }
 
+func TestContainerHealthFailureNamesTheRestoreGuide(t *testing.T) {
+	route, journal, host, _ := automaticApplyFixture(t, 1)
+	journal.Format, journal.Phase = containerJournalFormat, "schema-applied"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaApplied)
+	if err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable")); err == nil || !strings.Contains(err.Error(), containerRestoreAdvice) {
+		t.Fatalf("container health failure: %v", err)
+	}
+}
+
 func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T) {
 	for _, phase := range []upgrade.Phase{upgrade.SchemaApplied, upgrade.Healthy} {
 		t.Run(string(phase), func(t *testing.T) {
@@ -340,6 +442,9 @@ func TestAutomaticHealthFailureIsTerminalWithoutRewritingHealthyDB(t *testing.T)
 			err := recordAutomaticHealthFailure(t.Context(), host, host.db, route.Plan, journal, host.path, 0, errors.New("readiness unavailable"))
 			if err == nil || host.running || journal.Phase != "restore-required" {
 				t.Fatalf("health failure was not terminal: %v", err)
+			}
+			if strings.Contains(err.Error(), containerRestoreAdvice) {
+				t.Fatalf("a host got the advice for a container: %v", err)
 			}
 			want := upgrade.RestoreRequired
 			if phase == upgrade.Healthy {

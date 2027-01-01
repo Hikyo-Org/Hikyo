@@ -1,0 +1,59 @@
+name: release-oci-tags
+
+# release-build pushes the image and the chart by digest only. This adds their version
+# tags once the maintainer has published the release, so nobody can pull a version
+# before its release exists. It runs from the released tag and builds nothing.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-oci-tags-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    # Nightlies publish their own image, and desktop-v releases have none.
+    if: ${{ startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-nightly.') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the released commit without credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install pinned Cosign
+        run: |
+          mkdir -p "$HOME/.cosign"
+          ./scripts/ci/fetch-pinned-tool.sh cosign-linux-amd64 "$HOME/.cosign/cosign"
+          chmod +x "$HOME/.cosign/cosign"
+          echo "$HOME/.cosign" >>"$GITHUB_PATH"
+          "$HOME/.cosign/cosign" version
+      - name: Verify the published release and its image and chart signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          release="$RUNNER_TEMP/release"
+          mkdir "$release"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$release"
+          go run ./scripts/release/stable verify --trust release/trust --directory "$release" \
+            --version "${TAG#v}" --commit "$GITHUB_SHA" --published
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Give the released image and chart their version tag
+        run: go run ./scripts/release/oci publish-tags "$RUNNER_TEMP/release/release-manifest.json"

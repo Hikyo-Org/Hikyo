@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -24,6 +26,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradecustody"
 	"github.com/gofrs/flock"
 )
 
@@ -128,6 +131,11 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	if expected.Validate() != nil || !cfg.Upgrade.Unattended || cfg.Dev || cfg.HA || !cfg.AutoMigrate || cfg.ConfigRolloutEnrollment != "" {
 		return observed, errors.New("security staging requires an enrolled signed singleton and exact target manifest")
 	}
+	if err := crypto.HardenProcess(); err != nil {
+		return observed, err
+	}
+	// The custody check compares the memory budget with the container's limit.
+	ApplyMemoryLimit(cfg, slog.New(slog.DiscardHandler))
 	directory := filepath.Join(cfg.Upgrade.StateDirectory, "unattended")
 	info, err := os.Lstat(directory)
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
@@ -224,6 +232,9 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	if err := preflightUnattendedRoute(ctx, route); err != nil {
 		return observed, err
 	}
+	if err := requireStagedCustodyMatchesPolicy(ctx, cfg, directory, state.InstanceID); err != nil {
+		return observed, err
+	}
 	stage := securityImageStage{Format: securityStageFormat, Target: target, Source: observed, Route: route.Plan.Digest()}
 	stage.Target.BundleDirectory = route.Directory
 	for _, prepared := range route.Executables {
@@ -253,6 +264,24 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	return observed, nil
 }
 
+// requireStagedCustodyMatchesPolicy asks what the target asks before it writes its
+// journal. The target only exits then, and the driver waits for its deadline before it
+// puts the source back; here the source still serves. It logs nothing: on ECS the driver
+// accepts exactly one log event.
+func requireStagedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, directory, instance string) error {
+	root, err := resolveRootKey(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return err
+	}
+	defer crypto.Zero(root)
+	vault, err := upgradecustody.OpenLocal(filepath.Join(directory, "custody"), root, instance)
+	if err != nil {
+		return err
+	}
+	defer vault.Close()
+	return requireUnattendedCustodyMatchesPolicy(ctx, cfg, securityDatabase(cfg), root, vault.Recipient())
+}
+
 // cachedSecurityStage is only a locator. Every executable, bundle and release
 // is reauthenticated against the runtime's independently pinned trust/floors.
 func cachedSecurityStage(directory string) (securityImageStage, error) {
@@ -267,7 +296,7 @@ func cachedSecurityStage(directory string) (securityImageStage, error) {
 	return stage, nil
 }
 
-func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer *selfupdate.Installer) (selfupdate.PreparedNightly, bool) {
+func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory string, claim []byte, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller) (selfupdate.PreparedNightly, bool) {
 	stage, err := cachedSecurityStage(directory)
 	if err != nil {
 		return selfupdate.PreparedNightly{}, false
@@ -289,7 +318,7 @@ func cachedSecurityStageImage(ctx context.Context, cfg *config.Config, directory
 }
 
 type stagedSecurityInstaller struct {
-	installer *selfupdate.Installer
+	installer unattendedImageInstaller
 	stage     securityImageStage
 	floor     releaseidentity.SnapshotFloor
 }
@@ -317,7 +346,7 @@ func (i stagedSecurityInstaller) ReleaseByVersion(_ context.Context, version str
 	return updatecheck.Release{}, errors.New("security route requires an unstaged release")
 }
 
-func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directory string, pinned releasetrust.PinnedTrust, installer *selfupdate.Installer, target selfupdate.PreparedNightly, previous *automaticJournal) (automaticRoute, bool, error) {
+func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directory string, pinned releasetrust.PinnedTrust, installer unattendedImageInstaller, source automaticReleaseSource, target selfupdate.PreparedNightly, previous *automaticJournal) (automaticRoute, bool, error) {
 	stage, err := cachedSecurityStage(directory)
 	if errors.Is(err, os.ErrNotExist) {
 		return automaticRoute{}, false, nil
@@ -336,9 +365,25 @@ func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directo
 		return automaticRoute{}, true, errors.New("security preparation belongs to a different recovery incarnation")
 	}
 	cached := stagedSecurityInstaller{installer: installer, stage: stage, floor: state.Floor}
-	route, err := discoverReleaseRoute(ctx, cfg, cached, cached, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous, true)
+	discover := func(preparer automaticReleasePreparer, releases automaticReleaseSource) (automaticRoute, error) {
+		return discoverReleaseRoute(ctx, cfg, preparer, releases, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous, true)
+	}
+	route, err := discover(cached, cached)
 	if err != nil {
-		return route, true, err
+		// The staged bundle is refused once a newer trust list was recorded. Only the staged
+		// route may take its place, so it is found again under the current list. A target from
+		// that bundle is prepared again too, or the route would keep the older list.
+		staged, current := err, unattendedRouteInstaller{installer}
+		err = nil
+		if target.BundleDirectory == stage.Target.BundleDirectory {
+			target, err = prepareAutomaticRouteExecutable(ctx, current, source, target.Identity, true)
+		}
+		if err == nil {
+			route, err = discover(current, source)
+		}
+		if err != nil {
+			return route, true, errors.Join(staged, err)
+		}
 	}
 	if len(route.Plan.Steps()) != 0 && route.Plan.Digest() != stage.Route {
 		return route, true, errors.New("cached security route differs from staged source")

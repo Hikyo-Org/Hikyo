@@ -1071,3 +1071,6 @@ func (r pgApprovals) OperationalCounts(ctx context.Context, p authz.Proof) (int6
 	}
 	return active, expired, nil
 }
+
+func (r sqliteReadRepos) Approvals() ApprovalReader { return r.r.Approvals() }
+func (r pgReadRepos) Approvals() ApprovalReader     { return r.r.Approvals() }

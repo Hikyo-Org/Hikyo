@@ -14,10 +14,14 @@ import (
 // Existing command fixtures exercise operation-specific behavior. Give them
 // explicit current discovery without weakening their handlers or assertions.
 func newRevisionAwareFixtureServer(handler http.Handler) *httptest.Server {
+	return newFixtureServerAt(api.Revision, handler)
+}
+
+func newFixtureServerAt(revision int, handler http.Handler) *httptest.Server {
 	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == api.PathPrefix+"/meta" {
 			w.Header().Set("Content-Type", "application/json")
-			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: revision})
 			return
 		}
 		handler.ServeHTTP(w, r)

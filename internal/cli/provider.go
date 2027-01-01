@@ -14,6 +14,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/freetext"
 )
 
 // runInstanceConfig owns instance-scoped configuration verbs. SAML provider
@@ -21,11 +22,11 @@ import (
 // authority and every request still proves instance-config at the server.
 func runInstanceConfig(ctx context.Context, ios IO, args []string) error {
 	noun, rest, err := subverb("instance-config", args,
-		"provider", "oauth2-provider", "saml-sp-key", "credential-policy", "developer-credential-policy", "federation-issuer", "status", "adopt", "apply", "test-email")
+		"provider", "oauth2-provider", "saml-sp-key", "credential-policy", "developer-credential-policy", "federation-issuer", "status", "adopt", "apply", "cancel", "test-email")
 	if err != nil {
 		return err
 	}
-	if noun == "status" || noun == "adopt" || noun == "apply" || noun == "test-email" {
+	if noun == "status" || noun == "adopt" || noun == "apply" || noun == "cancel" || noun == "test-email" {
 		return runSelfConfig(ctx, ios, noun, rest)
 	}
 	if noun == "federation-issuer" {
@@ -206,8 +207,8 @@ func runProviderReadOrRemove(ctx context.Context, ios IO, sub string, args []str
 			rows = append(rows, []string{provider.Kind, provider.Slug, provider.DisplayName, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")})
 		}
 		return Render(ios.Stdout, f, Table{
-			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"},
-			Rows:    rows, JSON: providerSummaryList{Providers: providers},
+			Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"WARNINGS"},
+			Rows: rows, JSON: providerSummaryList{Providers: providers},
 		})
 	}
 	provider, err := selectProvider(providers, flags.positional(), kind)
@@ -417,7 +418,7 @@ func runProviderRefresh(ctx context.Context, ios IO, args []string) error {
 func finishSAMLMutation(ios IO, format Format, result apigen.SamlProviderMutationResult) error {
 	if !result.Applied {
 		if err := Render(ios.Stdout, format, Table{
-			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"},
+			Columns: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED", "CERTS ADDED", "CERTS REMOVED"}, KeepBackslashes: []string{"ENDPOINTS ADDED", "ENDPOINTS REMOVED"},
 			Rows: [][]string{{
 				strings.Join(result.Diff.EndpointsAdded, ","), strings.Join(result.Diff.EndpointsRemoved, ","),
 				strings.Join(result.Diff.CertsAddedFps, ","), strings.Join(result.Diff.CertsRemovedFps, ","),
@@ -493,9 +494,9 @@ func validateProviderKind(kind string) error {
 
 func renderSAMLProvider(ios IO, format Format, provider apigen.SamlProvider) error {
 	return Render(ios.Stdout, format, Table{
-		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"},
-		Rows:    [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
-		JSON:    provider,
+		Columns: []string{"KIND", "NAME", "DISPLAY NAME", "ENTITY ID", "ENABLED", "WARNINGS"}, KeepBackslashes: []string{"ENTITY ID", "WARNINGS"},
+		Rows: [][]string{{"saml", provider.Slug, provider.DisplayName, provider.EntityId, boolString(provider.Enabled), strings.Join(warningCodes(provider.Warnings), ",")}},
+		JSON: provider,
 	})
 }
 
@@ -547,12 +548,9 @@ func (v *stringList) Set(raw string) error {
 	return nil
 }
 
-// shellQuote makes server-derived metadata safe to copy into a POSIX shell.
-// Endpoint strings are controlled by the IdP metadata and therefore untrusted;
-// Go's %q uses double quotes, which would still expand `$()` in a shell.
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
-}
+func shellQuote(value string) string { return freetext.ShellQuote(value) }
+
+const manualValue = freetext.ManualValue
 
 type optionalString struct {
 	value string

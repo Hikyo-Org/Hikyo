@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import type { z } from 'zod';
 
 import { commonRefusalText, statusText, withDetail } from './statusText.ts';
+import { certificatePages } from './certificatePages.ts';
 import { ApiError, ok, parsed, parsedPick } from './client.ts';
 import { useTransport, type TransportOptions } from './transport.tsx';
 
@@ -71,11 +72,19 @@ export function useSSHProfiles(e: EnvironmentRef): UseQueryResult<{ items: reado
 
 export function useSSHCertificates(
   e: EnvironmentRef,
-): UseQueryResult<{ items: readonly SSHCertificate[] }> {
+): UseQueryResult<{ readonly rows: readonly SSHCertificate[]; readonly historyTruncated: boolean }> {
   const transport = useTransport();
   return useQuery({
     queryKey: certificatesKey(e),
-    queryFn: () => parsed(listSshCertificatesOp, { path: e, ...transport }),
+    queryFn: () =>
+      certificatePages<SSHCertificate>(async (after) => {
+        const page = await parsed(listSshCertificatesOp, {
+          path: e,
+          ...(after === undefined ? {} : { query: { after } }),
+          ...transport,
+        });
+        return { ...page, rows: page.items };
+      }),
     enabled: enabled(e),
   });
 }
@@ -351,7 +360,7 @@ export function sshIssueFailureText(error: unknown, issued: boolean): string {
         403: 'The server refused this issuance: a human requester needs a fresh passkey reauthentication over this environment. No certificate was issued.',
         404: 'That profile is not here, or you are not on its requester list. No certificate was issued.',
         409: (error) =>
-          withDetail('The profile is disabled or its CA changed. No certificate was issued.', error),
+          `${error.detail ?? 'The profile is disabled or its CA changed'}. No certificate was issued.`,
         429: commonRefusalText.requests,
       },
       fallback,

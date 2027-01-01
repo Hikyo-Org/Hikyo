@@ -156,6 +156,13 @@ func composeDoctorGather(ctx context.Context, ios IO, st *State, flags commonFla
 
 	findings = append(findings, compose.Doctor(in)...)
 	findings = append(findings, serverFindings...)
+	for i := range findings {
+		target := flags.Targeting()
+		if projectDir != "" {
+			target += " --project-directory " + shellWord(projectDir)
+		}
+		findings[i].Message = retarget(findings[i].Message, target)
+	}
 
 	// A docker_missing finding makes the version check redundant; drop the
 	// compose.Doctor floor finding so the two do not both fire for one cause.
@@ -433,7 +440,7 @@ func renderComposeFindings(w io.Writer, f Format, findings []compose.Finding) er
 	if len(rows) == 0 {
 		rows = append(rows, []string{"ok", "compose", "no findings"})
 	}
-	return Render(w, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, Rows: rows, JSON: report})
+	return Render(w, f, Table{Columns: []string{"STATUS", "CHECK", "MESSAGE"}, KeepBackslashes: []string{"MESSAGE"}, Rows: rows, JSON: report})
 }
 
 // ---------------------------------------------------------------------------

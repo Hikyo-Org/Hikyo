@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/hostupgrade"
+	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
 
@@ -26,6 +28,7 @@ type unattendedProcessHost struct {
 	cfg       *config.Config
 	root      []byte
 	directory string
+	target    selfupdate.PreparedNightly
 	options   UnattendedUpgradeOptions
 	candidate string
 	command   *exec.Cmd
@@ -63,11 +66,37 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 		return nil, err
 	}
 	defer closeCredential()
-	command.Stdout, command.Stderr = io.Discard, io.Discard
+	// The child's output can name configuration and row values, so as on the
+	// host route it goes to a private file, never to the log.
+	var output tailBuffer
+	command.Stdout, command.Stderr = io.Discard, &output
+	// An earlier run's output must never be read as this one's.
+	path := filepath.Join(h.directory, migrationErrorFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("remove the earlier migration output: %w", err)
+	}
 	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("authenticated migration candidate failed: %w", err)
+		if writeErr := writeAutomaticFile(path, output, 0600); writeErr != nil {
+			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %w)", err, writeErr)
+		}
+		return nil, fmt.Errorf("authenticated migration candidate failed: %w; its error output is in %s", err, path)
 	}
 	return nil, nil
+}
+
+// migrationErrorFile sits beside the journal.
+const migrationErrorFile = "migration-error.log"
+
+// tailBuffer keeps the end of a stream, where a failing command says why.
+type tailBuffer []byte
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	const limit = 64 << 10
+	*b = append(*b, p...)
+	if extra := len(*b) - limit; extra > 0 {
+		*b = (*b)[extra:]
+	}
+	return len(p), nil
 }
 
 func (h *unattendedProcessHost) InstallBinary(_ context.Context, candidate, digest string) error {
@@ -83,7 +112,14 @@ func (h *unattendedProcessHost) ConfigureRuntime(_ context.Context, evidence hos
 	applyUnattendedEvidence(h.cfg, evidence)
 	return nil
 }
-func (h *unattendedProcessHost) Complete(context.Context) error                { return nil }
+
+// Complete records the image before the journal says "complete": the restore commands
+// go by that record, and nothing could correct it once the database is lost.
+func (h *unattendedProcessHost) Complete(context.Context) error {
+	image := h.target
+	image.BundleDirectory = h.cfg.Upgrade.BundleDirectory
+	return recordUnattendedImage(h.directory, image)
+}
 func (h *unattendedProcessHost) PrunePublic(hostupgrade.RuntimeEvidence) error { return nil }
 
 func (h *unattendedProcessHost) StartCandidate(ctx context.Context, digest string, final bool, timeout time.Duration) error {

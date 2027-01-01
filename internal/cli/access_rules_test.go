@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -271,10 +272,13 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 		{"reauthenticates_over_a_live_window_bound_elsewhere", 1, ExitOK, 2, false, true,
 			apigen.RevealWindow{Live: true, EffectiveWindowSeconds: 300, TotpOffered: true}, ""},
 		// With no window and no inline TOTP, the CLI names the one step that can
-		// open a window for this cause, never a reveal or a browser rule editor.
-		{"asks_to_raise_a_zero_window", 1, ExitAuth, 1, false, false, apigen.RevealWindow{}, "--reauth-window-seconds 300`, then retry"},
-		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp`"},
-		{"says_a_protected_environment_cannot_widen_yet", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made yet"},
+		// open a window for this cause, naming the browser where it can make the change.
+		{"asks_to_raise_a_zero_window", 1, ExitAuth, 1, false, false, apigen.RevealWindow{}, "--reauth-window-seconds 300 --instance local`, then retry"},
+		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp --instance local`"},
+		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI: a protected environment has no reauthentication window; make the change in the browser's Machine access page, which asks for a passkey"},
+		{"rename_sends_a_protected_environment_to_project_settings", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "rename the environment in the browser's Project settings"},
+		{"definitions_apply_retries", 1, ExitOK, 2, false, true, slidingTOTP, ""},
+		{"definitions_apply_names_the_way_for_a_protected_environment", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "give the machine `read` on it first in the browser's Machine access page, which asks for a passkey, then apply again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts, windows, reauths := 0, 0, 0
@@ -297,7 +301,7 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 						EnvironmentId: "env_dev", SessionId: "ses_rotated", SessionToken: &token,
 						WindowExpires: apigen.Timestamp(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)),
 					})
-				case r.Method == http.MethodPost:
+				case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 					posts++
 					if posts <= tc.refusals {
 						detail := "reauthenticate over the environments this operation makes reachable, then retry (env_dev)"
@@ -307,6 +311,14 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 						body.Error.Detail = &detail
 						w.WriteHeader(http.StatusConflict)
 						_ = jsonwire.Encode(w, body)
+						return
+					}
+					if strings.HasSuffix(r.URL.Path, "/definitions/plans/pln_one/apply") {
+						raw, err := io.ReadAll(r.Body)
+						if err != nil || !strings.Contains(string(raw), `"confirm_widening":["mch_one"]`) {
+							t.Errorf("the retry lost its confirmation: %s %v", raw, err)
+						}
+						_ = jsonwire.Encode(w, apigen.ApplyDefinitionsPlanResult{})
 						return
 					}
 					w.WriteHeader(http.StatusCreated)
@@ -322,8 +334,14 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 			}
 			ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
 			ios.ReadPassword = func(string) (string, error) { return "123456", nil }
-			code := Run(t.Context(), ios, []string{"access", "rule", "add", "--instance", "local", "--org", "org_one", "--project", "prj_one",
-				"--principal", "mch_one", "--capability", "read", "--only-env", "env_dev"})
+			args := []string{"access", "rule", "add", "--principal", "mch_one", "--capability", "read", "--only-env", "env_dev"}
+			if strings.HasPrefix(tc.name, "rename_") {
+				args = []string{"env", "rename", "env_dev", "--name", "staging"}
+			}
+			if strings.HasPrefix(tc.name, "definitions_") {
+				args = []string{"definitions", "apply", "--plan", "pln_one", "--confirm-widening", "mch_one"}
+			}
+			code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
 			if code != tc.wantCode || posts != tc.wantPost || windows != 1 {
 				t.Fatalf("exit=%d posts=%d windows=%d, want exit=%d posts=%d windows=1; out=%s%s",
 					code, posts, windows, tc.wantCode, tc.wantPost, stdout, stderr)
@@ -443,6 +461,10 @@ func TestEnvDeleteConfirmWidening(t *testing.T) {
 		case r.Method == http.MethodDelete:
 			deletes = append(deletes, r.URL.Query().Get("confirm_widening"))
 			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/values"), strings.HasSuffix(r.URL.Path, "/pending"),
+			strings.HasSuffix(r.URL.Path, "/revisions"), strings.HasSuffix(r.URL.Path, "/personal-value-counts"),
+			strings.HasSuffix(r.URL.Path, "/signals"):
+			_, _ = io.WriteString(w, `{"items":[]}`)
 		default:
 			_ = jsonwire.Encode(w, apigen.EnvironmentList{Items: []apigen.Environment{{Id: "env_uat", Name: "uat"}}, Count: 1})
 		}
@@ -529,5 +551,109 @@ func testReauthenticatesMachineWidening(t *testing.T, method string, reply any, 
 	code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
 	if code != ExitOK || attempts != 2 || reauths != 1 {
 		t.Fatalf("exit=%d attempts=%d reauths=%d, want 0, 2, 1; out=%s%s", code, attempts, reauths, stdout, stderr)
+	}
+}
+
+// env delete needs --confirm naming the environment only when it holds values,
+// drafts or history, or when that cannot be read (#1805).
+func TestEnvDeleteConfirmsOnlyWhatHoldsData(t *testing.T) {
+	const empty = `{"items":[]}`
+	for name, tc := range map[string]struct {
+		replies map[string]string // by last path segment; "" answers 403
+		confirm string
+		deleted bool
+	}{
+		"empty":                  {deleted: true},
+		"empty history":          {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[]}]}`}, deleted: true},
+		"values":                 {replies: map[string]string{"values": `{"items":[{"set":true}]}`}},
+		"drafts":                 {replies: map[string]string{"pending": `{"items":[{}]}`}},
+		"history":                {replies: map[string]string{"revisions": `{"items":[{"changed_keys":[{}]}]}`}},
+		"older history":          {replies: map[string]string{"revisions": `{"items":[],"next_before":1}`}},
+		"personal values":        {replies: map[string]string{"personal-value-counts": `{"items":[{"holders":1}]}`}},
+		"personal not allowed":   {replies: map[string]string{"personal-value-counts": "404"}, deleted: true},
+		"personal needs step-up": {replies: map[string]string{"personal-value-counts": ""}},
+		"personal read failed":   {replies: map[string]string{"personal-value-counts": "500"}},
+		"others' drafts":         {replies: map[string]string{"signals": `{"cells":[{"pending_by_others":true}]}`}},
+		"name unreadable":        {replies: map[string]string{"env_uat": ""}, confirm: "env_uat", deleted: true},
+		"name unreadable, other": {replies: map[string]string{"env_uat": ""}, confirm: "uat"},
+		"unreadable":             {replies: map[string]string{"values": ""}},
+		"confirmed":              {replies: map[string]string{"values": `{"items":[{"set":true}]}`}, confirm: "uat", deleted: true},
+		"wrong name":             {confirm: "prod"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deleted := false
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				last := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+				reply, set := tc.replies[last]
+				switch {
+				case r.URL.Path == api.PathPrefix+"/meta":
+					_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+				case r.Method == http.MethodDelete:
+					deleted = true
+					w.WriteHeader(http.StatusNoContent)
+				case set && reply == "404":
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, `{"error":{"code":"not_found","message":"not found"}}`)
+				case set && reply == "500":
+					w.WriteHeader(http.StatusInternalServerError)
+				case set && reply == "":
+					w.WriteHeader(http.StatusForbidden)
+					_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"not permitted"}}`)
+				case set:
+					_, _ = io.WriteString(w, reply)
+				case last == "env_uat":
+					_ = jsonwire.Encode(w, apigen.Environment{Id: "env_uat", Name: "uat"})
+				default:
+					_, _ = io.WriteString(w, empty)
+				}
+			}))
+			defer srv.Close()
+			st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+			if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"env", "delete", "env_uat", "--instance", "local", "--org", "org_one", "--project", "prj_one"}
+			if tc.confirm != "" {
+				args = append(args, "--confirm", tc.confirm)
+			}
+			ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+			code := Run(t.Context(), ios, args)
+			if (code == ExitOK) != tc.deleted || deleted != tc.deleted {
+				t.Fatalf("code = %d, deleted = %v: %s%s", code, deleted, stdout, stderr)
+			}
+		})
+	}
+}
+
+// key rename lists the adapter targets that hold the key and the operator
+// targets the caller can see (#1805).
+func TestKeyRenameListsTargets(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == api.PathPrefix+"/meta":
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case strings.HasSuffix(r.URL.Path, "/environments"):
+			_, _ = io.WriteString(w, `{"items":[{"id":"env_uat","name":"uat"}],"count":1}`)
+		case strings.HasSuffix(r.URL.Path, "/adapters"):
+			_, _ = io.WriteString(w, `{"items":[{"provider":"github-actions","targets":[{"id":"tgt_1","environment_id":"env_uat","destination_owner":"acme","destination_name":"shop","keys":[{"key_id":"key_one"}]}]}]}`)
+		case strings.HasSuffix(r.URL.Path, "/delivery-targets"):
+			_, _ = io.WriteString(w, `{"targets":[{"id":"dt_1","principal_id":"sa_1","state":"synced","reported_at":"2026-01-01T00:00:00Z","target":{"namespace":"web","name":"app-config"}}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"id":"key_one","name":"NEW_URL"}`)
+		}
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+	Run(t.Context(), ios, []string{"key", "rename", "key_one", "--name", "NEW_URL", "--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	for _, want := range []string{"adapter target tgt_1: github-actions acme/shop from uat", "operator target dt_1 in uat: web/app-config"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("rename impact lacks %q:\n%s", want, stderr)
+		}
 	}
 }

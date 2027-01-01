@@ -746,6 +746,19 @@ func (s *Transit) ConfigureKey(ctx context.Context, actor Actor, scope domain.Sc
 			}
 			m.Callers = &callers
 		}
+		listed, err := r.Transit().ListCallers(ctx, proof, k.ID)
+		if err != nil {
+			return err
+		}
+		was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion, compromised: k.CompromisedThroughVersion}
+		is := was
+		is.minEncrypt, is.minDecrypt = m.MinEncryptVersion, m.MinDecryptVersion
+		if req.Callers != nil {
+			is.callers = callers
+		}
+		if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {
+			return err
+		}
 		if err := r.Transit().Configure(ctx, proof, m); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				return &transitRefusal{cause: "state"}
@@ -793,6 +806,85 @@ var transitTransitions = map[string]struct {
 	"cancel-deletion":   {[]string{TransitStatePendingDeletion}, TransitStateDisabled},
 }
 
+// transitAccess is what decides who may do what with a key, beside their grants.
+type transitAccess struct {
+	state                  string
+	allowed                []string              // the operations the key permits at all
+	callers                []store.TransitCaller // empty: every holder of crypto-use
+	minEncrypt, minDecrypt uint32
+	compromised            uint32 // versions up to this one only decrypt
+}
+
+// uses are the operations p may run with the key. Somebody unlisted is "".
+func (a transitAccess) uses(p domain.PrincipalID) []string {
+	ops := a.allowed
+	if len(a.callers) > 0 {
+		i := slices.IndexFunc(a.callers, func(c store.TransitCaller) bool { return c.PrincipalID == string(p) })
+		if i < 0 {
+			return nil
+		}
+		ops = a.callers[i].Operations
+	}
+	return slices.DeleteFunc(slices.Clone(ops), func(op string) bool {
+		return a.state != TransitStateActive && (a.state != TransitStateRetired || transitProducing[op])
+	})
+}
+
+// gives reports whether p may do more with the key than under was: another operation, or
+// one they have with an older version. Only encrypt, sign and hmac can ask for a version to
+// write with; rewrap and data keys write with the latest. Rewrap also reads.
+func (a transitAccess) gives(p domain.PrincipalID, was transitAccess) bool {
+	before := was.uses(p)
+	return slices.ContainsFunc(a.uses(p), func(op string) bool {
+		return !slices.Contains(before, op) || a.oldest(op) < was.oldest(op)
+	})
+}
+
+// oldest is the lowest version op runs with, 0 when it always takes the latest. A
+// compromised version is only read, by decrypt and rewrap, as producingVersion and
+// consumingVersion decide it. Rewrap also needs a latest version that is not compromised;
+// it counts without one, because a rotation, which is not held, would supply it.
+func (a transitAccess) oldest(op string) uint32 {
+	switch op {
+	case TransitOpEncrypt, TransitOpSign, TransitOpHMAC:
+		return max(a.minEncrypt, a.compromised+1)
+	case TransitOpVerify, TransitOpHMACVerify:
+		return max(a.minDecrypt, a.compromised+1)
+	case TransitOpDecrypt, TransitOpRewrap:
+		return a.minDecrypt
+	}
+	return 0
+}
+
+// refuseTransitGains asks the incident hold for everybody who may do more with the key
+// after the change than before it.
+func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, was, is transitAccess) error {
+	gains := func(p domain.PrincipalID) (bool, error) {
+		if !is.gives(p, was) {
+			return false, nil
+		}
+		return grantsWhenReleased(ctx, az, p, func(g domain.Grant) bool {
+			return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope)
+		})
+	}
+	// Emptying the list gives the key to everybody it did not name.
+	if len(is.callers) == 0 && is.gives("", was) {
+		return refuseForAllUnderIncident(ctx, az, caller, scope, gains)
+	}
+	for _, c := range is.callers {
+		ok, err := gains(domain.PrincipalID(c.PrincipalID))
+		if err != nil {
+			return err
+		}
+		if ok {
+			if err := refuseUnderIncident(ctx, az, caller, domain.PrincipalID(c.PrincipalID), scope); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // ChangeKeyState applies one lifecycle action (ADR D6). delay applies to
 // schedule-deletion only; zero means seven days, and the accepted range is
 // 24 hours through 90 days. Canceling deletion leaves the key disabled and is
@@ -838,6 +930,16 @@ func (s *Transit) ChangeKeyState(ctx context.Context, actor Actor, scope domain.
 			payload["to_state"] = k.State
 			payload["compromised_through_version"] = int64(through)
 		} else {
+			listed, err := r.Transit().ListCallers(ctx, proof, k.ID)
+			if err != nil {
+				return err
+			}
+			was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed}
+			is := was
+			is.state = transition.to
+			if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {
+				return err
+			}
 			change := store.TransitStateChange{KeyID: k.ID, From: transition.from, To: transition.to, At: now}
 			if transition.to == TransitStatePendingDeletion {
 				change.DeletionAfter = now.Add(delay)

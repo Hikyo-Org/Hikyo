@@ -180,6 +180,16 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 		t.Run(fmt.Sprintf("transient=%t", transient), func(t *testing.T) {
 			installer, status, _, trust, _, _ := preparedNightlyFixture(t, nil)
 			installer.config.TransientBundles = transient
+			installed := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("1", 64)+"-"+strings.Repeat("a", 64))
+			resumed := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("3", 64)+"-"+strings.Repeat("a", 64))
+			abandoned := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("2", 64)+"-"+strings.Repeat("a", 64))
+			for _, directory := range []string{installed, resumed, abandoned} {
+				if err := os.MkdirAll(directory, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			installer.RetainBundle(installed)
+			installer.RetainBundle(resumed)
 			trustFetches := map[string]int{}
 			transport := installer.client.Transport
 			installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
@@ -231,6 +241,14 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 			if _, err := os.Stat(target.BundleDirectory); transient != os.IsNotExist(err) {
 				t.Fatalf("superseded bundle retention: transient=%t err=%v", transient, err)
 			}
+			for _, retained := range []string{installed, resumed} {
+				if _, err := os.Stat(retained); err != nil {
+					t.Fatalf("a retained bundle was removed: %v", err)
+				}
+			}
+			if _, err := os.Stat(abandoned); transient != os.IsNotExist(err) {
+				t.Fatalf("abandoned bundle retention: transient=%t err=%v", transient, err)
+			}
 			bundle, err := upgradebundle.Load(t.Context(), directory, trust.Pinned, releaseidentity.SnapshotFloor{})
 			if err != nil {
 				t.Fatal(err)
@@ -274,7 +292,7 @@ func TestNightlyExtractorRejectsUnsafeArchiveMembers(t *testing.T) {
 			if err := errors.Join(writer.Close(), gz.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := extractNightlyBinary("release.tar.gz", out.Bytes()); err == nil {
+			if err := extractNightlyBinary("release.tar.gz", &out, io.Discard); err == nil {
 				t.Fatal("unsafe tar archive accepted")
 			}
 		})
@@ -293,7 +311,7 @@ func TestNightlyExtractorRejectsUnsafeArchiveMembers(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := extractNightlyBinary("release.zip", out.Bytes()); err == nil {
+	if err := extractNightlyBinary("release.zip", &out, io.Discard); err == nil {
 		t.Fatal("zip executable symlink accepted")
 	}
 }
@@ -345,7 +363,7 @@ func TestNightlyExtractorRejectsHardlinks(t *testing.T) {
 	if err := errors.Join(writer.Close(), gz.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := extractNightlyBinary("release.tar.gz", out.Bytes()); err == nil {
+	if err := extractNightlyBinary("release.tar.gz", &out, io.Discard); err == nil {
 		t.Fatal("hardlink accepted as regular executable")
 	}
 }

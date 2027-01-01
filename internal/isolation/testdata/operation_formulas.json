@@ -1259,6 +1259,30 @@
     ]
   },
   {
+    "operation": "mcp.read-record-environment",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "read@environment"
+    ]
+  },
+  {
+    "operation": "mcp.read-record-project",
+    "class": "tenant",
+    "level": "project",
+    "formula": [
+      "read@project"
+    ]
+  },
+  {
+    "operation": "member.cancel-access-request",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "manage-members@project"
+    ]
+  },
+  {
     "operation": "member.invite-instance",
     "class": "instance",
     "level": "instance",
@@ -1268,6 +1292,14 @@
   },
   {
     "operation": "member.invite-org",
+    "class": "tenant",
+    "level": "org",
+    "formula": [
+      "manage-members@org"
+    ]
+  },
+  {
+    "operation": "member.remove-org",
     "class": "tenant",
     "level": "org",
     "formula": [
@@ -1937,6 +1969,22 @@
     ]
   },
   {
+    "operation": "reveal.window_read_history",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal-history@environment"
+    ]
+  },
+  {
+    "operation": "reveal.window_read_reveal",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "reveal@environment"
+    ]
+  },
+  {
     "operation": "revision.list",
     "class": "tenant",
     "level": "environment",
@@ -2382,6 +2430,14 @@
     ]
   },
   {
+    "operation": "scim-user.end-access",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "scim-provision@org"
+    ]
+  },
+  {
     "operation": "scim-user.get",
     "class": "tenant",
     "level": "org",
@@ -2669,6 +2725,14 @@
     "level": "environment",
     "formula": [
       "reveal@environment"
+    ]
+  },
+  {
+    "operation": "value.discard",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "edit@environment"
     ]
   },
   {

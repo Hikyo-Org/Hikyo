@@ -102,8 +102,7 @@ func (i *Installer) fetchNightlyDocuments(ctx context.Context, status updatechec
 // fetchNightlyAssets reads one phase concurrently: each GitHub release redirect
 // costs seconds, so sequential assets dominated multi-release route discovery.
 // Bounds are checked for the whole phase before any request starts. Without
-// retain, each asset's bytes are dropped once staged; peak memory is then one
-// platform's payload set, which holds exactly one executable archive.
+// retain, assets are streamed to the stage and never held in memory.
 func (i *Installer) fetchNightlyAssets(ctx context.Context, status updatecheck.Status, names []string, limit int64, stage string, cached, retain bool, total *int64) ([][]byte, error) {
 	assets := make([]updatecheck.Asset, len(names))
 	for index, name := range names {
@@ -121,10 +120,11 @@ func (i *Installer) fetchNightlyAssets(ctx context.Context, status updatecheck.S
 	group, groupCtx := errgroup.WithContext(ctx)
 	for index, asset := range assets {
 		group.Go(func() error {
-			raw, err := i.stageNightlyAsset(groupCtx, stage, cached, asset, limit)
-			if retain {
-				raws[index] = raw
+			if !retain {
+				return i.stageNightlyPayload(groupCtx, stage, cached, asset, limit)
 			}
+			var err error
+			raws[index], err = i.stageNightlyAsset(groupCtx, stage, cached, asset, limit)
 			return err
 		})
 	}
@@ -150,4 +150,27 @@ func (i *Installer) stageNightlyAsset(ctx context.Context, stage string, cached 
 	}
 	_, err = file.Write(raw)
 	return raw, errors.Join(err, file.Sync(), file.Close())
+}
+
+func (i *Installer) stageNightlyPayload(ctx context.Context, stage string, cached bool, asset updatecheck.Asset, limit int64) error {
+	if cached {
+		size, digest, err := hashNightlyFile(filepath.Join(stage, asset.Name), limit)
+		if err == nil && (size != asset.Size || "sha256:"+string(digest) != asset.Digest) {
+			err = errors.New("selfupdate: cached nightly differs from immutable release asset inventory")
+		}
+		return err
+	}
+	diagnostics.Printf(ctx, 2, "    %s (%s)", asset.Name, mebibytes(asset.Size))
+	return i.downloadStaged(ctx, stage, asset, limit)
+}
+
+// downloadStaged streams one asset into a new file of a private stage. The
+// caller removes the stage on any error, which discards unverified bytes.
+func (i *Installer) downloadStaged(ctx context.Context, stage string, asset updatecheck.Asset, limit int64) error {
+	file, err := os.OpenFile(filepath.Join(stage, asset.Name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	err = i.downloadTo(ctx, asset, limit, file)
+	return errors.Join(err, file.Sync(), file.Close())
 }

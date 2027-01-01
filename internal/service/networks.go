@@ -52,6 +52,9 @@ func (s *Identities) SetAllowedNetworks(ctx context.Context, actor Actor, scope 
 		}
 		widened := !domain.NetworksNarrow(sa.AllowedNetworks, next)
 		if widened {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
 			if err := s.requireWideningAuthority(ctx, az, caller, scope, sa, now); err != nil {
 				return err
 			}
@@ -111,7 +114,7 @@ func (s *Identities) requireWideningAuthority(ctx context.Context, az *authz.TxA
 	if s.Auth == nil {
 		return errors.New("service: the identity surface has no reauthentication seam wired")
 	}
-	return s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope,
+	return s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil,
 		slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical)), now)
 }
 

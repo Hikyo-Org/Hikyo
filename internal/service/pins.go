@@ -180,16 +180,15 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 		expiryRefusal = invalidDetail("pin expiry exceeds the maximum %d days", MaxPinLifetimeDays)
 		expiryCause = "beyond-maximum"
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpPinSet, scope)
-	if err != nil {
-		return SetPinResult{}, err
-	}
-
 	var out SetPinResult
 	var validationRefusal error
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		validationRefusal = nil
 		caller, p, err := authorize(ctx, az, actor, authz.OpPinSet, scope, s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -243,6 +242,43 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 			if err != nil {
 				return err
 			}
+		}
+		gains, err := pinGains(ctx, az, workload, scope, historyGated)
+		if err != nil {
+			return err
+		}
+		secrets := disclosedSecrets
+		if gains && !historyGated {
+			// Once it is no longer current, delivery asks whether whoever set the pin holds
+			// this, whatever session they used here.
+			if gains, err = az.RegistrationAuthorityHolds(ctx, caller.Principal, authz.OpPinSetHistory, scope); err != nil {
+				return err
+			}
+			if gains {
+				if secrets, err = pinnedHistoricalSecrets(ctx, r, p, target); err != nil {
+					return err
+				}
+			}
+		}
+		gains = gains && len(secrets) > 0
+		// A value that was config in that revision and is, or once was, secret goes to a
+		// workload that only reads.
+		gains = gains || slices.ContainsFunc(disclosedSecrets, func(e store.SnapshotEntry) bool { return e.Classification != string(schema.Secret) })
+		if gains && renewing {
+			// Renewing adds nothing while the pin delivers, now and later.
+			delivers, err := pinDelivers(ctx, az, existing, scope)
+			if err != nil {
+				return err
+			}
+			gains = !delivers
+		}
+		if gains {
+			if err := refuseUnderIncident(ctx, az, caller, request.WorkloadPrincipalID, scope); err != nil {
+				return err
+			}
+		}
+		// After the hold, so that nobody reauthenticates for a pin that is held.
+		if historyGated {
 			unit := make([]string, 0, len(disclosedSecrets))
 			for _, entry := range disclosedSecrets {
 				unit = append(unit, entry.KeyID)
@@ -416,6 +452,34 @@ func validatePinnedSnapshot(ctx context.Context, r store.Repos, p authz.Proof, s
 		return err
 	}
 	return index.validateResolvedPublish(cells, string(scope.Env), contract.Declarations)
+}
+
+// pinDelivers reports whether delivery accepts a pin also when its revision is an earlier
+// one: the person who set it must hold what setting such a pin needs. An expired pin
+// still delivers.
+func pinDelivers(ctx context.Context, az *authz.TxAuthorizer, pin store.RevisionPin, scope domain.Scope) (bool, error) {
+	for _, op := range []authz.Operation{authz.OpPinSet, authz.OpPinSetHistory} {
+		holds, err := az.RegistrationAuthorityHolds(ctx, domain.PrincipalID(pin.AuthorityPrincipalID), op, scope)
+		if err != nil || !holds {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// pinGains reports whether a pin can show the workload secrets of that time it does not
+// get now. That needs reveal-history, which only a grant gives a machine. An earlier revision then
+// shows its secrets at once, and the current one as soon as it is no longer current,
+// which adds nothing for a workload that may reveal it today.
+func pinGains(ctx context.Context, az *authz.TxAuthorizer, workload authz.ServiceAccount, scope domain.Scope, history bool) (bool, error) {
+	grants, err := az.GrantsOf(ctx, workload.PrincipalID)
+	if err != nil {
+		return false, err
+	}
+	holds := func(c domain.Capability) bool {
+		return slices.ContainsFunc(grants, func(g domain.Grant) bool { return g.Capability == c && scopeCovers(g.Scope, scope) })
+	}
+	return holds(domain.CapRevealHistory) && (history || !holds(domain.CapReveal)), nil
 }
 
 func pinnedHistoricalSecrets(ctx context.Context, r store.Repos, p authz.Proof,

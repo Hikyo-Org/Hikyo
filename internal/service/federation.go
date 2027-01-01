@@ -520,7 +520,11 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			return errors.New("service: the federation surface has no reauthentication seam wired")
 		}
 		current, historical := slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical))
-		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, current, historical, now); err != nil {
+		// Before the reauthentication, so that nobody does one for a held change.
+		if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+			return err
+		}
+		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil, current, historical, now); err != nil {
 			return err
 		}
 
@@ -813,8 +817,8 @@ func (s *Federation) Authenticate(ctx context.Context, presented string) (Federa
 				RequiredClaimsJSON: b.RequiredClaimsJSON,
 				ReactivatedAt:      b.ReactivatedAt,
 				// The clock is read when the PREDICATE runs -- inside the
-				// authorizing transaction -- not captured at validation time. The
-				// sealer preflight between the two can take real time, and a token
+				// authorizing transaction -- not captured at validation time.
+				// Waiting for that transaction can take real time, and a token
 				// whose `exp`, `nbf`, or Hikyo-owned age cap passes during it must
 				// be refused by the authentication this delivery actually rides.
 			}, claims, s.now())

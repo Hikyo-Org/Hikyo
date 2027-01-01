@@ -61,10 +61,17 @@ strands every enrolled installation, and signing cannot repair it.
    makes every installation refuse with `trust rollback refused` or `conflicting trust
    bytes at known sequence`. The new metadata must also keep listing every source release
    still in use. Step 6 under "Steps" refuses a source release that it does not list.
+   In the same change that rotates `release/trust/root.json`, update the recovery key
+   pinned in `install/upgrade-nightly.sh`: the key id, the public key file name and
+   its SHA-256. The installer never downloads `root.json`, and
+   `TestNightlyInstallerPinsTheTrustRootRecoveryKey` fails until the two agree.
+   The installer's own fixtures in `install/upgrade-nightly_test.sh` name the key
+   and its hash too, and its unknown-signer case uses `recovery-2`, so give that
+   case another id.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
-   source and target releases, so a rotation after signing makes them no route and the
+   workflow-signed releases, so a rotation after signing makes them no route and the
    ceremony has to run again.
 3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v3` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
@@ -82,8 +89,8 @@ strands every enrolled installation, and signing cannot repair it.
    release. `recovery-1` never signs the bridge. `RECOVERY_KEY` below is
    `recovery-2`.
 2. **The stable policy is not re-signed during the bridge ceremony** (after the
-   prerequisite rotation, step 2, which comes first). Each statement binds the stable policy
-   digest. A policy that listed the statements would change that digest, so the
+   prerequisite rotation, step 2, which comes first). Statements of workflow-signed releases bind
+   the stable policy digest. A policy that listed the statements would change that digest, so the
    bridges live only in a recovery-signed catalog and the policy file and its
    signature stay byte-identical. Metadata and catalog are re-signed as
    recovery-shaped files (next sequences, no `source_commit` or `release_tag`).
@@ -101,12 +108,11 @@ strands every enrolled installation, and signing cannot repair it.
    unreachable falls back to the expiry, a bad answer refuses. Choose the window
    at the ceremony and log it. A lapsed bridge is re-signed with the steps under
    "Re-signing an expired bridge".
-5. **Both releases are workflow-signed.** The verifier derives one stable policy digest
-   for both ends, so it refuses a release whose `release-manifest.json` has a
-   `signing_key_id` other than `github-actions-stable`: "legacy-signed stable endpoints
-   are not supported by this verifier yet; see issue #1680"
-   ([#1680](https://github.com/Hikyo-Org/Hikyo/issues/1680)). v1.0.0 and v1.1.0 are both
-   workflow-signed.
+5. **Each end binds its own policy digest.** A release whose
+   `release-manifest.json` has the `signing_key_id` `github-actions-stable` binds
+   the SHA-256 of `stable-policy.json`; a legacy-signed release binds the SHA-256
+   of `root.json`, in a root transition that of the target root. Both classes can
+   be bridged while the runtime still accepts each release's signer.
 
 Also required: no other stable-policy or release/trust change is pending
 (`gh pr list -L 500 --state open` and `git log HEAD..origin/dev -- release/trust internal/releasetrust`
@@ -184,8 +190,9 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    An installation's control row holds the same digest as `release_root_digest`.
 
    Then download the published evidence for both releases. Steps 2 and 7
-   authenticate it against the pinned root and the releases' own Sigstore
-   signatures, and refuse anything unverified:
+   authenticate it against the pinned root and the releases' own
+   signatures (Sigstore, or the primary key for a legacy-signed release), and refuse
+   anything unverified:
 
    ```sh
    for v in "$SOURCE" "$TARGET"; do

@@ -34,6 +34,9 @@ no root key. Moving to one credential per process later needs no database change
   credentials.
 - Adding false audit rows, because the server must be able to insert.
 - Pruning audit rows older than the minimum ages.
+- Adding a protocol floor of 2 or 3 for a webhook origin that never had such a delivery. With an older
+  protocol for that origin, the next start and every change of the managed owner or node settings then fail.
+  The owner repairs it by deleting that row from `encrypted_webhook_protocol_floors`.
 - Blocking the service, for example by locking a table or changing the login's own password. The login can
   also create a large object, and the release check then refuses every start ("candidate schema differs from
   signed target"). A superuser or the login itself removes it with `lo_unlink`.
@@ -72,8 +75,9 @@ refuses to start while the second login or `PUBLIC` has any.
 | --- | --- |
 | Ordinary tables | SELECT, INSERT, UPDATE, DELETE |
 | `audit_tenant_events`, `audit_instance_events` | SELECT, INSERT |
+| `encrypted_webhook_protocol_floors` | SELECT, INSERT (added 2026-12-31, see below) |
 | `audit_prune_floor` | SELECT |
-| `upgrade_control` | SELECT, and UPDATE on the column `singleton` only, which `SELECT ... FOR SHARE` needs |
+| `upgrade_control` | SELECT, INSERT, and UPDATE on the column `singleton` only (INSERT added 2026-12-24, see below) |
 | `upgrade_pending`, `upgrade_nonces`, `goose_db_version` | SELECT |
 | Sequences | SELECT, USAGE |
 | `prune_tenant_audit`, `prune_instance_audit` | EXECUTE |
@@ -82,6 +86,19 @@ refuses to start while the second login or `PUBLIC` has any.
 | Everything else, including TRUNCATE, CREATE and temporary objects | None. PostgreSQL still lets any role make large objects and change its own login settings and password |
 
 A new table gets the ordinary rights. One that needs less must be added to `runtimeTableGrants`.
+
+**INSERT on `upgrade_control` (added 2026-12-24 with [#2175](https://github.com/Hikyo-Org/Hikyo/pull/2175), after
+the owner's decision on this ADR).** The [admission fence](./signed-upgrade-compatibility.md#maintenance-and-ha)
+now uses `LOCK TABLE ... IN ROW SHARE MODE`, which needs a right on the whole table. INSERT is the narrowest one
+that works: it allows no lock that blocks other requests, and the primary key and the check on `singleton` refuse
+a second row. MAINTAIN also works, but allows exclusive locks and a `REINDEX CONCURRENTLY` that can leave an
+index behind which stops the next start. Releases before the fence need the UPDATE for `SELECT ... FOR SHARE`, so
+a later release can drop it.
+
+**`encrypted_webhook_protocol_floors` (added 2026-12-31 with
+[#1128](https://github.com/Hikyo-Org/Hikyo/issues/1128)).** A new table that needs less than the ordinary
+rights, as the rule above asks. A row closes the way back to an older webhook protocol, so the server may add
+one, but not change or delete one.
 
 ### Audit rows (migration `00111`)
 
@@ -148,7 +165,7 @@ The proposal was tested on disposable PostgreSQL 18 databases before the decisio
 
 The implementation:
 
-- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 19 refused statements, among them audit UPDATE, DELETE
+- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 24 refused statements, among them audit UPDATE, DELETE
   and TRUNCATE, and schema changes. It also checks the trigger attack, refused roles, repair of
   added rights, an audited write, and pruning with a cutoff in the future and a hostile session time zone.
 - `TestConformancePostgresRuntimeRole` runs the store conformance scenarios as the restricted login, all but one

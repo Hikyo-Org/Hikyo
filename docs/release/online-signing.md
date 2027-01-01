@@ -129,9 +129,20 @@ the commands in the latest version of that issue.
   recheck enforces the same check against the commit you tag, and it also runs the
   fallback-channel gate that `release.yml` asserts.
 - **The macOS run.** The plan offers a tag only for a commit whose latest
-  `macos-scan` run on main passed, and `recheck` checks it again. Until then the
+  `macos-scan` run on main passed, and `recheck` checks it again. A later daily run
+  without a verdict does not undo a pass, as described under Routine releases. Until then the
   issue is blocked and prints the dispatch command; the next hourly plan after the
   run passes offers the tag.
+- **The full race run.** The plan also skips a commit whose own run raced only some
+  packages, which happens after a pull request that changed only scripts, CI files and docs.
+  It then offers the newest older commit that qualifies. If the release tools differ between
+  that commit and the tip, or no commit qualifies, the issue is blocked and prints what the
+  tip lacks. It then also prints what an older commit lacks if that may be faster: the tip
+  needs a full run, or no new macOS run can help it, and the older commit has the same release
+  tools and misses only a macOS pass. Dispatch that macOS run only if its reason asks for a new
+  run, or there is none yet. If the older commit that the plan chose lacks the release-source
+  edge or a recent fallback record, the issue also prints what the tip lacks, because the tip
+  may already have them. Any other refusal is printed alone.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
   VERSION COMMIT`, is run with your own login on a clean checkout. It refuses,
   tagging nothing, when the checkout is dirty or not at the planned commit,
@@ -150,18 +161,38 @@ the commands in the latest version of that issue.
   newest green commit that holds every pending security merge (after the signature
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
-  `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else (never after `authorize`):
-  re-running the failed jobs cannot create the release while it exists, and an outstanding stable draft stops
-  the trust synchronization check. Delete it with
-  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
-  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
-  prints `true` (the issue prints both for the exact version), and never
-  pass `--cleanup-tag`, which deletes the tag. Then re-run its failed jobs: a failure before
-  the build (validation, docs, floor-bench, everything `build-artifacts` needs) is
-  almost always rerunnable. Only if the byte set cannot be completed safely is the
-  version burned, and you then use a new version; the issue repeats this and names
-  the failed run. When every `release-build` run of a tag has failed and no
+  `release-build` fails, inspect the run first:
+
+  - **`build-signed-draft` succeeded:** keep the draft, and re-run only the failed
+    (desktop) jobs.
+  - **Any other job failed, `build-signed-draft` included:** re-run the failed jobs. The
+    image and the chart get their version only after publication, so a failed build alone does
+    not use the version up. What it pushed stays in the registry by digest, without a version.
+  - **`build-signed-draft` left a draft:** its re-run refuses to build a second one and prints
+    the address of the first. Delete that draft as described below, then re-run the failed jobs.
+  - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day):
+    use **Re-run all jobs**. That is safe only while `apple-notarize` has never run; after
+    that it loses the version. It also builds the desktop draft again: if only that part
+    fails, re-run the failed jobs.
+  - **No re-run can finish it:** the version is burned. That is so when the cause is in the
+    tagged commit, because every re-run builds the same commit; when the build says that the
+    version `already exists` in the registry, which a tag from before the late
+    [version tags](#version-tags) can leave; and when the run is older than 30 days, because
+    GitHub does not re-run it.
+
+  A burned version is replaced by a new one; the issue repeats this and names the failed
+  run. Delete the draft that a burned version may have left, because an outstanding stable
+  draft stops the trust synchronization check.
+
+  **Delete a draft only when `build-signed-draft` failed or its version is burned.** Every
+  other draft is complete. **Never delete a draft that holds
+  `metadata.json`:** it is authorized and counts as released. First run
+  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == "metadata.json"))'`.
+  Only if it prints `true` and nothing else, delete the draft with
+  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` (the issue prints both for the
+  exact version). Never pass `--cleanup-tag`, which deletes the tag.
+
+  When every `release-build` run of a tag has failed and no
   published release exists for it (a draft does not count: the plan cannot list
   drafts, `recheck` can, and both must pick the same version), the plan skips that
   version (a patch or a minor, each noted on its own) and plans the next one. A
@@ -191,20 +222,106 @@ runs from main only, so no issue appears before a promotion has landed it.
 **The macOS run.** Besides step 0, a release needs a passed macOS run of its commit:
 `gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`.
 Wait for it to pass before step 1, unless the daily run already passed on this commit.
-`build`, `release-build`, `publish` and the security patch `recheck` refuse a commit
-whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
-the run ends as cancelled: re-run its failed jobs. The latest run decides, so while the
-commit is still main's head, the daily run at 05:11 UTC replaces an earlier pass: if it
-gets no Mac, a release that is under way is refused until you dispatch once more.
+`build`, `release-build`, `review`, `authorize`, `publish` and the security patch
+`recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red.
+When GitHub had no Mac, the test job is cancelled and the run fails. It is then rerun
+automatically up to attempt 3
+([Missing Macs](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/ci.md#missing-macs)).
+
+The run that started last decides, with one exception: a later daily run does not undo a
+pass while it waits for a Mac, when it never got one, or when its tests passed and only
+another job failed or was cancelled. A later run that somebody dispatched and that did not
+pass does undo it: after a pass, do not dispatch again for the same commit, unless a point
+below says so. The daily run is scheduled for 05:11 UTC, but GitHub often starts it many hours
+later, and it can then wait for a Mac.
+
+Two kinds of run of the commit refuse whenever they started, daily or dispatched: one that
+works on a Mac, and one whose tests failed, or were cancelled on a Mac, unless the pass that
+decides ended after that.
+
+If the check refuses, the line that contains `green main:` gives the reason, and the number
+of the macOS run if there is one. `review` and `authorize` print one more line after it. Look
+there before you dispatch anything:
+
+- **It names `ci-main.yml`.** This is not about macOS: see "The full race run" below.
+- **"is testing this commit".** Wait until that run is finished, then start the step again. The
+  test job stops after 30 minutes at the latest, and the run ends a few minutes later.
+- **"does not say when".** No new run helps. Release a newer commit.
+- **"did not pass"** without that. If the run was cancelled before it listed any job, dispatch
+  a new one. If its test job got no Mac, wait for the automatic rerun. After attempt 3, or if
+  nothing has happened after half an hour, re-run its failed jobs yourself: a rerun that was
+  deferred comes hours later, and never for a run you dispatched. Otherwise find the cause. If
+  it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a new
+  run and wait for it to pass: it ends after the failure and decides.
+- **"has not tested it and there is no other".** Your commit has only a daily run without a
+  verdict. If that run still waits for a Mac, wait until it has passed. Otherwise dispatch a run
+  and wait for it to pass.
+- **"does not prove main's current tests"** or **"there is no macOS run".** Dispatch a run and
+  wait for it to pass. The first means that `macos-scan.yml` changed on main after the pass.
+- **"is not finished".** The newest run waits, or it lists no jobs because an older one still
+  waits for a Mac or works, and holds it back. Cancel the older one if it has not started on a
+  Mac, otherwise let it finish. Then wait for the newest one.
+- **"changed while it was being read"** or any other reason. Repeat the command after a minute.
+
+If a job of the release run refused for one of these reasons, re-run only its failed jobs once
+the check passes, never all jobs.
+
+**Before `authorize` and before `publish`, no run of the commit may wait for a Mac.** The check
+allows a waiting run, and it can get a Mac right after the check. If its tests then fail, the
+release may already be signed or public. Cancel the waiting run first. A cancelled run is not
+rerun automatically.
+
+**Before `authorize`, the newest run of the commit may not be a failed one whose test job got no
+Mac, unless it is at attempt 3 or higher.** The automatic rerun can start it again after you
+signed. Dispatch a new run and wait for it to pass: only the newest run of a commit is rerun.
+Then publish directly after `authorize`, and dispatch nothing in between.
+
+**The full race run.** A release also needs a run of its commit that raced every package.
+A commit from a pull request that changed only scripts, CI files and docs may not have one
+([CI guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/ci.md#merge-groups-that-race-only-affected-packages)).
+Check first with `scripts/release/require-green-main.sh Hikyo-Org/Hikyo $(git rev-parse HEAD)`.
+If it names `ci-main.yml`, first look for a `ci-main` run of this commit. One also starts by
+itself every Sunday.
+
+- **One still runs.** Wait for it.
+- **The newest one failed.** Find the cause. If it is in the commit, fix it on main and release a
+  newer commit. If it is not, choose "Re-run all jobs" on that run and wait for it to pass.
+- **The newest one passed.** Repeat the check after a minute. If it still refuses, a later run of
+  the commit decides, such as a rerun of its queue run. Wait for that one if it still runs.
+  Otherwise choose "Re-run all jobs" on the `ci-main` run.
+- **There is none, or the newest one was cancelled.** If the commit is the tip of main, run
+  `gh workflow run ci-main.yml --repo Hikyo-Org/Hikyo --ref main` and wait for it to pass (about
+  40 minutes). It can run beside the macOS run and the rehearsal. If it is not the tip, see below.
+
+A new `ci-main` run always tests the tip of main, and `build` tags only the tip. If main moves
+before `build`, begin again on the new tip. If main has moved and the commit is already tagged, or
+the security patch issue tags it below the tip, choose "Re-run all jobs" on its `ci-main` run. If
+it has none, do that on its queue run, which helps only if that run raced every package. GitHub
+allows reruns for 30 days. The newest run of the commit decides: after a pass, do not start
+`ci-main` again and do not rerun the commit's queue run.
+
+The check names one missing run at a time, the macOS run last, so start that one now if the
+commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and the security patch
+`recheck` refuse a commit without a full race run.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
    and wait for it to pass. `build` and `release-build` refuse a commit whose
    latest strict config-rollout rehearsal is missing, unfinished or red.
-1. **Build the draft:** from clean current main, run
-   `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
+1. **Build the draft:** first fetch the reference that the push hook compares with:
+
+   ```sh
+   git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hikyo-upstream/main
+   ```
+
+   Without it, `build` signs the tag and then cannot push it. Then, from clean
+   current main, run `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit
-   and confirm the signed tag push. The release workflow builds and signs a
+   and confirm the signed tag push. If the push fails, usually nothing is on GitHub yet,
+   but the tag exists in your checkout and `build` refuses to run again. Check that
+   `git ls-remote --tags origin refs/tags/vVERSION` prints nothing, delete only the
+   local tag with `git tag -d vVERSION`, correct the problem and run `build` again.
+   Never do this for a tag that is on GitHub. The release workflow builds and signs a
    draft, including image/chart signatures and provenance, but without
    `metadata.json` and `catalog.json`. Wait for `release-build` to succeed. A
    draft is not official publication.
@@ -249,8 +366,10 @@ gets no Mac, a release that is under way is refused until you dispatch once more
    inventory and release notes immediately before publishing. It uses your existing administrator
    `gh` login to read immutable-release settings; GitHub's standard workflow
    token cannot read that administration endpoint. It requires immutable
-   releases, then redownloads and verifies the public result. Wait for the
-   command to pass.
+   releases, then redownloads and verifies the public result. Publication starts the
+   `release-oci-tags` workflow, which gives the image and the chart their version tag. The
+   command waits up to 15 minutes until everybody can read both tags. Wait for the
+   command to pass. If the tags do not come, see [Version tags](#version-tags).
    For stable versions it then publishes the staged `desktop-v<version>` draft
    (see [Desktop app](#desktop-app-release)); it is never marked Latest.
 5. **Record published trust:** run
@@ -309,9 +428,45 @@ builds from reusing the same release sequence. Publish and synchronize the
 existing draft before starting another version.
 
 An existing version tag is never recreated. If a build fails before all OCI
-and draft assets exist, inspect the original run. Rerunning may fail closed
-where versioned OCI subjects already exist. If the original byte set cannot
+and draft assets exist, inspect the original run and follow "A failed tag build" under
+[Routine releases](#routine-releases). The build
+refuses a version that the registry already has, because that version already
+names other bytes. If the original byte set cannot
 be completed safely, use a new version. Publication never rebuilds artifacts.
+
+### Version tags
+
+`release-build` pushes the image and the chart by digest only and signs those digests. When
+the release becomes public, the `release-oci-tags` workflow runs from the released tag. It
+verifies the public release again and adds the version tag to exactly the signed digests. So
+nobody can pull a version before its release exists. It never moves a tag: a version that
+already holds the released bytes is left alone, and one that holds other bytes is refused.
+
+Its job may read the repository and write packages, nothing else. It has no OIDC token, so it
+cannot sign, and it cannot change a release.
+
+If `publish` cannot confirm the tags, look at the error above its last message and at the
+`release-oci-tags` run of the release:
+
+- **No line starts with `release OCI:`:** this computer could not build the check,
+  for example because it could not download a Go module. Solve that, then repeat `publish`.
+- **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
+  and do not delete the tag before you know who wrote it.
+- **The run is not finished:** wait for it, then repeat `publish`. That changes nothing that is
+  already public.
+- **The run passed:** it finished after the wait, or the registry did not answer this computer.
+  Repeat `publish`.
+- **The run failed:** re-run its failed job, then repeat `publish`.
+- **There is no run, its re-run fails again, or it is older than 30 days:** add the tags from
+  this computer. `publish` has verified the release by then. Log in with a token that may write
+  packages, run this from the repository root, and log out again:
+
+  ```sh
+  docker login ghcr.io
+  gh release download vX.Y.Z --repo Hikyo-Org/Hikyo --pattern release-manifest.json --dir /tmp/hikyo-X.Y.Z
+  go run ./scripts/release/oci publish-tags /tmp/hikyo-X.Y.Z/release-manifest.json
+  docker logout ghcr.io
+  ```
 
 Old binaries without stable-workflow policy support cannot validate this new
 profile. Update the verifier/runtime through an already authenticated path;
@@ -371,11 +526,11 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 [Apple signing](apple-signing.md#desktop-app)). A desktop job failure fails the
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
-jobs. If a partial rerun loses the other architecture's outputs (the draft job
-cannot find its artifact name or digest), use GitHub's **Re-run all jobs**
-instead. Re-running all jobs also re-runs `build-signed-draft`, which cannot
-create the `vX.Y.Z` draft while it exists, so first delete that draft as
-described under "A failed tag build" in [routine releases](#routine-releases).
+jobs. Never use GitHub's **Re-run all jobs** for this: Apple notarization refuses to run
+again for new bytes, so the version would be burned. Do not delete the `vX.Y.Z` draft: it is
+complete, and a new one would need a new review. The one exception is a burned version, for
+example when the desktop job fails because of the tagged commit: then follow "A failed tag
+build" under [Routine releases](#routine-releases).
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the

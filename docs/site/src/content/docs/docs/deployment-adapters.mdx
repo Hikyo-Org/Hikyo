@@ -151,9 +151,66 @@ contention on a ledger name or provider lease is a conflict (HTTP `409`), not a
 server error.
 
 `hikyo adapter show` includes every target's sync status, converged revision,
-failed names, and pending conflict artifacts. Its table view prints the pending
-`surface:name` pairs; JSON retains the full artifact id, generation,
-destination, entries, and creation time required for an exact adoption.
+failed names, and pending conflict artifacts. Its table view prints each pending
+artifact as `id(surface:name ...)`; JSON retains the generation, destination,
+entries and creation time as well. `adapter adopt` takes every name of one
+artifact, and `--artifact <id>` when several match; its refusal lists the
+pending artifacts.
+
+A connection test that fails at the provider or receiver is refused with HTTP
+`409`, both on `adapter test` and on the test that runs before an adapter or
+target is saved. The refusal is one of a fixed list:
+
+- `connection test refused`, with one reason: the provider refused the
+  credential (or it lacks permission for the destination), the destination was
+  not found or the credential lacks permission for it, the credential's type, scope or reach is not accepted, the provider version is
+  below the supported minimum, the destination
+  is not the one this target is bound to, the provider is rate limiting
+  requests, or the provider did not accept the test. After a credential revoke
+  or a restore, it says that the adapter has no stored credential: set one first. An encrypted-webhook
+  receiver can also refuse the binding, reject the probe, not prove that it holds
+  the recipient key, or send an acknowledgement that fails verification (check the
+  endpoint's acknowledgement key and pre-shared key).
+- `receiver unreachable or untrusted`, for every network and TLS failure (during the
+  check of the recipient key it counts as not proven). For
+  providers other than encrypted webhook it gives no further detail. The egress
+  policy already blocks private addresses unless the operator allows that exact
+  origin; the uniform network answer limits what a project user learns about an
+  allowed one. The server log holds the cause.
+- For an encrypted-webhook receiver, whose origin the instance admin sets, the
+  network answer adds one reason: the host name did not resolve, this server's
+  network policy does not allow the address, the certificate is not trusted, the
+  connection was refused, it did not answer in time, or it gave no valid answer.
+
+An encrypted-webhook receiver's certificate must chain to the server's system
+roots.
+
+A credential with the wrong format is refused before any request to the
+provider: a classic GitHub PAT, a Cloudflare Global API Key or malformed Vault
+credential JSON, for example. When you create an adapter, move its origin or
+resume that move, the answer is HTTP `400` with a fixed reason that never quotes
+the credential. A malformed GitLab `spki_pin` or `ca_bundle` gets the same
+answer.
+
+`adapter credential set` without `--move` does not check these formats. A wrong
+credential shows on the next `adapter test` or `adapter plan`, when you add a
+target, or when you change the visibility or repositories of a GitHub
+organization target: HTTP `409`, `connection test refused`, because the
+credential's type, scope or reach is not accepted.
+
+A malformed AWS access descriptor gets the same answers. One that uses the server's
+own AWS identity while the instance administrator does not allow that is refused
+with the same statuses and names that reason.
+The reason of the `400` can quote the region.
+
+A destination or origin that can never work is refused in the same way, before any
+request: `selected` visibility without repository ids on GitHub, an invalid mount or
+path on Vault, an invalid account id on Cloudflare, or an encrypted-webhook origin
+that the instance administrator did not configure, for example. Creating an adapter,
+adding a target, moving a target or replacing its pending route then answers `400`
+with the reason, before anything is scrubbed. Moving a target therefore needs the
+adapter's stored credential. A pending route that an earlier release accepted stops
+at activation in `attention_required`; replace it or cancel the move.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,
@@ -165,9 +222,38 @@ releases custody immediately, and enumerates the resulting orphaned names.
 When an old credential is dead, the move uses that same orphan-and-release rule
 before proceeding.
 
-Transient activation failures retry. An invalid pending credential or a
-collision on the new route leaves the move in `attention_required`; Hikyo does
-not silently roll back. PATCHing the concrete move replaces either its pending
+During an outage, a timeout or a rate limit the move tries again, and it cannot be
+cancelled until it stops. The same holds for the answer 412, which Vault gives while a
+standby has not caught up. An old server that is gone for good looks like an outage, so
+start a move away from it with `--keep-remote`. Without that flag the move tries again
+until the old address gives a final answer. A failure that Hikyo knows to be final leaves
+the move in `attention_required`, and the server log holds the cause:
+
+- an invalid credential, or one that Hikyo no longer has;
+- a name on the new route that Hikyo does not own, or a name on the old route that no
+  longer carries Hikyo's ownership mark;
+- a destination or credential that can never be accepted, a destination that does not
+  exist, a provider version below the minimum, or a route that no longer leads to the
+  same destination;
+- a redirect, or an address that this instance's network policy does not allow;
+- any other request that the provider or the webhook receiver refuses;
+- a webhook receiver that does not prove that it holds its keys, or that sends an
+  acknowledgement that fails verification;
+- a write whose outcome is unknown and needs a review;
+- a target of the move without any key left, because all of them were deleted;
+- a person who lost the authority for the move, or a route that changed meanwhile.
+
+Correct the cause, then resume the move or cancel it. Two stops can only be cancelled:
+one during the scrub, as long as names of the old route remain, and an origin move
+with a target that has no keys left. When Hikyo can no longer remove the old names, for
+example because the old repository was deleted, cancel the move first. Then start the same
+move again with `--keep-remote`. A single target cannot move away from a webhook receiver
+that the instance administrator removed: move the adapter's origin with `--keep-remote`,
+or remove the target with `--keep-remote` and add it to another adapter. For a webhook
+receiver, check before you resume that it answers
+[the 16 test messages](#encrypted-webhook-receivers) within 15 seconds and does not lock
+after a wrong binding, because resuming sends them again.
+Hikyo does not silently roll back. PATCHing the concrete move replaces either its pending
 origin plus write-only credential or its complete pending target route, then
 resumes activation. DELETEing that move atomically cancels it, restores the old
 route, and queues old-route reconvergence. The CLI requires the move id through
@@ -178,6 +264,13 @@ cannot be confused. The browser starts an origin move from the adapter panel
 of an attention-required move: *Resume with a new credential* and *Cancel move*.
 Target environments are immutable: cross-environment movement is remove plus
 add, so authority and custody are never silently rebound.
+
+A restore cancels an open move too. Its targets go back to their old route and
+show `failed` or `degraded`, or `paused` when they were paused. The move may have
+removed or released the names there already, whatever the status says. Set the
+credential again, resume a paused target, and sync. When the sync reports a
+conflict, plan and adopt the names. For an encrypted webhook, release them on the
+receiver instead.
 
 Adapter reauthentication is distinct from value reveal. Its signed windows
 bind purpose `adapter`, the exact operation, and the complete environment set.
@@ -195,6 +288,13 @@ sentinels last. `--keep-remote` releases custody instead and loudly lists the
 orphaned names. Remove targets while the PAT still authenticates. If a dead or
 revoked credential prevents scrub, Hikyo completes local teardown but reports
 the remote names as orphaned.
+
+`hikyo adapter credential revoke` is refused with a conflict while a scrub job or a
+route move of that adapter is still pending, because they need the credential. Let
+them finish, or, while the adapter still has an active target, set the replacement
+over the old one. `--abandon-cleanup` clears it
+anyway, and Hikyo can then not remove that remote material. A script that revoked
+with pending work is now refused until it passes that flag.
 
 Removed targets are tombstoned, not deleted, and their delivery records are
 retained. Deleting an environment that has any adapter target, live or
@@ -333,6 +433,16 @@ catch-up converge, and prints the published revision it reaches.
 **Resync.** `hikyo adapter sync --target <target>` is the idempotent resync:
 newest wins, a second request supersedes the first, and neither bypasses
 adoption nor prunes beyond the ledger.
+
+**Several syncs at once.** A server runs up to eight syncs at the same time.
+Across all servers, a target has at most one running sync and an organization at
+most four. The targets of one GitHub adapter sync one after another, because
+they share a credential that allows one change per second. When more are due,
+organizations take turns, so one organization with many targets or a slow
+provider leaves room for the others. If several slow organizations fill every
+place, the next sync starts when one of theirs ends. A sync that a newer publish
+replaces may still finish its current provider call. The new one waits if that
+call writes.
 
 **Removal** keeps the explicit retain-or-prune decision described above. A
 deleted adapter releases its origin: you can create a new adapter at the same
@@ -669,12 +779,19 @@ and `cmd/hikyo-receiver-example` is a reference receiver.
 arbitrary URL. The instance administrator lists receivers in the file named by
 `HIKYO_ENCRYPTED_WEBHOOK_FILE` (see [server configuration](/docs/configuration/)):
 
-1. The receiver operator runs `hikyo-receiver-example keygen -protocol 2 -dir
-   DIR`, which writes the receiver's secret keys with mode `0600` and prints the
-   public `recipient_key`, `ack_key` and `ack_key_mldsa65`.
-2. The receiver operator runs `hikyo-receiver-example fingerprint -protocol 2
-   -origin https://recv.example -recipient age1pq1... -ack-key ed25519:...
-   -ack-key-mldsa65 mldsa65:... -generation 1` (`-protocol 3` for a
+1. The receiver operator runs `hikyo adapter webhook keygen --dir DIR` as the
+   user that runs the receiver. It writes the receiver's secret keys with mode
+   `0600` and prints the public `recipient_key`, `ack_key` and
+   `ack_key_mldsa65`. If the instance has no signing keys yet, the administrator
+   runs `hikyo adapter webhook sender-keygen --with-ed25519 --dir DIR` as the
+   user that runs the server, and gives the printed public keys to the receiver
+   operator. If the instance has only an Ed25519 key, the administrator leaves
+   out `--with-ed25519`, keeps that key, and also gives the receiver operator
+   the public key that `hikyo adapter webhook pubkey --pem FILE` prints for it.
+   These commands need no server and no sign-in, and never replace a file.
+2. The receiver operator runs `hikyo adapter webhook fingerprint --protocol 2
+   --origin https://recv.example --recipient age1pq1... --ack-key ed25519:...
+   --ack-key-mldsa65 mldsa65:... --generation 1` (`--protocol 3` for a
    pre-shared key target) and reads the result to the instance administrator
    over a separate, trusted channel.
 3. The administrator adds the endpoint with that value as
@@ -687,7 +804,9 @@ encrypts to an age hybrid X25519 plus ML-KEM-768 recipient and requires both an
 Ed25519 and an ML-DSA-65 signature on every request and acknowledgement.
 Upgrade the receiver first; a protocol 2 target never sends a protocol 1
 request after an error and leaves the effect unknown if the receiver cannot read
-it (an administrator can still restore the protocol 1 entry). The TLS
+it. The administrator can restore the older entry only until the first confirmed
+delivery to that origin with the newer protocol. After that Hikyo refuses to start
+with the older entry, and there is no way back. The same holds for protocol 3. The TLS
 hop to the receiver is not covered by the strict transport policy. See the
 [receiver migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v2-migration.md).
 
@@ -697,9 +816,10 @@ instance and the receiver hold, and requires an HMAC under that key on every
 acknowledgement. It protects payloads and acknowledgements even if both
 elliptic-curve and lattice cryptography fail, provided you delivered the key in
 person, on printed media, by voice or over another pre-shared-key channel.
-Create the key with `hikyo-receiver-example psk-keygen -dir DIR`. A receiver
-that holds a key refuses protocols 1 and 2 unless you allow them for a
-migration, and Hikyo never falls back. See the
+Create the key with `hikyo adapter webhook psk-keygen --dir DIR`; each copy must
+belong to the user that runs the server or the receiver. A receiver that holds a
+key refuses protocols 1 and 2 unless you allow them for a migration, and Hikyo
+never falls back. See the
 [protocol 3 migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v3-migration.md)
 for setup and key rotation.
 
@@ -707,7 +827,11 @@ for setup and key rotation.
 Existing installations keep them, log a warning at startup, and report them as
 degraded in diagnostics from 2027-06-02, however late they upgrade.
 
-**Binding a project.** A project administrator creates the adapter with the
+**Binding a project.** Ask the receiver operator first to leave probes out of any lock
+after a wrong binding. Creating the adapter sends such bindings on purpose, as explained
+below.
+
+A project administrator creates the adapter with the
 activated origin, the receiver namespace as `--owner`, and a binding
 credential the receiver operator issued for that namespace:
 
@@ -720,6 +844,13 @@ The binding credential is read like every adapter credential (no-echo
 terminal, `--stdin`, or `--value-file`) and travels only inside the
 encrypted payload. The connection test sends a signed probe and requires a
 valid acknowledgement.
+
+When you add or move a target, Hikyo also checks that the receiver holds the recipient
+key. It sends 16 more probes, about half of them with a wrong binding on purpose,
+and the receiver must refuse exactly those and answer all 16 within 15 seconds. One
+wrong or missing answer refuses the target. A receiver that locks after wrong
+bindings would lock, so it is refused too. A new receiver key means that you add the
+target again, so the check runs again. Testing an existing target sends one probe.
 
 **Outcomes.** A verified `applied` or `already_applied` acknowledgement
 advances the target. A missing, oversized, or malformed answer records the

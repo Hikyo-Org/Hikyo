@@ -62,7 +62,7 @@ func TestReportFollowsStatusWriteWithClosedPayload(t *testing.T) {
 	reports := decodeReports(t, h)
 	r := reports[0]
 	cr := h.getCR("app")
-	if r.Vocabulary != 1 || r.Target.ClusterId != testClusterID || r.Target.InstanceUid != "inst-uid-1" ||
+	if r.Vocabulary != 2 || r.Target.ClusterId != testClusterID || r.Target.InstanceUid != "inst-uid-1" ||
 		r.Target.Namespace != testNS || r.Target.Name != "app" || r.Target.Uid != string(cr.UID) {
 		t.Fatalf("report identity = %+v", r)
 	}
@@ -381,7 +381,7 @@ func TestBuiltReportMeetsServerContract(t *testing.T) {
 	h.r.reporter.version = "1.4.0-rc.1+build.7"
 	cr = h.getCR("app")
 	cr.Status.Conditions = append(cr.Status.Conditions, metav1.Condition{Type: hikyov1.ConditionRollout, Status: metav1.ConditionFalse, Reason: hikyov1.ReasonStalled, ObservedGeneration: 1})
-	body := h.r.reporter.buildReport(cr, inst, 1, reportConditions(cr), h.r.reportInterval(cr))
+	body := h.r.reporter.buildReport(cr, inst, deliverytarget.Vocabulary, reportConditions(cr), h.r.reportInterval(cr))
 	body.ReportedAt = testClock
 	for _, r := range append(decodeReports(t, h), body) {
 		report := deliverytarget.Report{

@@ -40,7 +40,7 @@ import {
 import { templateLabel } from '../api/access-templates.ts';
 import { ApiError } from '../api/client.ts';
 import type { Grant } from '../api/identities.ts';
-import { runPasskeyCeremony } from '../api/values.ts';
+import { grantCeremonyFailureText, runPasskeyCeremony } from '../api/values.ts';
 import { instanceOrigin } from '../app/shell.ts';
 import { useCeremonyTask } from './useCeremonyTask.ts';
 import { useResetOnChange } from '../app/useResetOnChange.ts';
@@ -68,25 +68,13 @@ import {
   type Rule,
   type World,
 } from './accessRules/model.ts';
+import { RemoveMemberDialog } from './RemoveMemberDialog.tsx';
 import { RuleEditorDialog } from './accessRules/RuleEditorDialog.tsx';
 import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
 import { WhoCan, type Question } from './accessRules/WhoCan.tsx';
-
-/**
- * wideningEnvironment reads the environment a reauth-required grant refusal
- * names, or null when the refusal is anything else. The detail is the
- * server's own caller-safe carrier (`… then retry (env_…)`), the same token the
- * CLI's inline ceremony keys on; nothing is inferred from a status alone.
- */
-function wideningEnvironment(error: unknown): string | null {
-  if (!(error instanceof ApiError) || error.status !== 409 || error.detail === undefined) {
-    return null;
-  }
-  const match = /reauthenticate over the environments this operation makes reachable, then retry \((env_[^)]+)\)/.exec(error.detail);
-  return match?.[1] ?? null;
-}
 import {
+  grantWideningEnvironment,
   ruleFailureText,
   RuleSaveFailure,
   rulesListingText,
@@ -107,6 +95,7 @@ import { Explain, Panel, SectionTabs } from './Sections.tsx';
 import { SidePanel } from '../ui/SidePanel.tsx';
 import { useFeedback } from './useFeedback.ts';
 import { Sep } from '../ui/Sep.tsx';
+import { OriginText, withoutDirectionControls } from '../ui/NamedId.tsx';
 import { dotted } from './dotted.tsx';
 
 const prototypeMode = import.meta.env.MODE === 'prototype';
@@ -303,6 +292,7 @@ export function Members({ scope }: { scope: MembersScope }) {
     lines.find((line) => line.principal_id === id)?.principal_name ??
     ruleItems.find((rule) => rule.principal_id === id)?.principal_name ??
     principalLabel(id, lines);
+  const nameBesideId = (id: string) => (memberName(id) === id ? id : `\u2068${withoutDirectionControls(memberName(id))}\u2069 (${id})`);
   const principals = [...new Set([...lines.map((line) => line.principal_id), ...ruleItems.map((rule) => rule.principal_id)])];
   // The rules and the grants as one model: grants join the evaluation as rules
   // with no key limits, so Who can...? answers over both.
@@ -388,7 +378,7 @@ export function Members({ scope }: { scope: MembersScope }) {
               candidate.capability === grant.capability &&
               scopeValue(scopeOf(candidate)) === address,
           );
-          feedback.ok(revokeOutcomeText(grant, survivor, names));
+          feedback.ok(revokeOutcomeText(grant, survivor, names, nameBesideId));
         },
         onError: (error) => feedback.report(new GrantRefusal(error, {
           operation: 'revoke',
@@ -403,6 +393,10 @@ export function Members({ scope }: { scope: MembersScope }) {
     setEditorFailure(null);
     setEditing({ before, draft: before ?? newRule(member) });
   };
+
+  const [removing, setRemoving] = useState<{ readonly route: string; readonly org: string; readonly orgName: string; readonly id: string; readonly name: string } | null>(null);
+  // This page stays mounted when only the organisation changes: a removal asked in one must never reach another.
+  if (removing !== null && removing.route !== org) setRemoving(null);
 
   const onReset = async (principal: string) => {
     feedback.clear();
@@ -568,6 +562,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                         onAdd={(person) => openEditor(null, person)}
                         existingAccess={(person) => rows.filter((row) => row.principal === person).map((row) => (
                           <ExistingAccessCard
+                            person={memberName}
                             key={row.key}
                             access={row}
                             names={names}
@@ -595,7 +590,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                             }}>
                               Add scope-wide access<span className="visually-hidden"> for {person.name}</span>
                             </Button>
-                            {!compactPresentation && person.kind === 'person' && person.id !== me ? (
+                            {!compactPresentation && person.kind === 'person' && person.id !== me && grants.data.can_reset_credential !== false ? (
                               <Button
                                 type="button"
                                 variant="quiet"
@@ -605,6 +600,15 @@ export function Members({ scope }: { scope: MembersScope }) {
                                 onClick={() => void onReset(person.id)}
                               >
                                 {resetPending === person.id ? 'Resetting…' : 'Reset credential'}
+                              </Button>
+                            ) : null}
+                            {/* Membership is an organisation fact: the project and instance pages never offer it. */}
+                            {!instance && projectId === '' && person.kind === 'person' ? (
+                              <Button type="button" variant="quiet" aria-label={`Remove member ${person.name}`} onClick={() => {
+                                feedback.clear();
+                                setRemoving({ route: org, org: orgQuery.data?.id ?? org, orgName, id: person.id, name: person.name });
+                              }}>
+                                Remove member
                               </Button>
                             ) : null}
                             {projectId !== '' && person.kind === 'person' ? (
@@ -719,7 +723,9 @@ export function Members({ scope }: { scope: MembersScope }) {
               <li key={grant.id} className="capability">
                 <CapabilityTag id={grant.capability} />
                 {grant.origins.map((origin) => (
-                  <Badge mono key={`${origin.kind}:${origin.subject}`}>{origin.kind}: {origin.subject}</Badge>
+                  <Badge mono key={`${origin.kind}:${origin.subject}`}>
+                    <OriginText kind={origin.kind} subject={origin.subject} name={memberName(origin.subject)} />
+                  </Badge>
                 ))}
                 <Button type="button" variant="quiet" disabled={revoke.isPending}
                   aria-label={`Revoke ${grant.capability} on ${existingAccess.scopeLabel} for ${memberName(existingAccess.principal)}`}
@@ -781,6 +787,19 @@ export function Members({ scope }: { scope: MembersScope }) {
                 },
               },
             );
+          }}
+        />
+      )}
+
+      {removing === null ? null : (
+        <RemoveMemberDialog
+          org={removing.org}
+          orgName={removing.orgName}
+          member={removing}
+          self={removing.id === me}
+          onClose={(done) => {
+            setRemoving(null);
+            if (done) feedback.ok(`Removed ${removing.name} from ${removing.orgName}.`);
           }}
         />
       )}
@@ -1358,7 +1377,9 @@ export function GrantModal({
             ),
           onError: (error) => {
             onStage('grant');
-            setFailure(grantFailureText(error, { operation: 'create', scope: scope.kind }));
+            setFailure(grantWideningEnvironment(error) === null
+              ? grantFailureText(error, { operation: 'create', scope: scope.kind })
+              : 'This template gives a machine access that needs a passkey confirmation, which a template cannot ask for. Nothing was granted. Choose the capabilities one by one instead.');
           },
         },
       );
@@ -1374,9 +1395,9 @@ export function GrantModal({
         // the environment in the refusal. Answer each named environment with the
         // mint-purpose passkey ceremony the machine-access page uses, then retry
         // the capabilities that have not landed yet; completed lines stay live.
-        // Bounded by the DISTINCT environments the refusals name: an environment
-        // named twice means the ceremony did not satisfy the server, and asking
-        // the human again would be a loop, not a remedy.
+        // One ceremony covers one capability, so every capability that lands
+        // clears the set. An environment named twice without that means the
+        // ceremony did not satisfy the server: asking again would be a loop.
         let pending: readonly string[] = draft.capabilities;
         const done: GrantOutcomeView[] = [];
         const reauthenticated = new Set<string>();
@@ -1401,9 +1422,10 @@ export function GrantModal({
             if (partial !== null) {
               done.push(...partial.completed);
               pending = pending.slice(partial.completed.length);
+              if (partial.completed.length > 0) reauthenticated.clear();
             }
             const capability = pending[0] ?? '';
-            const widened = wideningEnvironment(cause);
+            const widened = grantWideningEnvironment(cause);
             if (widened === null) {
               onStage('grant');
               setFailure(refused(capability, grantFailureText(cause, { operation: 'create', scope: scope.kind })));
@@ -1423,7 +1445,7 @@ export function GrantModal({
             } catch (ceremonyError) {
               if (!workflow.isCurrent(task)) return;
               onStage('grant');
-              setFailure(refused(capability, grantFailureText(ceremonyError, { operation: 'create', scope: scope.kind })));
+              setFailure(refused(capability, grantCeremonyFailureText(ceremonyError)));
               return;
             }
           }

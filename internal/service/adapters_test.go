@@ -122,8 +122,31 @@ func (s *Adapters) updateTarget(ctx context.Context, actor Actor, scope domain.S
 	return updated.Target, nil
 }
 
-func (s *Adapters) moveTarget(ctx context.Context, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, keepRemote bool) (store.AdapterRouteMoveResult, error) {
-	result, err := s.ApplyTargetMutation(ctx, actor, scope, request, keepRemote)
+// withMoveCheck wires what the destination shape check before a move needs.
+func (s *Adapters) withMoveCheck(t *testing.T) *Adapters {
+	t.Helper()
+	ctx := t.Context()
+	if s.Keyring == nil {
+		s.Keyring = adapterKeyring(t, s.DB)
+		sealer, err := s.Keyring.ForProject(ctx, "org_adapter", "prj_adapter")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.SQLiteWrite().ExecContext(ctx, `UPDATE adapters SET credential_ciphertext=? WHERE id='adp_1'`, sealAdapterCredential(t, sealer, "token")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.ModuleFactory == nil {
+		s.ModuleFactory = providerBlindTestModuleFactory(func(string, string) (adapter.Module, func(), error) {
+			return fakeAdapterPlanModule{}, func() {}, nil
+		})
+	}
+	return s
+}
+
+func (s *Adapters) moveTarget(t *testing.T, actor Actor, scope domain.Scope, request UpdateAdapterTargetRequest, keepRemote bool) (store.AdapterRouteMoveResult, error) {
+	t.Helper()
+	result, err := s.withMoveCheck(t).ApplyTargetMutation(t.Context(), actor, scope, request, keepRemote)
 	if err != nil {
 		return store.AdapterRouteMoveResult{}, err
 	}
@@ -224,7 +247,11 @@ type blockingRoutingPreflightModule struct {
 }
 
 func (blockingRoutingPreflightModule) ValidateConfig(adapter.Config) error { return nil }
-func (m blockingRoutingPreflightModule) TestConnection(context.Context, adapter.ConnectionRequest) (adapter.Connection, error) {
+func (m blockingRoutingPreflightModule) TestConnection(ctx context.Context, request adapter.ConnectionRequest) (adapter.Connection, error) {
+	// Like the real modules: a shape check ends at the gate, before provider work.
+	if err := request.Gate(ctx); err != nil {
+		return adapter.Connection{}, err
+	}
 	m.started <- struct{}{}
 	<-m.proceed
 	return adapter.Connection{Version: "github-actions", DestinationID: 42}, nil
@@ -266,6 +293,21 @@ func TestAdapterCreateAndAddTargetRefuseBeforeCredentialOrProviderWithoutCeremon
 		})
 		if !errors.Is(err, ErrReauthRequired) || providerCalls != 0 {
 			t.Fatalf("Create() error=%v provider calls=%d", err, providerCalls)
+		}
+
+		// With consent but no usable project key, it still refuses before the
+		// provider: a connection test can create a remote environment.
+		consents := 0
+		svc.reauthConsumer = adapterReauthConsumerFunc(func(context.Context, *authz.TxAuthorizer, string, string, ReauthIntent, time.Time) error {
+			consents++
+			return nil
+		})
+		_, err = svc.Create(t.Context(), Bearer(bearer), adapterScope, CreateAdapterRequest{
+			Origin: "https://new.example", Credential: []byte("provider-token"),
+			Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "new", KeyIDs: []string{"key_create"}},
+		})
+		if err == nil || consents != 1 || providerCalls != 0 {
+			t.Fatalf("Create() without a key: error=%v consents=%d provider calls=%d; want a refusal after consent, before the provider", err, consents, providerCalls)
 		}
 	})
 
@@ -532,7 +574,7 @@ func TestApplyTargetMutationClassifiesUpdateAndMove(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			result, err := (&Adapters{DB: db}).ApplyTargetMutation(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+			result, err := (&Adapters{DB: db}).withMoveCheck(t).ApplyTargetMutation(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 				TargetID: "tgt_one", ExpectedGeneration: 1, Target: tt.target,
 			}, tt.keepRemote)
 			if err != nil {
@@ -633,7 +675,7 @@ func TestApplyTargetMutationRequiresCeremonyForUpdateAndMove(t *testing.T) {
 				}
 			}
 			bearer := adapterCLISession(t, db)
-			_, err := (&Adapters{DB: db, Auth: &Auth{DB: db}}).ApplyTargetMutation(t.Context(), Bearer(bearer), adapterScope, UpdateAdapterTargetRequest{
+			_, err := (&Adapters{DB: db, Auth: &Auth{DB: db}}).withMoveCheck(t).ApplyTargetMutation(t.Context(), Bearer(bearer), adapterScope, UpdateAdapterTargetRequest{
 				TargetID: "tgt_one", ExpectedGeneration: 1, Target: tt.target,
 			}, false)
 			if !errors.Is(err, ErrReauthRequired) {
@@ -943,7 +985,7 @@ func TestAdapterTargetDestinationMoveScrubsOldRouteBeforePendingRouteActivation(
 		}
 	}
 	svc := &Adapters{DB: db}
-	result, err := svc.moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	result, err := svc.moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "ONE_", KeyIDs: []string{"key_move"}},
 	}, false)
@@ -1004,7 +1046,7 @@ func TestAdapterTargetDestinationMoveKeepRemoteReleasesBeforeActivation(t *testi
 			t.Fatal(err)
 		}
 	}
-	result, err := (&Adapters{DB: db}).moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	result, err := (&Adapters{DB: db}).moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "ONE_", KeyIDs: []string{"key_keep_move"}},
 	}, true)
@@ -1051,7 +1093,7 @@ func TestAdapterTargetMoveScrubCompletionQueuesPendingRouteActivation(t *testing
 	}
 	now := time.Date(2026, 8, 17, 1, 0, 0, 0, time.UTC)
 	svc := &Adapters{DB: db, Now: func() time.Time { return now }}
-	move, err := svc.moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	move, err := svc.moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "ONE_", KeyIDs: []string{"key_scrub_move"}},
 	}, false)
@@ -1099,7 +1141,7 @@ func TestAdapterTargetMoveDeadCredentialReleasesOldCustodyThenActivates(t *testi
 		}
 	}
 	now := time.Now().UTC()
-	move, err := (&Adapters{DB: db, Now: func() time.Time { return now }}).moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	move, err := (&Adapters{DB: db, Now: func() time.Time { return now }}).moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "ONE_", KeyIDs: []string{"key_dead_move"}},
 	}, false)
@@ -1153,7 +1195,7 @@ func TestAdapterMoveCredentialFailureRequiresAttentionAndCancelReconvergesOldRou
 	}
 	now := time.Date(2026, 8, 17, 1, 0, 0, 0, time.UTC)
 	svc := &Adapters{DB: db, Now: func() time.Time { return now }}
-	move, err := svc.moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	move, err := svc.moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "ONE_", KeyIDs: []string{"key_attention"}},
 	}, true)
@@ -1219,7 +1261,7 @@ func TestAdapterAttentionTargetReplacementResumesActivation(t *testing.T) {
 	}
 	now := time.Date(2026, 8, 17, 1, 0, 0, 0, time.UTC)
 	svc := &Adapters{DB: db, Now: func() time.Time { return now }}
-	move, err := svc.moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	move, err := svc.moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "bad", NamePrefix: "BAD_", KeyIDs: []string{"key_resume"}},
 	}, true)
@@ -1286,7 +1328,7 @@ func TestAdapterTargetMoveActivationTestsPendingRouteThenEnqueuesConverge(t *tes
 		}
 	}
 	now := time.Now().UTC()
-	move, err := (&Adapters{DB: db, Now: func() time.Time { return now }}).moveTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
+	move, err := (&Adapters{DB: db, Now: func() time.Time { return now }}).moveTarget(t, LocalPrincipal("usr_adapter"), adapterScope, UpdateAdapterTargetRequest{
 		TargetID: "tgt_one", ExpectedGeneration: 1,
 		Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "next", NamePrefix: "NEXT_", KeyIDs: []string{"key_activate_move"}},
 	}, true)
@@ -1919,7 +1961,7 @@ func TestAdapterCredentialReplaceAndRevokeFenceWithoutAutoConverge(t *testing.T)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `UPDATE adapter_targets SET active_job_id='job_before_revoke' WHERE id='tgt_one'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1"); err != nil {
+	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1", false); err != nil {
 		t.Fatal(err)
 	}
 	var credential any
@@ -2010,6 +2052,115 @@ func TestAdapterManualSyncRequiresTargetRevealAndSupersedesNewest(t *testing.T) 
 	}
 	if requested != 2 || superseded != 1 {
 		t.Fatalf("manual audit requested=%d superseded=%d", requested, superseded)
+	}
+}
+
+// Input the provider client refuses by shape is the caller's to fix when this
+// request carried it, and a refused connection test when it was stored (#2358).
+func TestAdapterInputRefusedByShapeIsNotAFault(t *testing.T) {
+	db := adapterServiceDB(t)
+	seedKey(t, db, "key_shape", "API_TOKEN")
+	for _, statement := range []string{
+		`INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_reveal_two_shape','usr_adapter','reveal','org_adapter','prj_adapter','env_two','2026-08-17T00:00:00Z')`,
+		`INSERT INTO adapter_target_keys (org_id,project_id,environment_id,target_id,adapter_id,key_id) SELECT org_id,project_id,environment_id,id,adapter_id,'key_shape' FROM adapter_targets`,
+	} {
+		if _, err := db.SQLiteWrite().ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const reason = adapter.InputError("fixture: credential is malformed")
+	const destinationReason = adapter.InputError("fixture: destination is malformed")
+	svc := &Adapters{DB: db, Keyring: adapterKeyring(t, db), ModuleFactory: providerBlindTestModuleFactory(func(_, credential string) (adapter.Module, func(), error) {
+		switch credential {
+		case "bad":
+			return nil, nil, reason
+		case "bad-aws": // The AWS client refuses with its own type, already marked invalid.
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, invalidDetail("fixture: descriptor names region %q", "nowhere"))
+		case "server-identity":
+			return nil, nil, errors.Join(domain.ErrInvalid, adapter.ErrProviderAuth, adapter.ErrServerIdentityDisabled, invalidDetail("fixture: disabled"))
+		}
+		return connectionModule{Module: fakeAdapterConfigureModule{gates: new(int)}, test: func(ctx context.Context, req adapter.ConnectionRequest) error {
+			if req.Destination.Name == "refused" {
+				return destinationReason
+			}
+			return req.Gate(ctx)
+		}}, nil, nil
+	})}
+	target := AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "shape", KeyIDs: []string{"key_shape"}}
+	_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("bad"), Target: target})
+	var detail interface{ SafeDetail() string }
+	if !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(reason) {
+		t.Errorf("Create() = %v, want invalid naming the reason", err)
+	}
+	_, err = svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("bad"), false)
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("MoveOrigin() = %v, want invalid", err)
+	}
+
+	// The destination came with this request, also when the credential is stored.
+	refused := target
+	refused.DestinationName = "refused"
+	if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte("good")); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"Create": func() error {
+			_, err := svc.Create(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, CreateAdapterRequest{Origin: "https://new.example", Credential: []byte("good"), Target: refused})
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", refused)
+			return err
+		},
+	} {
+		if err := call(); !errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != string(destinationReason) {
+			t.Errorf("%s() with a malformed destination = %v, want invalid naming the reason", name, err)
+		}
+	}
+
+	for name, call := range map[string]func() error{
+		"TestTarget": func() error {
+			_, err := svc.TestTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"Plan": func() error {
+			_, err := svc.Plan(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "tgt_one")
+			return err
+		},
+		"AddTarget": func() error {
+			_, err := svc.AddTarget(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", target)
+			return err
+		},
+	} {
+		for credential, reason := range map[string]string{
+			"bad":             "the credential's type, scope or reach is not accepted",
+			"bad-aws":         "the credential's type, scope or reach is not accepted",
+			"server-identity": "the instance administrator does not allow the server's own identity; use static credentials",
+		} {
+			if _, err := svc.ReplaceCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", []byte(credential)); err != nil {
+				t.Fatal(err)
+			}
+			err := call()
+			if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: "+reason {
+				t.Errorf("%s() with %s = %v, want a refused connection test", name, credential, err)
+			}
+		}
+		// A revoke leaves the adapter without a credential, and so does a restore.
+		if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(); !errors.Is(err, adapter.ErrConnectionRefused) || !errors.As(err, &detail) || detail.SafeDetail() != "connection test refused: the adapter has no stored credential; set one first" {
+			t.Errorf("%s() without a credential = %v, want a refused connection test", name, err)
+		}
+	}
+
+	moved, err := svc.MoveOrigin(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, "adp_1", "https://new.example", []byte("good"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.ResumeOriginMove(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, moved.MoveID, "https://new.example", []byte("bad"))
+	if !errors.Is(err, domain.ErrInvalid) {
+		t.Errorf("ResumeOriginMove() = %v, want invalid", err)
 	}
 }
 

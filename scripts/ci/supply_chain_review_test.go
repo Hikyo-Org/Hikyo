@@ -1,9 +1,11 @@
 package ci_test
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -142,11 +144,27 @@ func TestSupplyChainShellFallbackKeepsDirectories(t *testing.T) {
 func TestSupplyChainClassifierProbesConsumedData(t *testing.T) {
 	t.Parallel()
 	root, repo, _, derived := supplyChainDerived(t)
+	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
+	const file = "chart/hikyo/templates/networkpolicy.yaml"
+	bad := strings.Join(supplyChainUncovered(t, supplyChainNarrowedClassifier(t, root, file), registry, repo, derived), "\n")
+	if !strings.Contains(bad, file) || strings.Contains(bad, "chart/hikyo/probe") {
+		t.Fatalf("narrowing %s escaped the classifier guard or flagged the directory fallback: %q", file, bad)
+	}
+	// A file that is not the directory's sample (#1763 item 12), with the chart as the only input.
+	const other = "chart/hikyo/templates/_helpers.tpl"
+	chart := supplyChainWithAllData(repo, supplyChainDerivation{inputs: map[string]string{"chart/hikyo": "check-chart.sh"}})
+	if got := supplyChainUncovered(t, supplyChainNarrowedClassifier(t, root, other), registry, repo, chart); len(got) != 1 || !strings.HasPrefix(got[0], other+" ") {
+		t.Fatalf("narrowing %s escaped the classifier guard: %q", other, got)
+	}
+}
+
+// supplyChainNarrowedClassifier writes a copy of the classifier that sends file alone elsewhere.
+func supplyChainNarrowedClassifier(t *testing.T, root, file string) string {
+	t.Helper()
 	classifier, err := os.ReadFile(filepath.Join(root, "scripts/ci/classify-changed-paths.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const file = "chart/hikyo/templates/networkpolicy.yaml"
 	mutated := string(classifier)
 	for anchor, with := range map[string]string{
 		"\t\tcase \"$path\" in\n\t\tapi/openapi.yaml |":               "\t\tcase \"$path\" in\n\t\t" + file + ") ;;\n\t\tapi/openapi.yaml |",
@@ -161,10 +179,7 @@ func TestSupplyChainClassifierProbesConsumedData(t *testing.T) {
 	if err := os.WriteFile(narrowed, []byte(mutated), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bad := strings.Join(supplyChainUncovered(t, narrowed, filepath.Join(root, "scripts/ci/ci-job-registry.json"), repo, derived), "\n")
-	if !strings.Contains(bad, file) || strings.Contains(bad, "chart/hikyo/probe") {
-		t.Fatalf("narrowing %s escaped the classifier guard or flagged the directory fallback: %q", file, bad)
-	}
+	return narrowed
 }
 
 // A for-loop word list runs the script if the body runs the loop variable.
@@ -327,5 +342,94 @@ func TestSupplyChainImportedEmbedKeepsRoutingWhenAlsoAnInput(t *testing.T) {
 	}
 	if d.inputs["scripts/ci/x.json"] == "" || d.importedEmbeds["scripts/ci/x.json"] != "" {
 		t.Errorf("a tested package's embed is not an input only: inputs %v imported %v", d.inputs, d.importedEmbeds)
+	}
+}
+
+// Mutations from #1761 and #1763, the later CodeRabbit rounds.
+
+// A read that names nothing tracked is unresolved even when another call reads a tracked file whose
+// path ends in the same name; a component of a Join that resolved as a whole is not.
+func TestSupplyChainGoUnresolvedReadIsNotClearedByAnotherCall(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{
+		"p/a_test.go": `package p
+import ("os"; "path/filepath"; "testing")
+const file = "y.json"
+func TestDirect(t *testing.T) { os.ReadFile("gone.json"); os.ReadFile("testdata/gone.json") }
+func TestJoined(t *testing.T) { os.ReadFile("lost.json"); os.ReadFile(filepath.Join(root, "data", name)); os.ReadFile(filepath.Join(root, "data", "lost.json")) }
+func TestHelper(t *testing.T) { read(t, "away.json"); read(t, "testdata/away.json") }
+func TestWhole(t *testing.T) { os.ReadFile(filepath.Join(root, "data", "x.json")); os.ReadFile(filepath.Join(root, "data/sub", file)) }
+func read(t *testing.T, p string) { os.ReadFile(p) }
+`,
+		"p/testdata/gone.json": "", "p/testdata/away.json": "", "data/lost.json": "", "data/x.json": "", "data/sub/y.json": "",
+	})
+	res, err := repo.goExecs("p", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`p/a_test.go:TestDirect "gone.json"`, `p/a_test.go:TestHelper "away.json"`, `p/a_test.go:TestJoined "lost.json"`}
+	if got := slices.Sorted(maps.Keys(res.unresolved)); !slices.Equal(got, want) {
+		t.Errorf("unresolved = %q, want %q", got, want)
+	}
+}
+
+// A tracked file without an extension beside the test is read like any other; an untracked bare
+// word stays a word.
+func TestSupplyChainGoExtensionlessRead(t *testing.T) {
+	repo := newSupplyChainRepo(map[string]string{
+		"p/a_test.go": "package p\nimport (\"os\"; \"testing\")\nfunc TestBare(t *testing.T) { os.ReadFile(\"NOTICE\"); os.ReadFile(\"nothing\"); _ = \"HELD\" }\n",
+		"p/NOTICE":    "", "p/HELD": "", "NOTICE": "",
+	})
+	res, err := repo.goExecs("p", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.data["p/NOTICE"] == "" || len(res.data) != 1 || len(res.unresolved) != 0 {
+		t.Errorf("want only p/NOTICE: data %v unresolved %v", res.data, res.unresolved)
+	}
+}
+
+// Shell punctuation glued to a package or a filter is not part of it.
+func TestSupplyChainGoTestWordsEndAtShellPunctuation(t *testing.T) {
+	for _, run := range []string{"go test ./internal/app;", "(go test ./internal/app)", "go test ./internal/app&& echo y", `go test "./internal/app"`, "go test ./internal/app -run ^TestA$;", "(go test ./internal/app -run ^TestA$)"} {
+		runs, err := supplyChainGoRuns(map[string]string{"s": run})
+		if err != nil {
+			t.Fatal(err)
+		}
+		filter, ok := runs["internal/app"]
+		if !ok || len(runs) != 1 || (filter != nil) != strings.Contains(run, "-run") || (filter != nil && !filter.MatchString("TestA")) {
+			t.Errorf("%q: got %v", run, runs)
+		}
+	}
+}
+
+// A conditional reassignment leaves two directories the variable may hold; both are inputs, also
+// through a variable derived from it.
+func TestSupplyChainConditionalReassignmentKeepsBothDirectories(t *testing.T) {
+	for name, tc := range map[string]struct {
+		script string
+		want   []string
+	}{
+		"direct":  {"root=$(dirname \"$0\")/../one\nif x; then\n\troot=$(dirname \"$0\")/../two\nfi\nfind \"$root/assets\" -type f\n", []string{"one/assets", "two/assets"}},
+		"derived": {"root=$(dirname \"$0\")/../one\nif x; then\n\troot=$(dirname \"$0\")/../two\nfi\nlib=$root/assets\nfind \"$lib/sub\" -type f\n", []string{"one/assets/sub", "two/assets/sub"}},
+		"cleared": {"root=$(dirname \"$0\")/../one\nif x; then\n\troot=/elsewhere\nfi\nlib=$root/assets\nfind \"$lib/sub\" -type f\n", []string{"one/assets/sub"}},
+	} {
+		repo := newSupplyChainRepo(map[string]string{"tools/run.sh": tc.script, "one/assets/sub/a.json": "", "two/assets/sub/b.json": ""})
+		inputs, err := supplyChainInputs(repo, map[string]string{"s": "./tools/run.sh"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if inputs[want] == "" {
+				t.Errorf("%s: %s is not an input: %v", name, want, inputs)
+			}
+		}
+	}
+}
+
+// The segment scan must not copy the rest of the line at every byte.
+func TestSupplyChainSegmentsDoNotCopyPerByte(t *testing.T) {
+	line := strings.Repeat("x", 4096)
+	if n := testing.AllocsPerRun(1, func() { supplyChainSegments(line) }); n > 16 {
+		t.Errorf("%v allocations for one %d-byte command", n, len(line))
 	}
 }

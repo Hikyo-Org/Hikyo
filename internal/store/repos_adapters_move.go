@@ -166,7 +166,10 @@ func cancelAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, mo
 	for _, target := range move.Targets {
 
 		if _, err := db.adapterMoveQueries().cancelTarget(ctx, target.TargetID, chain.Org, chain.Project, target.EnvironmentID); err != nil {
-			return AdapterMove{}, adapter.ErrSuperseded
+			if isNoRows(err) {
+				return AdapterMove{}, adapter.ErrSuperseded
+			}
+			return AdapterMove{}, err
 		}
 		// Superseded siblings are no longer claimable. Close only their
 		// expired effects under the target lock, retaining unknown custody.
@@ -185,16 +188,16 @@ func cancelAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, mo
 		nextGeneration := lookupResult.Generation + 1
 
 		if rows, err := db.adapterMoveQueries().insertConvergeJob(ctx, jobID, chain.Org, chain.Project, target.EnvironmentID, target.TargetID, moveID, authorityPrincipalID, nextGeneration, target.TargetID, stamp, stamp); err != nil || rows != 1 {
-			return AdapterMove{}, errors.Join(err, ErrConflict)
+			return AdapterMove{}, refusal(err, ErrConflict)
 		}
 
 		if rows, err := db.adapterMoveQueries().activateCanceledTarget(ctx, nextGeneration, jobID, target.TargetID, chain.Org, chain.Project, target.EnvironmentID, lookupResult.Generation); err != nil || rows != 1 {
-			return AdapterMove{}, errors.Join(err, adapter.ErrSuperseded)
+			return AdapterMove{}, refusal(err, adapter.ErrSuperseded)
 		}
 	}
 
 	if rows, err := db.adapterMoveQueries().restoreAdapter(ctx, authorityPrincipalID, move.AdapterID, chain.Org, chain.Project); err != nil || rows != 1 {
-		return AdapterMove{}, errors.Join(err, adapter.ErrSuperseded)
+		return AdapterMove{}, refusal(err, adapter.ErrSuperseded)
 	}
 
 	if _, err := db.adapterMoveQueries().deleteClaims(ctx, moveID, chain.Org, chain.Project); err != nil {
@@ -202,7 +205,7 @@ func cancelAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, mo
 	}
 
 	if rows, err := db.adapterMoveQueries().cancel(ctx, moveID, chain.Org, chain.Project); err != nil || rows != 1 {
-		return AdapterMove{}, errors.Join(err, adapter.ErrSuperseded)
+		return AdapterMove{}, refusal(err, adapter.ErrSuperseded)
 	}
 	out, err := readAdapterMove(ctx, db, chain, moveID, false)
 	if err != nil {
@@ -247,12 +250,12 @@ func replaceAdapterMoveTarget(ctx context.Context, db adapterDB, chain domain.Sc
 	}
 
 	if rows, err := db.adapterMoveQueries().updatePendingTarget(ctx, target.DestinationKind, target.DestinationOwner, target.DestinationName, target.DestinationEnvironment, target.DestinationScope, target.RepositoryID, target.Visibility, selectedJSON, target.NamePrefix, moveID, target.ID, chain.Org, chain.Project, target.EnvironmentID); err != nil || rows != 1 {
-		return AdapterMove{}, errors.Join(err, adapter.ErrSuperseded)
+		return AdapterMove{}, refusal(err, adapter.ErrSuperseded)
 	}
 	for _, keyID := range target.KeyIDs {
 
 		if rows, err := db.adapterMoveQueries().insertKey(ctx, moveID, chain.Org, chain.Project, target.EnvironmentID, target.ID, keyID); err != nil || rows != 1 {
-			return AdapterMove{}, errors.Join(err, ErrConflict)
+			return AdapterMove{}, refusal(err, ErrConflict)
 		}
 	}
 	if err := reserveAdapterMoveClaims(ctx, db, chain, moveID, move.PendingOrigin, target); err != nil {
@@ -304,7 +307,7 @@ func replaceAdapterMoveOrigin(ctx context.Context, db adapterDB, chain domain.Sc
 	}
 
 	if rows, err := db.adapterMoveQueries().updatePendingOrigin(ctx, origin, pendingCredential, moveID, chain.Org, chain.Project); err != nil || rows != 1 {
-		return AdapterMove{}, errors.Join(err, adapter.ErrSuperseded)
+		return AdapterMove{}, refusal(err, adapter.ErrSuperseded)
 	}
 
 	if _, err := db.adapterMoveQueries().resetDestinations(ctx, moveID, chain.Org, chain.Project); err != nil {
@@ -345,6 +348,24 @@ func replaceAdapterMoveOrigin(ctx context.Context, db adapterDB, chain domain.Sc
 	return out, nil
 }
 
+// refusal keeps a datastore error as itself; only a write that ran and matched
+// no row is the given domain refusal.
+func refusal(err, zeroRows error) error {
+	if err != nil {
+		return err
+	}
+	return zeroRows
+}
+
+// heldNamesError tells the operator of a stopped move why it cannot be resumed.
+type heldNamesError struct{}
+
+func (heldNamesError) Error() string   { return "store: the move still owns names on the old route" }
+func (heldNamesError) Unwrap() []error { return []error{ErrConflict, adapter.ErrOperatorReview} }
+func (heldNamesError) SafeDetail() string {
+	return "the move still owns names on the old route; cancel it, then start it again, and keep the old names if Hikyo cannot remove them"
+}
+
 func resumeAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, move AdapterMove, authorityPrincipalID string, at time.Time) error {
 	stamp := at
 	// Attention can originate from a held scrub, not just failed activation.
@@ -354,34 +375,37 @@ func resumeAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, mo
 		return err
 	}
 	if unresolved != 0 {
-		return fmt.Errorf("%w: resolve old route custody before replacement", adapter.ErrOperatorReview)
+		return heldNamesError{}
 	}
 
 	if rows, err := db.adapterMoveQueries().activate(ctx, authorityPrincipalID, move.ID, chain.Org, chain.Project); err != nil || rows != 1 {
-		return errors.Join(err, adapter.ErrSuperseded)
+		return refusal(err, adapter.ErrSuperseded)
 	}
 	for _, target := range move.Targets {
 		var generation int64
 
 		lookupResult, err := db.adapterMoveQueries().resumeTarget(ctx, target.TargetID, chain.Org, chain.Project, target.EnvironmentID)
 		generation = lookupResult
-		if err != nil {
+		if isNoRows(err) {
 			return adapter.ErrSuperseded
+		}
+		if err != nil {
+			return err
 		}
 		jobID := newAdapterID("job")
 		nextGeneration := generation + 1
 
 		if rows, err := db.adapterMoveQueries().insertActivateJob(ctx, jobID, chain.Org, chain.Project, target.EnvironmentID, target.TargetID, move.ID, authorityPrincipalID, nextGeneration, target.TargetID, stamp, stamp); err != nil || rows != 1 {
-			return errors.Join(err, ErrConflict)
+			return refusal(err, ErrConflict)
 		}
 
 		if rows, err := db.adapterMoveQueries().markResumingTarget(ctx, nextGeneration, jobID, target.TargetID, chain.Org, chain.Project, target.EnvironmentID, generation); err != nil || rows != 1 {
-			return errors.Join(err, adapter.ErrSuperseded)
+			return refusal(err, adapter.ErrSuperseded)
 		}
 	}
 
 	if rows, err := db.adapterMoveQueries().updateAuthority(ctx, authorityPrincipalID, move.AdapterID, chain.Org, chain.Project); err != nil || rows != 1 {
-		return errors.Join(err, adapter.ErrSuperseded)
+		return refusal(err, adapter.ErrSuperseded)
 	}
 	return nil
 }
@@ -770,7 +794,7 @@ func reserveAdapterMoveClaims(ctx context.Context, db adapterDB, chain domain.Sc
 			keyID = pending.keyID
 		}
 		if _, err := db.adapterMoveQueries().insertClaim(ctx, moveID, chain.Org, chain.Project, target.EnvironmentID, target.ID, keyID, origin, target.DestinationKind, target.DestinationOwner, target.DestinationName, target.DestinationEnvironment, target.DestinationScope, pending.surface, pending.effective, strings.ToUpper(pending.effective)); err != nil {
-			if constraint(err) != nil {
+			if errors.Is(constraint(err), ErrConflict) {
 				return fmt.Errorf("%w: pending effective name %q is already claimed", domain.ErrConflict, pending.effective)
 			}
 			return err
@@ -829,7 +853,7 @@ func reserveAWSMoveClaims(ctx context.Context, db adapterDB, chain domain.Scope,
 			keyID = claim.KeyID
 		}
 		if _, err := db.adapterMoveQueries().insertAWSClaim(ctx, moveID, chain.Org, chain.Project, target.EnvironmentID, target.ID, keyID, origin, target.DestinationKind, target.DestinationOwner, target.DestinationName, target.DestinationEnvironment, string(claim.Surface), claim.EffectiveName, strings.ToUpper(claim.EffectiveName)); err != nil {
-			if constraint(err) != nil {
+			if errors.Is(constraint(err), ErrConflict) {
 				return fmt.Errorf("%w: pending effective name %q is already claimed", domain.ErrConflict, claim.EffectiveName)
 			}
 			return err

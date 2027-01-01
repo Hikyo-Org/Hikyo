@@ -7,8 +7,10 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,6 +24,11 @@ const (
 	maxLog      = 5
 	maxEntry    = 300
 	casTries    = 4
+	pageSize    = 100
+	// Keep a job inside jobCost: at these bounds a post costs at most 32 requests, a rerun
+	// 25 and a requeue 36, plus 11 for each write that a concurrent edit makes it repeat.
+	maxPages   = 10
+	maxDedupes = 10
 )
 
 var (
@@ -35,7 +42,10 @@ type pull struct {
 	Number int    `json:"number"`
 	State  string `json:"state"`
 	Head   struct {
-		SHA string `json:"sha"`
+		SHA  string `json:"sha"`
+		Repo struct {
+			ID int64 `json:"id"`
+		} `json:"repo"`
 	} `json:"head"`
 }
 
@@ -48,13 +58,20 @@ type comment struct {
 }
 
 type workflowRun struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	HeadSHA      string `json:"head_sha"`
-	Event        string `json:"event"`
-	Status       string `json:"status"`
-	Conclusion   string `json:"conclusion"`
-	Attempt      int    `json:"run_attempt"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	HeadSHA        string `json:"head_sha"`
+	Event          string `json:"event"`
+	Status         string `json:"status"`
+	Conclusion     string `json:"conclusion"`
+	Attempt        int    `json:"run_attempt"`
+	HeadBranch     string `json:"head_branch"`
+	HeadRepository struct {
+		ID    int64 `json:"id"`
+		Owner struct {
+			Login string `json:"login"`
+		} `json:"owner"`
+	} `json:"head_repository"`
 	PullRequests []struct {
 		Number int `json:"number"`
 	} `json:"pull_requests"`
@@ -171,36 +188,59 @@ func (c ctl) pull(number int) (pull, error) {
 	return pr, nil
 }
 
-// find returns the lowest-id marker comment by the bot and any duplicates.
-func (c ctl) find(number int) (comment, []comment, error) {
-	var pages [][]comment
-	if err := c.api.Pages(fmt.Sprintf("repos/%s/issues/%d/comments?per_page=100", c.repo, number), &pages); err != nil {
-		return comment{}, nil, err
+var errPageLimit = errors.New("the list has more pages than this job reads")
+
+// listPages reads at most limit pages of a list endpoint. A longer list returns
+// errPageLimit together with what was read, so a caller never takes it for complete.
+func listPages[T any](api API, path string, limit int) ([]T, error) {
+	var all []T
+	for n := 1; n <= limit; n++ {
+		var page []T
+		if err := api.Page(path, n, &page); err != nil {
+			return nil, err
+		}
+		if page == nil {
+			return nil, fmt.Errorf("GitHub returned an incomplete list")
+		}
+		all = append(all, page...)
+		if len(page) < pageSize {
+			return all, nil
+		}
 	}
-	if len(pages) == 0 {
-		return comment{}, nil, fmt.Errorf("GitHub returned no comment-history pages")
+	return all, fmt.Errorf("%s: %w", path, errPageLimit)
+}
+
+// find returns the lowest-id marker comment by the bot and any duplicates. GitHub lists
+// comments by ascending id, so past the page bound only duplicates can hide behind a
+// found one; when none was found, its absence is unproven and errPageLimit is returned.
+func (c ctl) find(number int) (comment, []comment, error) {
+	comments, err := listPages[comment](c.api, fmt.Sprintf("repos/%s/issues/%d/comments?per_page=%d", c.repo, number, pageSize), maxPages)
+	if err != nil && !errors.Is(err, errPageLimit) {
+		return comment{}, nil, err
 	}
 	var found comment
 	var duplicates []comment
-	for _, page := range pages {
-		if page == nil {
-			return comment{}, nil, fmt.Errorf("GitHub returned incomplete comment history")
-		}
-		for _, cm := range page {
-			if cm.User.ID == botID && strings.HasPrefix(cm.Body, marker) {
-				if found.ID == 0 || cm.ID < found.ID {
-					found, cm = cm, found
-				}
-				if cm.ID != 0 {
-					duplicates = append(duplicates, cm)
-				}
+	for _, cm := range comments {
+		if cm.User.ID == botID && strings.HasPrefix(cm.Body, marker) {
+			if found.ID == 0 || cm.ID < found.ID {
+				found, cm = cm, found
+			}
+			if cm.ID != 0 {
+				duplicates = append(duplicates, cm)
 			}
 		}
+	}
+	if found.ID == 0 {
+		return comment{}, nil, err
 	}
 	return found, duplicates, nil
 }
 
 func (c ctl) dedupe(duplicates []comment) error {
+	if len(duplicates) > maxDedupes {
+		fmt.Printf("Deleting %d of %d duplicate comments; a later run takes the rest.\n", maxDedupes, len(duplicates))
+		duplicates = duplicates[:maxDedupes]
+	}
 	for _, d := range duplicates {
 		if d.ID <= 0 || d.User.ID != botID {
 			return fmt.Errorf("refusing to delete a non-bot auto-retry comment")
@@ -296,6 +336,12 @@ func (c ctl) record(number int, mutate func(*state)) error {
 	return err
 }
 
+// replayed reports a job that was run again, with the event of its first attempt.
+func replayed() bool {
+	n, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
+	return err == nil && n > 1
+}
+
 func (c ctl) toggle(e event) error {
 	if e.Action != "edited" || e.Issue.Pull == nil || e.Changes.Body == nil ||
 		e.Comment.User.ID != botID || !strings.HasPrefix(e.Comment.Body, marker) {
@@ -313,8 +359,17 @@ func (c ctl) toggle(e event) error {
 	}
 	edited, err := parseState(e.Comment.Body)
 	forged := err != nil || edited.enabledBy != before.enabledBy || edited.requeues != before.requeues
+	// The edit's own before/after boxes are the user's intent: a status PATCH that
+	// landed after the edit can have restored the old box in the live body. With
+	// no box change (a state-line edit only) the live box is judged.
+	// A rerun (attempt > 1) replays an old event over newer state, so it judges the live box.
+	moved := !replayed() && checked(e.Changes.Body.From) != checked(e.Comment.Body)
 	var permissionErr error
-	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, ticked bool) error {
+	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, live bool) error {
+		ticked := live
+		if moved {
+			ticked = checked(e.Comment.Body)
+		}
 		permissionErr = nil // a retried write judges the toggle afresh
 		if forged {
 			s.enabledBy, s.requeues = before.enabledBy, before.requeues
@@ -346,7 +401,10 @@ func (c ctl) toggle(e event) error {
 		case forged:
 			s.box = s.enabledBy != ""
 		default:
-			return errSkip
+			if s.box == (s.enabledBy != "") {
+				return errSkip
+			}
+			s.box = s.enabledBy != "" // a clobbered box follows the authorized state
 		}
 		return nil
 	})
@@ -369,15 +427,23 @@ func (c ctl) enabled(number int) (state, bool, error) {
 	return s, s.enabledBy != "" && checked(cm.Body), nil
 }
 
+// heads reports whether the run tested the PR's current head. The repository counts too:
+// another fork can open a PR on the same commit. A deleted fork has no id and never matches.
+func heads(pr pull, r workflowRun) bool {
+	return pr.State == "open" && pr.Head.SHA == r.HeadSHA && pr.Head.Repo.ID > 0 && pr.Head.Repo.ID == r.HeadRepository.ID
+}
+
 // pullFor finds the open PR whose current head is the run's head.
 func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 	var numbers []int
 	for _, p := range r.PullRequests {
 		numbers = append(numbers, p.Number)
 	}
-	if len(numbers) == 0 { // fork PRs report none
-		var found []pull
-		if err := c.api.Get(fmt.Sprintf("repos/%s/commits/%s/pulls", c.repo, r.HeadSHA), &found); err != nil {
+	// Fork PRs report none, and commits/{sha}/pulls does not list them while they are open.
+	if owner := r.HeadRepository.Owner.Login; len(numbers) == 0 && owner != "" && r.HeadBranch != "" {
+		filter := url.Values{"state": {"open"}, "head": {owner + ":" + r.HeadBranch}}.Encode()
+		found, err := listPages[pull](c.api, fmt.Sprintf("repos/%s/pulls?%s&per_page=%d", c.repo, filter, pageSize), 1)
+		if err != nil {
 			return pull{}, false, err
 		}
 		for _, p := range found {
@@ -389,15 +455,36 @@ func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 		if err != nil {
 			return pr, false, err
 		}
-		if pr.State == "open" && pr.Head.SHA == r.HeadSHA {
+		if heads(pr, r) {
 			return pr, true, nil
 		}
 	}
 	return pull{}, false, nil
 }
 
-func (c ctl) rerun(r workflowRun) error {
-	if r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
+func retriable(r workflowRun) bool {
+	return r.Event == "pull_request" && r.Conclusion == "failure" && r.Attempt >= 1 && r.Attempt < maxAttempt && headSHAPattern.MatchString(r.HeadSHA)
+}
+
+// locate names the opted-in PR a failed run belongs to, or 0. It runs in a job of its
+// own, so that the rerun job can join that PR's comment writers' concurrency group.
+func (c ctl) locate(r workflowRun) (int, error) {
+	if !retriable(r) {
+		return 0, nil
+	}
+	pr, ok, err := c.pullFor(r)
+	if err != nil || !ok {
+		return 0, err
+	}
+	if _, on, err := c.enabled(pr.Number); err != nil || !on {
+		return 0, err
+	}
+	return pr.Number, nil
+}
+
+// rerun writes only to the PR locate named: this job holds that PR's group.
+func (c ctl) rerun(r workflowRun, number int) error {
+	if !retriable(r) {
 		return nil
 	}
 	var live workflowRun
@@ -408,18 +495,18 @@ func (c ctl) rerun(r workflowRun) error {
 		fmt.Println("Run was superseded by a newer attempt; nothing to rerun.")
 		return nil
 	}
-	pr, ok, err := c.pullFor(r)
-	if err != nil || !ok {
+	pr, err := c.pull(number)
+	if err != nil || !heads(pr, r) {
 		return err
 	}
-	if _, on, err := c.enabled(pr.Number); err != nil || !on {
+	if _, on, err := c.enabled(number); err != nil || !on {
 		return err
 	}
 	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/runs/%d/rerun-failed-jobs", c.repo, r.ID), nil); err != nil {
-		_ = c.record(pr.Number, func(s *state) { s.add("Rerun of `%s` run %d failed: %v", r.Name, r.ID, err) })
+		_ = c.record(number, func(s *state) { s.add("Rerun of `%s` run %d failed: %v", r.Name, r.ID, err) })
 		return err
 	}
-	return c.record(pr.Number, func(s *state) {
+	return c.record(number, func(s *state) {
 		s.add("Reran failed jobs of `%s` run %d (attempt %d → %d)", r.Name, r.ID, r.Attempt, r.Attempt+1)
 	})
 }
@@ -438,6 +525,7 @@ type queueState struct {
 				TimelineItems struct {
 					Nodes []struct {
 						Type   string `json:"__typename"`
+						ID     string `json:"id"`
 						Reason string `json:"reason"`
 					} `json:"nodes"`
 				} `json:"timelineItems"`
@@ -454,13 +542,13 @@ func (c ctl) requeue(e event) error {
 	if e.Action != "dequeued" || number <= 0 || !headSHAPattern.MatchString(head) {
 		return nil
 	}
-	_, on, err := c.enabled(number)
+	s, on, err := c.enabled(number)
 	if err != nil || !on {
 		return err
 	}
 	owner, name, _ := strings.Cut(c.repo, "/")
 	var q queueState
-	query := fmt.Sprintf(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequest(number:%d){id state merged headRefOid mergeQueueEntry{id} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}`, number)
+	query := fmt.Sprintf(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequest(number:%d){id state merged headRefOid mergeQueueEntry{id} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{id reason}}}}}}`, number)
 	if err := c.api.GraphQL(query, map[string]string{"owner": owner, "name": name}, &q); err != nil {
 		return err
 	}
@@ -472,7 +560,7 @@ func (c ctl) requeue(e event) error {
 	// The latest add or removal must be this removal; a lagging read that still
 	// shows an older failed_checks removal before a newer add is not trusted.
 	latest := pr.TimelineItems.Nodes
-	if len(latest) == 0 || latest[0].Type != "RemovedFromMergeQueueEvent" {
+	if len(latest) == 0 || latest[0].Type != "RemovedFromMergeQueueEvent" || latest[0].ID == "" {
 		return c.record(number, func(s *state) {
 			s.add("Not requeued: GitHub shows no merge-queue removal as the latest queue event yet")
 		})
@@ -482,6 +570,21 @@ func (c ctl) requeue(e event) error {
 	}
 	if pr.HeadRefOid != head {
 		return c.record(number, func(s *state) { s.add("Not requeued: a newer head was pushed after the queue failure") })
+	}
+	// The first attempt logs the removal it acts on, and a re-run may finish only that one.
+	// The refusal must not name the removal, or the next re-run would find it in the log.
+	removal := fmt.Sprintf("(removal %s, run %s)", latest[0].ID, os.Getenv("GITHUB_RUN_ID"))
+	if replayed() && !slices.ContainsFunc(s.log, func(entry string) bool { return strings.Contains(entry, removal) }) {
+		return c.record(number, func(s *state) {
+			s.add("Not requeued: this re-run job has no record of the latest queue removal; queue the PR by hand")
+		})
+	}
+	// Without the app token the enqueue cannot succeed: report it, keep the slot.
+	if !c.api.CanEnqueue() {
+		if err := c.record(number, func(s *state) { s.add("Not requeued: no merge-queue app token (its slot stays free) %s", removal) }); err != nil {
+			return err
+		}
+		return fmt.Errorf("requeue PR %d: %w", number, errNoEnqueueToken)
 	}
 	// Reserve the slot before enqueueing, so a failed comment write can never
 	// leave an accepted enqueue uncounted. A failed enqueue keeps its slot too:
@@ -494,7 +597,7 @@ func (c ctl) requeue(e event) error {
 			return
 		}
 		s.requeues++
-		s.add("Requeueing after the merge queue removed it (failed checks), requeue %d of %d", s.requeues, maxRequeues)
+		s.add("Requeueing after the merge queue removed it (failed checks), requeue %d of %d %s", s.requeues, maxRequeues, removal)
 	}); err != nil || !reserved {
 		return err
 	}
@@ -524,6 +627,13 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 		return err
 	}
 	c := ctl{api: api, repo: repository}
+	// A person's edit is never dropped: an unhandled untick would keep its authorization.
+	if mode != "toggle" {
+		if msg, deferred := c.deferForReserve(); deferred {
+			fmt.Println(msg)
+			return nil
+		}
+	}
 	need := func(name string) error {
 		if eventName != name {
 			return fmt.Errorf("%s requires %s context", mode, name)
@@ -543,16 +653,19 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 				}
 				return c.post(n)
 			}
-			var pages [][]pull
-			if err := api.Pages("repos/"+repository+"/pulls?state=open&per_page=100", &pages); err != nil {
+			pulls, err := listPages[pull](api, fmt.Sprintf("repos/%s/pulls?state=open&per_page=%d", repository, pageSize), maxPages)
+			if err != nil && !errors.Is(err, errPageLimit) {
 				return err
 			}
-			var errs []error
-			for _, page := range pages {
-				for _, p := range page {
-					if err := c.post(p.Number); err != nil {
-						errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
-					}
+			errs := []error{err} // past the limit the listed PRs still get their comment
+			for _, p := range pulls {
+				// One post costs several reads, so the reserve is checked per PR and the walk stops below it.
+				if msg, deferred := c.deferForReserve(); deferred {
+					fmt.Println(msg)
+					break
+				}
+				if err := c.post(p.Number); err != nil {
+					errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
 				}
 			}
 			return errors.Join(errs...)
@@ -567,7 +680,25 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 		if err := need("workflow_run"); err != nil {
 			return err
 		}
-		return c.rerun(e.WorkflowRun)
+		n, err := strconv.Atoi(prNumber)
+		if err != nil {
+			return fmt.Errorf("invalid PR number")
+		}
+		return c.rerun(e.WorkflowRun, n)
+	case "locate":
+		if err := need("workflow_run"); err != nil {
+			return err
+		}
+		n, err := c.locate(e.WorkflowRun)
+		if err != nil || n == 0 {
+			return err
+		}
+		output, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(output, "number=%d\n", n)
+		return errors.Join(err, output.Close())
 	case "requeue":
 		if err := need("pull_request_target"); err != nil {
 			return err

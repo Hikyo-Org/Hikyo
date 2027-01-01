@@ -75,6 +75,7 @@ operations:
   previewInstanceConfigAdoption: {webui: instance-config}
   adoptInstanceConfig: {webui: instance-config}
   applyInstanceConfig: {webui: instance-config}
+  cancelInstanceConfigApply: {webui: instance-config}
   testInstanceConfigMail: {webui: instance-config}
 
   # meta
@@ -156,6 +157,7 @@ operations:
   listOrgGrants:               {webui: members}
   createOrgGrant:              {webui: members}
   revokeOrgGrant:              {webui: members}
+  removeOrgMember:             {webui: members}
   listOrgRules:                {webui: members}
   replaceRules:                {webui: members}
   createRule:                  {webui: members, via: [replaceRules]}
@@ -210,6 +212,7 @@ operations:
   revokeAccessRequest:         {webui: temporary-access}
   # incident containment (#1039)
   openIncident:                {webui: incidents}
+  listOpenIncidents:           {webui: incidents}
   getIncident:                 {webui: incidents}
   listIncidentItems:           {webui: incidents}
   resumeIncident:              {webui: incidents}
@@ -422,6 +425,7 @@ operations:
   publishPendingChanges:       {webui: matrix}
   getEnvironmentSignals:       {webui: matrix}
   listPendingDrafts:           {webui: matrix}
+  discardPendingDrafts:        {webui: matrix}
   rollbackRevision:            {webui: history}
   listRevisionPins:            {webui: history}
   createRevisionPin:           {webui: history}

@@ -41,8 +41,6 @@ const (
 	sshMaxOverlap = 30 * 24 * time.Hour
 	// sshMaxRequesters bounds one profile's requester list.
 	sshMaxRequesters = 256
-	// sshCertificateListLimit bounds one certificate listing.
-	sshCertificateListLimit = 500
 	// sshSweepPage is the sweeper's page size.
 	sshSweepPage     = 200
 	maxSSHNameLength = 64
@@ -174,25 +172,20 @@ func certificateView(c store.SSHCertificate, now time.Time) SSHCertificateView {
 
 // ---- CA key material ----------------------------------------------------------
 
-// sshKeyMaterial is a CA key ready to store: public parts plus the sealed
-// private key. The plaintext never leaves newCAKeyMaterial.
+// sshKeyMaterial is the public part of a CA key ready to store.
 type sshKeyMaterial struct {
 	id, algorithm, publicKey, fingerprint, origin string
-	sealed                                        []byte
 }
 
-// newCAKeyMaterial generates or parses a CA key and seals it under the
-// project DEK, returning the sealer it used.
-//
-// fence:delegated: returns the sealed key and the sealer to a caller that
-// fences on the sealer's active version (fenceProject) inside the write
-// transaction, before the key row is written.
-func (s *SSH) newCAKeyMaterial(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, algorithm string, imported []byte) (sshKeyMaterial, *hcrypto.ProjectSealer, error) {
+// newCAKeyMaterial generates or parses a CA key. It runs before the write
+// transaction, because generating an RSA key is slow. private is plaintext, kept
+// out of the struct so nothing prints it: the caller seals it in its write
+// transaction and zeroes it.
+func newCAKeyMaterial(algorithm string, imported []byte) (material sshKeyMaterial, private []byte, err error) {
 	var (
 		key    crypto.Signer
 		alg    sshca.Algorithm
 		origin = "generated"
-		err    error
 	)
 	if len(imported) > 0 {
 		origin = "imported"
@@ -220,23 +213,15 @@ func (s *SSH) newCAKeyMaterial(ctx context.Context, actor Actor, op authz.Operat
 	if err != nil {
 		return sshKeyMaterial{}, nil, sshInvalid(err)
 	}
-	defer hcrypto.Zero(der)
 	keyID, err := newID("sck")
 	if err != nil {
-		return sshKeyMaterial{}, nil, err
-	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, op, scope)
-	if err != nil {
-		return sshKeyMaterial{}, nil, err
-	}
-	sealed, err := sealer.SealField(sshCAKeyAAD(string(scope.Org), string(scope.Project), keyID), der)
-	if err != nil {
+		hcrypto.Zero(der)
 		return sshKeyMaterial{}, nil, err
 	}
 	return sshKeyMaterial{
-		id: keyID, algorithm: string(alg), origin: origin, sealed: sealed,
+		id: keyID, algorithm: string(alg), origin: origin,
 		publicKey: sshca.AuthorizedKey(pub, ""), fingerprint: sshca.Fingerprint(pub),
-	}, sealer, nil
+	}, der, nil
 }
 
 // ---- CAs --------------------------------------------------------------------
@@ -261,17 +246,26 @@ func (s *SSH) CreateCA(ctx context.Context, actor Actor, scope domain.Scope, req
 		return SSHCAView{}, err
 	}
 	defer release()
-	material, sealer, err := s.newCAKeyMaterial(ctx, actor, authz.OpSSHCAConfigure, scope, req.Algorithm, req.PrivateKey)
+	material, private, err := newCAKeyMaterial(req.Algorithm, req.PrivateKey)
 	if err != nil {
 		return SSHCAView{}, err
 	}
+	defer hcrypto.Zero(private)
 	caID, err := newID("sca")
 	if err != nil {
 		return SSHCAView{}, err
 	}
-	now := store.CanonTime(s.now())
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (SSHCAView, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (SSHCAView, error) {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCAConfigure, scope, now)
+		if err != nil {
+			return SSHCAView{}, err
+		}
+		sealer, err := projectSealer(proof)
+		if err != nil {
+			return SSHCAView{}, err
+		}
+		sealed, err := sealer.SealField(sshCAKeyAAD(string(scope.Org), string(scope.Project), material.id), private)
 		if err != nil {
 			return SSHCAView{}, err
 		}
@@ -283,7 +277,7 @@ func (s *SSH) CreateCA(ctx context.Context, actor Actor, scope domain.Scope, req
 		}
 		if err := r.SSH().InsertCAKey(ctx, proof, store.SSHCAKeyCreate{
 			ID: material.id, CAID: caID, Algorithm: material.algorithm, PublicKey: material.publicKey,
-			Fingerprint: material.fingerprint, Origin: material.origin, Ciphertext: material.sealed, At: now,
+			Fingerprint: material.fingerprint, Origin: material.origin, Ciphertext: sealed, At: now,
 		}); err != nil {
 			return SSHCAView{}, err
 		}
@@ -457,13 +451,22 @@ func (s *SSH) RotateCA(ctx context.Context, actor Actor, scope domain.Scope, caI
 		return SSHCAView{}, err
 	}
 	defer release()
-	material, sealer, err := s.newCAKeyMaterial(ctx, actor, authz.OpSSHCARotate, scope, req.Algorithm, req.PrivateKey)
+	material, private, err := newCAKeyMaterial(req.Algorithm, req.PrivateKey)
 	if err != nil {
 		return SSHCAView{}, err
 	}
-	now := store.CanonTime(s.now())
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (SSHCAView, error) {
+	defer hcrypto.Zero(private)
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (SSHCAView, error) {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCARotate, scope, now)
+		if err != nil {
+			return SSHCAView{}, err
+		}
+		sealer, err := projectSealer(proof)
+		if err != nil {
+			return SSHCAView{}, err
+		}
+		sealed, err := sealer.SealField(sshCAKeyAAD(string(scope.Org), string(scope.Project), material.id), private)
 		if err != nil {
 			return SSHCAView{}, err
 		}
@@ -505,7 +508,7 @@ func (s *SSH) RotateCA(ctx context.Context, actor Actor, scope domain.Scope, caI
 		}
 		if err := r.SSH().InsertCAKey(ctx, proof, store.SSHCAKeyCreate{
 			ID: material.id, CAID: caID, Algorithm: material.algorithm, PublicKey: material.publicKey,
-			Fingerprint: material.fingerprint, Origin: material.origin, Ciphertext: material.sealed, At: now,
+			Fingerprint: material.fingerprint, Origin: material.origin, Ciphertext: sealed, At: now,
 		}); err != nil {
 			return SSHCAView{}, err
 		}
@@ -973,10 +976,6 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 	if err != nil {
 		return SSHIssueResult{}, err
 	}
-	sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
-	if err != nil {
-		return SSHIssueResult{}, err
-	}
 
 	// One transaction authorizes, gates, re-reads the active key and the
 	// enabled profile, signs, and records. The certificate leaves this
@@ -986,9 +985,13 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		view SSHCertificateView
 		text string
 	}
-	result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (issued, error) {
+	result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (issued, error) {
 		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCertIssue, scope, now)
+		if err != nil {
+			return issued{}, err
+		}
+		sealer, err := projectSealer(proof)
 		if err != nil {
 			return issued{}, err
 		}
@@ -1005,6 +1008,10 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		}
 		if profile.State != "enabled" {
 			return issued{}, ErrSSHProfileDisabled
+		}
+		// Before the reauthentication, so that nobody does one for a held certificate.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return issued{}, err
 		}
 		if err := s.issueCeremony(ctx, az, caller, scope, now); err != nil {
 			return issued{}, err
@@ -1105,29 +1112,34 @@ func (s *SSH) issueCeremony(ctx context.Context, az *authz.TxAuthorizer, caller 
 	return nil
 }
 
-func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope) ([]SSHCertificateView, error) {
+// ListCertificates returns one page of an environment's certificates, newest
+// first: after is a previous page's NextAfter, limit the most valid ones wanted.
+// The most recently ended certificates come after the valid ones.
+func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[SSHCertificateView], error) {
 	if err := requireEnvScope(scope, "ssh certificate list requires environment scope"); err != nil {
-		return nil, err
+		return store.CertificatePage[SSHCertificateView]{}, err
 	}
 	now := s.now()
-	var out []SSHCertificateView
+	var out store.CertificatePage[SSHCertificateView]
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		_, proof, err := authorize(ctx, az, actor, authz.OpSSHCertInspect, scope, now)
 		if err != nil {
 			return err
 		}
-		rows, err := r.SSH().ListCertificates(ctx, proof, sshCertificateListLimit)
+		rows, err := r.SSH().ListCertificates(ctx, proof, store.CertificatePageRequest{Now: now, After: after, Limit: limit})
 		if err != nil {
 			return err
 		}
-		out = make([]SSHCertificateView, 0, len(rows))
+		out = store.CertificatePage[SSHCertificateView]{
+			Items: make([]SSHCertificateView, 0, len(rows.Items)), NextAfter: rows.NextAfter, HistoryTruncated: rows.HistoryTruncated,
+		}
 		names := newPrincipalNames()
-		for _, c := range rows {
+		for _, c := range rows.Items {
 			view := certificateView(c, now)
 			if view.RequesterPrincipalName, err = names.label(ctx, az, domain.PrincipalID(c.RequesterPrincipalID)); err != nil {
 				return err
 			}
-			out = append(out, view)
+			out.Items = append(out.Items, view)
 		}
 		return nil
 	})

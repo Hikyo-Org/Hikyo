@@ -99,7 +99,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 | [Regions][r1326] | RG1-RG11 | 2026-11-27 | `eu-nl` and `eu-de` first. A region is one country. Data stays there |
 | [Breach response and notification][r1318], [addendum BR16][r1318b16] | BR1-BR16 | 2026-11-27 | Notice deadlines, incident classes, guided rotation |
 | [Supply-chain posture][r1331], [addendum SC10][r1331a] | SC1-SC10 | 2026-11-27 | Two people per deploy, public deployment log, separate key origin |
-| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation |
+| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation. One part of SS20 is answered: on 2026-12-31 the owner decided that access given by hand goes too |
 | [Member key custody][r1320] | KC1-KC12 | 2026-11-27 | Keys in the OS key store or a passphrase file, an agent, device transfer |
 | [HA and scaling][r1327] | HA1-HA17 | 2026-11-27 | Three zones, synchronous replication, site restore within 4 hours |
 | [Observability that respects Sealed][r1431] | O1-O13 | 2026-11-27 | Content-free logs, traces and alerts |
@@ -166,7 +166,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum (the owner answered the part of SS20 about access given by hand), and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 
@@ -248,7 +248,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - When a person links a placeholder account to an existing one, an existing key record stays and the placeholder's slots are dropped. That can leave an environment below two key holders, with the usual alert (SS28).
 - A session holds a set of sign-ins (SS10). Reach is checked at the operation, not only at login.
 - Removing access always proceeds, with an alert (SS4). SY28 has two exceptions. A SCIM binding that waits for approval refuses `DELETE` and group changes, so only `active:false` takes access away. And removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. A bulk removal gives one alert (SS13).
-- SCIM `active:false` releases the grants SCIM gave, blocks the org-bound link and ends its sign-ins. Grants given by hand survive (SS20 as corrected). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
+- SCIM `active:false` ends the person's access in the org, given by hand or by that binding, with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3 (SS20, and the owner on 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). The org's last `manage-members` grant is kept. It also blocks the org-bound link and ends its sign-ins (SS20 as corrected†). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
 - Removing a provider deletes the accounts it leaves without any login (SS27). The last admin is kept, as under SY16. If accounts of key holders in a Sealed org would go, the removal waits until a person confirms it (SY28).
 - Provider pins and accepted sign-in methods are in the signed org policy (SS12, SS23, SY2).
 - SS25 to SS28 are owner decisions. They were added after the ticket's last review, so W10 checks them first.
@@ -282,7 +282,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - A request on a node that is no longer admitted gets a retryable 503 (MV7). An outdated client gets `client_upgrade_required` with the minimum release (MV8, DU1).
 - Database constraints stay as a backstop: the mode cannot change, a Sealed envelope has the right kind, and a Sealed org has no server-keyed digest (MV1).
 - The first release that understands declared pairs ships by **full stop**: every node stops, then the new release starts. The audit change and the first Sealed release both come after it (section 10).
-- Admission costs one database round trip and no transaction id for a read. The fence that closes a pair never stalls a request for more than 1 second and finishes within 60 (LT12). The mechanism is open; the resolution names a candidate.
+- Admission costs one database round trip and no transaction id for a read. The fence that closes a pair never stalls a request for more than 1 second and finishes within 60 (LT12). The check is a table lock ([signed-upgrade ADR](../adr/signed-upgrade-compatibility.md#maintenance-and-ha), accepted by the owner on 2026-12-24); the 60 second bound is still open.
 - A rollout may cost at most 60 **error-seconds**: failed requests divided by the normal number of requests a second (LT15).
 - Soak for 24 hours before finalize, and decide within 7 days. A security fix may finalize after 30 minutes (LT17).
 
@@ -385,7 +385,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), fair adapter sync between orgs (GL180), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 
@@ -449,7 +449,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY15. Milestones.** The ADR allows a launch without unattended access. The map's destination includes it. Both hold when the first launch (M2, M3) and general availability (M4) are separate.
 
-**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login keeps the grants an admin gave it by hand. Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
+**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login stays, without access in that org except for what [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3 keeps (owner, 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
 
 **SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
 
@@ -666,7 +666,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 *SCIM while a binding waits for approval:*
 
 - *What passes.* A request that does nothing except set `active` to `false` for a user the binding already has: a PATCH with only that change, or a PUT that is otherwise equal to what is stored. A request that also changes something else is refused as a whole.
-- *What it does.* The same as in an approved binding. The grants this binding gave go, grants given by hand stay (SS20 as corrected), and the last admin is kept. It can only take access away.
+- *What it does.* The same as in an approved binding. The person's access in the org goes, given by hand or by that binding (owner, 2026-12-31), with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3, and the org's last `manage-members` grant is kept. It can only take access away.
 - *What stays refused.* Reading, creating, `active:true`, `DELETE` and every change to a group.
 - **What it does not solve.** A directory that takes someone out of a group, sends `DELETE`, or insists on reading the user first gets a refusal. That person then keeps access until the approval, or until an org admin removes them. Nobody has tried this with a real directory (section 9.5).
 - It holds only while a binding waits for approval. A binding whose provider is disabled or removed still refuses every request, as the SCIM ADR says.
@@ -741,7 +741,8 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | L7: import can put an org over its limit | IM12† | An import is checked first, so "import" goes from the causes |
 | L10: free limits are the registration defaults | LT9, SA8† | The numbers exist, and signup refuses to open without them |
 | RB2: concurrent writers conflict and retry | LT8† | They queue |
-| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. Only SCIM's own grants go. An agent drafted both |
+| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. An agent drafted this. The part about `active:false` is overtaken by the next row |
+| SS20 as corrected†, SY16†: grants given by hand survive `active:false` and `DELETE` | Owner, 2026-12-31 ([#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)) | Both end the person's access in that org, given by hand or by that binding, with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3. The account and access in other orgs stay, except where `DELETE` removes the account itself |
 | BR9: first action on a hostile release | MV14 | Stop, revoke, change credentials, then abort, finalize, redeploy or ship a recovery release |
 | BR1, BR6: a clean release computes the exposure report | MV15 | Only once the hostile release can no longer commit |
 | BR2, OL17: the control plane holds contacts | MB9†, SY5† | The region holds them |

@@ -9,8 +9,7 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "During migrations `/readyz` reports not-ready with a reason while `/healthz` stays live, so probes do not kill the pod."
-    mode: known-gap
-    issue: 1790
+    mode: todo
   - id: AC2
     text: "`/metrics` is scrapeable without credentials on the operational listener only."
     mode: todo
@@ -45,3 +44,16 @@ As an operator, I want health, readiness and metrics endpoints plus actionable w
 - AC3: CONFUSING: `backup-retention`: `no managed backup retention schedule is configured; retention has not been checked` (no remedy). `backup-rpo`: `set HIKYO_BACKUP_RECIPIENTS and HIKYO_BACKUP_DIR`, but `HIKYO_BACKUP_DIR` is not a key in the managed config project; it lives inside the `HIKYO_NODE_OVERRIDES` JSON (managed-configuration.mdx:140-145) (`internal/cli/doctor.go:326,369`). PostgreSQL volume text names a vague remedy without a link (`internal/service/diagnostics.go:71`). Root-escrow and drill warnings name their command (good).
 - AC4: WORKS: Canary secret and config value absent from `doctor --evidence -o json`. `--evidence` alone errors `doctor --evidence requires -o json` although help lists them as independent options (minor).
 - AC5: CONFUSING: Password-only CLI session: `hikyo doctor` prints `hikyo: not found` (404 concealment of `/instance/retention-health`, `internal/cli/doctor.go:54`). Device-login session with TOTP: `hikyo: not permitted`. Works only after `hikyo account factor step-up`; no message says so. (gap: #1780)
+
+## Re-probe of AC1 (2026-12-26)
+
+`server --dev` on an empty PostgreSQL 18 (`dev` at `436646b7b`), both endpoints polled every 50 ms on the operational
+listener, two fresh databases (0 tables before boot, 158 after):
+
+| Run | Listener up | `/healthz` | `/readyz` |
+| --- | --- | --- | --- |
+| 1 | 0.55 s | `200 ok` from then on | `503 migrating`, then `200 ready` at 12.0 s |
+| 2 | 0.78 s | `200 ok` from then on | `503 migrating`, then `200 ready` at 11.6 s |
+
+Before the listener is up, connections are refused. The chart's `startupProbe` now reads `/healthz`. AC1 passes
+(fixed by #2000); the 2026-12-12 result above is history.

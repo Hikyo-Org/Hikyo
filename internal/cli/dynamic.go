@@ -23,9 +23,9 @@ func dynamicProviderTable(list apigen.DynamicProviderList) Table {
 	return Table{
 		// No credential column: the admin credential is write-only and never
 		// read back.
-		Columns: []string{"ID", "KIND", "ORIGIN", "GRANT ROLE", "CREDENTIAL", "STATE"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "KIND", "ORIGIN", "GRANT ROLE", "CREDENTIAL", "STATE"}, KeepBackslashes: []string{"ORIGIN"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -75,6 +75,14 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if sub == "create" || sub == "list" {
+		err = flags.checkNoPositionals("dynamic-provider " + sub)
+	} else {
+		err = flags.checkTarget("dynamic-provider "+sub, "provider id", "")
+	}
+	if err != nil {
+		return err
+	}
 	f, err := ParseFormat(format)
 	if err != nil {
 		return err
@@ -95,9 +103,6 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 
 	switch sub {
 	case "list":
-		if err := flags.checkNoPositionals("dynamic-provider list"); err != nil {
-			return err
-		}
 		var out apigen.DynamicProviderList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
 			return err
@@ -128,9 +133,6 @@ func runDynamicProvider(ctx context.Context, ios IO, args []string) error {
 		}
 		return nil
 	case "create":
-		if err := flags.checkNoPositionals("dynamic-provider create"); err != nil {
-			return err
-		}
 		if origin == "" || grantRole == "" {
 			return failf(ExitUsage, "dynamic-provider create requires --origin and --grant-role")
 		}
@@ -160,14 +162,21 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	}
 	var provider string
 	var source adapterCredentialSource
+	var abandonCleanup bool
 	st, flags, err := parseCommon("dynamic-provider credential "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&provider, "provider", "", "the provider to modify")
 		if sub == "set" {
 			fs.BoolVar(&source.stdin, "stdin", false, "read the admin credential from stdin")
 			fs.StringVar(&source.file, "value-file", "", "read the admin credential from a file")
 		}
+		if sub == "revoke" {
+			fs.BoolVar(&abandonCleanup, "abandon-cleanup", false, "clear the credential even while leases or rotation runs still need it")
+		}
 	})
 	if err != nil {
+		return err
+	}
+	if err := flags.checkNoPositionals("dynamic-provider credential " + sub); err != nil {
 		return err
 	}
 	if provider == "" {
@@ -187,6 +196,12 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	}
 	path := adapterBase(org, project) + "/dynamic-providers/" + url.PathEscape(provider) + "/credential"
 	if sub == "revoke" {
+		if abandonCleanup {
+			if err := requireCleanupAbandon(ctx, client); err != nil {
+				return err
+			}
+			path += "?abandon_cleanup=true"
+		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
 	credential, err := source.read(ios)
@@ -215,6 +230,14 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 			fs.StringVar(&ttl, "ttl", "", "new maximum lifetime, e.g. 1h; empty keeps the lease's ceiling")
 		}
 	})
+	if err != nil {
+		return err
+	}
+	if sub == "mint" || sub == "list" {
+		err = flags.checkNoPositionals("lease " + sub)
+	} else {
+		err = flags.checkTarget("lease "+sub, "lease id", "")
+	}
 	if err != nil {
 		return err
 	}
@@ -254,9 +277,6 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 
 	switch sub {
 	case "list":
-		if err := flags.checkNoPositionals("lease list"); err != nil {
-			return err
-		}
 		var out apigen.DynamicLeaseList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
 			return err
@@ -312,9 +332,6 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		return Render(ios.Stdout, f, dynamicLeaseTable(apigen.DynamicLeaseList{Items: []apigen.DynamicLease{out}}))
 	case "mint":
-		if err := flags.checkNoPositionals("lease mint"); err != nil {
-			return err
-		}
 		if provider == "" || ttl == "" {
 			return failf(ExitUsage, "lease mint requires --provider and --ttl")
 		}

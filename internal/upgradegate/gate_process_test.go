@@ -85,7 +85,13 @@ func TestGateCrashChild(t *testing.T) {
 		<-t.Context().Done()
 	}
 	if cfg.Boundary == boundaryHealthFailed {
+		// A fresh gate checks the inputs before Bootstrap and before the first
+		// schema write; only the third call is the candidate health check.
+		calls := 0
 		request.CheckConfiguration = func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error {
+			if calls++; calls < 3 {
+				return nil
+			}
 			return errors.New("injected candidate configuration failure")
 		}
 	}
@@ -221,6 +227,16 @@ func TestGateProcessCrashRestart(t *testing.T) {
 				if err != nil || !reflect.DeepEqual(stored, after) {
 					t.Fatalf("refused candidate changed durable state: %v", err)
 				}
+				// A refused input after any crash point changes nothing durable.
+				refused := request
+				refused.CheckConfiguration = refuseConfiguration
+				if _, err := run(t.Context(), refused, claim, upgrade.Production, verify); err == nil {
+					t.Fatal("refused configuration admitted after crash")
+				}
+				after, err = upgrade.InspectControl(t.Context(), request.Store)
+				if err != nil || !reflect.DeepEqual(stored, after) {
+					t.Fatalf("refused configuration changed durable state: %v", err)
+				}
 				resumed, err := run(t.Context(), request, claim, upgrade.Production, verify)
 				if point.boundary == boundaryHealthFailed {
 					if !errors.Is(err, ErrRestoreRequired) {
@@ -293,6 +309,34 @@ func InterruptSignedGateFixtureAfterPrepare(t *testing.T, request Request, claim
 		}
 	}()
 	_, err = run(t.Context(), request, claim, upgrade.Production, func(actual upgradecompat.VerifiedNode) error {
+		if !actual.Valid() || actual.Identity() != node.Identity() {
+			return errors.New("fixture executable differs from signed release")
+		}
+		return nil
+	})
+	return err
+}
+
+// FailSignedGateFixtureAtWriteStarted runs the gate and loses it right after the
+// schema write boundary, so the write itself fails.
+func FailSignedGateFixtureAtWriteStarted(t *testing.T, request Request, claim []byte) error {
+	t.Helper()
+	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := bundle.MatchBuild(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request.afterBoundary = func(point durableBoundary) {
+		if point == boundaryWriteStarted {
+			cancel()
+		}
+	}
+	_, err = run(ctx, request, claim, upgrade.Production, func(actual upgradecompat.VerifiedNode) error {
 		if !actual.Valid() || actual.Identity() != node.Identity() {
 			return errors.New("fixture executable differs from signed release")
 		}

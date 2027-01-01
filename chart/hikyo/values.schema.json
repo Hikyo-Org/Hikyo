@@ -9,7 +9,34 @@
     "network",
     "upgrade"
   ],
+  "if": {
+    "required": ["server"],
+    "properties": {"server": {"required": ["enabled"], "properties": {"enabled": {"const": false}}}}
+  },
+  "else": {
+    "properties": {
+      "database": {"properties": {"existingSecret": {"minLength": 1}}},
+      "rootKey": {"properties": {"existingSecret": {"minLength": 1}}},
+      "externalOrigin": {"minLength": 1},
+      "upgrade": {
+        "properties": {"stateExistingClaim": {"minLength": 1}},
+        "allOf": [
+          {
+            "if": {"properties": {"unattended": {"properties": {"enabled": {"const": true}}, "required": ["enabled"]}}, "required": ["unattended"]},
+            "then": {"properties": {"existingClaim": {"maxLength": 0}}},
+            "else": {"properties": {"existingClaim": {"minLength": 1}}}
+          }
+        ]
+      }
+    }
+  },
   "properties": {
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {"enabled": {"type": "boolean"}}
+    },
     "releaseTrust": {
       "type": "object",
       "additionalProperties": false,
@@ -84,13 +111,6 @@
         "targetManifestSHA256",
         "legacyWritersStopped"
       ],
-      "allOf": [
-        {
-          "if": {"properties": {"unattended": {"properties": {"enabled": {"const": true}}, "required": ["enabled"]}}, "required": ["unattended"]},
-          "then": {"properties": {"existingClaim": {"maxLength": 0}}},
-          "else": {"properties": {"existingClaim": {"minLength": 1}}}
-        }
-      ],
       "properties": {
         "unattended": {
           "type": "object",
@@ -110,7 +130,6 @@
         },
         "stateExistingClaim": {
           "type": "string",
-          "minLength": 1,
           "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$",
           "maxLength": 253
         },
@@ -179,8 +198,7 @@
           }
         },
         "existingSecret": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "runtimeExistingSecret": {
           "type": "string"
@@ -211,8 +229,7 @@
       ],
       "properties": {
         "existingSecret": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "key": {
           "type": "string",
@@ -227,8 +244,7 @@
       }
     },
     "externalOrigin": {
-      "type": "string",
-      "minLength": 1
+      "type": "string"
     },
     "mcp": {
       "type": "object",

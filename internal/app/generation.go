@@ -83,6 +83,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	if err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
 	}
+	reportAdmissionBudget(cfg, log)
 	// The advisory channel is in-process fan-out: one per server, wired into
 	// every surface that announces a change.
 	advisory := owner.advisory
@@ -204,6 +205,13 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	})
 	sealedEndpoints, err := activateEncryptedWebhookEndpoints(cfg.EncryptedWebhook)
 	if err != nil {
+		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
+	}
+	webhookFloors, err := adapterRuntime.WebhookProtocolFloors(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("boot: read encrypted webhook protocol floors: %w", err)
+	}
+	if err := checkWebhookProtocolFloors(sealedEndpoints, webhookFloors); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
 	}
 	if diagnostics.Protocol1Webhooks, err = checkProtocol1Webhooks(ctx, cfg.EncryptedWebhook, db.InstallProfile, log); err != nil {
@@ -459,6 +467,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			},
 			// The MCP package owns no telemetry sink; a slot release that fails
 			// after a committed call is surfaced through the app's logger here.
+			OnRecordFailure: func(tool string, err error) {
+				log.Warn("mcp read refused: its audit event was not written", "tool", tool, "err", err)
+			},
 			OnReleaseFailure: func(operation string, err error) {
 				log.Warn("mcp admission release failed after a successful call", "operation", operation, "err", err)
 			},
@@ -622,7 +633,7 @@ func (s *configurationAdapterStore) ClaimDue(ctx context.Context, worker string,
 // newIncidents builds the incident ledger service with its owner map installed,
 // so a production Resume finds the owner of every item it enumerates.
 func newIncidents(db *store.DB, log *slog.Logger, auth *service.Auth, adapters *service.Adapters, dynamic *service.Dynamic, scim *service.SCIM, invites *service.EmailInvitations) *service.Incidents {
-	svc := &service.Incidents{DB: db, Auth: auth, Adapters: adapters, Dynamic: dynamic, SCIM: scim, Log: log}
+	svc := &service.Incidents{DB: db, Auth: auth, Adapters: adapters, Dynamic: dynamic, SCIM: scim, Identities: &service.Identities{DB: db, Auth: auth}, Keys: &service.Keys{DB: db}, Log: log}
 	svc.Owners = service.NewIncidentOwners(svc, service.IncidentOwnerServices{
 		Identities: &service.Identities{DB: db, Auth: auth}, Invites: invites, SCIM: scim,
 		Dynamic: dynamic, Adapters: adapters,

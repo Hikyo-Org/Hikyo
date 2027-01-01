@@ -5,6 +5,10 @@ package store
 // for the life of its environment.
 const FinishedHistoryLimit = 200
 
+// LiveRequestLimit is how many live access requests a listing keeps, and how
+// many of the caller's own it adds to them.
+const LiveRequestLimit = 1000
+
 // TrimFinishedHistory cuts finished rows, given most recently finished first,
 // to FinishedHistoryLimit and reports whether any were left out. A query must
 // read at least one row past the limit for that report to be true.

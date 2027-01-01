@@ -317,7 +317,7 @@ func runRotationReleaseHoldUsesTheGate(t *testing.T, db *store.DB) {
 
 	// A paused held rotation whose provider is gone can still be released.
 	execRaw(t, db, `UPDATE rotations SET state='paused', next_run_at=NULL WHERE id='`+rot.ID+`'`)
-	if err := x.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), x.provider); err != nil {
+	if err := x.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), x.provider, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := release(); err != nil {
