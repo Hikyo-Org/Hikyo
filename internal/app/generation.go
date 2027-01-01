@@ -105,7 +105,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	selfConfig := owner.selfConfig
 	authSvc.SelfConfig = selfConfig
 	samlProviders := service.NewSAMLProviders(db, kr, cfg.ExternalOrigin)
-	// RP ID + expected origins are immutable instance config derived from the
+	// RP ID + expected origins are instance config derived from the
 	// configured external origin, never a request header (human-auth ADR §5). An
 	// origin that cannot yield a valid relying party is a boot refusal, not a
 	// first-ceremony surprise.
