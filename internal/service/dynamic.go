@@ -501,6 +501,14 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 		if err != nil {
 			return err
 		}
+		// The hold comes after the authority, so that only somebody who may mint hears of an
+		// incident, and before the reauthentication, so that nobody does one for a held lease.
+		if err := s.leaseDisclosureGate(ctx, az, caller, scope, now, false); err != nil {
+			return err
+		}
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return err
+		}
 		if err := s.leaseDisclosureGate(ctx, az, caller, scope, now, true); err != nil {
 			return err
 		}
@@ -577,6 +585,7 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 	var (
 		mintedLease store.DynamicLease
 		disclosed   bool
+		held        error
 	)
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, proof, err := authorize(ctx, az, actor, authz.OpLeaseMint, scope, settleNow)
@@ -584,7 +593,7 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 			return err
 		}
 		finishState, mintOutcome := baseState, baseOutcome
-		disclosed = createErr == nil
+		disclosed, held = createErr == nil, nil
 		if createErr == nil {
 			// Re-check disclosure authority WITHOUT consuming another ceremony,
 			// in the same tx as the disclosure. If it was withdrawn, do not
@@ -592,6 +601,11 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 			// was created, and the password never leaves this process.
 			if err := s.leaseDisclosureGate(ctx, az, caller, scope, settleNow, false); err != nil {
 				finishState, mintOutcome, disclosed = "revoking", "failure", false
+			} else if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); errors.Is(err, ErrIncidentHold) {
+				// An incident opened since the intent: the same way out.
+				finishState, mintOutcome, disclosed, held = "revoking", "failure", false, err
+			} else if err != nil {
+				return err
 			}
 		}
 		fin := store.DynamicLeaseFinishMint{LeaseID: leaseID, State: finishState, At: settleNow}
@@ -637,6 +651,9 @@ func (s *Dynamic) MintLease(ctx context.Context, actor Actor, scope domain.Scope
 	})
 	if err != nil {
 		return MintLeaseResult{}, err
+	}
+	if held != nil {
+		return MintLeaseResult{}, held
 	}
 	if !disclosed {
 		return MintLeaseResult{}, fmt.Errorf("%w: minting the credential failed", domain.ErrConflict)

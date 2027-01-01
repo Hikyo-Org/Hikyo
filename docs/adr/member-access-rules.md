@@ -1,5 +1,7 @@
 # Hikyo member access rules: scoped rules, rule-local exceptions, key-level limits (ADR, decisions owner-approved 2026-09-28)
 
+> **Declared amendment (2026-12-30, [#1630](https://github.com/Hikyo-Org/Hikyo/issues/1630)). Decided by the owner, 2026-12-30; originating ticket [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), reopened.** A machine that newly gains `read` on an environment passes the machine widening gate even without `reveal`. An independent adversarial review ran on 2026-12-30, in a separate session, by `claude-opus-5-6` (the same provider as the author, `claude-sonnet-5-6`). The owner removed the mandatory cross-model review for this repository on 2026-10-29. An independent adversarial review stays required, and it ran, with the same provider. See [Owner decision, 2026-12-30](#owner-decision-2026-12-30).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) ("organization" to organisation); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Status: declared amendment to [permission-model.md](./permission-model.md), operative with the
@@ -572,3 +574,36 @@ editor on Machine access (D11).
   may reveal `db/`", cannot say "this person may only edit `stripe/`".
 - **Expanding selectors to key lists at write time:** exceptions would fail
   open (a new secret in an excepted folder becomes reachable).
+
+## Owner decision, 2026-12-30
+
+Machine `read` without `reveal`
+([#1630](https://github.com/Hikyo-Org/Hikyo/issues/1630)). Decided by the owner,
+2026-12-30. This applies when the implementing change merges.
+
+- **Decision.** A change that newly gives a machine `read` on an environment
+  needs `manage-identities` on the project, the caller's own `read` over that
+  environment as the disclosure capability, and a live reauthentication window
+  over it. It applies wherever the machine widening gate runs: direct grants,
+  rule creation and replacement, and environment renames, creates, clones and
+  definitions applies. It is audited as `identity.grant_widened` with
+  `newly_reachable_config`.
+- **Why.** `read` delivers config values in plaintext. A machine could gain them
+  through a grant or a rule with `manage-members` alone, and through an environment
+  change with the widening confirmation alone.
+- **Replaces.** In the 2026-11-26 decisions, "Machines that gain": a gain of
+  `read` without `reveal` or `reveal-history` no longer passes "the gate with
+  nothing to reauthenticate". A machine's `edit` still does. In "Widening gate"
+  under the 2026-11-20 machine rules, and in the two reachability classes of
+  [machine-identities.md](./machine-identities.md) "Minting and widening" for the
+  widening row, the diff now has a config class beside the two secret classes.
+  A note there points here; minting is unchanged.
+- **Consequence, disclosed.** The create and clone limitation above now also
+  covers a machine that would gain only `read` through an *only* rule.
+- **Not changed.** Credential minting, federation bindings and allowed networks
+  still ask their disclosure and reauthentication conjuncts for secret
+  plaintext only, and host-local break-glass asks none.
+- **A strengthening.** Of the caller's authority the gate still counts direct grants
+  only, never access rules, as recorded above. What a machine already reaches counts
+  its grants and its rules. The review of the change and this amendment is
+  stated in the note at the top; no cross-model review ran.

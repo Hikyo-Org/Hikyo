@@ -233,8 +233,8 @@ export function Login({ intent = 'sign-in', returnTo: explicitReturnTo, signInOn
         providers={providers}
         passkeys={passkeysAvailable()}
         /* The open door of the addressed scope (#607). Paused is #606's one
-           public fact about an inactive policy, said and never explained
-           (#587 d3); the cause renders on the Members panel. */
+           public fact about a policy whose door is not open, said and never
+           explained (#587 d3). */
         signup={door === null ? null : { ...door, org: signupOrg }}
         initialIntent={signInOnly ? 'sign-in' : intent}
         preselectedProvider={selectedProvider}

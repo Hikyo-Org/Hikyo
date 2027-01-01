@@ -765,7 +765,7 @@ type ListActiveAccessRequestsInOrgRow struct {
 }
 
 // ListActiveAccessRequestsInOrg finds what one member still has requested or
-// granted anywhere in the org, for their removal (#1832).
+// granted anywhere in the org, for ending all their access there (#1831, #1832).
 func (q *Queries) ListActiveAccessRequestsInOrg(ctx context.Context, arg ListActiveAccessRequestsInOrgParams) ([]ListActiveAccessRequestsInOrgRow, error) {
 	rows, err := q.db.Query(ctx, listActiveAccessRequestsInOrg, arg.ChainOrgID, arg.Requester)
 	if err != nil {

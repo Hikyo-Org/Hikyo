@@ -280,6 +280,7 @@ export function ConsequencesDialog({
   busyLabel,
   busy,
   waiting = null,
+  stale = false,
   failure,
   onCancel,
   onConfirm,
@@ -291,6 +292,8 @@ export function ConsequencesDialog({
   busy: boolean;
   /** Why confirm has to wait, such as a step before the act. Cancel still works. */
   waiting?: string | null;
+  /** What the dialog names has changed since it opened, so it can only be cancelled. */
+  stale?: boolean;
   failure: string | null;
   onCancel: () => void;
   onConfirm: () => void;
@@ -308,7 +311,7 @@ export function ConsequencesDialog({
           <Button type="button" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || waiting !== null}>
+          <Button type="button" variant="danger" onClick={onConfirm} disabled={busy || stale || waiting !== null}>
             {confirmLabel}
           </Button>
         </>

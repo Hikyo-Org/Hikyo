@@ -145,7 +145,10 @@ var (
 // SCIM method takes exactly this after its own authorization, so "the binding
 // in the path is this org's" is decided once.
 type scimContext struct {
-	actor   domain.PrincipalID
+	actor domain.PrincipalID
+	// caller is set on the wire only, where a deactivation also needs proofs
+	// below org scope.
+	caller  authz.Identity
 	proof   authz.Proof
 	binding store.SCIMBinding
 	// allowEmailNameID carries the SAML provider's `emailAddress` carve so the
@@ -157,6 +160,9 @@ type scimContext struct {
 	// — a restored or superseded link, referred to operator reconciliation. A
 	// slug stored here would fail that check on every provisioned login.
 	providerID string
+	// maker is the person behind an administration call, with the session the incident
+	// hold judges. It is empty on the wire, where the connection is the maker.
+	maker authz.Identity
 }
 
 // loadBinding reads the binding and, for a WIRE operation, proves its provider
@@ -621,7 +627,11 @@ func (s *SCIM) applyMappings(
 			// A binding controls only this org's grants. It must not retire
 			// an instance-wide login or pending proof when policy moves here.
 			// Every authorized operation reads current grants in its transaction.
-			out, err := writeGrantRowState(ctx, az, spec, origin, now)
+			maker := c.maker
+			if maker.Principal == "" {
+				maker.Principal = c.actor
+			}
+			out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -833,8 +843,11 @@ func (s *SCIM) reconcileStaleness(
 // mechanics; what is SCIM's own is the token TYPE and the binding it names.
 func (s *SCIM) mintCredential(
 	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof,
-	b store.SCIMBinding, indefinite bool, now time.Time,
+	b store.SCIMBinding, maker authz.Identity, indefinite bool, now time.Time,
 ) (string, store.NewSCIMCredential, error) {
+	if err := refuseUnderIncident(ctx, az, maker, domain.PrincipalID(b.ConnectionPrincipalID), domain.Scope{Org: domain.OrgID(b.OrgID)}); err != nil {
+		return "", store.NewSCIMCredential{}, err
+	}
 	if indefinite && !s.AllowIndefinite {
 		return "", store.NewSCIMCredential{}, ErrSCIMIndefiniteRefused
 	}
@@ -980,6 +993,7 @@ func (s *SCIM) adminTx(
 			return err
 		}
 		c.actor = caller.Principal
+		c.maker = caller
 		a := &scimAdminContext{
 			repos: r, authorizer: az, caller: caller, scimContext: c,
 		}

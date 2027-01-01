@@ -174,6 +174,10 @@ Other changes:
   certificate, a PEM block other than a certificate, or any ML-DSA certificate
   beside anything but ML-DSA-65 roots, in classical bundles too.
   Check existing `HikyoInstance` bundles before upgrading the operator.
+- From the release after 1.2.0, a `HikyoInstance` of the Kubernetes operator has an
+  optional `tlsProfile`. Instances without it stay on `compat`. To use `strict`,
+  upgrade the custom resource definitions and the operator first, then follow
+  [TLS profile of the connection](/docs/kubernetes-operator/#tls-profile-of-the-connection).
 - The MCP Compose reference now uses TLS between the proxy and Hikyo and limits
   the proxy to TLS 1.3. It needs three new backend certificate files; see
   [MCP](/docs/mcp/#docker-compose).
@@ -398,6 +402,51 @@ names who gains. See
 [Identity and access](/docs/identity-and-access/#access-rules). Restoring an
 archive from before this upgrade into an older binary is the only way back.
 
+## Machine read reauthentication upgrade notes
+
+From the release after 1.2.0, giving a machine `read` on an environment where it had none
+needs `manage-identities` on the project, your own `read` on each newly readable
+environment, and a fresh reauthentication over each, as `reveal` already did. If the
+machine already holds `reveal` or `reveal-history` there, you need that capability too.
+A capability that you hold only through an access rule does not count. This applies to
+grants, access rules, and environment renames or definitions applies that widen a rule.
+Existing grants are unchanged. See [Create and grant](/docs/machine-identities/#create-and-grant).
+
+**Check your provisioning scripts before you upgrade.** A script that grants a machine
+`read` in a signed-in human session without a reauthentication is now refused.
+Service-account tokens cannot grant access at all. How you can grant depends on the
+environment's reauthentication window. It is **0 by default** on a production instance,
+and always 0 on a protected environment.
+
+- **Window 0, or no authenticator enrolled:** grant in the browser, with a passkey. The CLI
+  refuses, and at window 0 an authenticator code does not work through the API either.
+  Choose single capabilities there: a role template cannot ask for the passkey.
+- **Window above 0**, with an authenticator enrolled: run `hikyo access grant add` from a
+  terminal in a signed-in human session and enter the code. With `reauth.method` set to
+  `browser` the CLI refuses this, so grant in the browser. A script without a terminal has
+  to use the API: call `POST /api/v1/auth/reauth/totp` with `environment_id` and `code` for
+  each newly readable environment, with a new code each time and the `session_token` from
+  the previous answer. Then send the grant once, with the last `session_token`, before the
+  first window expires.
+- You can raise the window of an unprotected environment with
+  `hikyo project-settings set --env E --reauth-window-seconds 300`. That applies to every
+  disclosure in that environment until you set it back, so prefer the browser for a
+  single grant. To undo it, set the earlier value, or `inherit` if it had none of its own.
+- An automation identity's project-wide `read` granted while the project has no
+  environments needs no reauthentication and no `manage-identities`: there is nothing to
+  read yet. Workload identities are granted per environment, so this does not apply to them.
+
+Creating or cloning an environment under a name that newly gives a machine `read` through
+an `only` rule is now refused. Create it under a name that no `only` rule names, then
+rename it with `--confirm-widening` naming the principals who gain. `hikyo env rename` asks
+for a code where the window is above 0. Elsewhere, rename it in the browser's Project
+settings. A definitions plan that creates such an environment is refused too. In a project
+whose definitions come from Git, do it in two applies. First apply the bundle with the other
+name. Then export the definitions again, so that the environment has its `id` in the bundle,
+change only its name, and plan and apply that with `--confirm-widening`. See
+[Git-governed definitions](/docs/git-governed-definitions/#the-loop) for that, and
+[Access rules](/docs/identity-and-access/#access-rules).
+
 ## Bootstrap whitespace and mail password upgrade notes
 
 Every bootstrap value and the contents of every imported file, including the
@@ -464,6 +513,17 @@ even if a newer binary also contains later schema changes.
 For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/).
 For a fresh Docker nightly and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
+
+## SCIM deactivation upgrade notes
+
+When an identity provider deactivates or deletes a user over SCIM, Hikyo now also
+ends the access in the organisation that was given by hand. The
+[SCIM page](/docs/scim/) lists the exceptions. The upgrade does not do this for
+users who were deactivated before it: that access stays until you end it. Check
+every inactive SCIM user, because the flag "deprovisioned, manual grants remain"
+(`manual_grants_remain` in the API) shows only grants, and not access rules,
+temporary access, open access requests or email invitations. To end the access,
+follow [Users deactivated by an earlier version](/docs/scim/#users-deactivated-by-an-earlier-version).
 
 ## Sign-in throttle upgrade notes
 
@@ -715,18 +775,31 @@ manually during an unfinished upgrade.
 ## Release channels
 
 `stable` follows signed production releases. `nightly` follows signed GitHub
-prereleases built from the newest green, changed `main` commit. A stable
-`1.0.0` makes the nightly line `1.0.0-nightly.<date>.<run>.g<sha>`; after stable
-`1.1.0`, it advances to `1.1.0-nightly...`. Nightlies use the distinct
+prereleases built from the newest green, changed `main` commit. A nightly carries
+the next patch version after the latest stable release: after stable `1.1.0` it is
+`1.1.1-nightly.<date>.<run>.g<sha>`. Nightlies use the distinct
 recovery-authorized `nightly/v1` keyless signing policy. They remain prereleases.
 
-Nightlies may contain migrations added after their stable base. Update ordering
-therefore treats a nightly as newer than that base, unlike ordinary SemVer
-prerelease ordering. `1.1.0-nightly...` cannot update to stable `1.1.0`; only
-`1.1.1` or higher is eligible. Server transitions still require an authenticated
-forward migration route, a recovery-authorized bridge and backup/restore proof.
-Older nightlies published with next-minor names keep their original identities;
-the same conservative base-version rule applies to them.
+A nightly may contain migrations that a stable release with the same number lacks.
+It can therefore only move to a stable release with a higher number than its own:
+`1.1.1-nightly...` cannot move to `1.1.1`, only to `1.1.2` or higher. When
+`hikyo update check` finds only a stable release that your nightly must skip, it
+names that release: wait for a stable release with a higher number, or stay on
+nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and follow the
+same rule: they need a stable release above `1.1.0`.
+
+The number alone does not allow the move. A nightly server cannot move to a stable
+release by the ordinary way, also when `hikyo update check` offers one: that needs an
+authenticated route with a recovery-authorized bridge from a nightly to a stable release,
+and backup/restore proof. Without such a route the stable release refuses to start, before
+it changes the database, and Hikyo stays down until you put the nightly binary or image
+back. So do not replace a nightly server's binary or image with a stable release until its
+bridge is published. Without `--release-identity`, `sudo hikyo upgrade` selects nightlies
+only, also when a bridge exists.
+
+Hikyo `1.2.0` and earlier versions still use the previous update order. On the
+nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
+until the next nightly is published.
 
 Before any stable release exists, the first line is
 `0.0.1-nightly.<date>.<run>.g<sha>`. Release discovery is paginated; a long

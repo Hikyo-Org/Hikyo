@@ -274,7 +274,7 @@ export function itemStateLabel(item: IncidentItem): string {
     case 'done':
       return 'Done';
     case 'unknown':
-      return 'Unconfirmed';
+      return isReplacement(item) ? 'Made by a responder, to be confirmed' : 'Unconfirmed';
     case 'attested':
       return 'Attested';
     case 'blocked':
@@ -282,6 +282,11 @@ export function itemStateLabel(item: IncidentItem): string {
     case 'out_of_scope':
       return 'Out of scope';
   }
+}
+
+/** True for an unconfirmed credential that a responder made while the incident was open. */
+export function isReplacement(item: IncidentItem): boolean {
+  return item.owner_function === 'consumer.adopt' && isOpenItem(item);
 }
 
 /** True for the outcomes resume works again. */

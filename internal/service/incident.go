@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -129,7 +130,8 @@ type Incidents struct {
 	Now        func() time.Time
 	// AfterSnapshot, when set, runs once Resume has checked and snapshotted the
 	// open set and before it runs the first item. Tests use it to change the ledger
-	// at exactly that point; production leaves it nil.
+	// at exactly that point; production leaves it nil. Close runs it between its
+	// listing and the transaction that closes.
 	AfterSnapshot func()
 	// AfterRefusedRelease, when set, runs after a release was refused for an unlisted
 	// identity and before the relist transaction. Tests use it to change the
@@ -453,39 +455,18 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		if err != nil {
 			return err
 		}
-		added := 0
-		for _, c := range found.cands {
-			itemID, err := newID("itm")
-			if err != nil {
+		listed := found
+		if !created {
+			if listed, err = setReplacementsApart(ctx, az, inc, found); err != nil {
 				return err
-			}
-			ok, err := az.AddIncidentItem(ctx, authz.NewIncidentItem{
-				ID: itemID, IncidentID: inc.ID, OwnerFunction: c.owner, ObjectKind: c.kind, ObjectID: c.id,
-				Scope: c.scope, Outcome: c.outcome, Reason: c.reason, At: now,
-			})
-			if err != nil {
-				return err
-			}
-			if ok {
-				added++
 			}
 		}
-		counts, err := az.IncidentItemCounts(ctx, inc.ID)
+		added, err := addFound(ctx, az, inc, listed, now)
 		if err != nil {
 			return err
 		}
-		payload := countsPayload(counts)
-		payload["scope_kind"], payload["scope_id"] = string(inc.ScopeKind), inc.ScopeID
-		if inc.OrgID != "" {
-			payload["org"] = string(inc.OrgID)
-		}
-		payload["reopened"], payload["added"] = !created, added
-		payload["grants"], payload["rules"] = found.census.Grants, found.census.Rules
-		e, err := incidentEvent(ctx, audit.EventIncidentOpened, access.caller.Principal, inc.ID, audit.OutcomeSuccess, payload)
+		counts, err := recordOpened(ctx, az, access.caller, inc, listed, !created, added)
 		if err != nil {
-			return err
-		}
-		if err := az.RecordAuthEvent(ctx, e); err != nil {
 			return err
 		}
 		refused, err := az.IncidentRefusedCount(ctx, inc.ID)
@@ -496,6 +477,49 @@ func (s *Incidents) Open(ctx context.Context, actor Actor, target IncidentTarget
 		return nil
 	})
 	return out, err
+}
+
+// addFound writes the enumerated objects the ledger does not hold yet.
+func addFound(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, found *collector, now time.Time) (int, error) {
+	added := 0
+	for _, c := range found.cands {
+		itemID, err := newID("itm")
+		if err != nil {
+			return 0, err
+		}
+		ok, err := az.AddIncidentItem(ctx, authz.NewIncidentItem{
+			ID: itemID, IncidentID: inc.ID, OwnerFunction: c.owner, ObjectKind: c.kind, ObjectID: c.id,
+			Scope: c.scope, Outcome: c.outcome, Reason: c.reason, At: now,
+		})
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			added++
+		}
+	}
+	return added, nil
+}
+
+// recordOpened writes incident.opened for one enumeration and returns the
+// ledger's counts after it.
+func recordOpened(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, found *collector, reopened bool, added int) (map[domain.ItemOutcome]int64, error) {
+	counts, err := az.IncidentItemCounts(ctx, inc.ID)
+	if err != nil {
+		return nil, err
+	}
+	payload := countsPayload(counts)
+	payload["scope_kind"], payload["scope_id"] = string(inc.ScopeKind), inc.ScopeID
+	if inc.OrgID != "" {
+		payload["org"] = string(inc.OrgID)
+	}
+	payload["reopened"], payload["added"] = reopened, added
+	payload["grants"], payload["rules"] = found.census.Grants, found.census.Rules
+	e, err := incidentEvent(ctx, audit.EventIncidentOpened, caller.Principal, inc.ID, audit.OutcomeSuccess, payload)
+	if err != nil {
+		return nil, err
+	}
+	return counts, az.RecordAuthEvent(ctx, e)
 }
 
 // sameOwnership reports whether two authorizations of one target agree on who
@@ -780,6 +804,14 @@ func (s *Auth) spendFederatedResumeProof(ctx context.Context, az *authz.TxAuthor
 // set is read and compared in the transaction that spends the proof. The call
 // then runs only the items of that snapshot, so an item reopened or added later
 // never runs unseen. A nil digest is for in-process callers with no operator.
+//
+// Before anything runs, the scope is listed again. A new object of a kind the hold
+// covers joins the ledger and the call is a conflict that spends no proof, so the
+// operator sees it before the incident continues. Any other new object, a trusted
+// responder's replacement (setReplacementsApart) included, joins the
+// ledger too but waits for the next resume: people make those without a responder,
+// so stopping for them would let a suspected account hold off its own containment
+// by signing in again and again.
 func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, confirmed *string) (ResumeResult, error) {
 	var res ResumeResult
 	// Resume performs the containment the ledger enumerated, so it needs a fresh
@@ -789,10 +821,26 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 	var evidence ReauthEvidence
 	var err error
 	if !federated {
-		if evidence, err = s.incidentProof(ctx, actor, id, proof); err != nil {
-			return res, err
-		}
+		evidence, err = s.incidentProof(ctx, actor, id, proof)
+	} else {
+		// Without a live sign-in nothing is listed again. The write below checks it again.
+		err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+			caller, _, err := s.incidentByID(ctx, az, actor, id, s.now())
+			if err != nil {
+				return err
+			}
+			_, err = s.Auth.federatedResumeWindow(ctx, az, caller, id)
+			return err
+		})
 	}
+	if err != nil {
+		return res, err
+	}
+	covered, later, err := s.relist(ctx, actor, id)
+	if err != nil {
+		return res, err
+	}
+	added := 0
 	var ids []string
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, s.now())
@@ -802,12 +850,18 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is closed", domain.ErrConflict)
 		}
-		switch {
-		case federated:
-			window, err := s.Auth.federatedResumeWindow(ctx, az, caller, inc.ID)
-			if err != nil {
+		var window authz.ReauthWindow
+		if federated {
+			if window, err = s.Auth.federatedResumeWindow(ctx, az, caller, inc.ID); err != nil {
 				return err
 			}
+		}
+		// What appeared commits with this transaction, and the proof stays unspent.
+		if added, err = addNew(ctx, az, caller, inc, covered, s.now()); err != nil || added > 0 {
+			return err
+		}
+		switch {
+		case federated:
 			if err := s.Auth.spendFederatedResumeProof(ctx, az, window); err != nil {
 				return err
 			}
@@ -822,10 +876,14 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		if confirmed != nil && api.IncidentItemsDigest(ids) != *confirmed {
 			return fmt.Errorf("%w: the incident's open items are not the set you confirmed (it has %d now); list them again", domain.ErrConflict, len(ids))
 		}
-		return nil
+		_, err = addNew(ctx, az, caller, inc, later, s.now())
+		return err
 	})
 	if err != nil {
 		return res, err
+	}
+	if added > 0 {
+		return res, newItemsRefusal(added)
 	}
 	if s.AfterSnapshot != nil {
 		s.AfterSnapshot()
@@ -836,6 +894,189 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		}
 	}
 	return res, nil
+}
+
+// relist enumerates an open incident's scope again, as opening it again does. It
+// writes nothing: covered are the objects of the kinds the hold covers, later is the
+// rest and the replacements a responder made. A scope that is gone, an account that is contained and one whose owning org
+// moved have nothing to list here. A source this caller may not read is left as the
+// ledger has it. People given access since the opening are left out, with their
+// linked identities: a responder or the host's recovery command added them, for
+// instance as the clean manager a containment waits for, and containing them would
+// undo that.
+func (s *Incidents) relist(ctx context.Context, actor Actor, id string) (covered, later *collector, err error) {
+	now := s.now()
+	var found *collector
+	var inc authz.Incident
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		found = nil
+		caller, open, err := s.incidentByID(ctx, az, actor, id, now)
+		if err != nil {
+			return err
+		}
+		if inc = open; inc.Status != domain.IncidentOpen {
+			return nil // the caller's own transaction refuses a closed incident
+		}
+		found, err = s.listAgain(ctx, r, az, caller, inc, now)
+		return err
+	})
+	if err != nil || found == nil {
+		return &collector{}, &collector{}, err
+	}
+	proofless := len(found.cands)
+	err = s.readTenantSources(ctx, actor, found)
+	if inc.ScopeKind == domain.IncidentScopeAdapter && errors.Is(err, domain.ErrNotFound) {
+		return &collector{}, &collector{}, nil // the adapter was deleted
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := proofless; i < len(found.cands); i++ {
+		found.cands[i].tenant = true
+	}
+	covered, later = splitListing(inc, found)
+	return covered, later, nil
+}
+
+// listAgain is the part of relist that needs no tenant reader, in the caller's
+// transaction. It returns nil when there is nothing to list here.
+func (s *Incidents) listAgain(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, now time.Time) (*collector, error) {
+	access, err := accessOfIncident(ctx, az, caller, inc)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	found, err := s.collect(ctx, r, az, access, now)
+	if err != nil {
+		return nil, err
+	}
+	if inc.ScopeKind == domain.IncidentScopeOrg {
+		if err := withoutNewNames(ctx, az, inc, found); err != nil {
+			return nil, err
+		}
+	}
+	return setReplacementsApart(ctx, az, inc, found)
+}
+
+// withoutNewNames puts the org's id on each marker that says one member's rotations
+// were not all read, unless the ledger already names that member: the member may be
+// somebody added since the opening.
+func withoutNewNames(ctx context.Context, az *authz.TxAuthorizer, inc authz.Incident, found *collector) error {
+	for i, c := range found.cands {
+		if c.kind != domain.ObjectKindEnumeration || c.owner != domain.OwnerRotationHalt {
+			continue
+		}
+		named, err := az.IncidentLists(ctx, inc.ID, c.owner, c.kind, c.id)
+		if err != nil {
+			return err
+		}
+		if !named {
+			found.cands[i].id = inc.ScopeID
+		}
+	}
+	return nil
+}
+
+// splitListing sorts a repeated listing into what stops a resume and the rest. In an
+// org incident it leaves out people and their linked identities, which a release lists
+// itself.
+func splitListing(inc authz.Incident, found *collector) (covered, later *collector) {
+	covered, later = &collector{}, &collector{}
+	covered.census, later.census = found.census, found.census
+	for _, c := range found.cands {
+		org := inc.ScopeKind == domain.IncidentScopeOrg
+		switch {
+		case c.unread:
+		case org && (c.kind == domain.ObjectKindAccount || c.owner == domain.OwnerExternalIdentity):
+		case heldKinds[c.kind] && c.owner != domain.OwnerConsumerAdoption:
+			covered.cands = append(covered.cands, c)
+		default:
+			later.cands = append(later.cands, c)
+		}
+	}
+	return covered, later
+}
+
+// closeStops are the objects of a repeated listing that keep an incident open. Nobody
+// confirms a replacement after the close, so one that is new stops it too, as does a
+// source that has grown past what the ledger lists.
+func closeStops(covered, later *collector) []incidentCandidate {
+	stops := slices.Clone(covered.cands)
+	for _, c := range later.cands {
+		if c.owner == domain.OwnerConsumerAdoption || c.kind == domain.ObjectKindEnumeration {
+			stops = append(stops, c)
+		}
+	}
+	return stops
+}
+
+// heldKinds are the ledger objects only a responder can add while the incident is
+// open.
+var heldKinds = map[string]bool{
+	domain.ObjectKindDeveloperCred: true, domain.ObjectKindMachineCredential: true, domain.ObjectKindSCIMCredential: true,
+	domain.ObjectKindEmailInvitation: true, domain.ObjectKindLease: true,
+}
+
+// addNew adds what the ledger lacks and records it as a repeated open does.
+func addNew(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident, found *collector, now time.Time) (int, error) {
+	added, err := addFound(ctx, az, inc, found, now)
+	if err != nil || added == 0 {
+		return added, err
+	}
+	_, err = recordOpened(ctx, az, caller, inc, found, true, added)
+	return added, err
+}
+
+// accessOfIncident rebuilds what opening inc authorized, for a caller already
+// authorized for it. domain.ErrNotFound means there is nothing to list again: the
+// scope is gone, or an account is contained or no longer the owning org's alone.
+func accessOfIncident(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, inc authz.Incident) (incidentAccess, error) {
+	out := incidentAccess{caller: caller, kind: inc.ScopeKind, scopeID: inc.ScopeID, org: inc.OrgID}
+	var err error
+	if inc.ScopeKind == domain.IncidentScopeAccount {
+		if inc.OrgID != "" {
+			if _, err = az.ResolveChain(ctx, domain.Scope{Org: inc.OrgID}); err != nil {
+				return out, err
+			}
+		}
+		target := domain.PrincipalID(inc.ScopeID)
+		if out.account, err = az.AccountByPrincipal(ctx, target); err != nil {
+			return out, err
+		}
+		grants, err := az.GrantsForResetTarget(ctx, target)
+		if err != nil {
+			return out, err
+		}
+		if out.footprint, err = az.PrincipalFootprintOrgs(ctx, target); err != nil {
+			return out, err
+		}
+		// The caller was authorized for the owning org. An account that has reached
+		// further since then needs more, so opening it again decides.
+		org, instanceCap, orgs := classifyResetTarget(grants, out.footprint)
+		if instanceCap || inc.OrgID != "" && (orgs != 1 || domain.OrgID(org) != inc.OrgID) {
+			return out, domain.ErrNotFound
+		}
+		return out, nil
+	}
+	project := ""
+	switch inc.ScopeKind {
+	case domain.IncidentScopeProject:
+		project = inc.ScopeID
+	case domain.IncidentScopeAdapter:
+		project, out.adapterID, _ = strings.Cut(inc.ScopeID, "/")
+	}
+	out.scope = domain.Scope{Org: inc.OrgID, Project: domain.ProjectID(project)}
+	_, err = az.ResolveChain(ctx, out.scope)
+	return out, err
+}
+
+func newItemsRefusal(added int) error {
+	return &detailErr{
+		err:    fmt.Errorf("%w: %d new items appeared in the incident's scope", domain.ErrConflict, added),
+		detail: fmt.Sprintf("%d new item(s) appeared since the incident was last listed and were added to it; nothing else was done. List the open items again and check them", added),
+	}
 }
 
 // openItemIDs reads the ids of every open item of the incident, page by page.
@@ -1109,7 +1350,29 @@ func (s *Incidents) Attest(ctx context.Context, actor Actor, incidentID, itemID 
 // status, which lists them; a clean close with open items is refused.
 func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResiduals bool) (IncidentView, error) {
 	var out IncidentView
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	// The scope is listed again before the incident ends, as before it continues: no
+	// listed kind of credential may outlive it unseen, and neither may a replacement
+	// whose maker came under suspicion after somebody attested it. The transaction that
+	// closes lists again itself, so nothing slips in between.
+	//
+	// shortcut: SCIM credentials come from a tenant reader with its own transaction, so
+	// one a responder makes right before the close is not seen; upgrade when that reader
+	// can run in the closing transaction.
+	covered, later, err := s.relist(ctx, actor, id)
+	if err != nil {
+		return out, err
+	}
+	var tenant []incidentCandidate
+	for _, c := range closeStops(covered, later) {
+		if c.tenant {
+			tenant = append(tenant, c)
+		}
+	}
+	if s.AfterSnapshot != nil {
+		s.AfterSnapshot()
+	}
+	added := 0
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := s.now()
 		caller, inc, err := s.incidentByID(ctx, az, actor, id, now)
 		if err != nil {
@@ -1120,6 +1383,18 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 		}
 		if inc.Status != domain.IncidentOpen {
 			return fmt.Errorf("%w: incident is already closed", domain.ErrConflict)
+		}
+		stops := &collector{cands: tenant, census: covered.census}
+		found, err := s.listAgain(ctx, r, az, caller, inc, now)
+		if err != nil {
+			return err
+		}
+		if found != nil {
+			nowCovered, nowLater := splitListing(inc, found)
+			stops = &collector{cands: slices.Concat(closeStops(nowCovered, nowLater), tenant), census: found.census}
+		}
+		if added, err = addNew(ctx, az, caller, inc, stops, now); err != nil || added > 0 {
+			return err
 		}
 		counts, err := az.IncidentItemCounts(ctx, inc.ID)
 		if err != nil {
@@ -1206,6 +1481,9 @@ func (s *Incidents) Close(ctx context.Context, actor Actor, id string, withResid
 	})
 	if err != nil {
 		return IncidentView{}, err
+	}
+	if added > 0 {
+		return IncidentView{}, newItemsRefusal(added)
 	}
 	return out, nil
 }

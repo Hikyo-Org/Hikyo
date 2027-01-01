@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { getIncidentOp, getTotpStatusOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
+import { closeIncidentOp, getIncidentOp, getTotpStatusOp, listIncidentItemsOp, resumeIncidentOp } from '@hikyo/operations';
 import { act } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -118,5 +118,46 @@ it.each([
       expect(document.body.textContent).toContain(expected);
     });
     expect(document.body.textContent).not.toContain('session ended');
+  } finally { await view.unmount(); }
+});
+
+// The server adds what appeared and refuses the close. The dialog then names something
+// that has changed, so it can only be cancelled: no click accepts the new item unseen.
+it.each([
+  ['Close incident', [{ ...item('itm_done'), outcome: 'done' }], false],
+  ['Close with residuals', [item('itm_old')], true],
+] satisfies [string, IncidentItem[], boolean][])('blocks "%s" after a refused close added an item', async (label, initial, residuals) => {
+  let open: IncidentItem[] = initial;
+  const closes: unknown[] = [];
+  mocks.parsed.mockImplementation(async (operation: object, args: { body?: unknown }) => {
+    if (operation === getIncidentOp) return incident;
+    if (operation === listIncidentItemsOp) return { items: open };
+    if (operation === closeIncidentOp) {
+      closes.push(args.body);
+      // An open item can be resolved in the same moment, so the number alone says nothing.
+      open = [...open.filter((it) => it.outcome === 'done'), item('itm_new')];
+      throw new ApiError(409, 'conflict', '1 new item(s) appeared since the incident was last listed');
+    }
+    throw new Error('unexpected operation');
+  });
+  const view = await renderForm(<MemoryRouter initialEntries={['/?incident=inc_1']}><Incidents /></MemoryRouter>);
+  try {
+    await settleTask();
+    await act(async () => button(view.container, label).click());
+    const dialog = document.querySelector<HTMLElement>('dialog, [role="dialog"], [role="alertdialog"]');
+    if (dialog === null) throw new Error('close dialog missing');
+    await act(async () => button(dialog, label).click());
+    await vi.waitFor(async () => {
+      await settleTask();
+      expect(document.body.textContent).toContain('obj_itm_new');
+    });
+    expect(closes).toEqual([{ with_residuals: residuals }]);
+    expect(document.body.textContent).toContain('1 new item(s) appeared');
+    expect(document.body.textContent).toContain('The open items changed. Cancel and check them first.');
+    expect(button(dialog, label).disabled).toBe(true);
+    await act(async () => button(dialog, 'Cancel').click());
+    await act(async () => button(view.container, 'Close with residuals').click());
+    expect(document.body.textContent).toContain('items are still open. They stay listed as residuals');
+    expect(document.body.textContent).not.toContain('The open items changed.');
   } finally { await view.unmount(); }
 });

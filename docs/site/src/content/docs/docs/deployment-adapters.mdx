@@ -265,6 +265,13 @@ of an attention-required move: *Resume with a new credential* and *Cancel move*.
 Target environments are immutable: cross-environment movement is remove plus
 add, so authority and custody are never silently rebound.
 
+A restore cancels an open move too. Its targets go back to their old route and
+show `failed` or `degraded`, or `paused` when they were paused. The move may have
+removed or released the names there already, whatever the status says. Set the
+credential again, resume a paused target, and sync. When the sync reports a
+conflict, plan and adopt the names. For an encrypted webhook, release them on the
+receiver instead.
+
 Adapter reauthentication is distinct from value reveal. Its signed windows
 bind purpose `adapter`, the exact operation, and the complete environment set.
 One TOTP proof covers environments whose effective window is nonzero; each

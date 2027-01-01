@@ -236,7 +236,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpSCIMCredentialMint, authz.OpSCIMCredentialGet, authz.OpSCIMCredentialList, authz.OpSCIMCredentialRevoke,
 		authz.OpSCIMMappingCreate, authz.OpSCIMMappingList, authz.OpSCIMMappingUpdate, authz.OpSCIMMappingDelete,
 		authz.OpSCIMUserCreate, authz.OpSCIMUserGet, authz.OpSCIMUserList, authz.OpSCIMUserPatch,
-		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete,
+		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete, authz.OpSCIMUserEndAccess,
 		authz.OpSCIMGroupCreate, authz.OpSCIMGroupGet, authz.OpSCIMGroupList, authz.OpSCIMGroupPatch,
 		authz.OpSCIMGroupReplace, authz.OpSCIMGroupDelete,
 		authz.OpSCIMDirectoryUsers, authz.OpSCIMDirectoryGroups, authz.OpSCIMDiscovery, authz.OpSCIMUnsupported,

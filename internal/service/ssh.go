@@ -1009,6 +1009,10 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		if profile.State != "enabled" {
 			return issued{}, ErrSSHProfileDisabled
 		}
+		// Before the reauthentication, so that nobody does one for a held certificate.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return issued{}, err
+		}
 		if err := s.issueCeremony(ctx, az, caller, scope, now); err != nil {
 			return issued{}, err
 		}

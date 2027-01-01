@@ -76,8 +76,9 @@ an older service-account snapshot exists. Loader-control acknowledgements,
 collision checks and execution limits still apply.
 
 **Run with a service account** remains available for project-owned workloads.
-Create a service account, grant read on the selected environment, and mint a
-short finite credential using [machine identities](/docs/machine-identities/).
+Create a service account, grant read on the selected environment, which needs a
+[reauthentication](/docs/machine-identities/#create-and-grant), and mint a short finite
+credential using [machine identities](/docs/machine-identities/).
 Secret delivery additionally requires the project's machine-reveal opt-in and
 a reveal grant. Pass the private token file through `--token-file`; this path can
 use the existing Compose offline snapshot policy.

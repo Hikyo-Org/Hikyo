@@ -511,6 +511,29 @@ export function ceremonyRefusalText(error: unknown): string {
   return 'The reauthentication could not be completed.';
 }
 
+/** grantCeremonyFailureText is a passkey confirmation that failed before its grant was sent again. */
+export function grantCeremonyFailureText(error: unknown): string {
+  const notGranted = 'This grant was not made.';
+  const shell = shellFailureText(error);
+  if (shell !== undefined) return `${shell} ${notGranted}`;
+  if (error instanceof ApiError) {
+    return `${statusText(
+      error,
+      {
+        400: 'The passkey confirmation was refused: your account has no usable passkey, or the confirmation took too long. Try again, or add a passkey to your account. Where the environment has a reauthentication window, `hikyo access grant add` also takes an authenticator code.',
+        404: 'That environment is not available to you any more.',
+        401: 'Your session ended, or the passkey was not accepted. Sign in again and retry.',
+        429: commonRefusalText.attempts,
+      },
+      `The passkey confirmation could not be completed (server error ${error.status}).`,
+    )} ${notGranted}`;
+  }
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return `The passkey prompt was dismissed or timed out. ${notGranted}`;
+  }
+  return `The passkey confirmation could not be completed. ${notGranted}`;
+}
+
 /**
  * disclosureRefusalText is deliberately NOT the same message.
  *

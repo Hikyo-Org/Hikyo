@@ -1052,7 +1052,9 @@ has reached that range, migrate its counters through a supported operator
 procedure before restoring; do not edit the archive to bypass admission.
 
 Restore destroys both active adapter credentials and pending origin-move
-credentials, clears pending destinations, and cancels the moves. Re-enter
+credentials, clears pending destinations, and cancels the moves. The targets of
+a canceled move go back to their old route, where names may be missing: sync them
+as [the adapter guide](/docs/deployment-adapters/#lifecycle) describes. Re-enter
 provider credentials and review routing before starting a new move. Reconciled
 grants alone cannot resume an archive-supplied activation using a retained PAT.
 
