@@ -691,8 +691,10 @@ func TestIncidentHoldsMovesThatShowLater(t *testing.T) {
 		closeIncidentRows(t, db)
 		openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_later_only", string(orgA))
 		wantFree(t, []heldChange{{"a move for somebody who reaches no environment yet", func() error { return move("open") }}})
-		if _, err := cloneSvc(t, db).CreateConfirming(ctx, service.LocalPrincipal(alice), project, "future", nil, nil); err == nil {
-			t.Error("creating the environment that the rule names was neither confirmed nor held")
+		// Confirming who gains takes a member manager.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_later_mm', 'usr_alice', 'manage-members', 'org_a', '`+string(f.project)+`', `+ts+`)`)
+		if _, err := cloneSvc(t, db).CreateConfirming(ctx, actor, project, "future", nil, []domain.PrincipalID{"usr_later_only"}); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("creating the environment that the rule names = %v, want ErrIncidentHold", err)
 		}
 	})
 }
