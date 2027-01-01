@@ -471,9 +471,14 @@ used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source
      refused`. If the failed try started more than 24 hours ago, stop the container, move
      `unattended/operation.json` out of the state directory and keep it. Then start the same new
      image: it makes and proves a new backup of the copy.
-   - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
-     that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
-     `stable rollback or equivocation refused`.
+   - **Go back to the old release.** Assemble a bundle that contains only the release that ran
+     before. Follow step 2 of
+     [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/#2-get-120-and-check-it), but give
+     `--release` once, for that release. Put the bundle in the state directory, readable for UID
+     65532. Start the image that ran before, by its digest, with `HIKYO_UPGRADE_UNATTENDED=false`,
+     `HIKYO_UPGRADE_BUNDLE` set to that bundle and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` set to
+     `unattended/operator.pub` in the state directory. Keep all other settings. With its old
+     settings the old image refuses to start, with `stable rollback or equivocation refused`.
 3. To upgrade later from the old release: remove the cause, stop the container, and make a new copy
    of the database. Move `unattended/operation.json` out of the state directory and keep it. Set
    `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the new image.

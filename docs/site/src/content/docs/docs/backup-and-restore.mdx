@@ -97,8 +97,8 @@ which is safe to place in server configuration.
 
 It needs no server, so run it on the machine that keeps the identity. A release before
 1.2.0 asks for `HIKYO_DB` there: put
-`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. Neither command creates
-that file.
+`HIKYO_DB=sqlite:/tmp/unused.db` in front of that one command. The command does not
+create that file.
 
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.

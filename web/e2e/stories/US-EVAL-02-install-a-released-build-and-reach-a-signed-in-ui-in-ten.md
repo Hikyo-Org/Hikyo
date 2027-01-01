@@ -10,7 +10,7 @@ criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
     mode: manual
-    reason: "needs a disposable run of a documented install path (install.sh downloads about 75 MB from the release after 1.2.0) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
+    reason: "needs a disposable run of a documented install path (install.sh downloads about 75 MB from 1.2.0) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
     mode: auto
