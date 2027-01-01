@@ -1875,9 +1875,9 @@ export const getDefinitionsPlan = <ThrowOnError extends boolean = false>(options
  * that is newly reached: `read` for config values, `reveal` or
  * `reveal-history` for secret plaintext. A 409 names the
  * environment to reauthenticate over, or the capability the caller lacks.
- * A plan that lets a machine newly reach an environment which the plan
- * itself creates is always refused, because nobody can reauthenticate over
- * that environment yet.
+ * A plan that creates an environment whose name newly gives a machine
+ * `read` there through an `only` rule is always refused, because nobody
+ * can reauthenticate over that environment yet.
  *
  */
 export const applyDefinitionsPlan = <ThrowOnError extends boolean = false>(options: Options<ApplyDefinitionsPlanData, ThrowOnError>): RequestResult<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError> => (options.client ?? client).post<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError>({
