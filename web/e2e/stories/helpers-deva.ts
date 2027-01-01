@@ -34,6 +34,17 @@ export const apiAs = (account: EnrolledAccount) =>
   <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
     fixtureApiCall(account.bearer, method, path, schema, body);
 
+/**
+ * Give a machine `read`, which takes a fresh reauthentication (#1630). The
+ * reauthentication replaces the account's session, so pass an account the story
+ * does not call with again.
+ */
+export async function grantMachineRead(account: EnrolledAccount, path: string, env: string, principal: string): Promise<void> {
+  const window = await apiAs(account)('POST', '/api/v1/auth/reauth/totp', z.object({ session_token: z.string() }),
+    { environment_id: env, code: await account.ledger.next() });
+  await fixtureApiCall(window.session_token, 'POST', `${path}/environments/${env}/grants`, z.looseObject({}), { principal, capability: 'read' });
+}
+
 /** A project with a `staging` environment (plus any `more` environments) and no keys, built through the API. */
 export async function blankProject(account: EnrolledAccount, org: string, more: readonly string[] = []): Promise<Project> {
   const call = apiAs(account);

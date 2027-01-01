@@ -271,7 +271,7 @@ func TestAccessGrantRevealOpensTheWindowInline(t *testing.T) {
 		if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
 			t.Fatalf("live=%v: exit %d, want ok; stderr=%s", live, code, stderr.String())
 		}
-		if posts != 2 || len(prompts) != 1 || !strings.HasPrefix(prompts[0], "Widening machine reveal access over env_70") {
+		if posts != 2 || len(prompts) != 1 || !strings.HasPrefix(prompts[0], "Widening machine access over env_70") {
 			t.Fatalf("live=%v: posts=%d prompts=%q, want 2 posts and one widening prompt", live, posts, prompts)
 		}
 	}

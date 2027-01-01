@@ -870,6 +870,31 @@ UPDATE adapters SET credential_ciphertext = NULL, credential_set_at = NULL;
 -- name: InvalidateRestoredAdapterRouteMoves :exec
 UPDATE adapter_route_moves SET pending_credential_ciphertext = NULL, pending_origin = NULL, state = 'canceled';
 
+-- The statements below release what a retired move held. The adapter and its targets go back
+-- to their old route, so that an operator can enter the credential, push and move them again.
+-- hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels.
+-- hikyo:authn-resolution
+-- name: SupersedeRestoredAdapterMoveJobs :exec
+UPDATE adapter_outbox SET state = 'superseded', finished_at = $1, lease_owner = NULL, lease_expires_at = NULL
+WHERE state IN ('queued', 'running') AND target_id IN (SELECT id FROM adapter_targets WHERE state = 'moving');
+
+-- hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route.
+-- hikyo:authn-resolution
+-- name: ReleaseRestoredMovingAdapterTargets :exec
+UPDATE adapter_targets SET state = 'active', sync_status = 'failed', active_job_id = NULL,
+    provider_lease_job_id = NULL, provider_lease_effect_id = NULL, provider_lease_expires_at = NULL
+WHERE state = 'moving' AND adapter_id IN (SELECT id FROM adapters WHERE state <> 'tombstoned');
+
+-- hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route.
+-- hikyo:authn-resolution
+-- name: ReleaseRestoredMovingAdapters :exec
+UPDATE adapters SET state = 'active' WHERE state = 'moving';
+
+-- hikyo:reason Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed.
+-- hikyo:authn-resolution
+-- name: DeleteRestoredAdapterRouteClaims :exec
+DELETE FROM adapter_route_move_claims;
+
 -- Restored dynamic-secret provider admin credentials are never trusted for the
 -- same reason as adapter PATs (#147): the sealed credential authenticates to an
 -- external engine that has no local epoch, so a restore must destroy custody

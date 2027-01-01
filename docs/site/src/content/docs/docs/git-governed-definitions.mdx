@@ -43,6 +43,22 @@ a `base_revision`, such as a scaffold of an existing `.env` (see
 [value workflows](/docs/values-workflows/#import-an-existing-env)), is additive:
 it adds entries and never deletes.
 
+A plan can give a machine access, for example when it renames an environment to a name in
+the machine's access rule. A person has to confirm that with `--confirm-widening`; a CI
+token cannot apply such a plan. When the plan newly gives the machine `read` on an environment,
+that person also needs the permissions listed under
+[Create and grant](/docs/machine-identities/#create-and-grant), and a reauthentication over
+the environment:
+
+- **Window above 0, an authenticator enrolled, and `reauth.method` not set to `browser`:**
+  the CLI asks for its code.
+- **Otherwise the CLI refuses.** Give the machine `read` on that environment first, in the
+  browser under Machine access → *Add environment grant*, which asks for a passkey. Then
+  apply again. Revoke that grant afterwards if the rule is enough.
+- **The plan creates the environment under a name that newly gives the machine `read`:**
+  always refused, because nobody can reauthenticate over it yet. Create it under another name, then rename it: export again in
+  between, because the environment's `id` in the bundle makes the change a rename.
+
 `--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
 influence a decision. Keep each label short: a value containing a run of 32 or
 more token-like characters, such as a long branch name, is refused as looking

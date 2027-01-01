@@ -88,3 +88,14 @@ Decided by the maintainer on 2026-12-22:
   `RemoveMemberAlreadyGone`, `RemoveYourself`; flow
   `members.spec.ts`, "invites a member who establishes a credential and signs in, resets it, then
   removes the member".
+
+## 2027-01-01 follow-up (#2466)
+
+- A removal now also withdraws the person's pending email invitations to the organisation, in the same
+  transaction, also when the person is contained or restricted. It unbinds their account from them, as a
+  SCIM deactivation does (#1831). This replaces the residual above that says a pending email invitation is
+  not cancelled.
+- The rows stay listed, and no answer or event names them: the server still never tells an administrator
+  whether an address matched an account.
+- New tests: pending invitations withdrawn without showing it, and a rollback on a failure before, at and
+  after that withdrawal. This replaces the rollback at the last write.

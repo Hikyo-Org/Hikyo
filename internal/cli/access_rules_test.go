@@ -277,6 +277,8 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp --instance local`"},
 		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI: a protected environment has no reauthentication window; make the change in the browser's Machine access page, which asks for a passkey"},
 		{"rename_sends_a_protected_environment_to_project_settings", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "rename the environment in the browser's Project settings"},
+		{"definitions_apply_retries", 1, ExitOK, 2, false, true, slidingTOTP, ""},
+		{"definitions_apply_names_the_way_for_a_protected_environment", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "give the machine `read` on it first in the browser's Machine access page, which asks for a passkey, then apply again"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts, windows, reauths := 0, 0, 0
@@ -311,6 +313,14 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 						_ = jsonwire.Encode(w, body)
 						return
 					}
+					if strings.HasSuffix(r.URL.Path, "/definitions/plans/pln_one/apply") {
+						raw, err := io.ReadAll(r.Body)
+						if err != nil || !strings.Contains(string(raw), `"confirm_widening":["mch_one"]`) {
+							t.Errorf("the retry lost its confirmation: %s %v", raw, err)
+						}
+						_ = jsonwire.Encode(w, apigen.ApplyDefinitionsPlanResult{})
+						return
+					}
 					w.WriteHeader(http.StatusCreated)
 					_ = jsonwire.Encode(w, apigen.Rule{Id: "rul_1", PrincipalId: "mch_one", Capability: "read"})
 				default:
@@ -327,6 +337,9 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 			args := []string{"access", "rule", "add", "--principal", "mch_one", "--capability", "read", "--only-env", "env_dev"}
 			if strings.HasPrefix(tc.name, "rename_") {
 				args = []string{"env", "rename", "env_dev", "--name", "staging"}
+			}
+			if strings.HasPrefix(tc.name, "definitions_") {
+				args = []string{"definitions", "apply", "--plan", "pln_one", "--confirm-widening", "mch_one"}
 			}
 			code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
 			if code != tc.wantCode || posts != tc.wantPost || windows != 1 {

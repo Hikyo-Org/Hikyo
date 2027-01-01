@@ -228,8 +228,8 @@ func TestLoginDeviceNamesTheServersSignInOriginOnMismatch(t *testing.T) {
 	for _, tc := range []struct {
 		uri, want string
 	}{
-		{"https://localhost:8443/login/cli?device=1", "the server's sign-in address is https://localhost:8443 but you used https://hikyo.example; log in with https://localhost:8443"},
-		{"https://LOCALHOST:8443/login/cli?device=1", "the server's sign-in address is https://localhost:8443 but you used https://hikyo.example; log in with https://localhost:8443"},
+		{"https://localhost:8443/login/cli?device=1", "the server's sign-in address is https://localhost:8443 but you used https://hikyo.example; check with your administrator which one is right before you sign in"},
+		{"https://LOCALHOST:8443/login/cli?device=1", "the server's sign-in address is https://localhost:8443 but you used https://hikyo.example; check with your administrator which one is right before you sign in"},
 		{"https://HIKYO.example/login/cli?device=1", "server returned an invalid device authorization response"},
 		{"https://evil\u202e.example/login/cli?device=1", "server returned an invalid device authorization response"},
 		{"https://\u009b2J.example/login/cli?device=1", "server returned an invalid device authorization response"},

@@ -947,15 +947,14 @@ test.describe('machine access', () => {
     await expect(dialog).toContainText('re-scopes every credential already in circulation');
     await expect(dialog).toContainText('1 live credential');
 
-    // The formula, and the honest statement that its disclosure conjunct is
-    // vacuous here, the same sentence the mint makes, for the same reason.
+    // The formula, and what the grant newly reaches.
     await expect(dialog).toContainText('the delta, not the whole post-state');
-    await expect(dialog).toContainText('newly decrypts nothing');
+    await expect(dialog).toContainText('It newly reaches');
 
-    // What a `read` grant actually delivers: the whole key catalogue by name,
-    // classification and presence, config keys included, unset keys included
-    // and no value of any classification.
-    const keys = dialog.getByRole('list', { name: 'Keys this grant makes reachable' });
+    // The list names every key a `read` grant reaches, with its classification, set
+    // or not. The sentence below says what it delivers: configuration values and
+    // secret presence.
+    const keys = dialog.getByRole('list', { name: 'Keys this grant reaches' });
     for (const key of [...seed.secrets, seed.config]) {
       await expect(keys).toContainText(key);
     }
@@ -2301,9 +2300,8 @@ test.describe('browser-only lifecycle', () => {
       const grant = page.getByRole('dialog');
       await expect(grant).toContainText('1 live credential');
       await grant.locator('#grant-environment').selectOption(dev);
-      // `read` newly decrypts nothing for a workload, so the dialog says the
-      // reauthentication conjunct is vacuous and no ceremony runs.
-      await expect(grant).toContainText('no reauthentication is required');
+      // `read` newly delivers configuration values, so it takes a ceremony (#1630).
+      await expect(grant).toContainText('It newly reaches');
       await grant.getByRole('button', { name: 'Grant read' }).click();
       await expect(page.getByRole('status').filter({ hasText: /Grant result for development/ })).toBeVisible();
 
@@ -2331,11 +2329,9 @@ test.describe('browser-only lifecycle', () => {
       await optIn.getByRole('button', { name: 'Enable the opt-in' }).click();
       await expect(page.getByText('Machine secret delivery (per-project opt-in): on')).toBeVisible();
 
-      // The reveal grant WIDENS what the workload decrypts, so the server
-      // refuses the first attempt until the session has reauthenticated over
-      // development, and the dialog answers with the mint-purpose passkey
-      // ceremony and retries. The wire proves it: one refused grant, one
-      // reauthentication finish, one accepted grant, in that order.
+      // The reveal grant widens what the workload decrypts. The `read` grant's
+      // ceremony above left a live reauthentication window over development,
+      // which this grant spends, so the server accepts it first time.
       const grantPath = `${api}/environments/${dev}/grants`;
       const wire: string[] = [];
       const onResponse = (response: import('@playwright/test').Response) => {
@@ -2362,7 +2358,7 @@ test.describe('browser-only lifecycle', () => {
       await reveal.getByRole('button', { name: 'Grant', exact: true }).click();
       await expect(page.locator('.notice').filter({ hasText: 'Grant results' })).toContainText('Created: reveal');
       page.off('response', onResponse);
-      expect(wire).toEqual(['grant:409', 'reauth:ok', 'grant:ok']);
+      expect(wire).toEqual(['grant:ok']);
 
       // The controller's fetch now carries the secret: a Kubernetes-ready
       // projection, obtained with a credential minted in the browser.

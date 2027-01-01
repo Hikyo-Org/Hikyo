@@ -2436,6 +2436,7 @@ var registry = map[EventType]TypeSpec{
 			"cause": {Kind: KindString, Required: true, Enum: []string{
 				"malformed", "unknown", "other-account", "unmatched", "expired",
 				"epoch-superseded", "session", "org-gone", "inviter-unauthorized", "consumed",
+				"incident-hold",
 			}},
 			"step":          {Kind: KindString, Required: true, Enum: []string{"preview", "accept"}},
 			"invitation_id": {Kind: KindString},
@@ -2488,7 +2489,7 @@ var registry = map[EventType]TypeSpec{
 			"cause": {Kind: KindString, Required: true, Enum: []string{
 				"closed", "predicate", "precondition", "budget", "authority-lost", "identity-exists",
 				"cap", "email-exists", "no-verified-email", "malformed", "unknown", "expired",
-				"epoch-superseded",
+				"epoch-superseded", "incident-hold",
 			}},
 			"scope":       {Kind: KindString, Required: true},
 			"policy_id":   {Kind: KindString},
@@ -3258,6 +3259,8 @@ var registry = map[EventType]TypeSpec{
 			// The DELTA, per class. These are the newly reachable sets — not
 			// the post-state — because the delta is what the actor's own
 			// disclosure rights had to cover.
+			// Optional: events recorded before #1630 carry no config class.
+			"newly_reachable_config":     {Kind: KindStringList},
 			"newly_reachable_current":    {Kind: KindStringList, Required: true},
 			"newly_reachable_historical": {Kind: KindStringList, Required: true},
 		},
