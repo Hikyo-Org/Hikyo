@@ -221,10 +221,11 @@ jobs:
           FEEDBACK_GO_SCOPE: ${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}
         run: bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane="$FEEDBACK_LANE" --go-scope="$FEEDBACK_GO_SCOPE"
       # static-invariants.sh defers the scoped vet when the 220 s deadline cannot cover it and
-      # names the packages in vet_deferred. Skipped only when nothing was deferred; a failing
+      # names the packages in vet_deferred. Skipped only when nothing was deferred, so it also
+      # runs after fast feedback failed: that failure must not hide the lint findings. A failing
       # vet fails the job on this exact head, so dev admission still waits for it.
       - name: Run the scoped vet deferred from fast feedback
-        if: steps.feedback.outputs.vet_deferred != ''
+        if: ${{ !cancelled() && steps.feedback.outputs.vet_deferred != '' }}
         timeout-minutes: 8
         env:
           HIKYO_VET_PACKAGES: ${{ steps.feedback.outputs.vet_deferred }}

@@ -90,9 +90,12 @@ fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-fast-feedback.XXXXXX")
 lane_pids=()
+whitespace_status=0
 cleanup() {
 	local status=$?
 	trap - EXIT TERM INT
+	# Here, because a failed lane exits before the end of the script.
+	[ "$whitespace_status" -eq 0 ] || printf 'fast-feedback: the whitespace check failed; see its output above\n' >&2
 	if [ "${#lane_pids[@]}" -gt 0 ]; then
 		for lane in go frontend; do
 			[ -f "$work/$lane.done" ] || printf 'fast-feedback: %s lane incomplete\n' "$lane" >&2
@@ -151,22 +154,48 @@ run() {
 	printf 'fast-feedback: completed in %ss\n' "$((SECONDS - check_started))"
 }
 printf 'fast-feedback: base=%s revision=%s working-tree=%s lane=%s\n' "$base" "$head" "$working_tree" "$lane"
-if [ "$working_tree" = true ]; then
-	run git diff --check "$comparison"
-	while IFS= read -r -d '' path; do
-		[ -f "$path" ] || continue
-		status=0
-		git diff --no-index --check -- /dev/null "$path" >"$work/whitespace" || status=$?
-		[ ! -s "$work/whitespace" ] || { cat "$work/whitespace" >&2; fail 'untracked file whitespace differs'; }
-		[ "$status" -le 1 ] || fail "cannot check untracked file $path"
-	done <"$work/untracked"
-else
-	# In a blobless checkout --check fetches each old blob alone, about 0.6 s a file.
-	# --numstat fetches them in one batch first. A failed fetch is reported by the check.
-	git diff --no-renames --numstat "$comparison" "$head" >/dev/null 2>&1 ||
-		git diff --no-renames --numstat "$comparison" "$head" >/dev/null 2>&1 || :
-	run git diff --check "$comparison" "$head"
-fi
+# Run a command with errexit on and leave its status in attempt_status, so that a
+# failure does not stop the caller. Call it plainly: inside a condition Bash
+# ignores errexit in the subshell too.
+attempt() {
+	set +e
+	(
+		trap - EXIT TERM
+		# A child that handles the interrupt itself must not let the later checks go on.
+		trap 'exit 130' INT
+		set -e
+		"$@"
+	)
+	attempt_status=$?
+	set -e
+}
+
+check_whitespace() {
+	local path status differs=false
+	if [ "$working_tree" = true ]; then
+		run git diff --check "$comparison" || differs=true
+		while IFS= read -r -d '' path; do
+			[ -f "$path" ] || continue
+			status=0
+			git diff --no-index --check -- /dev/null "$path" >"$work/whitespace" || status=$?
+			[ "$status" -le 1 ] || [ -s "$work/whitespace" ] || fail "cannot check untracked file $path"
+			[ -s "$work/whitespace" ] || continue
+			cat "$work/whitespace" >&2
+			printf 'fast-feedback: untracked file whitespace differs: %s\n' "$path" >&2
+			differs=true
+		done <"$work/untracked"
+		[ "$differs" = false ] || exit 1
+	else
+		# In a blobless checkout --check fetches each old blob alone, about 0.6 s a file.
+		# --numstat fetches them in one batch first. A failed fetch is reported by the check.
+		git diff --no-renames --numstat "$comparison" "$head" >/dev/null 2>&1 ||
+			git diff --no-renames --numstat "$comparison" "$head" >/dev/null 2>&1 || :
+		run git diff --check "$comparison" "$head"
+	fi
+}
+# A whitespace error fails the run at the end, after the checks it would hide.
+attempt check_whitespace
+whitespace_status=$attempt_status
 
 prepare_prerequisite() {
 	case "$1" in
@@ -204,8 +233,11 @@ execute_check() {
 		release-admission) run python3 -B scripts/ci/release-admission/run_checks.py --unit ;;
 		go-format)
 			gofmt="$(go env GOROOT)/bin/gofmt"
-			unformatted=$("$gofmt" -l "${go_files[@]}")
+			# A file gofmt cannot parse makes it exit non-zero; it still lists the others.
+			gofmt_status=0
+			unformatted=$("$gofmt" -l "${go_files[@]}") || gofmt_status=$?
 			[ -z "$unformatted" ] || { printf '%s\n' "$unformatted" >&2; fail 'changed Go files need gofmt'; }
+			[ "$gofmt_status" -eq 0 ] || fail "gofmt failed (exit $gofmt_status); see the error above"
 			printf 'fast-feedback: Go formatting passed (%s files)\n' "${#go_files[@]}"
 			;;
 		# The tooling copy, so a candidate cannot replace its own checker.
@@ -226,10 +258,18 @@ execute_check() {
 		# -diff reports and never writes. desktop/ replaces the root module with ../,
 		# so a root dependency bump leaves its go.mod or go.sum stale (#1599).
 		go-mod-tidy)
-			run go mod tidy -diff || fail 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result'
+			tidy=true
+			run go mod tidy -diff || {
+				printf 'fast-feedback: %s\n' 'root go.mod or go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" at the repository root and commit the result' >&2
+				tidy=false
+			}
 			if [ -f desktop/go.mod ]; then
-				run go -C desktop mod tidy -diff || fail 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result'
+				run go -C desktop mod tidy -diff || {
+					printf 'fast-feedback: %s\n' 'desktop/go.mod or desktop/go.sum is not tidy or could not be checked (see the error above); run "go mod tidy" in desktop/ and commit the result' >&2
+					tidy=false
+				}
 			fi
+			[ "$tidy" = true ] || exit 1
 			;;
 		# desktop/ is its own module. Its darwin-only files compile only on macOS;
 		# elsewhere this covers the shared shell logic and the stub main.
@@ -261,15 +301,26 @@ execute_check() {
 	esac
 }
 
+# Every selected check of the lane runs, also after a failure: one error must not
+# hide what the later checks would report. The lane exits with the first failing
+# status. Two lanes under one deadline still stop together; CI runs one per job.
 execute_lane() {
-	local check prerequisite
+	local check prerequisite lane_status=0
+	local failed=()
 	feedback_plan_select "$1" "$go_scope"
 	for prerequisite in ${feedback_prerequisites[@]+"${feedback_prerequisites[@]}"}; do
 		prepare_prerequisite "$prerequisite"
 	done
 	for check in ${feedback_checks[@]+"${feedback_checks[@]}"}; do
-		execute_check "$check"
+		attempt execute_check "$check"
+		[ "$attempt_status" -ne 0 ] || continue
+		failed+=("$check")
+		[ "$lane_status" -ne 0 ] || lane_status=$attempt_status
 	done
+	if [ "$lane_status" -ne 0 ]; then
+		printf 'fast-feedback: %s of %s checks failed in the %s lane: %s\n' "${#failed[@]}" "${#feedback_checks[@]}" "$1" "${failed[*]}" >&2
+		exit "$lane_status"
+	fi
 }
 
 go_checks() { execute_lane go; }
@@ -299,7 +350,11 @@ elif [ "$supervised" = true ]; then
 	done
 	lane_pids=()
 else
-	go_checks
-	frontend_checks
+	attempt go_checks
+	go_status=$attempt_status
+	attempt frontend_checks
+	[ "$go_status" -eq 0 ] || exit "$go_status"
+	[ "$attempt_status" -eq 0 ] || exit "$attempt_status"
 fi
+[ "$whitespace_status" -eq 0 ] || exit "$whitespace_status"
 printf 'fast-feedback: selected checks passed in %ss (lane=%s); full candidate CI remains required\n' "$((SECONDS - started))" "$lane"

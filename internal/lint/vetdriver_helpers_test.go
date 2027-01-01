@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,6 +98,9 @@ func TestDecodeVetOutput(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := decodeVetOutput([]byte(tc.raw), "")
+			if out == nil {
+				t.Fatal("no outcome")
+			}
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
@@ -108,6 +112,39 @@ func TestDecodeVetOutput(t *testing.T) {
 			}
 			if tc.check != nil {
 				tc.check(t, out)
+			}
+		})
+	}
+}
+
+// One broken result must not hide the findings beside it.
+func TestVetFailuresKeepTheOtherFindings(t *testing.T) {
+	const finding = `{"` + Module + `/a":{"handles":[{"category":"","posn":"/r/a.go:1:2","end":"/r/a.go:1:3","message":"m"}]}}`
+	const summary = `[{"category":"summary","posn":"/r/b.go:1:1","end":"/r/b.go:1:1","message":"surprise x"}]`
+	long := strings.Repeat(" ", 5000) // longer than the excerpt
+	for _, tc := range []struct {
+		name, stdout, stderr string
+		runErr               error
+		wantErrs             []string
+	}{
+		{"compile error", finding + long, "# b\nb.go:1:1: undefined: x\n", errors.New("exit status 1"), []string{"exit status 1", "undefined: x"}},
+		{"analyzer errors", `{"b":{"handles":{"error":"boom"},"fence":{"error":"bang"}}}` + finding, "", nil, []string{"boom", "bang"}},
+		{"bad summary", `{"b":{"fence":` + summary + `}}` + finding, "", nil, []string{"unknown summary kind"}},
+		{"compile error after download progress", finding, strings.Repeat("go: downloading example.invalid/module v1.0.0\n", 200) + "undefined: x\n", errors.New("exit status 1"), []string{"undefined: x"}},
+		{"compile error after symlink warnings", finding, strings.Repeat("warning: ignoring symlink /r/node_modules/p\n", 200) + "undefined: x\n", errors.New("exit status 1"), []string{"undefined: x"}},
+		{"unknown field before the finding", `{"b":{"fence":{"error":"boom","extra":1}}}` + finding, "", nil, []string{"unknown object member name"}},
+		{"malformed output after the finding", finding + "\nnot JSON", "", nil, []string{"decode vet output"}},
+		{"compile error and malformed output", finding + "\nnot JSON", "undefined: x\n", errors.New("exit status 1"), []string{"undefined: x", "decode vet output"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := judgeVetRun([]byte(tc.stdout), []byte(tc.stderr), tc.runErr, "")
+			for _, want := range tc.wantErrs {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("error = %v, want %q in it", err, want)
+				}
+			}
+			if want := []string{"/r/a.go:1:2: handles: m"}; !slices.Equal(out.Findings, want) {
+				t.Errorf("findings = %q, want %q", out.Findings, want)
 			}
 		})
 	}

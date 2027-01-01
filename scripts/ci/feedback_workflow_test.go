@@ -114,7 +114,7 @@ func requireFeedbackWorkflow(raw []byte) error {
 	}
 	// The vet deferred by static-invariants.sh runs before it, on the exact head, outside the 220 s deadline.
 	vetStep := job.Steps[len(job.Steps)-2]
-	if vetStep.Name != "Run the scoped vet deferred from fast feedback" || vetStep.If != "steps.feedback.outputs.vet_deferred != ''" || vetStep.Continue || vetStep.Timeout != 8 ||
+	if vetStep.Name != "Run the scoped vet deferred from fast feedback" || vetStep.If != "${{ !cancelled() && steps.feedback.outputs.vet_deferred != '' }}" || vetStep.Continue || vetStep.Timeout != 8 ||
 		vetStep.Run != `go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint` ||
 		!reflect.DeepEqual(vetStep.Env, map[string]string{"HIKYO_VET_PACKAGES": "${{ steps.feedback.outputs.vet_deferred }}"}) {
 		return fmt.Errorf("a vet deferred from fast feedback must run, and fail the job, in the step after it; skipped only when nothing was deferred")
