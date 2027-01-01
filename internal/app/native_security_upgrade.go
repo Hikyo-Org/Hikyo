@@ -207,7 +207,7 @@ func selectExactAutomaticRelease(ctx context.Context, source automaticReleaseSou
 	if release.Prerelease {
 		return updatecheck.Status{}, errors.New("selected stable security target is a prerelease")
 	}
-	return updatecheck.Status{Available: true, Channel: updatecheck.ChannelStable, LatestVersion: release.Version, Immutable: true, Assets: release.Assets, URL: release.URL}, nil
+	return releaseStatus(release)
 }
 
 func prepareExactAutomaticRelease(ctx context.Context, source automaticReleaseSource, installer exactAutomaticReleasePreparer, expected releaseidentity.Identity) (selfupdate.PreparedNightly, error) {

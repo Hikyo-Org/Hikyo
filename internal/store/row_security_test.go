@@ -28,7 +28,7 @@ import (
 // policy. A new table goes to rowsec.Tables and a migration, or here.
 var withoutPolicy = map[string][]string{
 	"authorization, sign-in or provisioning reads it across orgs, before a proof exists": {
-		"access_grants", "developer_credentials", "environments", "grants", "org_email_invitations", "projects",
+		"access_grants", "developer_credentials", "environments", "grants", "machine_credentials", "org_email_invitations", "projects",
 		"registration_policies", "rule_items", "rules", "scim_bindings", "scim_credentials", "scim_group_members",
 		"scim_users", "service_accounts",
 	},

@@ -688,7 +688,7 @@ server:
                                         hikyo server --help lists every flag
   hikyo migrate [--dev]
   sudo hikyo upgrade [--target VERSION] [--config FILE]
-                                        verified in-place upgrade on a Linux systemd host (nightly channel, SQLite systemd installs only)
+                                        verified in-place upgrade on a Linux systemd host (latest nightly by default, SQLite systemd installs only)
   hikyo upgrade                         macOS/Windows: install the newest verified CLI release
   hikyo upgrade operator statement --new-public-key FILE --out FILE [--local-break-glass]
                                         write the unsigned statement for an operator key rotation
@@ -723,6 +723,7 @@ local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] grant --principal ID --capability CAP
   hikyo admin [--dev] privacy export|restrict|erase|release|correct|reapply
   hikyo admin [--dev] config status|recover
+  hikyo admin [--dev] project-keys status|clean
   hikyo backup [--dev] export --out DIR ((--recipient R)... | --passphrase-file PATH)
   hikyo backup [--dev] keygen [--hybrid]   on any host, without a server; rewrap too
   hikyo backup custody-export --out FILE

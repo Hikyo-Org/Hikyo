@@ -214,7 +214,7 @@ func (s *Delivery) ReportTargetAs(ctx context.Context, actor Actor, scope domain
 		return r.Audit().InsertTenant(ctx, p, ev)
 	})
 	if err != nil {
-		return s.recordUnbound(ctx, actor, err)
+		return s.recordUnbound(ctx, actor, scope, err)
 	}
 	return refusal
 }
@@ -275,7 +275,7 @@ func (s *Delivery) TombstoneTargetAs(ctx context.Context, actor Actor, scope dom
 		return err
 	})
 	if err != nil {
-		return s.recordUnbound(ctx, actor, err)
+		return s.recordUnbound(ctx, actor, scope, err)
 	}
 	return nil
 }
@@ -302,7 +302,7 @@ func (s *Delivery) RefuseOversizeReport(ctx context.Context, presented string, s
 		return insertTargetRefusal(ctx, r, p, caller, scope, deliverytarget.RefusalSize, "", "")
 	})
 	if err != nil {
-		return s.recordUnbound(ctx, actor, err)
+		return s.recordUnbound(ctx, actor, scope, err)
 	}
 	return ErrReportTooLarge
 }

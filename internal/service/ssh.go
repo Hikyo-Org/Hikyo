@@ -197,7 +197,7 @@ func newCAKeyMaterial(algorithm string, imported []byte) (material sshKeyMateria
 			return sshKeyMaterial{}, nil, fmt.Errorf("%w: imported key is %s, not %s", domain.ErrInvalid, alg, algorithm)
 		}
 	} else {
-		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmRSA3072))
 		if alg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return sshKeyMaterial{}, nil, sshInvalid(err)
 		}
@@ -898,8 +898,9 @@ func (s *SSH) DeleteProfile(ctx context.Context, actor Actor, scope domain.Scope
 
 // IssueSSHCertificateRequest asks for one certificate. Exactly one of
 // PublicKey (sign the caller's key) or a generated key (PublicKey empty,
-// KeyAlgorithm naming the algorithm, default ed25519) applies. Extensions nil
-// takes the profile's default; an empty non-nil slice asks for none.
+// KeyAlgorithm naming the algorithm, see defaultUserAlgorithm) applies.
+// Extensions nil takes the profile's default; an empty non-nil slice asks for
+// none.
 type IssueSSHCertificateRequest struct {
 	ProfileID       string
 	PublicKey       string
@@ -908,6 +909,40 @@ type IssueSSHCertificateRequest struct {
 	SourceAddresses []string
 	Extensions      []string
 	TTLSeconds      int64
+}
+
+// defaultUserAlgorithm picks the algorithm of a generated key the request does
+// not name: rsa-3072, or ed25519 when the profile does not admit rsa-3072. NIST
+// disallows new Ed25519 signatures after 2027-12-31. A caller off the requester
+// list and a disabled profile are refused here, before a slow RSA key is made.
+// The issuing transaction checks both again.
+func (s *SSH) defaultUserAlgorithm(ctx context.Context, actor Actor, scope domain.Scope, profileID string) (sshca.Algorithm, error) {
+	algorithm := sshca.AlgorithmEd25519
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCertIssue, scope, s.now())
+		if err != nil {
+			return err
+		}
+		listed, err := r.SSH().IsRequester(ctx, proof, profileID, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		if !listed {
+			return domain.ErrNotFound
+		}
+		profile, err := r.SSH().GetProfile(ctx, proof, profileID)
+		if err != nil {
+			return err
+		}
+		if profile.State != "enabled" {
+			return ErrSSHProfileDisabled
+		}
+		if slices.Contains(profile.KeyAlgorithms, string(sshca.AlgorithmRSA3072)) {
+			algorithm = sshca.AlgorithmRSA3072
+		}
+		return nil
+	})
+	return algorithm, err
 }
 
 func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req IssueSSHCertificateRequest) (SSHIssueResult, error) {
@@ -956,9 +991,11 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		}
 	} else {
 		keyOrigin = "generated"
-		algorithm := req.KeyAlgorithm
-		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
-		if userAlg, err = sshca.ParseAlgorithm(algorithm); err != nil {
+		if req.KeyAlgorithm == "" {
+			if userAlg, err = s.defaultUserAlgorithm(ctx, actor, scope, req.ProfileID); err != nil {
+				return SSHIssueResult{}, err
+			}
+		} else if userAlg, err = sshca.ParseAlgorithm(req.KeyAlgorithm); err != nil {
 			return SSHIssueResult{}, sshInvalid(err)
 		}
 		if userPrivate, err = sshca.GenerateKey(userAlg); err != nil {
@@ -1228,6 +1265,10 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 	// A row that fails is skipped, never revoked, and reported at the end: one
 	// persistently failing certificate must not shield every later one.
 	var rowErrs []error
+	// Requesters found authorized in this pass, so its cost follows distinct
+	// requesters rather than certificates. Only "still authorized" is reused: a
+	// refusal revokes for good, so every certificate gets its own.
+	authorized := map[sshRequester]bool{}
 	for {
 		now := s.now()
 		page, err := s.Runtime.ListLiveCertificates(ctx, now, cursor, sshSweepPage)
@@ -1236,7 +1277,7 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 		}
 		for _, c := range page {
 			cursor = c.ID
-			changed, err := s.sweepOne(ctx, c)
+			changed, err := s.sweepOne(ctx, c, authorized)
 			if err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return revoked, errors.Join(append(rowErrs, ctxErr)...)
@@ -1254,13 +1295,23 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 	}
 }
 
+// sshRequester is every input authorityWithdrawn decides on.
+type sshRequester struct{ principal, class, org, project, env string }
+
 // sweepOne revokes c if its requester's authority is definitively withdrawn.
-func (s *SSH) sweepOne(ctx context.Context, c store.SSHSweepCandidate) (bool, error) {
-	withdrawn := !c.RequesterListed
-	if !withdrawn {
-		var err error
-		if withdrawn, err = s.authorityWithdrawn(ctx, c); err != nil || !withdrawn {
+func (s *SSH) sweepOne(ctx context.Context, c store.SSHSweepCandidate, authorized map[sshRequester]bool) (bool, error) {
+	if c.RequesterListed {
+		who := sshRequester{c.RequesterPrincipalID, c.RequesterClass, c.OrgID, c.ProjectID, c.EnvironmentID}
+		if authorized[who] {
+			return false, nil
+		}
+		withdrawn, err := s.authorityWithdrawn(ctx, c)
+		if err != nil {
 			return false, err
+		}
+		if !withdrawn {
+			authorized[who] = true
+			return false, nil
 		}
 	}
 	return s.Runtime.RevokeForAuthority(ctx, c, store.CanonTime(s.now()))

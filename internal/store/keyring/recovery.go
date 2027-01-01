@@ -34,8 +34,10 @@ func (s *RecoveryStore) Tier3Versions(ctx context.Context, p crypto.Purpose, org
 	return s.operations().Tier3Versions(ctx, p, orgID, projectID)
 }
 
+// AllOpenableTier3 leaves out the keys of projects that do not exist, like the
+// check at every start.
 func (s *RecoveryStore) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
-	return s.operations().AllOpenableTier3(ctx)
+	return s.operations().openableTier3(ctx, true)
 }
 
 func (s *RecoveryStore) CreateHierarchy(ctx context.Context, master crypto.WrappedKey, tier3 []crypto.WrappedKey) error {

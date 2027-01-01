@@ -23,7 +23,7 @@ boot, and report degraded from 2027-06-02 UTC. A step-up lasts two hours.
   audited under `required`, or refused (in `compat` too) with
   `HIKYO_ADMIN_PUBLIC_CHANNEL=refuse`.
 - `hikyo admin reset-credential --principal ID --factors` removes every second
-  factor under local host authority.
+  factor and the password under local host authority.
 - A federated session cannot mint an instance administrator's first local
   credential.
 - TOTP codes were already single use (compare-and-swap on the stored step);

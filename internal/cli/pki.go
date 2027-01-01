@@ -196,7 +196,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		}
 		switch sub {
 		case "create-root", "create-intermediate", "rotate":
-			fs.StringVar(&alg, "key-algorithm", "", "ecdsa-p256 (default), ecdsa-p384, rsa-3072 or rsa-4096")
+			fs.StringVar(&alg, "key-algorithm", "", "ecdsa-p384, rsa-3072, rsa-4096 or ecdsa-p256 (default: ecdsa-p384; a rotation keeps the newest version's)")
 			fs.StringVar(&ttl, "ttl", "", "CA certificate lifetime, e.g. 8760h")
 		}
 		if sub == "create-intermediate" {
@@ -322,6 +322,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, pkiBase()+"/issuers", body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "ecdsa-p384", out.KeyAlgorithm)
 		return one(out)
 	case "rotate":
 		body := apigen.PkiIssuerRotateRequest{TtlSeconds: ttlSecs, CrlDistributionUrl: optional(crlURL),
@@ -338,6 +339,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, issuerPath+"/rotate", body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "ecdsa-p384", out.KeyAlgorithm)
 		return one(out)
 	case "install":
 		if certPEM == "" || chainPEM == "" {
@@ -517,6 +519,14 @@ func runPKIProfile(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if sub == "create" || sub == "update" {
+		// A profile only narrows: one without P-384 can never gain it.
+		replacement := "ecdsa-p384 in a new profile"
+		if slices.Contains(out.Policy.KeyAlgorithms, apigen.PkiPolicyKeyAlgorithmsEcdsaP384) {
+			replacement = "ecdsa-p384"
+		}
+		warnRetiring(ios, replacement, out.Policy.KeyAlgorithms...)
+	}
 	return one(out)
 }
 
@@ -540,7 +550,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			fs.StringVar(&issuer, "issuer", "", "issuer the profile allows (default: the first with an active version)")
 			fs.StringVar(&csrFile, "csr-file", "", "PEM CSR (only its public key is used)")
 			fs.BoolVar(&generate, "generate-key", false, "generate a display-once key (machine credentials only; humans use the web UI or --csr-file)")
-			fs.StringVar(&alg, "key-algorithm", "", "algorithm for --generate-key (default ecdsa-p256)")
+			fs.StringVar(&alg, "key-algorithm", "", "algorithm for --generate-key (default: ecdsa-p384, or ecdsa-p256 if the profile does not allow it)")
 			fs.StringVar(&cn, "common-name", "", "subject common name (must be one of the --dns names)")
 			fs.Var(&dns, "dns", "DNS subject alternative name (repeatable)")
 			fs.Var(&ips, "ip", "IP subject alternative name (repeatable)")
@@ -698,6 +708,9 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := client.Do(ctx, http.MethodPost, base+"/"+url.PathEscape(id)+"/"+sub, body, &out); err != nil {
 			return err
 		}
+		if sub == "renew" {
+			warnRetiring(ios, "a new certificate on ecdsa-p384, through a profile that allows it", out.KeyAlgorithm)
+		}
 		return one(out)
 	case "crl":
 		var out apigen.PkiCrl
@@ -752,6 +765,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return failf(ExitRefused, "disclosing the private key: %v", err)
 			}
 		}
+		warnRetiring(ios, "ecdsa-p384, through a profile that allows it", out.Certificate.KeyAlgorithm)
 		return one(out.Certificate)
 	}
 	return failf(ExitUsage, "unknown cert verb %q", sub)

@@ -67,7 +67,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_admin_manage','`+string(admin.boot.PrincipalID)+`','crypto-manage','`+org.ID+`','`+project.ID+`',NULL,`+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_admin_use','`+string(admin.boot.PrincipalID)+`','crypto-use','`+org.ID+`','`+project.ID+`','`+env.ID+`',`+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_skew_root_crypto','`+string(root)+`','crypto-manage','`+org.ID+`','`+project.ID+`',NULL,`+ts+`)`)
-		transitSvc := &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{Keyring: keyring})}
+		transitSvc := &service.Transit{DB: db, Keyring: keyring, Custody: transit.NewRegistry(&transit.Software{})}
 		for _, req := range []service.CreateTransitKeyRequest{
 			{Name: "skew-signing", Algorithm: "ed25519", AllowedOperations: []string{"sign", "verify"}},
 			{Name: "skew-sealing", Algorithm: "xchacha20-poly1305", AllowedOperations: []string{"encrypt", "decrypt"}},
@@ -111,7 +111,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 		// optional-policy, unenrolled operator control.
 		grants := &service.Grants{DB: db, Auth: admin.auth, Now: func() time.Time { return clk }}
 		weak, err := grants.InviteMember(t.Context(), service.Bearer(elevated.SessionToken), service.InviteSpec{
-			Username: "skew-unenrolled", Template: domain.TemplateInstanceAdmin, Delivery: "response",
+			DisplayName: "skew-unenrolled", Template: domain.TemplateInstanceAdmin, Delivery: "response",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -173,7 +173,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 			"origin": httpServer.URL, "username": "factor-admin", "password": admin.password,
 			"elevated": elevated.SessionToken, "principal": string(admin.boot.PrincipalID),
 			"codes":         []string{totpCode(t, uri, clk), totpCode(t, uri, clk.Add(30*time.Second))},
-			"weak_username": "skew-unenrolled", "mint_state": mintHandoff.State, "access_state": accessHandoff.State,
+			"weak_username": weak.Username, "mint_state": mintHandoff.State, "access_state": accessHandoff.State,
 			"scope": map[string]string{"org": org.ID, "project": project.ID, "environment": env.ID},
 		}, jsonwire.Stable)
 		if err != nil {

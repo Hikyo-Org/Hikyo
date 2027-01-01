@@ -15,7 +15,7 @@ import (
 )
 
 // A booted application starts the scheduled-rotation worker with a fully wired
-// executor: the owning generation runs its loop, and one sweep on an empty
+// executor: the owning generation runs every loop, and one sweep on an empty
 // instance reaches the datastore without the executor refusing for a missing
 // dependency (#148, S2a).
 func TestRotationWorkerIsWiredAndStartedByTheGeneration(t *testing.T) {
@@ -34,10 +34,11 @@ func TestRotationWorkerIsWiredAndStartedByTheGeneration(t *testing.T) {
 	if did, err := worker.svc.RunRotationSweep(t.Context(), "wiring-test"); err != nil || did {
 		t.Fatalf("a sweep on an empty instance = %v, %v", did, err)
 	}
+	// One loop pauses 5 s after an idle sweep, so it cannot reach this count alone.
 	deadline := time.Now().Add(10 * time.Second)
-	for worker.sweeps.Load() == 0 {
+	for worker.sweeps.Load() < tenantWorkerLoops {
 		if time.Now().After(deadline) {
-			t.Fatal("the generation never ran the rotation loop")
+			t.Fatalf("the generation ran %d rotation sweeps, want one from each of %d loops", worker.sweeps.Load(), tenantWorkerLoops)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -140,5 +141,33 @@ func TestRotationSweepErrorsCarryTheirStage(t *testing.T) {
 	}
 	if class := service.RotationErrorClass(err); class != "datastore" {
 		t.Fatalf("class = %q, want datastore", class)
+	}
+}
+
+// Each loop alternates which kind of work it looks for first. A closed datastore
+// makes the first look of every sweep fail, and the logged stage names it.
+func TestRotationWorkerAlternatesRunsAndStarts(t *testing.T) {
+	srv, err := Boot(t.Context(), devConfig(t), testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := srv.owner.current.graph.rotationWorker.svc
+	if err := srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	worker := &rotationWorker{svc: svc, id: "alternate-test", poll: time.Millisecond, log: slog.New(slog.NewTextHandler(&buf, nil))}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { worker.Run(ctx); close(done) }()
+	for deadline := time.Now().Add(10 * time.Second); worker.sweeps.Load() < 4 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
+	for _, stage := range []string{service.SweepStageClaim, service.SweepStageSelect} {
+		if !strings.Contains(buf.String(), "stage="+stage) {
+			t.Errorf("no sweep looked for %q work first:\n%s", stage, buf.String())
+		}
 	}
 }

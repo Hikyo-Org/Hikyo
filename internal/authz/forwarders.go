@@ -446,8 +446,9 @@ type txForwarded interface {
 	// PrincipalFootprintOrgs lists every org holding any row about a principal.
 	PrincipalFootprintOrgs(ctx context.Context, p domain.PrincipalID) ([]domain.OrgID, error)
 
-	// GrantsForResetTarget reads the credential-reset target's full grant set for
-	// the org-bounded test, under the row lock the reset holds.
+	// GrantsForResetTarget reads a principal's full stored grant set, without the
+	// gates of GrantsOf: for the credential reset's org-bounded test, under the row
+	// lock the reset holds, and through StoredMachineAuthority.
 	GrantsForResetTarget(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error)
 
 	// GrantsOf returns a principal's full grant set — the pre-state input to the
@@ -626,6 +627,10 @@ type txForwarded interface {
 	// RemoveExternalIdentity removes a link (unlink).
 	//hikyo:forward DeleteExternalIdentity
 	RemoveExternalIdentity(ctx context.Context, id string) error
+
+	// RemovePasswordCredential deletes an account's local password.
+	//hikyo:forward DeletePasswordCredentialForAccount
+	RemovePasswordCredential(ctx context.Context, accountID string) error
 
 	// RemoveRecoveryCodes deletes an account's recovery batch.
 	//hikyo:forward DeleteRecoveryCodesForAccount
@@ -844,7 +849,7 @@ type txForwarded interface {
 	ClaimFederatedAuthority(ctx context.Context, id, kind string, at time.Time) (bool, error)
 	StampCredentialEstablish(ctx context.Context, sessionID, identityID string, expires time.Time) error
 	CredentialEstablish(ctx context.Context, sessionID string, principal domain.PrincipalID, at time.Time) (CredentialEstablishEvidence, error)
-	RegistrationSignupByEmail(ctx context.Context, email string) (RegistrationSignup, error)
+	RegistrationSignupByEmail(ctx context.Context, email string, org domain.OrgID) (RegistrationSignup, error)
 	RegistrationSignupByVerifier(ctx context.Context, verifier []byte) (RegistrationSignup, error)
 	ReissueRegistrationSignup(ctx context.Context, n NewRegistrationSignup) error
 	ConsumeRegistrationSignup(ctx context.Context, id string, verifier []byte) (bool, error)

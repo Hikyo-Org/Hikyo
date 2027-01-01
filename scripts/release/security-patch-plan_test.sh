@@ -58,6 +58,7 @@ while [ "$i" -lt 62 ]; do
 done
 long_tip=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" reset -q --hard "$c4"
+git -C "$repo" remote add origin "$repo" # recheck reads the nightly tags from it
 git -C "$repo" update-ref refs/remotes/origin/main "$c4"
 # side holds a security merge that main reaches only through a merge commit (not first-parent);
 # m is that merge, x a commit on top of main that main does not contain, cbad one with unreadable trust.
@@ -266,7 +267,7 @@ for arg; do [ "$prev" != --out ] || out=$arg; prev=$arg; done
 case "$*" in
 	*'stable preflight '*) [ "${STABLE:-}" != untrusted ] || exit 1 ;;
 	# Like the real writers (O_EXCL): an output file that exists is an error.
-	*'stable candidate '*) [ "${STABLE:-}" != badcandidate ] || exit 1; [ ! -e "$out" ] || { printf 'open %s: file exists\n' "$out" >&2; exit 1; }; printf '{}\n' >"$out" ;;
+	*'stable candidate '*) [ "${STABLE:-}" != badcandidate ] || { echo 'stable release: new version must be greater than signed latest' >&2; exit 1; }; [ "${STABLE:-}" != notags ] || { printf 'stable release: nightly tag lookup: shallow clone hides nightly tags\nexit status 1\n' >&2; exit 1; }; [ ! -e "$out" ] || { printf 'open %s: file exists\n' "$out" >&2; exit 1; }; printf '{}\n' >"$out" ;;
 	*'release/compatibility '*) [ "${STABLE:-}" != nodecl ] || exit 1; [ ! -e "$out" ] || { printf 'open %s: file exists\n' "$out" >&2; exit 1; }; printf '{}\n' >"$out" ;;
 	*) printf 'unexpected go call: %s\n' "$*" >&2; exit 2 ;;
 esac
@@ -430,6 +431,10 @@ run_tag_block() { # name mode [status] (last-line: swap the final line for true;
 	git -C "$clone" config "url.$repo.insteadOf" https://github.com/o/r.git
 	git -C "$clone" config user.email test@example.com
 	git -C "$clone" config user.name test
+	# A nightly published since the last full fetch: only the recheck brings it.
+	git -C "$clone" config remote.origin.tagOpt --no-tags
+	# On a commit outside main, so tag following cannot deliver it.
+	git -C "$repo" tag v1.2.0-nightly.20261112.7.gabcdef12 "$(git -C "$repo" commit-tree -m nightly "$c0^{tree}")"
 	# The block runs the tools its target commit carries, as it would for a maintainer: no overlay.
 	python3 -I - "$scratch/block.sh" "$2" <<'PY'
 import sys
@@ -449,8 +454,10 @@ PY
 		[ "$block_status" = 0 ] || { cat "$scratch/block.out" >&2; fail "$1: the tag block does not run"; }
 		git -C "$clone" rev-parse --verify -q refs/remotes/hikyo-upstream/main >/dev/null || fail "$1: the tag block does not fetch the reference of the push hook"
 		grep -F "ok to tag v${BLOCK_VERSION:-1.1.1} at" "$scratch/block.out" >/dev/null || { cat "$scratch/block.out" >&2; fail "$1: the recheck did not pass"; }
+		git -C "$clone" rev-parse --verify -q refs/tags/v1.2.0-nightly.20261112.7.gabcdef12 >/dev/null || fail "$1: the recheck does not fetch the nightly tags"
 	fi
 	rm -rf "$clone"
+	git -C "$repo" tag -d v1.2.0-nightly.20261112.7.gabcdef12 >/dev/null
 }
 run_tag_block tip last-line
 
@@ -567,7 +574,11 @@ TMPDIR="$scratch/no-such-directory" GH_BIN="$scratch/bin/gh" "$real_root/scripts
 plan 'untrusted stable trust' 0 STABLE=untrusted
 has 'untrusted' 'stable trust does not authenticate'
 plan 'candidate refused' 0 STABLE=badcandidate
-has 'candidate refused' 'not a valid successor'
+has 'candidate refused' 'not a valid successor of the signed latest stable release: new version must be greater than signed latest'
+# A tag lookup that failed decided nothing about the version.
+plan 'nightly tags unreadable' 1 STABLE=notags
+grep -F 'cannot decide v1.1.1: nightly tag lookup: shallow clone hides nightly tags' "$scratch/err" >/dev/null || fail 'a failed tag lookup must say what failed'
+if grep -F 'not a valid successor' "$scratch/err" >/dev/null; then fail 'a failed tag lookup was reported as a refusal'; fi
 # A compatibility difference: a patch cannot ship it, so the issue proposes the next minor with its prerequisites.
 plan 'compatibility differs: a minor is proposed' 0 COMPAT=differs
 expect_action 'minor' open

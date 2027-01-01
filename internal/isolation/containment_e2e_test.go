@@ -824,6 +824,10 @@ func TestContainmentNetworkResetSucceedsForOrgScopedCaller(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the org-scoped reset of a contained single-org target: %v", err)
 		}
+		// The reset names the account: an invited handle is generated and shown once.
+		if reset.TargetUser != "reset-target" {
+			t.Fatalf("reset username = %q", reset.TargetUser)
+		}
 		if queryInt(t, db, `SELECT COUNT(*) FROM credential_authorities WHERE account_id = '`+account+`' AND issued_by = 'credential-reset' AND consumed_at IS NULL`) != 1 {
 			t.Fatal("the network reset minted no authority")
 		}

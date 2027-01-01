@@ -42,7 +42,7 @@ func TestHistoricalUsesCurrentAuthorizationWithoutRollingBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	version, sequence := "1.1.0", int64(2)
+	version, sequence := "1.1.0", int64(1752)
 	metadata.Sequence++
 	metadata.HighestRelease, metadata.HighestReleaseSequence = &version, &sequence
 	// Trust from before the v1.0/v1.1 compatibility period was workflow-signed.
@@ -91,7 +91,7 @@ func TestHistoricalUsesCurrentAuthorizationWithoutRollingBack(t *testing.T) {
 	}
 	var floor releasetrust.SnapshotFloor
 	saved := fixtureReadJSON(t, state, &floor)
-	if floor.MetadataSequence != metadata.Sequence || floor.HighestReleaseSequence != 2 || floor.CatalogSequence != catalog.Sequence {
+	if floor.MetadataSequence != metadata.Sequence || floor.HighestReleaseSequence != 1752 || floor.CatalogSequence != catalog.Sequence {
 		t.Fatal("historical verification lowered current floor")
 	}
 	if err := run(append(args, "--latest"), &bytes.Buffer{}); err == nil {
@@ -162,7 +162,7 @@ func TestHistoricalLegacyBundleNeedsNoWorkflowArtifacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	version, seq := "1.0.0", int64(1)
+	version, seq := "1.0.0", int64(1751)
 	f.Metadata.Sequence = 2
 	f.Metadata.HighestRelease = &version
 	f.Metadata.HighestReleaseSequence = &seq

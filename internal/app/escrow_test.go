@@ -44,6 +44,10 @@ func TestEscrowLocalCLIUsesAdmittedCurrentHierarchy(t *testing.T) {
 			if err := run(primary, true); err == nil {
 				t.Fatal("server root accepted as separate custody")
 			}
+			// Escrow checks the keys in use only.
+			if _, err := execSQL(t, backupGateConfig(source), `INSERT INTO tier3_keys (id,purpose,org_id,project_id,version,master_key_version,state,blob,created_at) SELECT 'stray','project','org_gone','prj_gone',1,master_key_version,'active',blob,created_at FROM tier3_keys WHERE purpose='token' AND state='active'`); err != nil {
+				t.Fatal(err)
+			}
 			if err := run(recovered, true); err != nil {
 				t.Fatal(err)
 			}

@@ -73,18 +73,22 @@ printf 'git %s\n' "$*" >>"$FIXTURE_LOG"
 case "$*" in
   'status --porcelain') [ "$FIXTURE_MODE" != dirty ] || printf ' M user-file\n' ;;
   # clean_main fetches first, so the second fetch belongs to the source check.
+  'fetch --stdin origin main') cat >>"$FIXTURE_LOG.refspecs"; [ "$FIXTURE_MODE" != fetch-fails ] || [ "$(grep -c '^git fetch' "$FIXTURE_LOG")" -lt 2 ] ;;
   'fetch '*) [ "$FIXTURE_MODE" != fetch-fails ] || [ "$(grep -c '^git fetch' "$FIXTURE_LOG")" -lt 2 ] ;;
   'merge-base --is-ancestor '*) [ "$FIXTURE_MODE" != off-main ] ;;
   'log -1 '*) printf 'reviewed commit subject\n' ;;
   'show-ref --verify --quiet refs/tags/'*) exit 1 ;;
   'ls-remote --tags '*) ;;
+  'ls-remote --refs --tags origin refs/tags/v*-nightly.*')
+    printf '3333333333333333333333333333333333333333\trefs/tags/v1.1.0-nightly.20270101.175.g11111111\n' ;;
+  'for-each-ref --merged '*) printf 'refs/tags/v1.1.0-nightly.20270101.175.g11111111\n' ;;
   'tag '*) ;;
   'config --get commit.gpgsign') printf 'true\n' ;;
   'show-ref --verify --quiet refs/heads/'*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) exit 0 ;; *) exit 1 ;; esac ;;
   'ls-remote --heads '*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) printf '2222222222222222222222222222222222222222 refs/heads/release/authorize-stable-workflow\n' ;; esac ;;
   'rev-parse refs/remotes/'*) printf '2222222222222222222222222222222222222222\n' ;;
   'rev-parse release/'*) if [ "$FIXTURE_MODE" = diverged ]; then printf '3333333333333333333333333333333333333333\n'; else printf '2222222222222222222222222222222222222222\n'; fi ;;
-  'rev-parse origin/main') if [ "$FIXTURE_MODE" = main-moves ] && [ "$(grep -c '^git fetch origin main' "$FIXTURE_LOG")" -ge 3 ]; then printf '4444444444444444444444444444444444444444\n'; else printf '1111111111111111111111111111111111111111\n'; fi ;;
+  'rev-parse origin/main') if [ "$FIXTURE_MODE" = main-moves ] && [ "$(grep -c '^git fetch --stdin origin main' "$FIXTURE_LOG")" -ge 3 ]; then printf '4444444444444444444444444444444444444444\n'; else printf '1111111111111111111111111111111111111111\n'; fi ;;
   'rev-parse '*|'merge-base '*) printf '1111111111111111111111111111111111111111\n' ;;
   'diff '*)
     case "$FIXTURE_MODE" in existing-rename|existing-gitlink)
@@ -362,6 +366,11 @@ authorize || { cat "$fixture/output" >&2; exit 1; }
 new_draft
 if printf 'decline\n' | "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
 untouched 'a declined authorization' 1
+# The signer is told which release sequence to expect, and only the nightly tags
+# are fetched: --tags would stop on any moved tag.
+grep -F 'highest_release_sequence should go from 0 to 1751' "$fixture/output" >/dev/null
+grep -Fx 'refs/tags/v1.1.0-nightly.20270101.175.g11111111:refs/tags/v1.1.0-nightly.20270101.175.g11111111' "$FIXTURE_LOG.refspecs" >/dev/null
+if grep -E '^git fetch .*--tags' "$FIXTURE_LOG" >/dev/null; then exit 1; fi
 # Trust metadata somebody else put into the draft is refused, never signed.
 printf 'planted\n' >"$FIXTURE_DRAFT/metadata.json"
 if authorize; then exit 1; fi

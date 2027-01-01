@@ -953,7 +953,7 @@ func unattendedTargetFailsBeforeWritingAndSourceResumes(t *testing.T, live store
 	incomplete.Executables = stage.Executables[1:]
 	writeStage(incomplete)
 	*images.offline = true
-	if err := images.start(1); err == nil || !strings.Contains(strings.Join(strings.Fields(err.Error()), " "), "security route requires an unstaged release release source unreachable") {
+	if err := images.start(1); err == nil || !strings.Contains(strings.Join(strings.Fields(err.Error()), " "), "security route requires an unstaged release authenticate the installed release "+identities[0].Version+": release source unreachable") {
 		t.Fatalf("an incomplete stage without a network: %v", err)
 	}
 	writeStage(stage)

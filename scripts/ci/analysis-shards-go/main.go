@@ -1284,7 +1284,7 @@ const raceInvocationBudgetSeconds = 600.0
 // with this planner's race-weights command, never by hand; the race shard
 // job's check-race-timings step fails when untimed work outgrows
 // raceUntimedLimitSeconds, which means the tables are stale again.
-const raceWeightsSource = "ci-dev-race run 52649622481 on dev 2fb9ef982 (2026-12-30), over ci-main run 52152795974 on main 643b33609 (2026-12-27)"
+const raceWeightsSource = "ci-dev-race run 52649622481 on dev 2fb9ef982 (2026-12-30), over ci-main run 52152795974 on main 643b33609 (2026-12-27); new tests of the combined test measured on a Mac, not in CI (2026-12-30)"
 
 // racePackageSeconds holds package-level JSON elapsed, summed across the
 // race-timings artifacts of the last-applied raceWeightsSource run that observed
@@ -1673,6 +1673,7 @@ var raceTargetSeconds = map[string]map[string]float64{
 		"TestRollbackRestoresTheFencedSnapshotAndNothingElse":                             16.223,
 		"TestRollbackSecurityImageReportsATargetPastItsFinalGate":                         102.863,
 		"TestRotationSweepErrorsCarryTheirStage":                                          24.73,
+		"TestRotationWorkerAlternatesRunsAndStarts":                                       17.09,
 		"TestRotationWorkerIsWiredAndStartedByTheGeneration":                              23.05,
 		"TestRotationWorkerStopsWithItsContext":                                           23.08,
 		"TestRouteDerivationsForAdmissionResumeAndRollback":                               21.238,
@@ -1695,6 +1696,7 @@ var raceTargetSeconds = map[string]map[string]float64{
 		"TestUnattendedRootCustodyFollowsEnrollment":                                      14.045,
 		"TestUnattendedScratchPreservesUnownedDataAndReusesOwnedSchema":                   1.303,
 		"TestUnattendedUpgradeCheckRefusesASmallContainer":                                19.36,
+		"TestUnusedProjectKeys":                                                           33.99,
 		"TestUpgradeDrillActualBothEngineRecoveryAndConfigOnlyEscrow":                     29.445,
 		"TestUpgradeDrillAppliedLedgerKeepsSourceAuthorityAndRotatesScratch":              22.77,
 		"TestUpgradeDrillAutoCredentialScopeOnlyWhenOnlyTheProtectedOrganisationExists":   27.995,
@@ -1776,6 +1778,7 @@ var raceTargetSeconds = map[string]map[string]float64{
 		"TestRootRotationPreflightRefusesBeforeLockOrRootSource":                       24.95,
 		"TestRotationOnAnotherNodeUnderHAFreshness":                                    4.51,
 		"TestSchemaPublishStorageChecksEverySnapshotAndRollsBack":                      2.02,
+		"TestSealedOperationsTakeTheirSlot":                                            3.55,
 		"TestSealedOperationsUseOneTransaction":                                        6.74,
 		"TestSecurityMaintenanceReadAuthorizesLikeUpdateStatusAndAuditsTheRead":        17.72,
 		"TestSelfConfigApplyAuditsTLSDowngrade":                                        1.718,
@@ -1869,10 +1872,13 @@ var raceTargetSeconds = map[string]map[string]float64{
 		"TestAdapterCustodyRepairsPostgres":                           2.08,
 		"TestAdapterCustodyRepairsSQLite":                             39.01,
 		"TestAdapterEnvironmentChainRefusalSQLite":                    20.75,
+		"TestAuditRetentionUnitDeleteUsesIndexSQLite":                 21.48,
 		"TestAuditScopeIndexesPostgres":                               1.6,
 		"TestAuditScopeIndexesSQLite":                                 24.1,
 		"TestAuthorizationPendingIndexesPostgres":                     1.67,
 		"TestAuthorizationPendingIndexesSQLite":                       32.42,
+		"TestBindingProjectScopeMigrationPostgres":                    8.27,
+		"TestBindingProjectScopeMigrationSQLite":                      40.89,
 		"TestCLIReauthAccessHandoffMigrationSQLite":                   13.25,
 		"TestCLIReauthMintHandoffMigrationPostgres":                   1.14,
 		"TestCLIReauthMintHandoffMigrationSQLite":                     24.19,

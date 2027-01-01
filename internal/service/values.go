@@ -1077,7 +1077,7 @@ func (s *Values) read(ctx context.Context, actor Actor, scope domain.Scope, keyN
 			if err != nil || keyName != "" || caller.Class != domain.ClassHuman && caller.Class != "" {
 				return err
 			}
-			return fillAffordances(ctx, az, caller, scope, out)
+			return fillAffordances(ctx, az, caller, p, out)
 		})
 	}
 	if err != nil {
@@ -1102,22 +1102,17 @@ type discloseGate func(keyIDs []string) error
 
 // fillAffordances marks what the caller may do to each listed cell, so a client
 // offers only that. The writes themselves authorize on their own.
-func fillAffordances(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, cells []ValueCell) error {
+func fillAffordances(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, p authz.Proof, cells []ValueCell) error {
 	keys := make([]domain.RuleKey, len(cells))
 	for i, cell := range cells {
 		keys[i] = domain.RuleKey{ID: cell.KeyID, Folder: cell.folderPath}
 	}
-	edit, err := az.CallerHoldsKeys(ctx, caller, authz.OpValueStage, scope, keys)
-	if err != nil {
-		return err
-	}
-	declare, err := az.CallerHoldsKeys(ctx, caller, authz.OpKeyUpdateMetadata,
-		domain.Scope{Org: scope.Org, Project: scope.Project}, keys)
+	held, err := az.CallerHoldsKeys(ctx, caller, p, keys, authz.OpValueStage, authz.OpKeyUpdateMetadata)
 	if err != nil {
 		return err
 	}
 	for i := range cells {
-		cells[i].Affordances, cells[i].CanEdit, cells[i].CanEditDeclaration = true, edit[i], declare[i]
+		cells[i].Affordances, cells[i].CanEdit, cells[i].CanEditDeclaration = true, held[0][i], held[1][i]
 	}
 	return nil
 }

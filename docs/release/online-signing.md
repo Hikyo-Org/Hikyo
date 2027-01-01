@@ -14,9 +14,10 @@ rotation it also signs the metadata and catalog of every stable release
 > cannot be repaired.
 >
 > 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
->    workflow-signed release for that version. The amendment for this is
->    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
->    requires the primary key, and no current tool signs a stable release with it.
+>    workflow-signed release for that version. Since
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) it does so for 1.2.0 and
+>    its patch releases. For a later release the ADR requires the primary key until a
+>    new decision, and no current tool signs a stable release with it.
 > 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
 >    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
@@ -339,9 +340,20 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
    computer from the trust on `main` and the reviewed manifest, and prints exactly
    what changes. **Compare that before you confirm.** Expected is one added
-   release with the reviewed manifest SHA-256, the new highest release, both
-   sequences one higher, the recovery key as signer, and the new metadata digest in
-   the catalog. Stop if a key, policy, bridge or earlier release changes. The
+   release with the reviewed manifest SHA-256, the new highest release, the
+   metadata and catalog sequences one higher, the recovery key as signer, and the
+   new metadata digest in the catalog.
+
+   `highest_release_sequence` does not simply go up by one. Nightlies and stable
+   releases share one sequence line: a nightly takes ten times its run number. It
+   should be one above the larger of the last stable sequence and ten times the
+   newest nightly run in the history of the release commit, so it jumps, for
+   example from 2 to 1751 after nightly run 175. `authorize` prints the expected
+   number. A lower one is right only if that nightly was tagged after the draft
+   was built; `authorize` then warns that installations of that nightly cannot go
+   to this release.
+
+   Stop if a key, policy, bridge or earlier release changes. The
    recovery key may change all of those, so never sign metadata that came from the
    workflow or the draft.
 

@@ -16,6 +16,13 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 )
 
+// The fixtures name a commit that no repository holds, so the other tests replace
+// git; sequence_test.go runs the real lookup.
+func TestMain(m *testing.M) {
+	nightlyRuns = func(string) ([]int64, error) { return []int64{175}, nil }
+	os.Exit(m.Run())
+}
+
 func TestStableDraftRoundTripAndTamperRejection(t *testing.T) {
 	trust, directory := fullDraft(t)
 	state := filepath.Join(t.TempDir(), "state.json")
@@ -83,7 +90,7 @@ func TestStableCandidateIsCanonicalAndCannotOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := `{"commit":"` + strings.Repeat("a", 40) + `","key_id":"github-actions-stable","public_key":"stable-policy.json","sequence":1,"version":"1.0.0"}` + "\n"
+	expected := `{"commit":"` + strings.Repeat("a", 40) + `","key_id":"github-actions-stable","public_key":"stable-policy.json","sequence":1751,"version":"1.0.0"}` + "\n"
 	if string(raw) != expected {
 		t.Fatalf("noncanonical candidate: %s", raw)
 	}
@@ -148,7 +155,7 @@ func fullDraftFixture(t *testing.T, recoveryBridges ...releaseidentity.Digest) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	manifest := releasetrust.Manifest{Schema: "hikyo.dev/release-manifest/v1", Version: "1.0.0", Tag: "v1.0.0", SourceCommit: commit, ReleaseSequence: 1, SigningKeyID: keylessID}
+	manifest := releasetrust.Manifest{Schema: "hikyo.dev/release-manifest/v1", Version: "1.0.0", Tag: "v1.0.0", SourceCommit: commit, ReleaseSequence: 1751, SigningKeyID: keylessID}
 	payloads := map[string][]byte{}
 	add := func(a releasetrust.Artifact, raw []byte) {
 		a.SHA256 = string(releaseidentity.Hash(raw))

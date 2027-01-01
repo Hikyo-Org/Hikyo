@@ -24,36 +24,26 @@ func (f *fakeWindowCounter) BumpWindow(_ context.Context, bucket, subject string
 
 // Under HA the transit rate limit is the installation-wide shared counter
 // (transit ADR D9): it admits up to the per-principal bound, refuses past it
-// with the uniform overload, charges once per operation across transaction
-// retries, and fails closed when the counter cannot be read.
+// with the uniform overload, and fails closed when the counter cannot be read.
 func TestTransitSharedRateLimit(t *testing.T) {
 	now := time.Date(2026, 9, 26, 12, 0, 30, 0, time.UTC)
 	counter := &fakeWindowCounter{counts: map[string]int64{}}
 	s := &Transit{Shared: counter}
 	for i := 0; i < BudgetTransitRatePerMin; i++ {
-		charged := false
-		if err := s.chargeTransit(t.Context(), &charged, "usr_a", "org_a", now); err != nil {
+		if err := s.chargeTransit(t.Context(), "usr_a", "org_a", now); err != nil {
 			t.Fatalf("charge %d refused: %v", i, err)
 		}
 	}
-	charged := false
-	if err := s.chargeTransit(t.Context(), &charged, "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) {
+	if err := s.chargeTransit(t.Context(), "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) {
 		t.Fatalf("charge past the bound = %v, want overload", err)
 	}
 	// Another principal in the same org still has its own allowance.
-	charged = false
-	if err := s.chargeTransit(t.Context(), &charged, "usr_b", "org_a", now); err != nil {
+	if err := s.chargeTransit(t.Context(), "usr_b", "org_a", now); err != nil {
 		t.Fatalf("second principal refused: %v", err)
 	}
-	// A retried transaction attempt does not charge twice.
-	before := counter.counts["transit-principal|usr_b"]
-	if err := s.chargeTransit(t.Context(), &charged, "usr_b", "org_a", now); err != nil || counter.counts["transit-principal|usr_b"] != before {
-		t.Fatalf("retry charged again: %v", err)
-	}
 	down := &Transit{Shared: &fakeWindowCounter{err: errors.New("datastore unreachable")}}
-	charged = false
-	if err := down.chargeTransit(t.Context(), &charged, "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) || charged {
-		t.Fatalf("unreadable counter = %v (charged=%v), want fail-closed overload", err, charged)
+	if err := down.chargeTransit(t.Context(), "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) {
+		t.Fatalf("unreadable counter = %v, want fail-closed overload", err)
 	}
 }
 
@@ -64,13 +54,11 @@ func TestTransitBudgetRateLimit(t *testing.T) {
 	b.now = func() time.Time { return now }
 	s := &Transit{Budget: b}
 	for i := 0; i < BudgetTransitRatePerMin; i++ {
-		charged := false
-		if err := s.chargeTransit(t.Context(), &charged, "usr_a", "org_a", now); err != nil {
+		if err := s.chargeTransit(t.Context(), "usr_a", "org_a", now); err != nil {
 			t.Fatalf("charge %d refused: %v", i, err)
 		}
 	}
-	charged := false
-	if err := s.chargeTransit(t.Context(), &charged, "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) {
+	if err := s.chargeTransit(t.Context(), "usr_a", "org_a", now); !errors.Is(err, admission.ErrOverloaded) {
 		t.Fatalf("charge past the bound = %v, want overload", err)
 	}
 }

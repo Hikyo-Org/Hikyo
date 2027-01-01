@@ -38,6 +38,25 @@ VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8);
 SELECT id, purpose, org_id, project_id, version, master_key_version, state, blob, created_at
 FROM tier3_keys WHERE state IN ('active', 'retiring') ORDER BY purpose, org_id, project_id, version;
 
+-- ListTier3KeysInUse is AllOpenableTier3 without the keys of projects that do not
+-- exist. Only a master key rotation needs those.
+-- When row-level security hides projects from this login, it cannot tell, and
+-- returns every key.
+-- hikyo:reason The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects.
+-- hikyo:instance-scoped
+-- name: ListTier3KeysInUse :many
+SELECT i.id, i.purpose, i.org_id, i.project_id, i.version, i.master_key_version, i.state, i.blob, i.created_at
+FROM tier3_keys i WHERE i.purpose IN ('instance', 'token', 'scanning') AND i.state IN ('active', 'retiring')
+UNION ALL
+SELECT k.id, k.purpose, k.org_id, k.project_id, k.version, k.master_key_version, k.state, k.blob, k.created_at
+FROM projects p JOIN tier3_keys k ON k.org_id = p.org_id AND k.project_id = p.id
+WHERE k.purpose = 'project' AND k.state IN ('active', 'retiring')
+UNION ALL
+SELECT h.id, h.purpose, h.org_id, h.project_id, h.version, h.master_key_version, h.state, h.blob, h.created_at
+FROM tier3_keys h WHERE row_security_active('projects') AND h.purpose = 'project' AND h.state IN ('active', 'retiring')
+    AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = h.org_id AND p.id = h.project_id)
+ORDER BY purpose, org_id, project_id, version;
+
 -- UpdateTier3Wrapping re-points one tier-3 key at a new master: same key
 -- material, re-sealed blob, new master_key_version. Addressed by (id, version)
 -- because a scope has one row per version and the id is unique.
@@ -125,3 +144,38 @@ WHERE purpose = sqlc.arg(purpose) AND org_id = sqlc.arg(org_id)
 UPDATE tier3_keys SET state = 'retired'
 WHERE purpose = sqlc.arg(purpose) AND org_id = sqlc.arg(org_id)
   AND project_id = sqlc.arg(project_id) AND state = 'retiring';
+
+-- CountProjectKeysInUse counts the project keys that a project or an environment
+-- refers to.
+-- hidden: row-level security keeps some projects or environments from this login,
+-- so their keys would look unused.
+-- hikyo:reason Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes.
+-- hikyo:instance-scoped
+-- name: CountProjectKeysInUse :one
+SELECT
+    (SELECT COUNT(*) FROM projects)::bigint AS projects,
+    (SELECT COUNT(*) FROM tier3_keys k WHERE k.purpose = 'project' AND (k.org_id, k.project_id) IN
+        (SELECT p.org_id, p.id FROM projects p UNION SELECT e.org_id, e.project_id FROM environments e))::bigint AS in_use,
+    (row_security_active('projects') OR row_security_active('environments'))::boolean AS hidden;
+
+-- hikyo:reason Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes.
+-- hikyo:instance-scoped
+-- name: CountUnusedProjectKeys :one
+SELECT COUNT(*) FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+    (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id);
+
+-- hikyo:reason Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match.
+-- hikyo:instance-scoped
+-- name: DeleteUnusedProjectKeys :execrows
+DELETE FROM tier3_keys WHERE id IN
+    (SELECT k.id FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+        (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id)
+    LIMIT sqlc.arg(max_rows));
+
+-- hikyo:reason Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys.
+-- hikyo:instance-scoped
+-- name: DeleteUnusedProjectKeyGenerations :execrows
+DELETE FROM key_generations WHERE scope IN
+    (SELECT g.scope FROM key_generations g WHERE g.scope LIKE 'tier3:project:%' AND g.scope NOT IN
+        (SELECT 'tier3:project:' || p.org_id || ':' || p.id FROM projects p)
+    LIMIT sqlc.arg(max_rows));

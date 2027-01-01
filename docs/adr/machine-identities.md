@@ -2,6 +2,8 @@
 
 > **Declared amendment (2026-12-30, [#1630](https://github.com/Hikyo-Org/Hikyo/issues/1630); decided by the owner; originating record: [member-access-rules.md, Owner decision, 2026-12-30](./member-access-rules.md#owner-decision-2026-12-30), tickets [#17](https://github.com/Hikyo-Org/Hikyo/issues/17) and [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), both open; review stated there):** in "Minting and widening", the widening row also asks for newly reachable config values: environments where the post-state satisfies `read(E)` and the pre-state did not. It requires `read(E)` from the actor. Minting is unchanged.
 
+> **Owner-approved amendment (2026-12-23, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing change merges; independent adversarial review is recorded in the implementing change; cross-model review was not requested and is not CLEAN):** an external identity names exactly one service account in each **project**, not in the whole instance, and resolves only through the binding of the project the request names. See § [*Amendment: bindings are unique per project*](#amendment-bindings-are-unique-per-project).
+
 > **Owner-approved amendment (2026-12-22, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing pull request merges; independent Standards and Spec reviews ran on the proposal; the owner waived cross-model review, which did not run and is not CLEAN):** a service account may carry an optional list of allowed networks. A credential used from another network does not authenticate. It is to be built before hosted GA. See § [*Amendment: allowed networks*](#amendment-allowed-networks).
 
 > **Owner-approved amendment (2026-12-03, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing change merges; prepared under the SECURITY.md embargo, so reopening the ticket waits until the fix is public; independent Standards and Spec review is done; cross-model review was not requested and is not CLEAN):** any update to a federation issuer ends trust in that issuer's cached keys, even when a later update restores the same settings. See § *JWKS*.
@@ -179,7 +181,7 @@ Where the service account's grants include `reveal` under #13's explicit per-pro
 
 ### Binding
 
-**The binding is explicit: an `(issuer, subject)` pair, matched byte-for-byte, names exactly one service account.** No wildcards, no namespace patterns, no path prefixes, no case folding, no normalization, no JIT provisioning. `iss` and `sub` are case-sensitive by specification, so any canonicalization step is an opportunity to merge two distinct external identities into one binding. An unbound identity **is not a login** — it does not create a principal and does not authenticate.
+**The binding is explicit: an `(issuer, subject)` pair, matched byte-for-byte, names exactly one service account in a project.** (Per project since the 2026-12-23 amendment; per instance before.) No wildcards, no namespace patterns, no path prefixes, no case folding, no normalization, no JIT provisioning. `iss` and `sub` are case-sensitive by specification, so any canonicalization step is an opportunity to merge two distinct external identities into one binding. An unbound identity **is not a login**: it does not create a principal and does not authenticate.
 
 This is #16's rule for human identities as amended above, and it is load-bearing on Kubernetes: a pattern rule such as *any ServiceAccount in namespace `prod`* hands an Hikyo principal to anyone holding `create serviceaccount` in that namespace — a far wider group than cluster-admin.
 
@@ -286,7 +288,7 @@ This is not symmetry for its own sake. The presented token's own short expiry bo
 - **Compose ([#18](https://github.com/Hikyo-Org/Hikyo/issues/18))** — MUST consume credentials only via `--token-file` and `HIKYO_TOKEN`; MUST NOT introduce a `--token` flag. The offline-fallback decision (fail-closed versus an encrypted local snapshot) is that ticket's, and MUST NOT reintroduce a retrievable credential.
 - **Kubernetes ([#19](https://github.com/Hikyo-Org/Hikyo/issues/19))** — MUST support both credential kinds; MUST surface impending `hikyo-token` expiry as a CR status condition and event; MUST bind federated identities per byte-exact `(issuer, subject)` with an explicitly configured audience; **MUST make the reconcile loop's periodic resync a conditional fetch presenting the authorization-bound cursor**, so a resync interval measured in seconds does not become a disclosure rate, and MUST NOT treat a cursor-less fetch as a normal resync; MUST document K3s `--secrets-encryption` alongside any sync-to-Secret path.
 - **Architecture ([#22](https://github.com/Hikyo-Org/Hikyo/issues/22))** — MUST resolve machine credentials at the same chokepoint as `authorize()`, in-transaction and uncached; MUST site the JWKS cache with its staleness bound and rate-limited refresh; MUST provide the recovery-mode state in which restored credentials are inert.
-- **Tenant isolation ([#23](https://github.com/Hikyo-Org/Hikyo/issues/23))** — MUST enforce the project-subtree confinement of service-account grants; MUST ensure `(issuer, subject)` lookup cannot resolve across an org boundary; MUST keep unknown and revoked credentials indistinguishable in responses and timing.
+- **Tenant isolation ([#23](https://github.com/Hikyo-Org/Hikyo/issues/23))**: MUST enforce the project-subtree confinement of service-account grants; MUST ensure `(issuer, subject)` lookup cannot resolve across an org boundary (since the 2026-12-23 amendment: across a project boundary); MUST keep unknown and revoked credentials indistinguishable in responses and timing.
 - **Audit ([#24](https://github.com/Hikyo-Org/Hikyo/issues/24))** — MUST emit **one immutable disclosure event per key** on any fetch that delivers plaintext, optionally batched inside a fetch envelope carrying the shared context, and MUST NOT collapse or count them; MUST emit **one immutable access record per conditional fetch that delivered nothing**, never aggregated — aggregation is permitted only for authentication-failure floods (#16); MUST emit events for service-account create/delete, credential mint/rotate/revoke/expire, **grant mutations on machine principals recorded as widenings**, lifetime-policy changes, federation issuer configuration, binding create/replace/delete (never modify), JWKS refresh failure and staleness-bound breach, restore-time service-account re-activation and binding re-validation, and authentication failures by cause.
 - **API & CLI ([#25](https://github.com/Hikyo-Org/Hikyo/issues/25))** — MUST document the complete authorization formula for every service-account and credential verb; MUST NOT expose any route returning a credential value after mint; MUST implement the TTY / `--output-file` / `--print-token` delivery rules and the `--token-file` precedence warning.
 - **Deployment-module seam ([#28](https://github.com/Hikyo-Org/Hikyo/issues/28))** — adapter outbound credentials remain write-only and separate from machine identities; an adapter MUST NOT run under a service-account principal in place of #15's recorded authority principal.
@@ -375,3 +377,31 @@ Two differences remain visible to a careful thief. Recording the refusal takes e
 ### Companion amendments
 
 The originating tickets are [#17](https://github.com/Hikyo-Org/Hikyo/issues/17) (this ADR), [#15](https://github.com/Hikyo-Org/Hikyo/issues/15) (a formula that depends on the direction of the change), [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) (the two visible differences above), [#24](https://github.com/Hikyo-Org/Hikyo/issues/24) (the audit events: list changed, use refused, and the refusal summary), [#25](https://github.com/Hikyo-Org/Hikyo/issues/25) (the new operation and command) and [#32](https://github.com/Hikyo-Org/Hikyo/issues/32) (the limits of 20 entries and 30 separate refusal events a minute).
+
+## Amendment: bindings are unique per project
+
+**Status: accepted by the owner on 2026-12-23. Operative when the implementing change merges.**
+
+### The problem
+
+§ *Binding* said that an `(issuer, subject)` pair names exactly one service account, and the schema enforced that for the whole instance. § *Propagations* said that the lookup must not resolve across an org boundary. Both could not hold: with one binding per instance, one project's binding decided the answer for every other project.
+
+### The decision
+
+- **One live binding per identity in each project.** The unique key is org, project, issuer and subject, among bindings that are not revoked. Within a project the rule is unchanged: an expired binding, or one from before a restore, holds the pair until it is revoked or replaced.
+- **The lookup takes the org and project from the request path.** A binding in another project does not exist for that request. There is no fallback to it, also when the project's own binding is revoked, expired or pinned differently.
+- **An operation that names no project authenticates no federated caller.**
+- **The binding row carries its org and project**, tied to its service account by a composite foreign key, so the two cannot disagree: they follow the account, and the insert reads them from it.
+- **This applies to every deployment**, Standard and Sealed. It is the lookup rule of the hosted-service ADR's acceptance gate 10. Org-owned issuers and the required audience for Sealed orgs come on top of it.
+
+*Rejected: one binding per org.* It satisfies the org boundary, but one project could still hold an identity against another one, while service accounts and their grants are already confined to a project. *Rejected: a required audience per org, or proof of control at creation.* Both change existing clients or scripts, and neither scopes the lookup.
+
+### What changes for callers
+
+- A federated token sent to a project that has not bound its identity gets the uniform 401 of an unbound identity. It used to get 404 when another project had bound the identity. The Kubernetes operator withdraws a delivered Secret on an authoritative 404 and keeps it on a 401, so a `HikyoSecret` that names the wrong project now keeps its last delivery and reports `Unauthenticated`. A missing environment inside a bound project is still the 404.
+- That refusal is recorded in the instance trail as `identity.federation_refused`, now with the claimed org and project. No tenant trail records it, because the caller is not a principal there.
+- Bearer credentials are unchanged.
+
+### Accepted cost
+
+When two projects bind the same identity with the same audience, one token authenticates in both, each time as that project's own service account. Each project chose that binding. A stolen token then reaches both, for as long as it is valid. Projects that want to rule this out use different audiences and never request a token that carries both. A `HikyoInstance` has one audience, so the operator then needs one for each project.

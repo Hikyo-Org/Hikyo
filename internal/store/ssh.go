@@ -174,6 +174,7 @@ type SSHReader interface {
 	GetCA(ctx context.Context, p authz.Proof, caID string) (SSHCA, error)
 	ListCAs(ctx context.Context, p authz.Proof) ([]SSHCA, error)
 	GetProfile(ctx context.Context, p authz.Proof, profileID string) (SSHProfile, error)
+	IsRequester(ctx context.Context, p authz.Proof, profileID, principalID string) (bool, error)
 	ListProfiles(ctx context.Context, p authz.Proof) ([]SSHProfile, error)
 	GetCertificate(ctx context.Context, p authz.Proof, certID string) (SSHCertificate, error)
 	ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[SSHCertificate], error)
@@ -195,7 +196,6 @@ type SSHRepo interface {
 	CreateProfile(ctx context.Context, p authz.Proof, m SSHProfileWrite) error
 	UpdateProfile(ctx context.Context, p authz.Proof, m SSHProfileWrite) error
 	DeleteProfile(ctx context.Context, p authz.Proof, profileID string, at time.Time) error
-	IsRequester(ctx context.Context, p authz.Proof, profileID, principalID string) (bool, error)
 	InsertCertificate(ctx context.Context, p authz.Proof, m SSHCertificateCreate) error
 	RevokeCertificate(ctx context.Context, p authz.Proof, certID, reason string, at time.Time) (bool, error)
 	RevokeProfileCertificates(ctx context.Context, p authz.Proof, profileID, reason string, keepRequesters []string, all bool, at time.Time) ([]SSHRevokedCertificate, error)

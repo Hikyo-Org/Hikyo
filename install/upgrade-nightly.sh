@@ -476,7 +476,8 @@ def main():
         if not isinstance(manifest, dict) or manifest.get('schema') != 'hikyo.dev/nightly-manifest/v1' or manifest.get('profile') != 'nightly/v1':
             fail('invalid nightly manifest profile')
         match = tag_pattern.fullmatch(tag)
-        if not match or manifest.get('tag') != tag or manifest.get('version') != tag[1:] or type(manifest.get('release_sequence')) is not int or manifest['release_sequence'] != int(match.group(1)):
+        # A nightly signs ten times its run number; older ones signed the run number itself.
+        if not match or manifest.get('tag') != tag or manifest.get('version') != tag[1:] or type(manifest.get('release_sequence')) is not int or manifest['release_sequence'] not in (int(match.group(1)), int(match.group(1)) * 10):
             fail('manifest release identity mismatch')
         commit = manifest.get('source_commit')
         if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40}', commit) or not commit.startswith(tag.rsplit('.g', 1)[1]):

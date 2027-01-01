@@ -99,3 +99,14 @@ Decided by the maintainer on 2026-12-22:
   whether an address matched an account.
 - New tests: pending invitations withdrawn without showing it, and a rollback on a failure before, at and
   after that withdrawal. This replaces the rollback at the last write.
+
+## 2026-12-23 amendment of the human-auth ADR
+
+- A removal now follows the human-auth ADR amendment of 2026-12-23, which supersedes decision 1 above. It
+  ends the person's sessions when the caller may: when you remove yourself, when you manage members on the
+  instance, or when you administer every other organisation the person belongs to and they hold no
+  instance-wide grant. Then developer credentials in other organisations stop working too. Otherwise both
+  stay. Grants in other organisations always stay. This replaces the residual above that says sessions end
+  on the whole instance.
+- Removal ends every delegation of the person in the organisation. This replaces the rule above that says any
+  single revocation already ends their developer credentials.

@@ -5689,6 +5689,9 @@ type AddRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -6512,7 +6515,7 @@ type CertificateKeySource string
 // CertificateState defines model for Certificate.State.
 type CertificateState string
 
-// CertificateIssueRequest defines model for CertificateIssueRequest.
+// CertificateIssueRequest A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
 type CertificateIssueRequest struct {
 	CommonName  *string   `json:"common_name,omitzero"`
 	CsrPem      *string   `json:"csr_pem,omitzero"`
@@ -6635,6 +6638,9 @@ type CloneEnvironmentRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -6737,12 +6743,14 @@ type CreateAdapterRequest struct {
 	Target  AdapterTargetInput `json:"target"`
 }
 
-// CreateBindingRequest A binding names exactly one service account, matched byte-for-byte on
-// `(issuer, subject)`. There are no wildcards, no namespace patterns, no
-// path prefixes, no case folding and no automatic provisioning: a pattern rule
-// such as "any ServiceAccount in namespace prod" would hand a Hikyo
-// principal to anyone holding `create serviceaccount` in that namespace, a
-// far wider group than cluster-admin.
+// CreateBindingRequest A binding names exactly one service account in its project, matched
+// byte-for-byte on `(issuer, subject)`. Another project may bind the same
+// identity to an account of its own, and neither sees the other. There
+// are no wildcards, no namespace patterns, no path prefixes, no case
+// folding and no automatic provisioning: a pattern rule such as "any
+// ServiceAccount in namespace prod" would hand a Hikyo principal to anyone
+// holding `create serviceaccount` in that namespace, a far wider group
+// than cluster-admin.
 type CreateBindingRequest struct {
 	// Audience Mandatory, and may not be the issuer's default. A Kubernetes token
 	// minted for the default API-server audience would otherwise
@@ -6817,6 +6825,9 @@ type CreateEnvironmentRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -7010,6 +7021,9 @@ type CreateProjectRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -7086,7 +7100,7 @@ type CreateRuleRequest struct {
 	Where RuleWhere `json:"where"`
 }
 
-// CreateSSHCARequest defines model for CreateSSHCARequest.
+// CreateSSHCARequest A generated key is rsa-3072 when algorithm is omitted.
 type CreateSSHCARequest struct {
 	// Algorithm The closed key algorithm set; rsa-3072 means RSA of at least 3072 bits.
 	Algorithm *SSHKeyAlgorithm `json:"algorithm,omitzero"`
@@ -7204,6 +7218,10 @@ type CredentialResetResult struct {
 
 	// ExpiresAt RFC 3339 UTC, microsecond precision.
 	ExpiresAt Timestamp `json:"expires_at"`
+
+	// Username The target's login handle, so it can be handed over again with the
+	// authority.
+	Username string `json:"username"`
 }
 
 // CredentialRotation defines model for CredentialRotation.
@@ -8119,6 +8137,9 @@ type EmergencyAccessInput struct {
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
+//
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
 // JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -8615,7 +8636,7 @@ type GrantList struct {
 }
 
 // GrantOrigin One origin holding a grant row alive. A row exists while at least one
-// origin holds it and is revoked, with the session-generation advance,
+// origin holds it and is revoked, with immediate effect,
 // when its last origin is released. Origins are never consulted by
 // authorization: authority is the bare (principal, capability, scope)
 // triple.
@@ -9221,11 +9242,15 @@ type InvitationResult struct {
 
 	// PrincipalId A prefixed UUIDv7, e.g. `org_0198…`.
 	PrincipalId ID `json:"principal_id"`
+
+	// Username The generated login handle. The invitee signs in with it, so hand
+	// it over together with the authority.
+	Username string `json:"username"`
 }
 
 // InviteMemberRequest defines model for InviteMemberRequest.
 type InviteMemberRequest struct {
-	// DisplayName Defaults to the username.
+	// DisplayName The invitee's name as members see it. Defaults to the generated username.
 	DisplayName *string `json:"display_name,omitzero"`
 
 	// Template Optional initial grants, expanded at the invitation's scope in the
@@ -9233,11 +9258,12 @@ type InviteMemberRequest struct {
 	// nothing until someone grants it something.
 	Template *RoleTemplate `json:"template,omitzero"`
 
-	// Username The invitee's local login handle; globally unique.
-	Username string `json:"username"`
+	// Username Refused. The server generates the login handle.
+	// Send `display_name` and read `username` from the result.
+	Username *string `json:"username,omitzero"`
 }
 
-// IssueSSHCertificateRequest defines model for IssueSSHCertificateRequest.
+// IssueSSHCertificateRequest A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
 type IssueSSHCertificateRequest struct {
 	// Extensions A subset of the profile's extensions. Omit for the profile's set; an empty list asks for none.
 	Extensions *[]SSHExtension `json:"extensions,omitzero"`
@@ -10409,7 +10435,7 @@ type PkiIssuerOrigin string
 // PkiIssuerState defines model for PkiIssuer.State.
 type PkiIssuerState string
 
-// PkiIssuerCreateRequest defines model for PkiIssuerCreateRequest.
+// PkiIssuerCreateRequest A generated key is ecdsa-p384 when key_algorithm is omitted.
 type PkiIssuerCreateRequest struct {
 	CertificatePem     *string                             `json:"certificate_pem,omitzero"`
 	ChainPem           *string                             `json:"chain_pem,omitzero"`
@@ -10449,7 +10475,7 @@ type PkiIssuerList struct {
 	Issuers []PkiIssuer `json:"issuers"`
 }
 
-// PkiIssuerRotateRequest defines model for PkiIssuerRotateRequest.
+// PkiIssuerRotateRequest A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
 type PkiIssuerRotateRequest struct {
 	CertificatePem     *string                             `json:"certificate_pem,omitzero"`
 	ChainPem           *string                             `json:"chain_pem,omitzero"`
@@ -10984,6 +11010,9 @@ type Remote struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -11153,6 +11182,9 @@ type RenameRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
+	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
 	// JSON Schema can express, so a name of 100 emoji satisfies this schema
@@ -11187,6 +11219,9 @@ type RenameRequest struct {
 	// (non-empty, no control characters, no surrounding whitespace) is
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
+	//
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -11618,7 +11653,7 @@ type RotateRootKeyRequest struct {
 // old wrapper. Run in that order.
 type RotateRootKeyRequestPhase string
 
-// RotateSSHCARequest defines model for RotateSSHCARequest.
+// RotateSSHCARequest A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
 type RotateSSHCARequest struct {
 	// Algorithm The closed key algorithm set; rsa-3072 means RSA of at least 3072 bits.
 	Algorithm *SSHKeyAlgorithm `json:"algorithm,omitzero"`
@@ -14141,6 +14176,9 @@ type ProviderSlugPath = string
 // (non-empty, no control characters, no surrounding whitespace) is
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
+//
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -88033,6 +88071,20 @@ func (response DeleteServiceAccount404JSONResponse) VisitDeleteServiceAccountRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceAccount409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteServiceAccount409JSONResponse) VisitDeleteServiceAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

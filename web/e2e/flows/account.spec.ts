@@ -34,7 +34,7 @@ test.describe('social-only account security', () => {
       await page.emulateMedia({ colorScheme: theme });
       const subject = `security-${testInfo.project.name}-${theme}-${Date.now().toString(36)}`;
       const admin = await browser.newContext({ storageState: STORAGE_STATE });
-      const invitation = await browserApi(await admin.newPage(), 'POST', `/api/v1/orgs/${readSeed().org}/invitations`, zInvitationResult, { username: subject }).finally(() => admin.close());
+      const invitation = await browserApi(await admin.newPage(), 'POST', `/api/v1/orgs/${readSeed().org}/invitations`, zInvitationResult, { display_name: subject }).finally(() => admin.close());
       // Only the fixture IdP chooses a fresh subject. All Hikyo routes, cookies,
       // callback verification, session stamps and mutations run on the real server.
       await page.route(/\/authorize\?/, async (route) => {

@@ -32,7 +32,7 @@ import (
 // Sentinel refusals the service maps to closed audit causes. Every one is a
 // refusal, never a downgrade.
 var (
-	// ErrConfig is an invalid immutable RP configuration (empty RP ID or no
+	// ErrConfig is an invalid RP configuration (empty RP ID or no
 	// expected origin) — the server refuses to enable any WebAuthn route.
 	ErrConfig = errors.New("webauthnrp: invalid relying-party configuration")
 	// ErrCeremony is a malformed begin request (no user handle, say).
@@ -100,7 +100,7 @@ type Assertion struct {
 	MLDSA bool
 }
 
-// New builds a relying party from immutable instance configuration. rpID is the
+// New builds a relying party from instance configuration. rpID is the
 // origin's host with no scheme or port; origins are the exact permitted origins
 // (no wildcard). UV is required on every ceremony and resident keys are required
 // so an enrolled passkey can serve discoverable login.
@@ -126,7 +126,7 @@ func New(rpID string, origins []string) (*RP, error) {
 
 // FromExternalOrigin builds a relying party from the instance's public origin:
 // the RP ID is the origin's host (no scheme, no port) and the single expected
-// origin is the origin verbatim. This is the immutable instance config the ADR
+// origin is the origin verbatim. This is the instance config the ADR
 // requires — derived from configuration, never from a request Host or forwarded
 // header. Only an exact canonical HTTP(S) origin is accepted. The library
 // validates that the derived RP ID is a domain, including refusing IP literals.

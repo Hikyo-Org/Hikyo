@@ -68,8 +68,9 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 		}
 		return jsonwire.Encode(output, release.Identity())
 	case "policy-status":
-		// The planner never routes across nightly policies without a recovery
-		// bridge, so a predecessor signed under a superseded one is no source.
+		// A declared source edge never crosses nightly policies, so a predecessor
+		// signed under a superseded one is no declared source. Its installations
+		// plan the crossing from its signed evidence.
 		release, err := upgradebundle.VerifyNightlyDirectory(ctx, directory, snapshot)
 		if err != nil {
 			return err
@@ -305,8 +306,8 @@ func loadTrust(directory string) (releasetrust.Snapshot, []byte, error) {
 const MaxPredecessors = 8
 
 // dropStableReleaseEdges removes the reviewed stable release-source edges: a
-// nightly declaration cannot name a stable source (profile transitions need a
-// recovery bridge), and sources.json carries them for stable releases only.
+// nightly declaration names no stable source (the planner derives that crossing
+// from the installed release), and sources.json carries them for stable releases only.
 func dropStableReleaseEdges(engines map[releaseidentity.Engine][]upgradecompat.SourceEdge) {
 	for engine, edges := range engines {
 		engines[engine] = slices.DeleteFunc(edges, func(edge upgradecompat.SourceEdge) bool {

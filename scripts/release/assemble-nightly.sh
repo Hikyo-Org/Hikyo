@@ -34,4 +34,5 @@ for digest in $(jq -r '.bridges[]' "$trust/catalog.json"); do
 done
 go run ./scripts/release/assemble-upgrade \
  --root "$trust/root.json" --recovery-key "$trust/$recovery" \
- --snapshot "$scratch/snapshot" --keys "$scratch/keys" --out "$output" "$@"
+ --snapshot "$scratch/snapshot" --keys "$scratch/keys" \
+ --nightly-policy "$trust/nightly/policy.json" --out "$output" "$@"

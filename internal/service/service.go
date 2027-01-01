@@ -86,6 +86,9 @@ type Actor struct {
 	paired    *PairedRequest
 	principal domain.PrincipalID
 	federated *FederatedCaller
+	// addressed is the scope the operation names. authorize sets it, and a
+	// federated caller resolves only inside that project.
+	addressed domain.Scope
 	// scimToken and scimBinding are the SCIM wire's own authentication (#73
 	// §7-8). The credential presented must match the binding IN THE PATH —
 	// mismatch is a named authentication failure, audited, and there is no
@@ -180,7 +183,7 @@ func (a Actor) resolve(ctx context.Context, az *authz.TxAuthorizer, now time.Tim
 	if a.principal != "" {
 		identity = authz.Identity{Principal: a.principal}
 	} else if a.federated != nil {
-		identity, err = az.AuthenticateFederated(ctx, a.federated.IssuerID, a.federated.Subject, a.federated.Check, now)
+		identity, err = az.AuthenticateFederated(ctx, a.addressed, a.federated.IssuerID, a.federated.Subject, a.federated.Check, now)
 	} else if a.scimToken != "" {
 		if crypto.ParseArtifact(a.scimToken, crypto.ArtifactSCIM) == nil {
 			identity, err = resolveSCIMCredential(ctx, az, a, now)
@@ -243,6 +246,7 @@ func nowOr(fn func() time.Time) time.Time {
 // the proof-forgery analyzer bans a nil literal there, and a bare return yields
 // the zero interface without writing one.
 func authorize(ctx context.Context, az *authz.TxAuthorizer, actor Actor, op authz.Operation, scope domain.Scope, now time.Time) (caller authz.Identity, proof authz.Proof, err error) {
+	actor.addressed = scope
 	caller, err = actor.resolve(ctx, az, now)
 	if err != nil {
 		return
@@ -269,6 +273,7 @@ func preflightAuthorize(ctx context.Context, db *store.DB, actor Actor, op authz
 // key lets a key-narrowed member access rule take part (member-access-rules
 // ADR). The formula and every other rule of authorize() are unchanged.
 func authorizeKey(ctx context.Context, az *authz.TxAuthorizer, actor Actor, op authz.Operation, scope domain.Scope, key authz.KeyTarget, now time.Time) (caller authz.Identity, proof authz.Proof, err error) {
+	actor.addressed = scope
 	caller, err = actor.resolve(ctx, az, now)
 	if err != nil {
 		return

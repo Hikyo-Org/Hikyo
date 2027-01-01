@@ -119,6 +119,12 @@ hikyo transit verify webhooks --env prod --input-file body.json --signature 'hik
 hikyo transit hmac tokens --env prod --stdin < session-id
 ```
 
+NIST [deprecates Ed25519](https://csrc.nist.gov/projects/crypto-transitions/timelines)
+and disallows new signatures with it after 31 December 2027, so prefer `mldsa65`
+for a new signing key. Hikyo still accepts `ed25519`; the CLI warns when you create
+or rotate such a key, and the web shows a note when you pick it and before you
+rotate such a key.
+
 Ed25519 signatures are pure Ed25519 (RFC 8032) over the message bytes, so anyone
 holding the version's public key (in the `public_key` field of
 `hikyo transit key show -o json`) can verify

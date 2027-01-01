@@ -80,7 +80,7 @@ func TestCoordinatorFollowsTheRouteItSaved(t *testing.T) {
 			t.Fatal(err)
 		}
 		previous.readSavedRoute(t.Context(), journalPath)
-		result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}, f.Pinned, inspection, releaseidentity.SQLite, previous, true)
+		result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}, f.Pinned, inspection, releaseidentity.SQLite, previous)
 		if err == nil && result.Plan.Digest() != plan.Digest() {
 			t.Errorf("resumed along another route")
 		}
@@ -186,10 +186,16 @@ func TestCoordinatorsSaveTheRouteBeforeAnythingChanges(t *testing.T) {
 				}
 				// The read comes right before the route is looked up.
 				for i, statement := range block.List {
-					if declared, ok := statement.(*ast.DeclStmt); ok && i > 0 {
-						spec, ok := declared.Decl.(*ast.GenDecl).Specs[0].(*ast.ValueSpec)
-						call, isCall := block.List[i-1].(*ast.ExprStmt)
-						if ok && types.ExprString(spec.Type) == "automaticRoute" && isCall && types.ExprString(call.X) == "previous.readSavedRoute(ctx, journalPath)" {
+					lookup := false
+					switch statement := statement.(type) {
+					case *ast.DeclStmt:
+						spec, ok := statement.Decl.(*ast.GenDecl).Specs[0].(*ast.ValueSpec)
+						lookup = ok && types.ExprString(spec.Type) == "automaticRoute"
+					case *ast.AssignStmt:
+						lookup = types.ExprString(statement.Lhs[0]) == "route"
+					}
+					if lookup && i > 0 {
+						if call, ok := block.List[i-1].(*ast.ExprStmt); ok && types.ExprString(call.X) == "previous.readSavedRoute(ctx, journalPath)" {
 							read = true
 						}
 					}

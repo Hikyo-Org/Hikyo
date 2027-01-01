@@ -138,7 +138,10 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 	if expected != nil && identity != *expected {
 		return errors.New("selfupdate: nightly manifest differs from exact requested evidence")
 	}
-	if (expected == nil && known.Release.Sequence > identity.Sequence) || (known.Release.Sequence == identity.Sequence && known.Release != identity) {
+	if expected == nil && known.Release.Sequence > identity.Sequence {
+		return fmt.Errorf("selfupdate: nightly rollback or equivocation refused: %[1]s is older than %[2]s, which was already recorded here; on an upgrade host, sudo hikyo upgrade --release-identity JSON installs %[1]s", identity.Version, known.Release.Version)
+	}
+	if known.Release.Sequence == identity.Sequence && known.Release != identity {
 		return errors.New("selfupdate: nightly rollback or equivocation refused")
 	}
 	if err := i.admitStaged(stage, snapshot, material, release); err != nil {

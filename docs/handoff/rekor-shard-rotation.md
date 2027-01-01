@@ -52,7 +52,7 @@ need a code change for every rotation and contradicts the any-shard check.
 
 ## v1.2.0 ceremony requirements
 
-> Partly replaced by the amendment of 2026-12-22, once it is in force, in the
+> Partly replaced by the amendment of 2026-12-22 in the
 > [stable signing ADR](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives):
 > 1.2.0 and its patch releases are workflow-signed. Item 1 does not apply to them, and
 > item 2 does. Of item 3 only the recovery-signed metadata path is needed, not the

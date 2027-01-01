@@ -413,7 +413,7 @@ export function revokeOutcomeText(
   person: (id: string) => string,
 ): string {
   if (survivor === undefined) {
-    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and sessions carrying that authority are gone.`;
+    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and they may have to sign in again.`;
   }
   const origins = survivor.origins
     .map((origin) => `${origin.kind}: ${origin.kind === 'manual' ? person(origin.subject) : origin.subject}`)
@@ -636,8 +636,8 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * useCreateGrants posts ONE create per checked capability, in order, and stops
  * at the first refusal.
  *
- * Sequential rather than concurrent, and it matters: each create advances the
- * target principal's session generation inside its own transaction, and the
+ * Sequential rather than concurrent, and it matters: each create settles the
+ * target principal's sessions inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
  * shape `access member remove` has at project and instance scope.
@@ -761,7 +761,7 @@ export type IssuedAuthority = {
 
 /**
  * inviteMember is the human-auth ADR's account-creation path: a human
- * principal, an account with this login handle, optional template grants at
+ * principal, an account under a server-generated login handle, optional template grants at
  * the invitation's scope and a single-use credential-establishment authority,
  * all in one server transaction.
  *
@@ -774,14 +774,13 @@ export type IssuedAuthority = {
  */
 export async function inviteMember(
   scope: InviteScope,
-  input: { username: string; displayName: string; template: string },
-): Promise<Pick<Invitation, 'principal_id' | 'authority' | 'expires_at'>> {
+  input: { displayName: string; template: string },
+): Promise<Pick<Invitation, 'principal_id' | 'username' | 'authority' | 'expires_at'>> {
   const body = {
-    username: input.username,
-    ...(input.displayName === '' ? {} : { display_name: input.displayName }),
+    display_name: input.displayName,
     ...(input.template === '' ? {} : { template: templateOf(input.template) }),
   };
-  const mask = { principal_id: true, authority: true, expires_at: true } as const;
+  const mask = { principal_id: true, username: true, authority: true, expires_at: true } as const;
   return scope.kind === 'instance'
     ? parsedPick(inviteInstanceMemberOp, { body }, mask)
     : parsedPick(inviteOrgMemberOp, { path: { org: scope.org }, body }, mask);
@@ -791,14 +790,14 @@ export async function inviteMember(
  * resetCredential mints a fresh establishment authority for an existing
  * account and revokes its sessions. Same display-once discipline as the invite.
  */
-export async function resetCredential(principal: string): Promise<IssuedAuthority> {
+export async function resetCredential(principal: string): Promise<IssuedAuthority & { username: string }> {
   const result = await parsed(resetCredentialOp, { path: { principal } });
-  return { authority: result.authority, expiresAt: result.expires_at };
+  return { authority: result.authority, expiresAt: result.expires_at, username: result.username };
 }
 
 /**
- * inviteFailureText: a 409 has a useful cause (the username is taken, or the
- * server names another one). 403 and 404 are the uniform tenant refusal and are
+ * inviteFailureText: a 409 has a useful cause, which the server names (an open
+ * incident holds new access). 403 and 404 are the uniform tenant refusal and are
  * voiced as one sentence, so the page never tells "no such org" from "not
  * yours".
  */
@@ -807,11 +806,11 @@ export function inviteFailureText(error: unknown): string {
     error,
     {
       400: (error) =>
-        error.detail ?? 'The invitation was refused: check the username and the template.',
+        error.detail ?? 'The invitation was refused: check the name and the template.',
       401: 'Your session ended. Sign in again to invite members.',
       403: 'Inviting members needs a second factor. Sign in again and present your passkey or a code, then retry.',
       404: 'This scope is not available to you, or it does not exist. The two are deliberately the same answer.',
-      409: (error) => error.detail ?? 'That username is already taken.',
+      409: (error) => error.detail ?? 'The invitation conflicts with the current state of this scope. Nothing was issued.',
     },
     transportRefusalText(error) ??
     'The invitation could not be sent, or the answer did not match the contract. Nothing was issued.',

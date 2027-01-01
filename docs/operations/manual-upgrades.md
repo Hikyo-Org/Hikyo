@@ -1,7 +1,7 @@
 # Manual verified installation and upgrade
 
-For nightly releases on a Linux systemd host with local SQLite, use
-`sudo hikyo upgrade`. It automates the procedure below, including encrypted local
+On a Linux systemd host with local SQLite, use `sudo hikyo upgrade`. It selects the
+newest nightly; `--target VERSION` selects a stable release. It automates the procedure below, including encrypted local
 operator custody, signed legacy bridges, backup restoration to scratch and
 service health checks. See the [one-command upgrade instructions](https://hikyo.app/docs/upgrades/).
 This manual runbook remains available for other deployment types, for hosts that
@@ -138,7 +138,11 @@ post-publication durability error identifies the retained output for inspection;
 do not assume that invocation completed successfully.
 
 For `nightly/v1`, pass `--nightly PATH` with the complete signed download,
-including every payload. See [signed nightlies](signed-nightlies.md) for trust
+including every payload, and `--nightly-policy PATH` with the current
+[`policy.json`](../../release/trust/nightly/policy.json). A nightly that this policy
+revokes is refused. For an upgrade between a nightly and a stable release, give
+both the installed release and the target, each with its own flag. See
+[signed nightlies](signed-nightlies.md) for trust
 bootstrap, bundle assembly and the recovery-signed legacy bridge. The assembler
 does not inspect executable archive contents, sign operator evidence, or apply an
 upgrade. Continue to verify each executable/image before use. Provision the

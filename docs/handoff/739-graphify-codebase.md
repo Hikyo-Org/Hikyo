@@ -1,8 +1,10 @@
 # PR #739: Graphify agent integration and repository map
 
+> Historical. Graphify was later removed: [handoff](graphify-removal.md).
+
 PR: https://github.com/Hikyo-Org/Hikyo/pull/739
 
-Entry point: [repository knowledge graph](../../graphify-out/README.md).
+Entry point: `graphify-out/README.md` (removed, see [the removal](graphify-removal.md)).
 
 ## Delivered behavior
 

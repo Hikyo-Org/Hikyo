@@ -199,7 +199,7 @@ func validateFinalDefinitions(cur definitions.CurrentState, res definitions.Reso
 		written = append(written, renamed.To)
 	}
 	for _, name := range written {
-		if err := checkName("environment name", name); err != nil {
+		if err := checkNewName("environment name", name); err != nil {
 			return definitionInvalid("environment %q has an invalid name: %v", name, err)
 		}
 	}

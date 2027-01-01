@@ -156,8 +156,8 @@ func TestPrepareExactOlderNightlyPreservesHighestAndChecksIdentity(t *testing.T)
 	if err := saveNightlyState(statePath, known); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := installer.PrepareNightly(t.Context(), status); err == nil {
-		t.Fatal("older target accepted")
+	if _, err := installer.PrepareNightly(t.Context(), status); err == nil || !strings.Contains(err.Error(), "--release-identity") {
+		t.Fatalf("older target: %v", err)
 	}
 	status.Available = false // Historical discovery need not claim a new update.
 	prepared, err := installer.PrepareNightlySource(t.Context(), status, expected)
@@ -226,7 +226,7 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			directory, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{source})
+			directory, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -258,16 +258,21 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{target}); err == nil {
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{target}); err == nil {
 				t.Fatal("duplicate route inventory accepted")
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, make([]PreparedNightly, upgradecompat.MaxReleases)); err == nil {
+			twin := source
+			twin.Identity.ManifestSHA256 = releaseidentity.Hash([]byte("another release at this sequence"))
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source, twin}); err == nil || !strings.Contains(err.Error(), "nightly equivocation") {
+				t.Fatalf("two releases at one sequence: %v", err)
+			}
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, make([]PreparedNightly, upgradecompat.MaxReleases)); err == nil {
 				t.Fatal("unbounded route accepted")
 			}
 			if err := os.WriteFile(filepath.Join(source.Directory, "checksums.txt"), []byte("tampered"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{source}); err == nil {
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source}); err == nil {
 				t.Fatal("modified source accepted through cached route")
 			}
 		})

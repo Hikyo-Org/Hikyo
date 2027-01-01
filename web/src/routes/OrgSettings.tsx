@@ -196,7 +196,7 @@ export function OrgSettings() {
                 hint={
                   <>
                     Deletion never cascades into projects or their contents. Authority scoped inside an
-                    otherwise empty organisation is removed with it, and affected sessions are revoked.
+                    otherwise empty organisation is removed with it, and affected people may have to sign in again.
                   </>
                 }
                 onConfirm={() =>

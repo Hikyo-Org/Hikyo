@@ -176,7 +176,7 @@ hikyo migrate [--dev]
 hikyo admin [--dev] create --username admin
 hikyo backup [--dev] export --out <dir> --recipient <age-recipient>
 hikyo restore [--dev] run --from <archive> --identity-file <path>
-sudo hikyo upgrade [--target VERSION]   # nightly releases, one systemd host, SQLite only
+sudo hikyo upgrade [--target VERSION]   # newest nightly by default, one systemd host, SQLite only
 hikyo update channel stable|nightly|off
 hikyo update check
 

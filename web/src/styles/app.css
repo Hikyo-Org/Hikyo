@@ -5508,6 +5508,11 @@ label.chk:has(input:disabled) {
   max-width: var(--measure);
 }
 
+/* A status hint stays mounted while empty, so it must not add the field's gap. */
+.field > .field__hint:has(> [role='status']:only-child:empty) {
+  margin-top: calc(-1 * var(--space-1));
+}
+
 /* Finalized app-chrome settings measure and card treatment. The column keeps
    its measure but starts at the well's left edge, like every other surface
    (Remotes, the matrix): centred, it floated in the middle of a wide window. */

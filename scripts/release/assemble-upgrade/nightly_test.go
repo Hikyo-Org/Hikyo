@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json/v2"
 	"io"
 	"os"
 	"os/exec"
@@ -13,12 +14,13 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 )
 
 func TestNightlyAssemblyAuthenticatesCompleteDownload(t *testing.T) {
-	for _, mutation := range []string{"none", "extra", "tamper", "missing", "wrong identity", "duplicate"} {
+	for _, mutation := range []string{"none", "extra", "tamper", "missing", "wrong identity", "duplicate", "revoked"} {
 		t.Run(mutation, func(t *testing.T) {
 			_, declaration, err := buildcompat.Development()
 			if err != nil {
@@ -31,6 +33,19 @@ func TestNightlyAssemblyAuthenticatesCompleteDownload(t *testing.T) {
 			put(t, o.root, trust.Pinned.Root)
 			put(t, o.recovery, trust.Pinned.RecoveryPublicKey)
 			put(t, filepath.Join(o.keys, "primary.pub"), trust.PrimaryPublic)
+			policy := trust.NightlyPolicy
+			if mutation == "revoked" {
+				// The current policy revokes a nightly that an older, still authorized one signed.
+				var current releasetrust.NightlyPolicy
+				if err := json.Unmarshal(policy, &current); err != nil {
+					t.Fatal(err)
+				}
+				current.RevokedManifests = append(current.RevokedManifests, releaseidentity.Hash(nightly.Manifest))
+				policy = testfixture.JSON(t, current)
+				trust.Catalog.NightlyPolicies = append(trust.Catalog.NightlyPolicies, releaseidentity.Hash(policy))
+			}
+			o.nightlyPolicy = filepath.Join(dir, "nightly-policy.json")
+			put(t, o.nightlyPolicy, policy)
 			assemblyFixture{opts: o, trust: trust}.snapshot(t)
 			for name, reader := range nightly.Artifacts {
 				raw, err := io.ReadAll(reader)
@@ -57,6 +72,9 @@ func TestNightlyAssemblyAuthenticatesCompleteDownload(t *testing.T) {
 			if mutation != "none" {
 				if err == nil {
 					t.Fatal("unsafe nightly published")
+				}
+				if mutation == "revoked" && !strings.Contains(err.Error(), "revoked by current policy") {
+					t.Fatalf("refused for another reason: %v", err)
 				}
 				if _, err := os.Stat(o.output); !os.IsNotExist(err) {
 					t.Fatal("output exists after refusal")
@@ -91,5 +109,12 @@ func TestNightlyAssemblyAuthenticatesCompleteDownload(t *testing.T) {
 				t.Fatalf("signed nightly production startup: %v\n%s", err, output)
 			}
 		})
+	}
+}
+
+func TestNightlyInputNeedsTheCurrentPolicy(t *testing.T) {
+	args := []string{"--root", "r", "--recovery-key", "k", "--snapshot", "s", "--keys", "p", "--nightly", "n", "--out", "o"}
+	if err := run(t.Context(), args, io.Discard); err == nil || !strings.Contains(err.Error(), "--nightly requires --nightly-policy") {
+		t.Fatalf("err = %v", err)
 	}
 }

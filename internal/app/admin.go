@@ -50,6 +50,8 @@ func AdminUsage(w io.Writer) {
   hikyo admin instance-step-up --mode required|compat
   hikyo admin config status
   hikyo admin config recover --revision NUMBER
+  hikyo admin project-keys status
+  hikyo admin project-keys clean --confirm
 
 For a development datastore, put --dev immediately after the group:
   hikyo admin --dev create --username USER
@@ -59,9 +61,10 @@ create mints the first administrator and a single-use credential-establishment
 authority. reset-credential is the break-glass recovery path: it mints the same
 authority for ANY existing principal, including an instance-capability holder no
 network reset can reach, advances that principal's session generation and revokes
-its sessions. --factors additionally removes the authenticator, every passkey
-and the recovery codes, for an account that lost them; personal values are
-purged if that leaves it unqualified. Both create no session and carry no assurance: the holder sets a
+its sessions. --factors additionally removes the authenticator, every passkey,
+the recovery codes and the password, so the old password stops working; personal
+values are purged if the lost factors leave the account unqualified. A plain
+reset leaves the password in place until a new one is set. Both create no session and carry no assurance: the holder sets a
 password with the authority, then logs in like anyone else. The authority is
 never re-displayed - if it lapses, mint a new one here on the host.
 
@@ -85,6 +88,13 @@ required is refused until an instance administrator has confirmed an
 authenticator or an ML-DSA passkey. compat is the audited downgrade, and the way back in when every
 such factor is lost. It has no network route.
 
+project-keys status counts the encryption keys that belong to no existing
+project and deletes nothing. clean deletes them in batches, each with an audit
+event. It keeps the key of every existing project. Servers can keep running, but
+on SQLite their writes can wait a few seconds while keys are deleted.
+If it stops with an error, finished batches stay deleted and a new run continues.
+A deleted key only comes back from a backup: make one first.
+
 Delivery follows the print triad. The value goes to the controlling terminal,
 or to a file this command creates itself (0600, in a directory you own), or
 to stdout only under --dangerously-print. Ordinary stdout is refused even
@@ -100,7 +110,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config | project-keys (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
@@ -113,13 +123,15 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminPrivacy(ctx, cfg, log, args[1:], stderr)
 	case "config":
 		return runAdminConfig(ctx, cfg, log, args[1:], stderr)
+	case "project-keys":
+		return runAdminProjectKeys(ctx, cfg, log, args[1:], stderr)
 	case "grant":
 		return runAdminGrant(ctx, cfg, log, args, stderr)
 	case "instance-step-up":
 		return runAdminInstanceStepUp(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config | project-keys (hikyo admin --help)")
 	}
 }
 
@@ -231,7 +243,7 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 	principal := fs.String("principal", "", "the target principal id to reset")
 	outputFile := fs.String("output-file", "", "write the authority to a file this command creates (0600)")
 	dangerous := fs.Bool("dangerously-print", false, "write the authority to stdout, and to whatever collects it")
-	factors := fs.Bool("factors", false, "also remove the authenticator, every passkey and the recovery codes")
+	factors := fs.Bool("factors", false, "also remove the password, the authenticator, every passkey and the recovery codes")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -267,7 +279,7 @@ func runAdminReset(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		result.Authority)
 	if err != nil {
 		return fmt.Errorf(
-			"the credential for principal %q was reset (its sessions revoked and generation advanced), "+
+			"the credential for principal %q was reset (its sessions revoked and generation advanced; with --factors the password and second factors are removed), "+
 				"but delivery of the new authority failed and the value is now unrecoverable.\n"+
 				"Run this again to mint a fresh authority.\n%w",
 			*principal, err)

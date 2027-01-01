@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -40,6 +42,9 @@ func TestAccountProfileSelfService(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		admin := bootstrapAdmin(t, db, adminOpts{username: "profile-admin", displayName: "Profile Admin", password: "profile password long enough", login: true})
 		ctx := t.Context()
+		// A frozen clock keeps the hourly limit inside one window.
+		frozen := time.Now()
+		admin.auth.Now = func() time.Time { return frozen }
 		before, err := admin.auth.MyProfile(ctx, admin.token)
 		if err != nil {
 			t.Fatal(err)
@@ -100,8 +105,33 @@ func TestAccountProfileSelfService(t *testing.T) {
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("duplicate username: %v", err)
 		}
-		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.profile_updated'"); got != 1 {
-			t.Fatalf("failed update wrote audit=%d", got)
+		refusedRenames := "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.profile_updated' AND outcome = 'failure'"
+		if got := queryInt(t, db, refusedRenames); got != 1 {
+			t.Fatalf("refused renames audited=%d, want 1", got)
+		}
+		// The successful rename and the refused one above count: eight attempts remain.
+		for range 8 {
+			if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("duplicate username within the limit: %v", err)
+			}
+		}
+		for _, name := range []string{"taken-name", "free-name"} {
+			taken.Username = name
+			if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, admission.ErrOverloaded) {
+				t.Fatalf("rename to %s past the limit: %v", name, err)
+			}
+		}
+		if got := queryInt(t, db, refusedRenames); got != 9 {
+			t.Fatalf("refused renames audited=%d, want 9", got)
+		}
+		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.throttle_crossed'"); got != 1 {
+			t.Fatalf("throttle crossings audited=%d, want 1", got)
+		}
+		// The instance-wide limit holds for an account that has attempts left.
+		execRaw(t, db, fmt.Sprintf("DELETE FROM admission_counters WHERE bucket = 'username-change' AND subject = '%s'", admin.boot.PrincipalID))
+		execRaw(t, db, "UPDATE admission_counters SET hits = 100 WHERE bucket = 'username-change' AND subject = 'instance'")
+		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, admission.ErrOverloaded) {
+			t.Fatalf("rename past the instance limit: %v", err)
 		}
 		// A profile update leaves the email exactly as it was: it cannot clear it.
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, next, admin.password); err != nil {
@@ -119,6 +149,15 @@ func TestAccountProfileSelfService(t *testing.T) {
 		managedUpdate := service.ProfileUpdate{Username: managed.Username, DisplayName: "Local replacement"}
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, managedUpdate, admin.password); !errors.Is(err, domain.ErrUnauthorized) {
 			t.Fatalf("managed name update: %v", err)
+		}
+		rename := service.ProfileUpdate{Username: "managed-rename", DisplayName: managed.DisplayName}
+		attempts := fmt.Sprintf("SELECT CAST(COALESCE(SUM(hits), 0) AS INTEGER) FROM admission_counters WHERE bucket = 'username-change' AND subject = '%s'", admin.boot.PrincipalID)
+		charged := queryInt(t, db, attempts)
+		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, rename, admin.password); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("managed rename: %v", err)
+		}
+		if got := queryInt(t, db, attempts); got != charged {
+			t.Fatalf("managed rename charged: %d attempts, want %d", got, charged)
 		}
 		execRaw(t, db, fmt.Sprintf("DELETE FROM password_credentials WHERE account_id='%s'", admin.accountID))
 		passwordless, err := admin.auth.MyProfile(ctx, admin.token)
