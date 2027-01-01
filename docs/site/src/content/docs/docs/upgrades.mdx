@@ -426,8 +426,8 @@ and always 0 on a protected environment.
   `browser` the CLI refuses this, so grant in the browser. A script without a terminal has
   to use the API: call `POST /api/v1/auth/reauth/totp` with `environment_id` and `code` for
   each newly readable environment, with a new code each time and the `session_token` from
-  the previous answer. Then send the grant once, with the last `session_token`, before the
-  first window expires.
+  the previous answer. Then send the grant once, with the last `session_token`, before any of
+  these windows expires.
 - You can raise the window of an unprotected environment with
   `hikyo project-settings set --env E --reauth-window-seconds 300`. That applies to every
   disclosure in that environment until you set it back, so prefer the browser for a
