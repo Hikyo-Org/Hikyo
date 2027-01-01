@@ -505,8 +505,8 @@ workflow-signed release at all. That holds for their own verifier, which still r
 for the [manual procedure](../operations/manual-upgrades.md), in which the *target* binary verifies the
 release, plans the route and migrates. The target accepts the new shard of the pinned log key, and it
 verifies a workflow-signed release under the same stable policy as v1.0.0 and v1.1.0, so the route is an
-ordinary edge. A primary-signed release falls under another policy digest and has no route without a
-recovery bridge. The route was rehearsed on SQLite and PostgreSQL 18. The rehearsal used the published
+ordinary edge. A primary-signed release falls under another policy digest and has no direct route without a
+recovery bridge, only one in two steps over a nightly with a lower number. The route was rehearsed on SQLite and PostgreSQL 18. The rehearsal used the published
 binaries with their embedded trust root replaced by a throwaway one.
 
 *What changes, for 1.2.0 and its patch releases only:*
@@ -525,6 +525,10 @@ binaries with their embedded trust root replaced by a throwaway one.
   maintenance and in its `sudo hikyo upgrade --release-identity`. `sudo hikyo upgrade --target` takes only nightlies
   and refuses with `automatic upgrade requires an immutable signed nightly`. For these installations the supported way is the manual procedure with the
   target binary, and they stay on their release until somebody acts. The release notes say so.
+  A Linux host that the security maintenance set up, with the file `/var/lib/hikyo-upgrader/runtime.env`, has no
+  documented procedure yet. Its upgrade settings and its operator key are in other places, so the
+  [upgrade guide](https://hikyo.app/docs/upgrade-to-1-2/) tells its operator not to follow the steps and
+  to ask for help first. It keeps running the old release until then.
 - **A container with unattended upgrades is different.** There the new image is the target and checks itself.
   So a container of v1.0.0 or v1.1.0 upgrades by itself as soon as it starts with a 1.2.x image (rehearsed on
   2026-12-23 with SQLite; Kubernetes uses the same mechanism and was not rehearsed). Stable releases have no
@@ -567,7 +571,7 @@ the exact tag and commit. It then regenerates both documents from the trust on `
 keys is recorded, and the public upgrade notes describe the route and the
 check by hand of the manifest and the binary against the metadata that `recovery-1` signed. How the releases after the 1.2 line are
 signed is not decided here. Without a new decision option 3 applies to them, and a primary-signed release has
-no ordinary route from a workflow-signed one either, so no stable release after the 1.2 line is tagged before
+no direct ordinary route from a workflow-signed one either, so no stable release after the 1.2 line is tagged before
 that decision.
 
 *The trade-off, compared with option 3:*
@@ -577,7 +581,7 @@ that decision.
 | What a genuine release's signature depends on | GitHub (the workflow, its OIDC tokens and a release tag) and Sigstore (Fulcio and Rekor) | The `primary-1` key. The bytes are still built on GitHub |
 | Evidence that a verifier checks, next to the metadata | The exact repository, workflow, tag and commit, a public log entry, and signed build provenance | One signature by `primary-1` |
 | Long-lived key that signs artifacts | None is used. `primary-1` stays authorized, without an end sequence | `primary-1`, for every artifact |
-| Route from v1.0.0 and v1.1.0 | Manual, now. Containers with unattended upgrades move by themselves | None before a `recovery-2` rotation, a root transition ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)) and a bridge |
+| Route from v1.0.0 and v1.1.0 | Manual, now. Containers with unattended upgrades move by themselves | In two steps, over a nightly with a lower number ([direct upgrades amendment](signed-upgrade-compatibility.md#release-identity-and-trust)). No direct one before a `recovery-2` rotation, a root transition ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)) and a bridge |
 
 *What gets worse, and is accepted:*
 

@@ -39,8 +39,10 @@ reads production key material; this ceremony is the only step that does.
 
 ## Owner prerequisite: rotate to recovery-2
 
-Owner only, before any bridge can be used, and after the engineering check above
-passes. It is not a merge blocker, and agents do none of it.
+Before any bridge can be used, and after the engineering check above passes. The owner
+does all the signing. A second person, who holds no signing key, publishes the trust
+asset in step 4 and merges the trust pull request (see [Roles and custody](#roles-and-custody)).
+It is not a merge blocker, and agents do none of it.
 
 The code enforces the order: while the trust root a binary embeds still pins
 `recovery-1`, every routable bridge (`recovery-bridge/v2`, `recovery-bridge/v3` and `legacy-nightly-bridge/v2`)
@@ -75,7 +77,7 @@ strands every enrolled installation, and signing cannot repair it.
    ceremony has to run again.
 3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v3` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
-4. Publish the trust asset: the recovery-signed catalog, the bridge directories, and the
+4. The second person publishes the trust asset: the recovery-signed catalog, the bridge directories, and the
    recovery-signed bridge revocation list (sequence `SEQUENCE`: the published list's
    sequence plus one, or 1 when none was published; `recovery-revocations.json` and its
    `.sigstore.json`) as assets of the `trust` release. Until it is published the check
