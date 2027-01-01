@@ -408,15 +408,6 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 	if err != nil {
 		return nil, err
 	}
-	grants, err := az.GrantsOf(ctx, target)
-	if err != nil {
-		return nil, err
-	}
-	held, err := az.MachineRulesOf(ctx, target, class)
-	if err != nil {
-		return nil, err
-	}
-	kept := slices.DeleteFunc(slices.Clone(held), func(r domain.Rule) bool { return slices.Contains(removed, r.ID) })
 	var projects []domain.ProjectID
 	for _, rule := range added {
 		for _, project := range rule.Where.Projects {
@@ -432,6 +423,11 @@ func (s *Rules) gateMachineRules(ctx context.Context, az *authz.TxAuthorizer, ca
 		if err != nil {
 			return nil, err
 		}
+		grants, held, err := az.StoredMachineAuthority(ctx, target, class, scope)
+		if err != nil {
+			return nil, err
+		}
+		kept := slices.DeleteFunc(slices.Clone(held), func(r domain.Rule) bool { return slices.Contains(removed, r.ID) })
 		pre := append(slices.Clone(grants), authz.RuleGrants(held, scope, envs)...)
 		post := append(append(slices.Clone(grants), authz.RuleGrants(kept, scope, envs)...), authz.RuleGrants(added, scope, envs)...)
 		current, historical, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, scope, envs, pre, post, s.now())

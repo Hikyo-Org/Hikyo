@@ -172,17 +172,28 @@ func ReachableFrom(scope domain.Scope, envs []domain.EnvID, grants []domain.Gran
 	return out
 }
 
-// MachineRulesOf returns the rules a machine principal of class holds, under
-// the chokepoint's gates and the class's live rule check.
-func (a *TxAuthorizer) MachineRulesOf(ctx context.Context, p domain.PrincipalID, class domain.PrincipalClass) ([]domain.Rule, error) {
-	if !domain.IsServiceAccountKind(class) {
-		return nil, nil
+// StoredMachineAuthority returns every grant a machine principal of class holds and
+// its rules in project, whether it may use them now or not. A gate that asks what a
+// change lets the machine reach counts these: a restored account that is not
+// reconciled gets them back later, and nothing asks then. Request authorization
+// must not use it. Current schemas only: read from an older source schema, the
+// census leaves machine rules out.
+func (a *TxAuthorizer) StoredMachineAuthority(ctx context.Context, p domain.PrincipalID, class domain.PrincipalClass, project domain.Scope) ([]domain.Grant, []domain.Rule, error) {
+	grants, err := a.r.GrantsForResetTarget(ctx, p)
+	if err != nil || !domain.IsServiceAccountKind(class) {
+		return grants, nil, err
 	}
-	rules, err := a.r.MachineRules(ctx, p)
+	census, err := a.r.RulesForProject(ctx, string(project.Org), string(project.Project))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return admittedMachineRules(class, rules), nil
+	var rules []domain.Rule
+	for _, held := range census {
+		if held.Machine && held.Rule.Principal == p {
+			rules = append(rules, held.Rule)
+		}
+	}
+	return grants, admittedMachineRules(class, rules), nil
 }
 
 // RuleGrants projects rules onto one project as the grants they are

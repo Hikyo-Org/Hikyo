@@ -229,7 +229,7 @@ type CensusRule = authn.CensusRule
 // same superset gates as RulesForProject. A machine's rules are counted
 // without its class's live rule check, so a rule the check refuses today is
 // still confirmed; the machine widening gate re-reads them through
-// MachineRulesOf, which applies it.
+// StoredMachineAuthority, which applies it.
 func (a *TxAuthorizer) RuleCensusForProject(ctx context.Context, org domain.OrgID, project domain.ProjectID) ([]CensusRule, error) {
 	return a.r.RulesForProject(ctx, string(org), string(project))
 }
