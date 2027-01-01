@@ -2088,7 +2088,7 @@ func hierarchyRoutes() []struct {
 		Environments: apigen.RuleEnvironmentAxis{Mode: apigen.RuleAxisModeAll, Items: []apigen.RuleEnvironmentItem{}},
 		Keys:         apigen.RuleKeyAxis{Mode: apigen.RuleAxisModeAll, Items: []apigen.RuleKeyItem{}},
 	}}
-	inviteBody := apigen.InviteMemberRequest{Username: "dana"}
+	inviteBody := apigen.InviteMemberRequest{DisplayName: new("dana")}
 	registrationBody := apigen.RegistrationPolicyPutRequest{
 		External: []apigen.RegistrationExternalEntry{{Provider: apigen.ProviderRef{Kind: "oidc", Slug: "corp"}}},
 		Landing:  apigen.RegistrationLanding{Kind: apigen.RegistrationLandingKindNone},

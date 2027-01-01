@@ -28,6 +28,7 @@ var AllRows = map[string]bool{
 	"GetSelfConfigPreviousRevision":      true,
 	"InsertSelfConfigJob":                true,
 	"ListEligibleSnapshotPayloads":       true,
+	"ListExpiredTenantAuditUnits":        true,
 	"ListPersonalValueOwners":            true,
 	"ListPersonalValuesForRetention":     true,
 	"PrivacyAuditTenant":                 true,

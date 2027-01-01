@@ -328,6 +328,7 @@ func runAuditExportReceiptWire(t *testing.T, db *store.DB) {
 	t.Run("internal_read_failure", func(t *testing.T) {
 		now := store.CanonTime(time.Now())
 		seedAuditExpiry(t, db, "tenant", "receipt-wire-expired", "grant.denied", "", now.Add(-91*24*time.Hour))
+		execRaw(t, db, "UPDATE audit_tenant_events SET org_id='"+e.org+"' WHERE id='receipt-wire-expired'")
 		retention := &service.Retention{DB: db, Now: func() time.Time { return now }}
 		srv := newAuditExportServer(t, e, func(w http.ResponseWriter) http.ResponseWriter {
 			return &firstWriteHook{ResponseWriter: w, after: func() {

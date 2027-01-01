@@ -226,7 +226,7 @@ func TestExitCodeMatrix(t *testing.T) {
 		{"positional contradicting its selector flag", []string{"project", "show", "prj_a", "--project", "prj_b", "--instance", "unknown-ref"}, cli.ExitUsage},
 		// Project deletion refuses BEFORE reaching a server when the confirmation
 		// naming the project is absent — the permission model's locked row for an
-		// irreversible, key-shredding operation. Refused (4), not usage: the
+		// irreversible operation. Refused (4), not usage: the
 		// taxonomy spells a declined ceremony 4.
 		{"project delete without a confirmation", []string{"project", "delete", "prj_x", "--org", "org_x", "--instance", "unknown-ref"}, cli.ExitRefused},
 		{"passkey enrol refuses by name", []string{"account", "passkey", "enrol"}, cli.ExitRefused},

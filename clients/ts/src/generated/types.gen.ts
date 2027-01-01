@@ -2297,11 +2297,13 @@ export type EmailInvitationAcceptance = {
 
 export type InviteMemberRequest = {
     /**
-     * The invitee's local login handle; globally unique.
+     * Refused. The server generates the login handle.
+     * Send `display_name` and read `username` from the result.
+     *
      */
-    username: string;
+    username?: string;
     /**
-     * Defaults to the username.
+     * The invitee's name as members see it. Defaults to the generated username.
      */
     display_name?: string;
     /**
@@ -2316,6 +2318,12 @@ export type InviteMemberRequest = {
 export type InvitationResult = {
     principal_id: Id;
     account_id: Id;
+    /**
+     * The generated login handle. The invitee signs in with it, so hand
+     * it over together with the authority.
+     *
+     */
+    username: string;
     /**
      * The single-use credential-establishment authority for the new
      * account, returned once. Issuing it creates no session. It establishes
@@ -2361,6 +2369,12 @@ export type PersonalValueLocation = {
 };
 
 export type CredentialResetResult = {
+    /**
+     * The target's login handle, so it can be handed over again with the
+     * authority.
+     *
+     */
+    username: string;
     /**
      * The single-use credential-establishment authority for the target,
      * returned once. Issuing it creates no session. It establishes a
@@ -2554,6 +2568,9 @@ export type MyOrgList = {
  * (non-empty, no control characters, no surrounding whitespace) is
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
+ *
+ * An organisation, project or environment is refused a new name in the
+ * form of a Hikyo id. A stored name in that form keeps working.
  *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
@@ -4476,12 +4493,14 @@ export type FederatedClaimPin = {
 };
 
 /**
- * A binding names exactly one service account, matched byte-for-byte on
- * `(issuer, subject)`. There are no wildcards, no namespace patterns, no
- * path prefixes, no case folding and no automatic provisioning: a pattern rule
- * such as "any ServiceAccount in namespace prod" would hand a Hikyo
- * principal to anyone holding `create serviceaccount` in that namespace, a
- * far wider group than cluster-admin.
+ * A binding names exactly one service account in its project, matched
+ * byte-for-byte on `(issuer, subject)`. Another project may bind the same
+ * identity to an account of its own, and neither sees the other. There
+ * are no wildcards, no namespace patterns, no path prefixes, no case
+ * folding and no automatic provisioning: a pattern rule such as "any
+ * ServiceAccount in namespace prod" would hand a Hikyo principal to anyone
+ * holding `create serviceaccount` in that namespace, a far wider group
+ * than cluster-admin.
  *
  */
 export type CreateBindingRequest = {
@@ -5328,7 +5347,7 @@ export type ApplyTemplateRequest = {
 
 /**
  * One origin holding a grant row alive. A row exists while at least one
- * origin holds it and is revoked, with the session-generation advance,
+ * origin holds it and is revoked, with immediate effect,
  * when its last origin is released. Origins are never consulted by
  * authorization: authority is the bare (principal, capability, scope)
  * triple.
@@ -25114,6 +25133,15 @@ export type DeleteServiceAccountErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * The instance-wide admission budget or a per-source limit is
      * exhausted. Uniform on every path, with no unbounded work performed.

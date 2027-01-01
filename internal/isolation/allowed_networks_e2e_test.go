@@ -53,11 +53,19 @@ func TestAllowedNetworksAuthentication(t *testing.T) {
 
 func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	rig := newFedRig(t, db)
+	seedSecondOrg(t, db)
 	shape := oidctest.KubernetesShape("prod", "deployer", "uid-9f2c", "https://kubernetes.default.svc")
 	rig.configureIssuer(t, domain.IssuerKubernetes, []string{shape.DefaultAudience})
-	sa, _ := rig.bindShape(t, "wl-networks", shape, hikyoAudience)
-	admin := service.LocalPrincipal(identAdmin)
-	minted, err := rig.ident.MintCredential(t.Context(), admin, prjScope(), sa.ID, service.MintRequest{})
+	// The project with wire-shaped ids: a federated caller authenticates only in
+	// the project that binds it, so the request must name that one.
+	admin, project := service.LocalPrincipal(scopeAdmin), scopeProject(scopeOrg, scopeProj)
+	sa, _ := rig.bindShapeIn(t, admin, project, "wl-networks", shape, hikyoAudience)
+	setNetworks := func(confirm bool, networks ...string) error {
+		t.Helper()
+		_, err := rig.ident.SetAllowedNetworks(t.Context(), admin, project, sa.ID, networks, confirm)
+		return err
+	}
+	minted, err := rig.ident.MintCredential(t.Context(), admin, project, sa.ID, service.MintRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +83,9 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	handler := server.New(&server.API{
 		Auth: auth, Delivery: rig.del, Refusals: signals, TrustedProxies: []*net.IPNet{proxies},
 	}, nil)
-	// A well-formed address of nothing: authentication runs first, so a caller
-	// that passes it gets the uniform 404 and one that does not gets 401. The
-	// fixtures' short ids would be refused by the contract before either.
-	path := api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments/env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc/delivery"
+	// An environment the account may not read: authentication runs first, so a
+	// caller that passes it gets the uniform 404 and one that does not gets 401.
+	path := fmt.Sprintf("%s/orgs/%s/projects/%s/environments/%s/delivery", api.PathPrefix, scopeOrg, scopeProj, scopeEnvID)
 	fetch := func(token, remote string, forwarded ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		r.RemoteAddr = remote
@@ -101,7 +108,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	}
 
 	// Neither credential has a known address yet, so a first list asks.
-	err = setNetworks(t, rig.ident, admin, sa.ID, false, "192.0.2.0/24")
+	err = setNetworks(false, "192.0.2.0/24")
 	var detail interface{ SafeDetail() string }
 	if !errors.Is(err, domain.ErrConflict) || !errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), minted.Credential.ID) {
 		t.Fatalf("unknown address not named: %v", err)
@@ -117,10 +124,10 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 		}
 	}
 	// A list that would refuse a last working address asks too.
-	if err := setNetworks(t, rig.ident, admin, sa.ID, false, "198.51.100.0/24"); !errors.Is(err, domain.ErrConflict) {
+	if err := setNetworks(false, "198.51.100.0/24"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("lockout not asked: %v", err)
 	}
-	if err := setNetworks(t, rig.ident, admin, sa.ID, false, "192.0.2.0/24"); err != nil {
+	if err := setNetworks(false, "192.0.2.0/24"); err != nil {
 		t.Fatalf("a list covering every known address asked anyway: %v", err)
 	}
 
@@ -156,11 +163,11 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	}
 
 	// A revoked credential outside the list is only a revoked credential.
-	extra, err := rig.ident.MintCredential(t.Context(), admin, prjScope(), sa.ID, service.MintRequest{})
+	extra, err := rig.ident.MintCredential(t.Context(), admin, project, sa.ID, service.MintRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.ident.RevokeCredential(t.Context(), admin, prjScope(), sa.ID, extra.Credential.ID); err != nil {
+	if err := rig.ident.RevokeCredential(t.Context(), admin, project, sa.ID, extra.Credential.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := eventCount(t, db, "identity.network_refused")
@@ -227,7 +234,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	// gone after it.
 	summaries := eventCount(t, db, "identity.network_refusals_summarized")
 	execRaw(t, db, "UPDATE network_refusals SET window_total = window_events + 3 WHERE credential_id = '"+minted.Credential.ID+"'")
-	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), sa.ID); err != nil {
+	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, project, sa.ID); err != nil {
 		t.Fatal(err)
 	}
 	// The account's current minute still counts against its limit. The sweep must
@@ -239,7 +246,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	for minute := int64(0); minute != queryInt(t, db, clock); {
 		minute = queryInt(t, db, clock)
 		execRaw(t, db, "DELETE FROM network_refusals WHERE credential_id = 'mcr_current'")
-		execRaw(t, db, fmt.Sprintf("INSERT INTO network_refusals VALUES ('mcr_current', '%s', 'org_a', 'prj_a1', '', %s, %d, 1, 1, '')", sa.ID, ts, minute))
+		execRaw(t, db, fmt.Sprintf("INSERT INTO network_refusals VALUES ('mcr_current', '%s', '%s', '%s', '', %s, %d, 1, 1, '')", sa.ID, scopeOrg, scopeProj, ts, minute))
 		if err := signals.SealNetworkRefusals(t.Context()); err != nil {
 			t.Fatal(err)
 		}

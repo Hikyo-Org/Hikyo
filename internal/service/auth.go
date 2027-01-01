@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/subtle"
@@ -636,7 +637,9 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 		if err != nil {
 			return err
 		}
-		if current.RowVersion != cred.RowVersion || current.CredentialEpoch != liveEpoch {
+		// The verifier too: a password removed and set again restarts its row
+		// version.
+		if current.RowVersion != cred.RowVersion || current.CredentialEpoch != liveEpoch || !bytes.Equal(current.Verifier, cred.Verifier) {
 			if ferr := s.failLogin(ctx, az, now, account.ID, true, artifact, "credential-changed"); ferr != nil {
 				return ferr
 			}

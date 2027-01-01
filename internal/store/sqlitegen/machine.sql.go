@@ -71,7 +71,7 @@ func (q *Queries) CountLiveMachineCredentials(ctx context.Context, arg CountLive
 const countLiveMachineCredentialsInProject = `-- name: CountLiveMachineCredentialsInProject :many
 SELECT service_account_id, COUNT(*) AS live FROM machine_credentials
 WHERE service_account_id IN (
-        SELECT id FROM service_accounts WHERE org_id = ? AND project_id = ?
+        SELECT a.id FROM service_accounts a WHERE a.org_id = ? AND a.project_id = ?
     )
   AND revoked_at IS NULL
   AND credential_epoch = ?
@@ -149,6 +149,20 @@ func (q *Queries) CountSeparateNetworkRefusals(ctx context.Context, arg CountSep
 	return events, err
 }
 
+const countServiceAccountAccessBypasses = `-- name: CountServiceAccountAccessBypasses :one
+SELECT COUNT(*) FROM access_policy_bypassers WHERE principal_id = ?1
+`
+
+// Separate from the count above: a schema before 66 has no access policies.
+// hikyo:reason Account deletion resolves by principal whether an access policy still lists the account, before its first write. Rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+// hikyo:authn-resolution
+func (q *Queries) CountServiceAccountAccessBypasses(ctx context.Context, principalID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countServiceAccountAccessBypasses, principalID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countServiceAccountPKICertificates = `-- name: CountServiceAccountPKICertificates :one
 SELECT COUNT(*) FROM pki_certificates AS c
 WHERE c.principal_id = ?1
@@ -167,6 +181,36 @@ type CountServiceAccountPKICertificatesParams struct {
 // hikyo:authn-resolution
 func (q *Queries) CountServiceAccountPKICertificates(ctx context.Context, arg CountServiceAccountPKICertificatesParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countServiceAccountPKICertificates, arg.PrincipalID, arg.OrgID, arg.ProjectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countServiceAccountRetainedRecords = `-- name: CountServiceAccountRetainedRecords :one
+SELECT COUNT(*) FROM (
+  SELECT l.id FROM dynamic_leases AS l WHERE l.principal_id = ?1
+  UNION ALL
+  SELECT c.id FROM pending_changes AS c WHERE c.org_id = ?2 AND c.owner_id = ?1
+  UNION ALL
+  SELECT d.id FROM definitions_plans AS d WHERE d.created_by = ?1
+  UNION ALL
+  SELECT a.id FROM approval_requests AS a WHERE a.requester_principal_id = ?1
+  UNION ALL
+  SELECT b.principal_id FROM approval_policy_bypassers AS b WHERE b.principal_id = ?1
+) AS retained
+`
+
+type CountServiceAccountRetainedRecordsParams struct {
+	PrincipalID string
+	OrgID       string
+}
+
+// Rows that can name a service account whose reference to its principal does not
+// cascade. Drafts are confined to the org: row-level security needs one.
+// hikyo:reason Account deletion resolves by principal whether any retained record still names the account, before its first write. Leases, plans, requests and policy rows are counted in every org, because each one blocks the delete; the count returns no tenant data.
+// hikyo:authn-resolution
+func (q *Queries) CountServiceAccountRetainedRecords(ctx context.Context, arg CountServiceAccountRetainedRecordsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countServiceAccountRetainedRecords, arg.PrincipalID, arg.OrgID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -479,8 +523,14 @@ const insertMachineCredential = `-- name: InsertMachineCredential :exec
 INSERT INTO machine_credentials (
     id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
     credential_epoch, created_at, created_by, revoked_at, last_used_at,
-    issuer_id, subject, audience, required_claims, reactivated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, NULL)
+    issuer_id, subject, audience, required_claims, reactivated_at, org_id, project_id
+) VALUES (?1, ?2, ?3, ?4,
+          ?5, ?6, ?7,
+          ?8, ?9, ?10, NULL, NULL,
+          ?11, ?12, ?13,
+          ?14, NULL,
+          (SELECT a.org_id FROM service_accounts a WHERE a.id = ?2),
+          (SELECT a.project_id FROM service_accounts a WHERE a.id = ?2))
 `
 
 type InsertMachineCredentialParams struct {
@@ -503,7 +553,8 @@ type InsertMachineCredentialParams struct {
 // The mint. It writes BOTH credential kinds: the binding columns are NULL for
 // a bearer credential and the verifier/prefix columns are NULL for a federated
 // binding, and the table's two shape CHECKs make each pairing total, so one
-// statement cannot produce a half-shaped row of either kind.
+// statement cannot produce a half-shaped row of either kind. The project comes
+// from the service account itself, so no caller can name another one.
 // hikyo:authn-resolution
 func (q *Queries) InsertMachineCredential(ctx context.Context, arg InsertMachineCredentialParams) error {
 	_, err := q.db.ExecContext(ctx, insertMachineCredential,
@@ -955,15 +1006,36 @@ FROM machine_credentials
 WHERE verifier = ?
 `
 
+type MachineCredentialByVerifierRow struct {
+	ID               string
+	ServiceAccountID string
+	Kind             string
+	Verifier         []byte
+	PrefixHint       sql.NullString
+	Lifetime         string
+	ExpiresAt        sql.NullString
+	CredentialEpoch  int64
+	CreatedAt        string
+	CreatedBy        string
+	RevokedAt        sql.NullString
+	LastUsedAt       sql.NullString
+	IssuerID         sql.NullString
+	Subject          sql.NullString
+	Audience         sql.NullString
+	RequiredClaims   sql.NullString
+	ReactivatedAt    sql.NullString
+	LastUsedIp       string
+}
+
 // Authentication's single indexed read. It returns the row unconditionally --
 // revoked, expired and epoch-superseded rows included -- because the caller
 // evaluates every predicate together after a FIXED number of reads. Filtering
 // here would make an unknown credential cost one query and a revoked one
 // two, which is a query-count oracle for which credentials exist.
 // hikyo:authn-resolution
-func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredential, error) {
+func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredentialByVerifierRow, error) {
 	row := q.db.QueryRowContext(ctx, machineCredentialByVerifier, verifier)
-	var i MachineCredential
+	var i MachineCredentialByVerifierRow
 	err := row.Scan(
 		&i.ID,
 		&i.ServiceAccountID,
@@ -1057,6 +1129,55 @@ func (q *Queries) RecoveryGetServiceAccountBeforeNetworks(ctx context.Context, a
 		&i.CreatedBy,
 	)
 	return i, err
+}
+
+const recoveryInsertMachineCredentialBeforeBindingScope = `-- name: RecoveryInsertMachineCredentialBeforeBindingScope :exec
+INSERT INTO machine_credentials (
+    id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
+    credential_epoch, created_at, created_by, revoked_at, last_used_at,
+    issuer_id, subject, audience, required_claims, reactivated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, NULL)
+`
+
+type RecoveryInsertMachineCredentialBeforeBindingScopeParams struct {
+	ID               string
+	ServiceAccountID string
+	Kind             string
+	Verifier         []byte
+	PrefixHint       sql.NullString
+	Lifetime         string
+	ExpiresAt        sql.NullString
+	CredentialEpoch  int64
+	CreatedAt        string
+	CreatedBy        string
+	IssuerID         sql.NullString
+	Subject          sql.NullString
+	Audience         sql.NullString
+	RequiredClaims   sql.NullString
+}
+
+// The upgrade drill's mint in a source schema older than project-scoped
+// bindings (before migration 117): the scratch has no org or project column.
+// hikyo:reason The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryInsertMachineCredentialBeforeBindingScope(ctx context.Context, arg RecoveryInsertMachineCredentialBeforeBindingScopeParams) error {
+	_, err := q.db.ExecContext(ctx, recoveryInsertMachineCredentialBeforeBindingScope,
+		arg.ID,
+		arg.ServiceAccountID,
+		arg.Kind,
+		arg.Verifier,
+		arg.PrefixHint,
+		arg.Lifetime,
+		arg.ExpiresAt,
+		arg.CredentialEpoch,
+		arg.CreatedAt,
+		arg.CreatedBy,
+		arg.IssuerID,
+		arg.Subject,
+		arg.Audience,
+		arg.RequiredClaims,
+	)
+	return err
 }
 
 const revokeAllMachineCredentials = `-- name: RevokeAllMachineCredentials :execrows

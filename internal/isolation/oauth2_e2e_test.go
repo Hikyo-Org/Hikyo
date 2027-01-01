@@ -248,7 +248,7 @@ func runOAuth2EstablishLifecycle(t *testing.T, auth *service.Auth) {
 	f := &githubFixture{subject: 60901, verified: true}
 	auth.OAuth2HTTPClient = &http.Client{Transport: f}
 	grants := &service.Grants{DB: auth.DB}
-	invite, err := grants.InviteMember(t.Context(), service.LocalPrincipal(root), service.InviteSpec{Username: "oauth2-claim", Delivery: "terminal"})
+	invite, err := grants.InviteMember(t.Context(), service.LocalPrincipal(root), service.InviteSpec{DisplayName: "oauth2-claim", Delivery: "terminal"})
 	if err != nil {
 		t.Fatal(err)
 	}

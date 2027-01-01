@@ -1196,8 +1196,8 @@ func (a *TxAuthorizer) RegistrationPolicyFor(ctx context.Context, org domain.Org
 	return a.r.RegistrationPolicyFor(ctx, org)
 }
 
-func (a *TxAuthorizer) RegistrationSignupByEmail(ctx context.Context, email string) (RegistrationSignup, error) {
-	return a.r.RegistrationSignupByEmail(ctx, email)
+func (a *TxAuthorizer) RegistrationSignupByEmail(ctx context.Context, email string, org domain.OrgID) (RegistrationSignup, error) {
+	return a.r.RegistrationSignupByEmail(ctx, email, org)
 }
 
 func (a *TxAuthorizer) RegistrationSignupByVerifier(ctx context.Context, verifier []byte) (RegistrationSignup, error) {
@@ -1237,6 +1237,11 @@ func (a *TxAuthorizer) RemotePairingInviteByCapability(ctx context.Context, v []
 // RemoveExternalIdentity removes a link (unlink).
 func (a *TxAuthorizer) RemoveExternalIdentity(ctx context.Context, id string) error {
 	return a.r.DeleteExternalIdentity(ctx, id)
+}
+
+// RemovePasswordCredential deletes an account's local password.
+func (a *TxAuthorizer) RemovePasswordCredential(ctx context.Context, accountID string) error {
+	return a.r.DeletePasswordCredentialForAccount(ctx, accountID)
 }
 
 // RemoveRecoveryCodes deletes an account's recovery batch.

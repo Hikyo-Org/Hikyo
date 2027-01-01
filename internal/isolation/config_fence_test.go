@@ -233,7 +233,7 @@ func (r *configFenceRig) scimBinding(t *testing.T) (path, token string) {
 		`VALUES ('g_oa_mm_fence', 'usr_orgadmin', 'manage-members', '`+cOrg+`', NULL, NULL, `+ts+`)`)
 	seedOrigins(t, r.db)
 	seedSCIMProvider(t, r.db, "fence", "https://fence.example.test", true)
-	binding, err := r.scim.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), cOrg,
+	binding, err := r.scim.CreateBinding(t.Context(), service.LocalPrincipal(root), cOrg,
 		service.SCIMBindingInput{ProviderKind: domain.ProviderOIDC, ProviderSlug: "fence", SubjectSource: domain.SubjectSourceExternalID})
 	if err != nil {
 		t.Fatal(err)

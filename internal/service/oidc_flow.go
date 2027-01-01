@@ -139,6 +139,7 @@ func (s *Auth) OIDCStart(ctx context.Context, slug, purpose, intent, signupOrg, 
 		sessionID         string
 		sessionMethod     string
 		sessionProviderID string
+		identity          authz.Identity
 	)
 	err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		var e error
@@ -161,6 +162,7 @@ func (s *Auth) OIDCStart(ctx context.Context, slug, purpose, intent, signupOrg, 
 			if e != nil {
 				return e
 			}
+			identity = id
 			sessionID = id.SessionID
 			sessionMethod = id.Assurance.Method
 			sessionProviderID = id.ProviderID
@@ -175,6 +177,11 @@ func (s *Auth) OIDCStart(ctx context.Context, slug, purpose, intent, signupOrg, 
 		if purpose == purposeReauth &&
 			(sessionMethod != oidcMethod(provider.Issuer) || sessionProviderID != provider.ID) {
 			return domain.ErrUnauthenticated
+		}
+		if purpose == purposeReauth {
+			if e := authorizeEnvironmentWindow(ctx, az, identity, environmentID); e != nil {
+				return e
+			}
 		}
 		if epoch, e = az.CredentialEpoch(ctx); e != nil {
 			return e
@@ -871,6 +878,12 @@ func (s *Auth) completeReauth(ctx context.Context, prov authz.OIDCProvider, txn 
 		evidence := authz.Assurance{Factors: oidcFactors(mfa)}
 		if authz.AssuranceRank(id.Assurance) > authz.AssuranceRank(evidence) {
 			return reject(causeDowngrade)
+		}
+		// Access can be revoked between start and callback.
+		if e := authorizeEnvironmentWindow(ctx, az, id, txn.EnvironmentID); errors.Is(e, domain.ErrNotFound) || errors.Is(e, domain.ErrUnauthorized) {
+			return reject(causeBinding)
+		} else if e != nil {
+			return e
 		}
 		// The environment's effective window is resolved through the one seam,
 		// never the global s.ReauthWindow directly (A2), so a lowered environment

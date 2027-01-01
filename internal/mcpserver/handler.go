@@ -37,6 +37,17 @@ const (
 	MaxBearerBytes             = 4096
 	ToolExecutionTimeout       = 30 * time.Second
 	DefaultInstanceConcurrency = 64
+	// MaxRequestIDBytes bounds the JSON-RPC id, which every response echoes.
+	// Clients use counters or UUIDs.
+	MaxRequestIDBytes = 128
+	// MaxUnadmittedResponseBytes bounds a tools/call response whose caller
+	// holds no admission lease. It stays below net/http's 4 KiB write buffer
+	// with the headers, so writing it never waits for the reader while an
+	// instance slot is held.
+	MaxUnadmittedResponseBytes = 1 << 10
+	// admissionWriteMargin ends a response write this long before its lease
+	// lapses.
+	admissionWriteMargin = time.Second
 )
 
 type discoveryAdmission interface {
@@ -54,8 +65,11 @@ type Options struct {
 	// LoopbackIsHost additionally counts direct loopback TCP as host access.
 	LoopbackIsHost bool
 	Admission      discoveryAdmission
-	Version        string
-	MaxConcurrent  int
+	// Refusals bounds the audit rows refused machine calls write; nil means
+	// unlimited, which is only for tests.
+	Refusals      operation.MachineRefusals
+	Version       string
+	MaxConcurrent int
 	// CursorSealer encrypts and authenticates pagination cursors. Its live key
 	// comes from shared authoritative configuration, so cursors are portable
 	// across replicas and token-key rotation cannot leave a stale cached key.
@@ -63,8 +77,8 @@ type Options struct {
 	// refuses a non-empty registry without it. The crypto chokepoint confines
 	// the AEAD primitive to internal/crypto.
 	CursorSealer CursorSealer
-	// OnReleaseFailure is told when an admission slot could not be released
-	// after the call itself succeeded (the call keeps its committed outcome).
+	// OnReleaseFailure is told when an admission lease could not be released
+	// (a call keeps the outcome it already had).
 	// It receives the authorization operation and the coordinator's error,
 	// never a bearer or request material. The package owns no telemetry sink
 	// (MCP secret boundary, internal/boundary); the app routes this to its
@@ -85,6 +99,7 @@ type handler struct {
 	trustedProxies   []*net.IPNet
 	adminChannel     localsocket.Policy
 	admission        discoveryAdmission
+	refusals         operation.MachineRefusals
 	slots            chan struct{}
 	cursorSealer     CursorSealer
 	onReleaseFail    func(operation string, err error)
@@ -97,20 +112,67 @@ type callState struct {
 	rateLimited     atomic.Bool
 	unauthenticated atomic.Bool
 	mu              sync.Mutex
-	releaseOp       authz.Operation
-	releaseErr      error
+	// writeBy is set once the call holds an admission lease.
+	writeBy   time.Time
+	written   bool
+	releaseOp authz.Operation
+	release   func() error
+	onFailure func(operation string, err error)
 }
 
-// markReleaseFailed records that the call's admission slot could not be
-// released after the call itself succeeded. The call keeps its committed
-// outcome; the transport hands the cleanup failure to Options.OnReleaseFailure
-// so it is observable without telling the caller to retry a write that
-// already landed.
-func markReleaseFailed(ctx context.Context, op authz.Operation, err error) {
-	if state, ok := ctx.Value(callStateContextKey{}).(*callState); ok {
-		state.mu.Lock()
-		state.releaseOp, state.releaseErr = op, err
-		state.mu.Unlock()
+// admit records that the call holds an admission lease claimed at or after
+// claimed.
+func (s *callState) admit(claimed time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writeBy = claimed.Add(service.MCPAdmissionLeaseTTL - admissionWriteMargin)
+}
+
+// admittedUntil returns the latest time an admitted response may still be
+// written, or zero when the call holds no lease.
+func (s *callState) admittedUntil() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writeBy
+}
+
+// handOver gives the finished call's lease to the transport, which releases it
+// after the response is written. A call that outlived its transport releases
+// here.
+func (s *callState) handOver(op authz.Operation, release func() error) {
+	s.mu.Lock()
+	s.releaseOp, s.release = op, release
+	written := s.written
+	s.mu.Unlock()
+	if written {
+		s.releaseHeld()
+	}
+}
+
+// finish runs when the handler returns, after the response write and the
+// machine-use stamp, and releases a lease already handed over.
+func (s *callState) finish() {
+	s.mu.Lock()
+	s.written = true
+	s.mu.Unlock()
+	s.releaseHeld()
+}
+
+// releaseHeld releases at most once. A failure keeps the call's committed
+// outcome and goes to Options.OnReleaseFailure, so it is observable without
+// telling the caller to retry a write that already landed.
+func (s *callState) releaseHeld() {
+	s.mu.Lock()
+	op, release := s.releaseOp, s.release
+	s.release = nil
+	s.mu.Unlock()
+	if release == nil {
+		return
+	}
+	// The bearer never crosses; the operation and the error are enough to find
+	// a stuck lease, which expires on its own TTL regardless.
+	if err := release(); err != nil && s.onFailure != nil {
+		s.onFailure(string(op), err)
 	}
 }
 
@@ -185,7 +247,7 @@ func New(options Options) (http.Handler, error) {
 		trustedProxies:   slices.Clone(options.TrustedProxies),
 		recordMachineUse: options.RecordMachineUse,
 		adminChannel:     localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
-		admission:        options.Admission, slots: make(chan struct{}, concurrency),
+		admission:        options.Admission, refusals: options.Refusals, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
 	}, nil
 }
@@ -240,6 +302,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var envelope rpcEnvelope
 	if err := decodeOne(raw, &envelope); err != nil {
 		writeRPCError(w, http.StatusBadRequest, nil, -32600, "expected one JSON-RPC request object", nil)
+		return
+	}
+	if len(envelope.ID) > MaxRequestIDBytes {
+		writeRPCError(w, http.StatusBadRequest, nil, -32600, "request id too long", nil)
 		return
 	}
 	if envelope.JSONRPC != "2.0" {
@@ -310,6 +376,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
+	if h.refusals != nil {
+		ctx = operation.WithMachineRefusals(ctx, h.refusals)
+	}
 	if envelope.Method == "server/discover" || envelope.Method == "tools/list" {
 		if h.admission != nil && !h.admission.AllowDiscovery(sourceIP) {
 			audit.NoteRefusal(ctx, audit.RefusalAdmission)
@@ -362,7 +431,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
 	defer cancel()
-	state := &callState{}
+	state := &callState{onFailure: h.onReleaseFail}
+	defer state.finish()
 	ctx = context.WithValue(ctx, callStateContextKey{}, state)
 	ctx = context.WithValue(ctx, bearerContextKey{}, newBearer(bearer))
 	ctx = withCursorSealer(ctx, h.cursorSealer)
@@ -372,6 +442,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Detached: the caller may be gone, and the stamp is still the server's to keep.
 		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()
+		// The lease still covers this, so it must not outlast it either.
+		if by := state.admittedUntil(); !by.IsZero() {
+			var stopAtLease context.CancelFunc
+			detached, stopAtLease = context.WithDeadline(detached, by.Add(admissionWriteMargin/2))
+			defer stopAtLease()
+		}
 		h.recordMachineUse(detached, bearer, activity)
 	}
 }
@@ -418,15 +494,15 @@ func (h *handler) serveValidatedStaticNotification(w http.ResponseWriter, r *htt
 func (h *handler) serveSDK(w http.ResponseWriter, r *http.Request, method string, requestID jsontext.Value, maxBytes int, state *callState) {
 	capture := newCapturedResponse()
 	h.sdk.ServeHTTP(capture, r)
+	var writeBy time.Time
 	if state != nil {
-		state.mu.Lock()
-		releaseOp, releaseErr := state.releaseOp, state.releaseErr
-		state.mu.Unlock()
-		if releaseErr != nil && h.onReleaseFail != nil {
-			// The bearer never crosses; the operation and the error are enough
-			// to find a stuck lease, which expires on its own TTL regardless.
-			h.onReleaseFail(string(releaseOp), releaseErr)
-		}
+		writeBy = state.admittedUntil()
+	}
+	if !writeBy.IsZero() {
+		// The lease is held until the write returns, so the write must not
+		// outlast it. A writer without deadlines (a test recorder) has no
+		// reader to wait for.
+		_ = http.NewResponseController(w).SetWriteDeadline(writeBy)
 	}
 	if state != nil && state.rateLimited.Load() {
 		w.Header().Set("Retry-After", "60")
@@ -453,6 +529,10 @@ func (h *handler) serveSDK(w http.ResponseWriter, r *http.Request, method string
 			}
 			body, _ = json.Marshal(response, jsonwire.Stable)
 		}
+	}
+	if state != nil && writeBy.IsZero() && len(body) > MaxUnadmittedResponseBytes {
+		writeRPCError(w, http.StatusBadRequest, requestID, -32602, "tool call rejected", nil)
+		return
 	}
 	if maxBytes > 0 && len(body) > maxBytes {
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)

@@ -17,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/authn"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/webauthntest"
 )
@@ -526,9 +527,10 @@ func TestInstanceStepUpRefusesPublicChannelOverHTTP(t *testing.T) {
 
 // `hikyo admin reset-credential --factors` is the way back for the sole
 // administrator who lost every factor: it clears all three kinds, ends the
-// account's sessions, and leaves a password-only sign-in to enrol again from.
+// account's password and sessions, and leaves the authority to set a new password.
 func TestBreakGlassResetFactors(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	// Sequential: it hooks queries through a process-wide observer.
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		ctx := localsocket.Mark(t.Context())
 		auth := webauthnAuthService(t, db)
 		base := time.Now().UTC()
@@ -590,16 +592,71 @@ func TestBreakGlassResetFactors(t *testing.T) {
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.credential_reset_issued' AND payload LIKE '%factors_cleared%'"); n != 1 {
 			t.Fatalf("factor reset audited %d times, want 1", n)
 		}
+		for _, artifact := range []service.Artifact{service.ArtifactBrowser, service.ArtifactCLI} {
+			if _, err := auth.LocalLogin(ctx, "factor-admin", password, artifact); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("old password after the factor reset (%v) = %v, want unauthenticated", artifact, err)
+			}
+		}
+		if _, err := auth.EnrolPasskeyStart(ctx, token, password, ""); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("passkey enrolment with the old password = %v, want unauthenticated", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM password_credentials"); n != 0 {
+			t.Fatalf("%d password rows survived the factor reset", n)
+		}
 		const replacement = "correct horse battery staple replaced"
 		if err := auth.EstablishCredential(ctx, reset.Authority, replacement); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := auth.LocalLogin(ctx, "factor-admin", replacement, service.ArtifactCLI); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := auth.LocalLogin(ctx, "factor-admin", password, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("old password after establishment = %v, want unauthenticated", err)
+		}
+		for query, want := range map[string]int64{
+			"SELECT COUNT(*) FROM password_credentials":                             1,
+			"SELECT COUNT(*) FROM credential_authorities WHERE consumed_at IS NULL": 0,
+		} {
+			if got := queryInt(t, db, query); got != want {
+				t.Fatalf("%s = %d, want %d", query, got, want)
+			}
+		}
+		// A plain reset leaves the password in place until the new one is set.
+		if _, err := auth.BreakGlassResetCredential(ctx, string(boot.PrincipalID), "terminal"); err != nil {
+			t.Fatal(err)
+		}
 		again, err := auth.LocalLogin(ctx, "factor-admin", replacement, service.ArtifactCLI)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("password after a plain reset: %v", err)
 		}
 		if _, err := auth.EnrolTOTPStart(ctx, again.SessionToken, replacement); err != nil {
 			t.Fatalf("the reset administrator cannot enrol again: %v", err)
+		}
+
+		// A sign-in that read the password before a factor reset and a new
+		// password must not complete after them.
+		var hooked bool
+		restore := authn.SetQueryObserver(func(query string) {
+			if hooked || !strings.Contains(query, "name: GetPasswordCredential ") {
+				return
+			}
+			hooked = true
+			next, err := auth.BreakGlassResetFactors(ctx, string(boot.PrincipalID), "terminal")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := auth.EstablishCredential(ctx, next.Authority, "correct horse battery staple third"); err != nil {
+				t.Error(err)
+			}
+		})
+		defer restore()
+		if _, err := auth.LocalLogin(ctx, "factor-admin", replacement, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("sign-in overtaken by a reset = %v, want unauthenticated", err)
+		}
+		restore()
+		if !hooked {
+			t.Fatal("the reset never ran")
 		}
 	})
 }

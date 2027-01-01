@@ -30,15 +30,22 @@ func (s *Revisions) Diff(ctx context.Context, actor Actor, scope domain.Scope, l
 	if leftRevision < 1 || rightRevision < 1 {
 		return RevisionDiff{}, fmt.Errorf("%w: diff names two positive revisions", domain.ErrInvalid)
 	}
-	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return RevisionDiff{}, err
-	}
-	defer release()
+	// § 179 export concurrency: 2 per org, 6 per instance, held for the
+	// whole operation. It is taken in the transaction, once the caller is
+	// authorized.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	var rateCharged bool
 	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (RevisionDiff, error) {
 		caller, p, err := authorize(ctx, az, actor, authz.OpValueExport, scope, s.now())
 		if err != nil {
+			return RevisionDiff{}, err
+		}
+		if err := s.Budget.holdOnce(&release, budgetValuesExport, budgetKeys{Org: scope.Org}); err != nil {
 			return RevisionDiff{}, err
 		}
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {

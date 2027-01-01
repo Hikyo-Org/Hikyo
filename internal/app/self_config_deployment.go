@@ -435,7 +435,7 @@ func (d *bootstrapDeployment) verifySelections(ctx context.Context, expected con
 		if subtle.ConstantTimeCompare(root, current) != 1 {
 			return service.ErrDeploymentSourcesPending
 		}
-		if err := crypto.VerifyExistingHierarchy(ctx, &keyring.Store{DB: d.db}, bytes.Clone(root)); err != nil {
+		if err := crypto.VerifyExistingHierarchy(ctx, keyring.InUse{Store: &keyring.Store{DB: d.db}}, bytes.Clone(root)); err != nil {
 			return service.ErrDeploymentSourcesPending
 		}
 	}

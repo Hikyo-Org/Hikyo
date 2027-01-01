@@ -1,11 +1,12 @@
 -- Public instance-wide aggregate metadata. No tenant identities or key blobs.
+-- retiring_scopes starts from the projects: keys of missing ones do not count.
 -- hikyo:instance-scoped
 -- name: GetOpsDiagnostics :one
 SELECT escrow_verified_at, escrow_instance_id, escrow_incarnation, escrow_root_epoch,
     last_reencrypt_success AS last_reencrypt_success_at,
     CAST((SELECT COALESCE(MAX(root_key_epoch),0) FROM master_keys WHERE state='active') AS BIGINT) AS root_epoch,
     CAST((SELECT COUNT(*) FROM master_keys WHERE state='active') AS BIGINT) AS root_wrappers,
-    CAST((SELECT COUNT(*) FROM (SELECT purpose,org_id,project_id FROM tier3_keys WHERE state='retiring' GROUP BY purpose,org_id,project_id) AS retiring) AS BIGINT) AS retiring_scopes,
+    CAST(((SELECT COUNT(DISTINCT i.purpose) FROM tier3_keys AS i WHERE i.purpose IN ('instance','token','scanning') AND i.state='retiring') + (SELECT COUNT(*) FROM projects AS p WHERE EXISTS (SELECT 1 FROM tier3_keys AS k WHERE k.purpose='project' AND k.org_id=p.org_id AND k.project_id=p.id AND k.state='retiring'))) AS BIGINT) AS retiring_scopes,
     CAST((SELECT COUNT(*) FROM remote_paired_connections AS p JOIN instance_connections AS c ON c.id=p.connection_id WHERE p.protocol=1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR julianday(c.expires_at) > julianday(CAST(sqlc.arg(now) AS TEXT))) AND c.credential_epoch=(SELECT credential_epoch FROM auth_instance_state WHERE id=1)) AS BIGINT) AS pairing_v1_live,
     CAST((SELECT COUNT(*) FROM remotes WHERE connection_kind='pairing-v1') AS BIGINT) AS remotes_pairing_v1,
     CAST((SELECT COUNT(*) FROM remotes WHERE connection_kind='unknown') AS BIGINT) AS remotes_kind_unknown,

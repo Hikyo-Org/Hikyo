@@ -664,6 +664,10 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		if err := service.RecordCompatRolloutAuthority(tctx(t), db, service.DeploymentIdentity{EnrollmentID: "enrollment", OwnerInstanceID: "instance"}); err != nil {
 			t.Fatal(err)
 		}
+		// Host-only clean up of the keys of projects that do not exist.
+		if _, err := (&service.ProjectKeys{DB: db}).BreakGlassDeleteUnused(tctx(t)); err != nil {
+			t.Fatalf("clean up of unused project keys: %v", err)
+		}
 		// A window read admitted by reveal-history alone, without `read` (#1540).
 		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_history_only', 'human', `+ts+`)`)
 		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_history_only', 'usr_history_only', 'reveal-history', 'org_a', NULL, NULL, `+ts+`)`)
@@ -1472,14 +1476,14 @@ func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
 	if err := auth.ConfigureWebAuthnRP(); err != nil {
 		t.Fatal(err)
 	}
-	invite, err := (&service.Grants{DB: db, Auth: auth}).InviteMember(ctx, actor, service.InviteSpec{Scope: domain.Scope{Org: scope.Org}, Username: "developer-audit-human", Template: domain.TemplateAdmin, Delivery: "response"})
+	invite, err := (&service.Grants{DB: db, Auth: auth}).InviteMember(ctx, actor, service.InviteSpec{Scope: domain.Scope{Org: scope.Org}, DisplayName: "developer-audit-human", Template: domain.TemplateAdmin, Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.EstablishCredential(ctx, invite.Authority, ceremonyPassword); err != nil {
 		t.Fatal(err)
 	}
-	login, err := auth.LocalLogin(ctx, "developer-audit-human", ceremonyPassword, service.ArtifactCLI)
+	login, err := auth.LocalLogin(ctx, invite.Username, ceremonyPassword, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

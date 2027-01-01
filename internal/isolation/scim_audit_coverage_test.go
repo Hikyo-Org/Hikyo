@@ -520,7 +520,7 @@ func runSCIMStalenessThreshold(t *testing.T, db *store.DB) {
 	s.Staleness = time.Hour
 
 	seedSCIMProvider(t, db, "okta", "https://okta.example.test", true)
-	binding, err := s.CreateBinding(ctx, service.LocalPrincipal(orgAdmin), orgA, service.SCIMBindingInput{
+	binding, err := s.CreateBinding(ctx, service.LocalPrincipal(root), orgA, service.SCIMBindingInput{
 		ProviderKind: domain.ProviderOIDC, ProviderSlug: "okta",
 		SubjectSource: domain.SubjectSourceExternalID,
 	})

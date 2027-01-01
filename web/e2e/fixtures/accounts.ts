@@ -62,6 +62,8 @@ export class TotpLedger {
 /** A throwaway human with its own password and authenticator. */
 export type EnrolledAccount = {
   readonly username: string;
+  /** The name the UI and the audit trail show. */
+  readonly displayName: string;
   readonly password: string;
   readonly principal: string;
   readonly ledger: TotpLedger;
@@ -105,17 +107,18 @@ export async function enrolledAccount(
   stepUp = grant === 'instance',
   tenant: { org: string; storageState: string } = { org: readSeed().org, storageState: STORAGE_STATE },
 ): Promise<EnrolledAccount> {
-  const username = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+  const name = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const password = randomBytes(24).toString('base64url');
   const invitation = await withSharedAdmin(browser, (page) =>
     grant === 'instance'
-      ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { username, template: 'operator' })
+      ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { display_name: name, template: 'operator' })
       : browserApi(page, 'POST', `/api/v1/orgs/${tenant.org}/invitations`, zInvitationResult, {
-          username,
+          display_name: name,
           ...(grant === 'org-admin' ? { template: 'admin' } : {}),
         }),
     tenant.storageState,
   );
+  const { username } = invitation;
   const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -144,7 +147,7 @@ export async function enrolledAccount(
     const stepped = await fixtureApiCall(confirmed.session_token ?? '', 'POST', '/api/v1/auth/totp/step-up', zLoginResult, { code: await ledger.next() });
     bearer = stepped.session_token ?? '';
   }
-  return { username, password, principal: invitation.principal_id, ledger, bearer };
+  return { username, displayName: name, password, principal: invitation.principal_id, ledger, bearer };
 }
 
 /**

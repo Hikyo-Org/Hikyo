@@ -48,12 +48,13 @@ type removableGrant struct {
 }
 
 // RemoveMember revokes every grant, access rule, temporary access and developer
-// credential target holds in org, closes their open access requests, and ends
-// their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
-// operations that revoke them alone, so nobody removes a member whose authority
+// credential target holds in org, closes their open access requests, and settles
+// their sessions (settleAccessChange) when any of that authority was revoked.
+// Grants, rules and temporary access are authorized under the operations that
+// revoke them alone, so nobody removes a member whose authority
 // they could not revoke by hand. Developer credentials need no authority of
-// their own: any single grant, rule or temporary access revocation already ends
-// them. Cancelling an open request does not, so a removal that finds only
+// their own: removal ends every delegation of the person in the org, also one
+// that authority from instance scope would keep alive. Cancelling an open request does not, so a removal that finds only
 // requests leaves sessions and developer credentials alone. Every part is
 // recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole
@@ -116,7 +117,7 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 			}
 		}
 		for _, rule := range rules {
-			if err := revokeRule(ctx, r, az, rule.proof, caller.Principal, rule.stored, "revoked"); err != nil {
+			if err := dropRule(ctx, r, az, rule.proof, caller, rule.stored, "revoked"); err != nil {
 				return out, err
 			}
 		}
@@ -148,7 +149,7 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 			return out, err
 		}
 		out.DeveloperCredentials = len(credentials)
-		return out, invalidateGrantChange(ctx, az, target)
+		return out, settleAccessChange(ctx, az, caller, target, org)
 	})
 }
 

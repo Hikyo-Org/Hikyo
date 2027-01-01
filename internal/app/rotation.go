@@ -49,6 +49,7 @@ func (w *rotationWorker) Run(ctx context.Context) {
 	if poll <= 0 {
 		poll = 5 * time.Second
 	}
+	sweep, next := w.svc.RunRotationSweep, w.svc.RunRotationStartSweep
 	for {
 		var worked bool
 		var err error
@@ -59,7 +60,8 @@ func (w *rotationWorker) Run(ctx context.Context) {
 			}
 		}
 		if err == nil {
-			worked, err = w.svc.RunRotationSweep(ctx, w.id)
+			worked, err = sweep(ctx, w.id)
+			sweep, next = next, sweep
 			w.sweeps.Add(1)
 			if err != nil {
 				stage = service.RotationSweepStage(err)
