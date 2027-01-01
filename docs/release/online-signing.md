@@ -542,7 +542,10 @@ Nightlies have their own policy, where `revoked_manifests`
 Plan a fixed release together with the withdrawal:
 
 - From 1.2.0, any withdrawal stops `hikyo update` until a newer stable release. Hosts
-  running the withdrawn release then still need a recovery bridge for `hikyo upgrade`.
+  that run the withdrawn release then still have no documented way to upgrade. They need
+  a recovery bridge, which needs the `recovery-2` rotation and a
+  `scripts/release/verify-recovery-bridge.sh` that accepts a withdrawn source. Do not
+  authorize the withdrawn release again to get around this.
 - New stable installs can fail until the next stable release, as the warning in the
   re-authorization steps explains.
 - The release workflow refuses the next release while the withdrawn one is still public
