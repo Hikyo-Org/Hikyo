@@ -43,7 +43,7 @@ it('lists issuer versions with public material only, shows a pending CSR, and ro
     }
     if (request.method === 'POST' && path === '/api/v1/instance/pki/issuers/issuing/rotate') {
       posted.push(path);
-      return Promise.resolve(Response.json(issuer({ id: 'pkii_00000000-0000-7000-8000-000000000003', version: 2 })));
+      return Promise.resolve(Response.json(issuer({ id: 'pkii_00000000-0000-7000-8000-000000000003', version: 2, key_algorithm: 'ecdsa-p384' })));
     }
     throw new Error(`unexpected ${request.method} ${path}`);
   }));
@@ -65,6 +65,7 @@ it('lists issuer versions with public material only, shows a pending CSR, and ro
     await settleTask();
     expect(posted).toEqual(['/api/v1/instance/pki/issuers/issuing/rotate']);
     expect(container.textContent).toContain('v2 is active');
+    expect(container.textContent).not.toContain('NIST');
   } finally {
     await unmount();
   }
@@ -81,6 +82,28 @@ it('offers rotation only for the numerically newest string version', async () =>
     const rows = container.querySelectorAll('[data-pki-issuer]');
     expect([...rows[0]!.querySelectorAll('button')].some((button) => button.textContent === 'Rotate')).toBe(false);
     expect([...rows[1]!.querySelectorAll('button')].some((button) => button.textContent === 'Rotate')).toBe(true);
+  } finally {
+    await unmount();
+  }
+});
+
+it.each([
+  { state: 'active', prefer: 'Prefer ecdsa-p384: rotate with the CLI and --key-algorithm.' },
+  { state: 'pending', prefer: 'Prefer ecdsa-p384: revoke this version, then rotate with the CLI and --key-algorithm.' },
+])('says how to leave P-256 after a rotation that kept it ($state)', async ({ state, prefer }) => {
+  vi.stubGlobal('fetch', vi.fn((...args: Parameters<typeof fetch>) => {
+    const request = args[0] instanceof Request ? args[0] : new Request(args[0]);
+    return Promise.resolve(Response.json(request.method === 'POST'
+      ? issuer({ id: 'pkii_00000000-0000-7000-8000-000000000003', version: 2, state, key_algorithm: 'ecdsa-p256' })
+      : { issuers: [issuer({})] }));
+  }));
+  const { container, unmount } = await renderForm(<PkiIssuersPanel />);
+  try {
+    await settleTask();
+    const rotate = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Rotate');
+    await act(async () => rotate?.click());
+    await settleTask();
+    expect(container.textContent).toContain(`NIST deprecates ecdsa-p256 and disallows new signatures with it after 31 December 2027. ${prefer}`);
   } finally {
     await unmount();
   }

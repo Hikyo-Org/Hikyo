@@ -100,7 +100,7 @@ A profile is a JSON document in the `PkiPolicy` shape:
   "ip_ranges": [],
   "uri_patterns": ["spiffe://example.com/ns/*"],
   "allow_wildcard_names": false,
-  "key_algorithms": ["ecdsa-p256", "ed25519"],
+  "key_algorithms": ["ecdsa-p384"],
   "key_usages": ["digital-signature"],
   "ext_key_usages": ["server-auth", "client-auth"],
   "max_ttl_seconds": 259200,
@@ -123,12 +123,49 @@ Grant `issue-certificate` on the environment to the people and service
 accounts that may request certificates. A machine also needs the profile's
 `machine_issuance`.
 
+### Choosing a key algorithm
+
+A key Hikyo generates is `ecdsa-p384` unless you name another algorithm. There
+are two exceptions:
+
+- Rotating an issuer keeps the algorithm of its newest version.
+- A certificate falls back to `ecdsa-p256` when its profile does not allow
+  `ecdsa-p384`. If the profile allows neither, name the algorithm. The web form
+  selects one for you: an allowed algorithm without an end date, if there is one.
+
+NIST [deprecates P-256 and Ed25519](https://csrc.nist.gov/projects/crypto-transitions/timelines)
+and disallows new signatures with them after 31 December 2027. Hikyo still
+accepts both. The CLI warns when you create, rotate or import an issuer, issue or
+renew a certificate, or save a profile that uses one. The web forms show a note
+when you pick one, and after a rotation or renewal that keeps one. Neither checks
+the CA key that signs a certificate.
+
+To move an existing setup to P-384:
+
+1. Start with the root. If it is in Hikyo, rotate it with
+   `hikyo pki issuer rotate eval-root --key-algorithm ecdsa-p384`, then read the
+   new version's `certificate_pem` from `hikyo pki issuer show eval-root -o json`.
+   If it is offline, create a new root with a P-384 key. In both cases, add the new
+   root certificate next to the old one on everything that verifies your
+   certificates. Keep the old root there until the last certificate under it has
+   expired, or those certificates stop verifying. A rotated root signs at once, so if
+   profiles issue directly from it, pause issuing until the new root is distributed.
+2. Rotate the issuer and name the algorithm:
+   `hikyo pki issuer rotate issuing --key-algorithm ecdsa-p384`. The Rotate
+   button in the web UI cannot change the algorithm. For an offline-signed
+   issuer, sign the new CSR and install the certificate before you continue: until
+   then the old key keeps signing. An imported issuer takes its algorithm from
+   the key you supply.
+3. Create a new profile that allows `ecdsa-p384` and bind it. An existing
+   profile can only be narrowed, so it cannot gain an algorithm.
+4. Issue new certificates through the new profile. Renewing keeps the old key.
+
 ## Issue, renew, revoke
 
 With your own key (recommended: the private key never touches Hikyo):
 
 ```sh
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-384 -nodes \
     -keyout api.key -subj "/CN=api" -out api.csr
 hikyo cert issue --env prod --profile web --csr-file api.csr \
     --dns api.svc.example.com --cert-out api.pem

@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { zCertificate } from '@hikyo/zod';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { CertificatesTab } from './CertificatesTab.tsx';
 
@@ -54,12 +55,12 @@ const profile = {
   },
 };
 
-function stubServer(bodies: unknown[]) {
+function stubServer(bodies: unknown[], allowed: Record<string, string[]> = { web: profile.policy.key_algorithms }) {
   vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
     const request = args[0] instanceof Request ? args[0] : new Request(args[0]);
     const path = new URL(request.url).pathname;
     if (request.method === 'GET' && path === `${base}/certificate-profiles`) {
-      return Response.json({ profiles: [profile] });
+      return Response.json({ profiles: Object.entries(allowed).map(([name, key_algorithms]) => ({ ...profile, name, policy: { ...profile.policy, key_algorithms } })) });
     }
     if (request.method === 'GET' && path === `${base}/certificates`) {
       return Response.json({ certificates: [] });
@@ -177,4 +178,76 @@ it('blocks issuance while profiles load and after their request fails', async ()
     await act(async () => button(document.body, 'Issue').click());
     expect(fetchMock).toHaveBeenCalledTimes(1);
   } finally { await unmount(); }
+});
+
+it('offers what the chosen profile allows, starts on one without an end date, and drops a pick it refuses', async () => {
+  stubServer([], { both: ['ed25519', 'ecdsa-p256', 'ecdsa-p384'], legacy: ['ecdsa-p256'], mixed: ['ed25519', 'rsa-2048', 'rsa-3072'] });
+  const view = { rows: [], isPending: false, isError: false };
+  const { container, unmount } = await renderForm(<CertificatesTab project={project} environments={environments} view={view} />);
+  const selectWith = (option: string) => {
+    const found = [...document.body.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === option));
+    if (found === undefined) throw new Error(`no select offering ${option}`);
+    return found;
+  };
+  const choose = async (select: HTMLSelectElement, value: string) => {
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  const state = (select: HTMLSelectElement) => ({
+    offered: [...select.options].map((o) => o.value),
+    value: select.value,
+    hint: document.getElementById(select.getAttribute('aria-describedby') ?? '')?.textContent,
+  });
+  const note = (algorithm: string, replacement: string) =>
+    `NIST deprecates ${algorithm} and disallows new signatures with it after 31 December 2027. Prefer ${replacement}.`;
+  try {
+    await act(async () => button(container, 'Issue certificate').click());
+    await settleTask();
+    const generate = [...document.body.querySelectorAll('input[type="radio"]')][1];
+    if (!(generate instanceof HTMLInputElement)) throw new Error('no generate radio');
+    await act(async () => generate.click());
+
+    // Neither server default is allowed: start on, and advise, one that lasts.
+    const mixed = ['ed25519', 'rsa-2048', 'rsa-3072'];
+    await choose(selectWith('mixed'), 'mixed');
+    expect(state(selectWith('rsa-3072'))).toEqual({ offered: mixed, value: 'rsa-3072', hint: '' });
+    await choose(selectWith('rsa-3072'), 'ed25519');
+    expect(state(selectWith('rsa-3072'))).toEqual({ offered: mixed, value: 'ed25519', hint: note('ed25519', 'rsa-3072') });
+    await choose(selectWith('rsa-3072'), 'rsa-3072');
+
+    await choose(selectWith('both'), 'both');
+    const all = ['ecdsa-p256', 'ecdsa-p384', 'ed25519'];
+    expect(state(selectWith('ecdsa-p384'))).toEqual({ offered: all, value: 'ecdsa-p384', hint: '' });
+    await choose(selectWith('ecdsa-p384'), 'ed25519');
+    expect(state(selectWith('ecdsa-p384'))).toEqual({ offered: all, value: 'ed25519', hint: note('ed25519', 'ecdsa-p384') });
+
+    await choose(selectWith('legacy'), 'legacy');
+    expect(state(selectWith('ecdsa-p256'))).toEqual({ offered: ['ecdsa-p256'], value: 'ecdsa-p256', hint: note('ecdsa-p256', 'a profile that allows ecdsa-p384') });
+
+  } finally {
+    await unmount();
+  }
+});
+
+it.each([
+  { algorithm: 'ecdsa-p256', noted: true },
+  { algorithm: 'ecdsa-p384', noted: false },
+])('notes a renewal that keeps $algorithm: $noted', async ({ algorithm, noted }) => {
+  const kept = { ...certificate, key_algorithm: algorithm };
+  vi.stubGlobal('fetch', vi.fn(async (...args: Parameters<typeof fetch>) => {
+    const request = args[0] instanceof Request ? args[0] : new Request(args[0]);
+    return Response.json(request.method === 'POST' ? { ...kept, serial: 'def456' } : { profiles: [], certificates: [] });
+  }));
+  const view = { rows: [{ environmentId: 'env_prod', environmentName: 'prod', certificate: zCertificate.parse(kept) }], isPending: false, isError: false };
+  const { container, unmount } = await renderForm(<CertificatesTab project={project} environments={environments} view={view} />);
+  try {
+    await act(async () => button(container, 'Renew').click());
+    await settleTask();
+    expect(container.textContent).toContain('the successor def456 carries the same key.');
+    expect(container.textContent?.includes('Prefer a new certificate on ecdsa-p384, through a profile that allows it.')).toBe(noted);
+  } finally {
+    await unmount();
+  }
 });

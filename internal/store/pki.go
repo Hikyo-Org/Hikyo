@@ -169,6 +169,7 @@ type PKICertificateCreate struct {
 type PKIReader interface {
 	GetCertificate(ctx context.Context, p authz.Proof, id string) (PKICertificate, error)
 	ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[PKICertificate], error)
+	BoundProfile(ctx context.Context, p authz.Proof, name string) (PKIProfile, error)
 	BoundProfiles(ctx context.Context, p authz.Proof) ([]PKIProfile, error)
 	IssuerPublic(ctx context.Context, p authz.Proof, id string) (PKIIssuer, error)
 	ActiveIssuerPublic(ctx context.Context, p authz.Proof, name string) (PKIIssuer, error)
@@ -204,7 +205,6 @@ type PKIRepo interface {
 	CreateBinding(ctx context.Context, p authz.Proof, m PKIProfileBinding) error
 	DeleteBinding(ctx context.Context, p authz.Proof, profileID, bindingID string) (bool, error)
 	// Certificates (environment operations).
-	BoundProfile(ctx context.Context, p authz.Proof, name string) (PKIProfile, error)
 	FenceIssuance(ctx context.Context, p authz.Proof, issuerID string) (bool, error)
 	CreateCertificate(ctx context.Context, p authz.Proof, m PKICertificateCreate) error
 	FinishCertificate(ctx context.Context, p authz.Proof, id string, der []byte, at time.Time) (bool, error)
