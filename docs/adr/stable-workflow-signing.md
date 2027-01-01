@@ -505,8 +505,8 @@ binaries with their embedded trust root replaced by a throwaway one.
   maintenance and in its `sudo hikyo upgrade --release-identity`. `sudo hikyo upgrade --target` takes only nightlies
   and refuses with `automatic upgrade requires an immutable signed nightly`. For these installations the supported way is the manual procedure with the
   target binary, and they stay on their release until somebody acts. The release notes say so.
-  A Linux host that the security maintenance set up, with the file `/var/lib/hikyo-upgrader/runtime.env`, has no
-  documented procedure yet. Its upgrade settings and its operator key are in other places, so the
+  A Linux host with the file `/var/lib/hikyo-upgrader/runtime.env`, which `sudo hikyo upgrade` and the security
+  maintenance write, has no documented procedure yet. Its upgrade settings and its operator key are in other places, so the
   [upgrade guide](https://hikyo.app/docs/upgrade-to-1-2/) tells its operator not to follow the steps and
   to ask for help first. It keeps running the old release until then.
 - **A container with unattended upgrades is different.** There the new image is the target and checks itself.
@@ -550,9 +550,9 @@ the exact tag and commit. It then regenerates both documents from the trust on `
 [operator guide](../release/online-signing.md) are merged, a rehearsal of the complete path with throwaway
 keys is recorded, and the public upgrade notes describe the route and the
 check by hand of the manifest and the binary against the metadata that `recovery-1` signed. How the releases after the 1.2 line are
-signed is not decided here. Without a new decision option 3 applies to them, and a primary-signed release has
-no direct ordinary route from a workflow-signed one either, so no stable release after the 1.2 line is tagged before
-that decision.
+signed is not decided here, and no stable release after the 1.2 line is tagged before that decision. Without it
+option 3 would apply to them, and a primary-signed release has no direct ordinary route from a workflow-signed
+one either.
 
 *The trade-off, compared with option 3:*
 
