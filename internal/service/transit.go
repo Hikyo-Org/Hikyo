@@ -830,12 +830,13 @@ func (a transitAccess) uses(p domain.PrincipalID) []string {
 }
 
 // gives reports whether p may do more with the key than under was: another operation, or
-// one they have with an older version. Rewrap reads with one version and writes with another.
+// one they have with an older version. Only encrypt, sign and hmac can ask for a version to
+// write with; rewrap and data keys write with the latest. Rewrap also reads.
 func (a transitAccess) gives(p domain.PrincipalID, was transitAccess) bool {
 	before := was.uses(p)
 	return slices.ContainsFunc(a.uses(p), func(op string) bool {
 		return !slices.Contains(before, op) ||
-			transitProducing[op] && a.minEncrypt < was.minEncrypt ||
+			(op == TransitOpEncrypt || op == TransitOpSign || op == TransitOpHMAC) && a.minEncrypt < was.minEncrypt ||
 			(!transitProducing[op] || op == TransitOpRewrap) && a.minDecrypt < was.minDecrypt
 	})
 }

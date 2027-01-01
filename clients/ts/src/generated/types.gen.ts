@@ -29142,6 +29142,8 @@ export type ScimCreateUserErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;
@@ -29346,6 +29348,8 @@ export type ScimPatchUserErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;
@@ -29424,6 +29428,8 @@ export type ScimReplaceUserErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;
@@ -29612,6 +29618,8 @@ export type ScimCreateGroupErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;
@@ -29816,6 +29824,8 @@ export type ScimPatchGroupErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;
@@ -29894,6 +29904,8 @@ export type ScimReplaceGroupErrors = {
     404: ScimResource;
     /**
      * A uniqueness violation - duplicate userName, displayName or subject.
+     * Or an open incident that holds the access this push would give; that
+     * answer has no `scimType`.
      *
      */
     409: ScimResource;

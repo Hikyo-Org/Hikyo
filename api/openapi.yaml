@@ -10425,6 +10425,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10557,6 +10559,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10638,6 +10642,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10837,6 +10843,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10963,6 +10971,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -11042,6 +11052,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:

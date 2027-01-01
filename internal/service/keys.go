@@ -1369,9 +1369,11 @@ func refuseDeclassifying(ctx context.Context, az *authz.TxAuthorizer, caller aut
 			rulesRead = true
 		}
 		return slices.ContainsFunc(rules, func(r domain.Rule) bool {
-			return r.Principal == p && slices.ContainsFunc(envs, func(env domain.EnvID) bool {
+			// A rule on all environments also reaches one created later, which no hold
+			// asks about. One that lists names gains by a name, which is held.
+			return r.Principal == p && r.Capability == domain.CapRead && (r.Where.EnvMode == domain.AxisAll || slices.ContainsFunc(envs, func(env domain.EnvID) bool {
 				return r.Reaches(domain.CapRead, domain.LevelEnv, domain.Scope{Org: scope.Org, Project: scope.Project, Env: env}, nil)
-			})
+			}))
 		}), nil
 	})
 }

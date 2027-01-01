@@ -114,6 +114,23 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		must(version("reader", 2, 1))
 		must(callers("reader", service.TransitCallerEntry{PrincipalID: listed, Operations: []string{"decrypt"}}))
 		must(change("reader", "retire"))
+		// Callers of one operation each, at the newest version only.
+		one := func(name, algorithm, op string) {
+			t.Helper()
+			mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: name, Algorithm: algorithm})
+			must(callers(name, service.TransitCallerEntry{PrincipalID: listed, Operations: []string{op}}))
+			_, err := svc.RotateKey(ctx, me, transitScope, name)
+			must(err)
+			must(version(name, 2, 2))
+		}
+		one("rewraps", "xchacha20-poly1305", "rewrap")
+		one("datakeys", "xchacha20-poly1305", "datakey")
+		one("signs", "ed25519", "sign")
+		one("macs", "hmac-sha256", "hmac")
+		// Reading older versions is no news for a signing key, so only writing changes.
+		must(version("signs", 2, 1))
+		must(version("macs", 2, 1))
+		must(version("datakeys", 2, 1))
 		for _, name := range []string{"open", "unlisted"} {
 			mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: name, Algorithm: "xchacha20-poly1305"})
 		}
@@ -148,6 +165,7 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 				return callers("reader", service.TransitCallerEntry{PrincipalID: listed, Operations: both})
 			}},
 			{"writing with an older version on a retired key", func() error { return version("reader", 1, 1) }},
+			{"an older version for a caller who only makes data keys", func() error { return version("datakeys", 1, 1) }},
 			{"disabling a key", func() error { return change("held", "disable") }},
 			{"widening the callers of a disabled key", func() error { return callers("spare", service.TransitCallerEntry{PrincipalID: user, Operations: both}) }},
 		})
@@ -161,12 +179,17 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 			}},
 			{"clearing the list of callers", func() error { return callers("held") }},
 			{"reading with an older version", func() error { return version("old", 2, 1) }},
+			{"rewrapping from an older version", func() error { return version("rewraps", 2, 1) }},
+			{"signing with an older version", func() error { return version("signs", 1, 1) }},
+			{"a MAC with an older version", func() error { return version("macs", 1, 1) }},
 			{"enabling a retired key whose caller may write", func() error { return change("reader", "enable") }},
 			{"writing with an older version", func() error { return version("old", 1, 1) }},
 			{"enabling a disabled key", func() error { return change("off", "enable") }},
 			{"retiring a disabled key", func() error { return change("off-too", "retire") }},
 			{"enabling a retired key", func() error { return change("ended", "enable") }},
 		})
+
+		wantFree(t, []heldChange{{"an older version to write with for a caller who only rewraps", func() error { return version("rewraps", 1, 1) }}})
 
 		// An account incident covers what that person receives.
 		closeIncidentRows(t, db)
@@ -238,6 +261,7 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 			{"reads by temporary access, contained now", `'read', 'org_a', 'PROJECT', 'ENV'`, "", true, true},
 			{"reads another project", `'read', 'org_a', 'prj_a1', NULL`, "", false, false},
 			{"reads by a rule for an environment that does not exist yet", "", domain.CapRead, false, false},
+			{"reads by a rule on all environments but those of now", "", domain.CapRead, false, true},
 			{"pins only", `'pin', 'org_a', 'PROJECT', NULL`, "", false, false},
 			{"edits by a rule only", "", domain.CapEdit, false, false},
 		} {
@@ -258,6 +282,9 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 				where := domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}
 				if strings.Contains(c.name, "does not exist yet") {
 					where.EnvMode, where.EnvNames = domain.AxisOnly, []string{"future"}
+				}
+				if strings.Contains(c.name, "but those of now") {
+					where.EnvNames = strings.Fields(queryStrings(t, db, `SELECT name || ' ' FROM environments WHERE project_id = '`+string(f.project)+`'`))
 				}
 				if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: c.rule, Org: orgA,
 					Where: where}); err != nil {

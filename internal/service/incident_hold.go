@@ -246,7 +246,8 @@ func readRuleKeyFolders(ctx context.Context, az *authz.TxAuthorizer, rules ...do
 
 // narrows reports whether putting next in the place of old only takes access away,
 // now and for projects, environments and keys added later. It answers false when it
-// cannot tell, as for a single key whose folder decides.
+// cannot tell, as for a key that is gone. It compares the folders of now: a rule on a
+// single key follows that key when it moves.
 func narrows(old, next domain.Rule, folders ruleKeyFolders) bool {
 	if old.Principal != next.Principal || old.Capability != next.Capability || old.Org != next.Org {
 		return false
