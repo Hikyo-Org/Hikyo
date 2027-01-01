@@ -5,7 +5,7 @@ Owner runbook for [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422) and
 recovery-signed upgrade route per engine (SQLite and PostgreSQL) for the existing
 installations of one source release. Run it once for **every** stable release that is
 still in use under `recovery-1`: v1.0.0, v1.1.0 and any later one. v1.0.0 has no
-ordinary edge at all, and an ordinary edge never crosses to another release root, so
+ordinary edge to v1.1.0, and an ordinary edge never crosses to another release root, so
 v1.1.0 needs its own statements too. A release without them stays refused. The route
 goes to the **target release**: the first stable release whose binary embeds a
 trust root that pins `recovery-2`. No published release does yet (2026-12-03):
