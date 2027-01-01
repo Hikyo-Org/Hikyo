@@ -630,19 +630,22 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 		return release(unconfirmed) // Closed at the same head: a reopen must be benchmarkable.
 	}
 	if err := writeAPI("POST", fmt.Sprintf("repos/%s/actions/runs/%d/rerun", repository, run.ID), ""); err != nil {
-		// Nothing runs for this claim, so release it unless the PR moved or the
-		// comment has a newer owner. Blind release on failed reads; see above.
+		// Nothing runs for this claim, so release it unless the PR moved, the
+		// comment has a newer owner, or it cannot be read: a maintainer's tick
+		// matters more than an outdated "queued" status or an automatic retry. The
+		// failed job reports the refusal, and a tick or push clears the claim.
 		latest, lerr := currentPull(repository, pr.Number)
 		if lerr == nil && latest.Head.SHA != pr.Head.SHA {
 			return errors.Join(err, resetMoved())
 		}
 		after, cerr := botComment(repository, pr.Number)
-		if cerr == nil {
-			if got, perr := parseRequest(after.Body); after.ID != c.ID || perr != nil || got != r || checked(after.Body, checkbox) {
-				return err
-			}
+		if cerr != nil {
+			return errors.Join(err, lerr, cerr)
 		}
-		return errors.Join(err, lerr, cerr, release(err.Error()))
+		if got, perr := parseRequest(after.Body); after.ID != c.ID || perr != nil || got != r || checked(after.Body, checkbox) {
+			return err
+		}
+		return errors.Join(err, lerr, release(err.Error()))
 	}
 	// Hold the same workflow concurrency lease as daily main until the PR
 	// measurement finishes. This avoids a reservation-to-run visibility race.

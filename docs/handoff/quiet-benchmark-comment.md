@@ -25,14 +25,17 @@ benchmark ran.
   checks in this order.
   1. The head is no longer the claimed one: it runs `prepare`, which follows the
      first rule above and does nothing on a closed pull request.
-  2. **Run benchmark** is ticked, or the comment no longer holds this claim: it
-     leaves the comment alone.
+  2. **Run benchmark** is ticked, the comment no longer holds this claim, or the
+     comment cannot be read: it leaves the comment alone.
   3. Otherwise it writes a refusal over the claim.
 
   This is best effort, because GitHub has no compare-and-swap on comments. A push,
   a tick or a failed API call during these steps can lose a tick or leave the
   claim or an outdated refusal in place. The next push to the open pull request
-  resets a claim or refusal left that way.
+  resets a claim or refusal left that way. Until then such a claim still reads as
+  queued. While the pull request is open at the claimed head, rerunning the
+  workflow run by hand passes `verify` once, for the claimed attempt, without a
+  new budget check.
 - A **Run benchmark** tick on a comment that shows an older head never starts a
   run. The `comment` job also handles edits of a ticked comment, so it resets the
   comment to the live head without waiting for the walltime lease. This clears

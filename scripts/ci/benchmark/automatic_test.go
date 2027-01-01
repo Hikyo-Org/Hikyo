@@ -1,7 +1,7 @@
 package benchmark
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -124,6 +124,7 @@ func TestFailedManualRerunReleasesOnlyItsOwnClaim(t *testing.T) {
 		"unchanged":              {`.`, "run=0 attempt=0"},
 		"ticked since":           {`.[0][0].body |= sub("- \\[ \\] Run benchmark"; "- [x] Run benchmark")`, "run=10 attempt=2"},
 		"claimed by another run": {`.[0][0].body |= sub("run=10 "; "run=11 ")`, "run=10 attempt=2"},
+		"unreadable since":       {`error("unreadable")`, "run=10 attempt=2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := testComment(t, head, request{head: head})
@@ -264,7 +265,7 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 		{name: "automatic refreshes stale comment", file: "go.mod", staleComment: true, wantRun: true},
 		{name: "automatic claims an unused comment left on an older head", file: "go.mod", unusedOldComment: true, wantRun: true},
 		{name: "failed rerun releases the automatic claim", file: "go.mod", rerunFails: "unchanged", wantRun: true},
-		{name: "failed rerun releases the claim when the comment cannot be read", file: "go.mod", rerunFails: "comment unreadable", wantRun: true},
+		{name: "failed rerun leaves the comment alone when it cannot be read", file: "go.mod", rerunFails: "comment unreadable", wantRun: true},
 		{name: "failed rerun releases the claim when the PR cannot be read", file: "go.mod", rerunFails: "PR unreadable", wantRun: true},
 		{name: "failed rerun releases the claim of a PR closed meanwhile", file: "go.mod", rerunFails: "closed", wantRun: true},
 		{name: "failed rerun resets a moved PR to the live head", file: "go.mod", rerunFails: "moved", wantRun: true},
@@ -476,7 +477,7 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 				switch test.rerunFails {
 				case "moved":
 					wants = []string{"head=" + strings.Repeat("c", 40) + " run=0 attempt=0"}
-				case "ticked", "PR unreadable, ticked", "claimed by another run":
+				case "comment unreadable", "ticked", "PR unreadable, ticked", "claimed by another run":
 					wants = []string{"run=10 attempt=2"} // Our claim stays the last write.
 				}
 				latest, err := os.ReadFile(filepath.Join(filepath.Dir(log), "latest-body"))
