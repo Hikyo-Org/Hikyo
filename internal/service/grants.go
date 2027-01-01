@@ -119,8 +119,8 @@ var (
 )
 
 // Grants owns the grant surface. Every method opens one transaction,
-// authorizes inside it, and performs the whole mutation — grant row, origin,
-// session settlement and audit — before it commits. There is no
+// authorizes inside it, and performs the whole mutation (grant row, origin,
+// session settlement and audit) before it commits. There is no
 // authorization cache to invalidate, and this ticket keeps it that way.
 type Grants struct {
 	DB *store.DB
