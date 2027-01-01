@@ -115,6 +115,9 @@ export const zDeveloperCredentialPolicy = z.object({
  */
 export const zPkiName = z.string().min(1).max(63).regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted.
+ */
 export const zPkiIssuerCreateRequest = z.object({
     mode: z.enum([
         'root',
@@ -139,6 +142,9 @@ export const zPkiIssuerCreateRequest = z.object({
     chain_pem: z.string().max(262144).optional()
 });
 
+/**
+ * A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
+ */
 export const zPkiIssuerRotateRequest = z.object({
     key_algorithm: z.enum([
         'ecdsa-p256',
@@ -224,6 +230,9 @@ export const zCertificateProfileList = z.object({
     profiles: z.array(zCertificateProfile)
 });
 
+/**
+ * A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
+ */
 export const zCertificateIssueRequest = z.object({
     profile: zPkiName,
     issuer: zPkiName.optional(),
@@ -1048,11 +1057,17 @@ export const zSshcaList = z.object({
     items: z.array(zSshca)
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export const zCreateSshcaRequest = z.object({
     name: zSshName,
     algorithm: zSshKeyAlgorithm.optional()
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export const zRotateSshcaRequest = z.object({
     algorithm: zSshKeyAlgorithm.optional(),
     overlap_seconds: z.coerce.bigint().gte(BigInt(0)).lte(BigInt(2592000)).nullish()
@@ -1136,6 +1151,9 @@ export const zSshCertificateList = z.object({
     history_truncated: z.boolean().optional()
 });
 
+/**
+ * A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
+ */
 export const zIssueSshCertificateRequest = z.object({
     profile_id: zId,
     public_key: z.string().max(8192).optional(),
@@ -5622,12 +5640,18 @@ export const zTransitHmacVerifyRequest = z.object({
     mac: z.string().min(1).max(131072)
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted.
+ */
 export const zCreateSshcaRequestWritable = z.object({
     name: zSshName,
     algorithm: zSshKeyAlgorithm.optional(),
     private_key: z.string().min(1).max(16384).optional()
 });
 
+/**
+ * A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
+ */
 export const zRotateSshcaRequestWritable = z.object({
     algorithm: zSshKeyAlgorithm.optional(),
     private_key: z.string().min(1).max(16384).optional(),

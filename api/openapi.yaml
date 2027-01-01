@@ -19061,6 +19061,7 @@ components:
 
     PkiIssuerCreateRequest:
       type: object
+      description: A generated key is ecdsa-p384 when key_algorithm is omitted.
       additionalProperties: false
       required: [mode, name]
       properties:
@@ -19081,6 +19082,7 @@ components:
 
     PkiIssuerRotateRequest:
       type: object
+      description: A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
       additionalProperties: false
       properties:
         key_algorithm: {type: string, enum: [ecdsa-p256, ecdsa-p384, rsa-3072, rsa-4096, mldsa65]}
@@ -19257,6 +19259,7 @@ components:
 
     CertificateIssueRequest:
       type: object
+      description: A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
       additionalProperties: false
       required: [profile]
       properties:
@@ -20377,6 +20380,7 @@ components:
 
     CreateSSHCARequest:
       type: object
+      description: A generated key is rsa-3072 when algorithm is omitted.
       additionalProperties: false
       required: [name]
       properties:
@@ -20391,6 +20395,7 @@ components:
 
     RotateSSHCARequest:
       type: object
+      description: A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
       additionalProperties: false
       properties:
         algorithm: {$ref: "#/components/schemas/SSHKeyAlgorithm"}
@@ -20522,6 +20527,7 @@ components:
 
     IssueSSHCertificateRequest:
       type: object
+      description: A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
       additionalProperties: false
       required: [profile_id]
       properties:

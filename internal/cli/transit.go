@@ -264,6 +264,7 @@ func runTransitKey(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, base, body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "mldsa65", out.Algorithm)
 		return render(out)
 	case sub == "configure":
 		var body apigen.ConfigureTransitKeyRequest
@@ -298,6 +299,7 @@ func runTransitKey(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, keyPath+"/rotate", nil, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "a new mldsa65 key", out.Algorithm)
 		return render(out)
 	case sub == "trim":
 		var trimmed apigen.TransitTrimResult

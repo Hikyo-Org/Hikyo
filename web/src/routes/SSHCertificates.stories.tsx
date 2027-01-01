@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { zSshca, zSshcaList, zSshCertificate, zSshProfileList, zSshCertificateList } from '@hikyo/zod';
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 
 import { topLayerDocs } from '../../.storybook/topLayerDocs.ts';
 import { SSHCertificatesPanel } from './SSHCertificates.tsx';
@@ -108,6 +108,46 @@ export const CreateCa: Story = { play: async ({ canvas }) => {
   await expect(await canvas.findByRole('dialog', { name: 'Create SSH CA' })).toBeVisible();
   await expect(canvas.getByRole('textbox', { name: 'Name' })).toBeVisible();
   await expect(canvas.getByRole('button', { name: 'Create' })).toBeDisabled();
+  await expect(canvas.getByRole('combobox', { name: /^Key algorithm/ })).toHaveValue('rsa-3072');
+} };
+// An algorithm with an end date can still be picked; the hint says what to use.
+export const CreateCaRetiringAlgorithm: Story = { play: async ({ canvas }) => {
+  await canvas.findByText('No SSH CA in this environment yet. Create one to issue certificates.');
+  await userEvent.click(canvas.getByRole('button', { name: 'Create CA' }));
+  const algorithm = await canvas.findByRole('combobox', { name: /^Key algorithm/ });
+  await expect(algorithm).not.toHaveAccessibleDescription();
+  await userEvent.selectOptions(algorithm, 'ed25519');
+  await expect(algorithm).toHaveAccessibleDescription('NIST deprecates ed25519 and disallows new signatures with it after 31 December 2027. Prefer rsa-3072.');
+} };
+const profile = (id: string, name: string, key_algorithms: string[]) => ({
+  id: `sshprof_00000000-0000-7000-8000-${id}`, ca_id: ca.id, name, principals: ['deploy'], force_command: '', source_addresses: [], extensions: ['permit-pty'], key_algorithms,
+  default_ttl_seconds: 3600, max_ttl_seconds: 28800, enabled: true, requesters: [], created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z',
+});
+// The issue form offers what the chosen profile allows, starts on the best of
+// it, and drops a pick the next profile refuses.
+export const IssueAlgorithmFollowsProfile: Story = {
+  parameters: { app: { responses: [populated[0]!, { url: `${base}/ssh-profiles`, body: { items: [profile('000000000001', 'both', ['ed25519', 'ecdsa-p256', 'rsa-3072']), profile('000000000002', 'legacy', ['ed25519'])] } }, empty[2]!] } },
+  play: async ({ canvas }) => {
+    await canvas.findByText('legacy');
+    await userEvent.click(canvas.getByRole('button', { name: 'Issue certificate' }));
+    const algorithm = await canvas.findByRole('combobox', { name: 'Generated key algorithm' });
+    await expect(algorithm).toHaveValue('rsa-3072');
+    await userEvent.selectOptions(algorithm, 'ecdsa-p256');
+    await expect(algorithm).toHaveAccessibleDescription(/deprecates ecdsa-p256 .* Prefer rsa-3072\.$/);
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Profile' }), 'legacy (deploy)');
+    await expect(algorithm).toHaveValue('ed25519');
+    await expect(within(algorithm).getAllByRole('option')).toHaveLength(1);
+    await expect(algorithm).toHaveAccessibleDescription(/deprecates ed25519 .* Prefer a profile that allows rsa-3072\.$/);
+  },
+};
+export const ProfileRetiringAlgorithm: Story = { parameters: { app: { responses: populated } }, play: async ({ canvas }) => {
+  await canvas.findByText('service-access', { exact: true });
+  await userEvent.click(canvas.getByRole('button', { name: 'Create profile' }));
+  const algorithms = await canvas.findByRole('group', { name: 'Allowed user key algorithms' });
+  await expect(within(algorithms).getByRole('checkbox', { name: 'rsa-3072' })).toBeChecked();
+  await expect(algorithms).not.toHaveAccessibleDescription();
+  await userEvent.click(within(algorithms).getByRole('checkbox', { name: 'ed25519' }));
+  await expect(algorithms).toHaveAccessibleDescription(/deprecates ed25519 .* Prefer rsa-3072\.$/);
 } };
 // The requester reads as a name with the principal ID on hover; a certificate
 // whose requester cannot be named keeps the mono ID.

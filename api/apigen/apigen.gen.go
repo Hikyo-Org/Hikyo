@@ -6515,7 +6515,7 @@ type CertificateKeySource string
 // CertificateState defines model for Certificate.State.
 type CertificateState string
 
-// CertificateIssueRequest defines model for CertificateIssueRequest.
+// CertificateIssueRequest A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
 type CertificateIssueRequest struct {
 	CommonName  *string   `json:"common_name,omitzero"`
 	CsrPem      *string   `json:"csr_pem,omitzero"`
@@ -7100,7 +7100,7 @@ type CreateRuleRequest struct {
 	Where RuleWhere `json:"where"`
 }
 
-// CreateSSHCARequest defines model for CreateSSHCARequest.
+// CreateSSHCARequest A generated key is rsa-3072 when algorithm is omitted.
 type CreateSSHCARequest struct {
 	// Algorithm The closed key algorithm set; rsa-3072 means RSA of at least 3072 bits.
 	Algorithm *SSHKeyAlgorithm `json:"algorithm,omitzero"`
@@ -9263,7 +9263,7 @@ type InviteMemberRequest struct {
 	Username *string `json:"username,omitzero"`
 }
 
-// IssueSSHCertificateRequest defines model for IssueSSHCertificateRequest.
+// IssueSSHCertificateRequest A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
 type IssueSSHCertificateRequest struct {
 	// Extensions A subset of the profile's extensions. Omit for the profile's set; an empty list asks for none.
 	Extensions *[]SSHExtension `json:"extensions,omitzero"`
@@ -10435,7 +10435,7 @@ type PkiIssuerOrigin string
 // PkiIssuerState defines model for PkiIssuer.State.
 type PkiIssuerState string
 
-// PkiIssuerCreateRequest defines model for PkiIssuerCreateRequest.
+// PkiIssuerCreateRequest A generated key is ecdsa-p384 when key_algorithm is omitted.
 type PkiIssuerCreateRequest struct {
 	CertificatePem     *string                             `json:"certificate_pem,omitzero"`
 	ChainPem           *string                             `json:"chain_pem,omitzero"`
@@ -10475,7 +10475,7 @@ type PkiIssuerList struct {
 	Issuers []PkiIssuer `json:"issuers"`
 }
 
-// PkiIssuerRotateRequest defines model for PkiIssuerRotateRequest.
+// PkiIssuerRotateRequest A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
 type PkiIssuerRotateRequest struct {
 	CertificatePem     *string                             `json:"certificate_pem,omitzero"`
 	ChainPem           *string                             `json:"chain_pem,omitzero"`
@@ -11653,7 +11653,7 @@ type RotateRootKeyRequest struct {
 // old wrapper. Run in that order.
 type RotateRootKeyRequestPhase string
 
-// RotateSSHCARequest defines model for RotateSSHCARequest.
+// RotateSSHCARequest A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
 type RotateSSHCARequest struct {
 	// Algorithm The closed key algorithm set; rsa-3072 means RSA of at least 3072 bits.
 	Algorithm *SSHKeyAlgorithm `json:"algorithm,omitzero"`
