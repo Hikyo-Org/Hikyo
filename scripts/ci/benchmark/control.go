@@ -220,6 +220,14 @@ func commentBody(pr pull, r request, status string) string {
 	return fmt.Sprintf("<!-- hikyo-benchmark head=%s run=%d attempt=%d workloads=%d -->\n### Performance: PR #%d\n\nHead `%s`.\n\n%s\n\n%s\n\n- [ ] Run benchmark\n- [ ] Use confirmed credit\n\nAffected performance workloads run automatically. Go walltime runs require projected usage to fit the shared 600-minute allowance. Browser-only changes run the Matrix check without a Macro allocation. A maintainer can also tick **Run benchmark** for this head; documentation-only manual requests run representative Go and browser workloads. Narrow helpers and historical comparisons remain in daily/main diagnostic coverage. Go comparisons use the available daily main baseline on the same Graviton hardware; inherited partial-run results are not fresh measurements. Browser checks retain timing samples as run artifacts. This is optional and does not replace required CI. One walltime request runs at a time.\n\nAutomatic, daily and normal requested walltime runs share a 600-minute rolling 32-day allowance. Automatic PR admission also projects recent requested usage plus daily coverage over 32 days. Tick **Use confirmed credit** first to permit up to 156 extra minutes (about $5) over the last 32 days; account credit must be confirmed by an administrator.\n", r.head, r.run, r.attempt, r.workloads, pr.Number, r.head[:12], status, selection)
 }
 
+const declined = "Benchmark declined: "
+
+// idle reports that the comment holds no claim, tick or refusal, so nothing in
+// it goes out of date when the head moves.
+func idle(c comment, r request) bool {
+	return r.run == 0 && !checked(c.Body, checkbox) && !checked(c.Body, creditCheckbox) && !strings.Contains(c.Body, declined)
+}
+
 func updateComment(repository string, c comment, body string) error {
 	if c.ID <= 0 || c.User.ID != botID {
 		return fmt.Errorf("refusing to edit a non-bot benchmark comment")
@@ -242,12 +250,14 @@ func prepare(repository string, e controlEvent) error {
 	if err := dedupeBotComments(repository, duplicates); err != nil {
 		return err
 	}
-	body := commentBody(pr, request{head: pr.Head.SHA}, "_Not run for this head._")
+	body := commentBody(pr, request{head: pr.Head.SHA}, "_No benchmark requested._ Until a benchmark run or a tick uses this comment, pushes do not update it. If the head above is outdated, tick **Run benchmark** once to refresh it, then make your selection again.")
 	// reconcile keeps a comment already for the live head (and any admitted
-	// request on it) and resets one left on an older head.
+	// request on it) and an idle one for any head: every edit wakes agents and
+	// tools watching the PR. It resets a claim, result, refusal or tick left on
+	// an older head.
 	var reconcile func(c comment, retry bool) error
 	reconcile = func(c comment, retry bool) error {
-		if r, err := parseRequest(c.Body); err == nil && r.head == pr.Head.SHA {
+		if r, err := parseRequest(c.Body); err == nil && (r.head == pr.Head.SHA || idle(c, r)) {
 			return nil
 		}
 		// shortcut: no compare-and-swap on comments; re-checking the live head
@@ -485,6 +495,9 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 		return err
 	}
 	decline := func(reason error) error {
+		if automatic {
+			return reason // Nobody asked, so the failed job is the report.
+		}
 		latest, err := currentPull(repository, pr.Number)
 		if err != nil {
 			return err
@@ -500,10 +513,7 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 		if err != nil || current.ID != c.ID || identity.head != pr.Head.SHA {
 			return reason
 		}
-		if automatic && (current.Body != c.Body || checked(current.Body, checkbox)) {
-			return reason // A pending manual request owns this comment.
-		}
-		body := commentBody(pr, request{head: pr.Head.SHA}, "Benchmark declined: "+reason.Error())
+		body := commentBody(pr, request{head: pr.Head.SHA}, declined+reason.Error())
 		if err := updateComment(repository, current, body); err != nil {
 			return err
 		}
@@ -512,7 +522,7 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 	if err := checkWorkflow(repository, pr); err != nil {
 		var mismatch *workflowMismatchError
 		if automatic && errors.As(err, &mismatch) {
-			return skipAutomatic(repository, pr, c, err.Error())
+			return skipAutomatic(pr, err.Error())
 		}
 		return decline(err)
 	}
@@ -522,7 +532,7 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 	}
 	if selected == 0 {
 		if automatic {
-			return skipAutomatic(repository, pr, c, "no performance-relevant changes")
+			return skipAutomatic(pr, "no performance-relevant changes")
 		}
 		selected = allPRWorkloads
 	}
@@ -549,7 +559,7 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 		}
 		if !allowed {
 			if automatic {
-				return skipAutomatic(repository, pr, c, budgetReason)
+				return skipAutomatic(pr, budgetReason)
 			}
 			return decline(fmt.Errorf("%s (daily %d min; requested %d min)", budgetReason, u.automatic, u.manual))
 		}
@@ -579,8 +589,9 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 	// shortcut: GitHub has no compare-and-swap on comments, so a comment job
 	// PATCH landing after the live-head read below, before the rerun, can still
 	// clobber the claim; upgrade if that is seen in practice (e.g. a lease or ETag).
-	release := func() error {
-		return updateComment(repository, c, commentBody(pr, request{head: pr.Head.SHA}, "Benchmark declined: the claim could not be confirmed."))
+	const unconfirmed = "the claim could not be confirmed."
+	release := func(reason string) error {
+		return updateComment(repository, c, commentBody(pr, request{head: pr.Head.SHA}, declined+reason))
 	}
 	// resetMoved reconciles the comment to the live head after the PR moved off
 	// the claimed one, so no old-head claim stays over a newer head's reset.
@@ -601,7 +612,7 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 		if lerr == nil && latest.Head.SHA != pr.Head.SHA {
 			return errors.Join(err, resetMoved())
 		}
-		return errors.Join(err, lerr, release())
+		return errors.Join(err, lerr, release(unconfirmed))
 	} else if got, perr := parseRequest(after.Body); after.ID != c.ID || perr != nil || got != r {
 		// Compare the claim identity, not bytes: GitHub may normalize whitespace.
 		return nil // A concurrent writer replaced the claim; do not spend.
@@ -610,16 +621,31 @@ func runBenchmark(repository string, e controlEvent, automatic bool) error {
 	// overwrote it, which the comment re-read cannot see. Re-check the PR.
 	latest, lerr := currentPull(repository, pr.Number)
 	if lerr != nil {
-		return errors.Join(lerr, release()) // Blind release; see the shortcut above.
+		return errors.Join(lerr, release(unconfirmed)) // Blind release; see the shortcut above.
 	}
 	if latest.Head.SHA != pr.Head.SHA {
 		return resetMoved()
 	}
 	if latest.State != "open" {
-		return release() // Closed at the same head: a reopen must be benchmarkable.
+		return release(unconfirmed) // Closed at the same head: a reopen must be benchmarkable.
 	}
 	if err := writeAPI("POST", fmt.Sprintf("repos/%s/actions/runs/%d/rerun", repository, run.ID), ""); err != nil {
-		return decline(err)
+		// Nothing runs for this claim, so release it unless the PR moved, the
+		// comment has a newer owner, or it cannot be read: a maintainer's tick
+		// matters more than an outdated "queued" status or an automatic retry. The
+		// failed job reports the refusal, and a tick or push clears the claim.
+		latest, lerr := currentPull(repository, pr.Number)
+		if lerr == nil && latest.Head.SHA != pr.Head.SHA {
+			return errors.Join(err, resetMoved())
+		}
+		after, cerr := botComment(repository, pr.Number)
+		if cerr != nil {
+			return errors.Join(err, lerr, cerr)
+		}
+		if got, perr := parseRequest(after.Body); after.ID != c.ID || perr != nil || got != r || checked(after.Body, checkbox) {
+			return err
+		}
+		return errors.Join(err, lerr, release(err.Error()))
 	}
 	// Hold the same workflow concurrency lease as daily main until the PR
 	// measurement finishes. This avoids a reservation-to-run visibility race.
@@ -717,10 +743,21 @@ func Control(mode string) error {
 	}
 	switch mode {
 	case "prepare":
-		if os.Getenv("GITHUB_EVENT_NAME") != "pull_request_target" {
-			return fmt.Errorf("comment preparation requires trusted PR metadata context")
+		switch os.Getenv("GITHUB_EVENT_NAME") {
+		case "pull_request_target":
+			return prepare(repository, e)
+		case "issue_comment":
+			// Resetting a tick made on an older head here keeps it from waiting
+			// for the shared walltime lease. One on the live head is left alone.
+			// This job cancels a push's reset, so any edit of a ticked comment
+			// must reconcile, not only the edit that ticked it.
+			if e.Issue.Pull == nil || e.Comment.User.ID != botID || !checked(e.Comment.Body, checkbox) {
+				return nil
+			}
+			return prepare(repository, controlEvent{Number: e.Issue.Number})
+		default:
+			return fmt.Errorf("comment preparation requires trusted PR metadata or comment context")
 		}
-		return prepare(repository, e)
 	case "request":
 		if os.Getenv("GITHUB_EVENT_NAME") != "issue_comment" {
 			return fmt.Errorf("benchmark request requires comment context")

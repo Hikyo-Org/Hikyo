@@ -10,7 +10,7 @@ Hikyo runs CodSpeed walltime once daily on main, and on demand for a specific PR
 
 - `benchmark-smoke.yml` runs PR smoke checks on hosted runners and cancels superseded heads.
 - `codspeed.yml` schedules main at **03:17 UTC daily**. Main-only manual dispatch remains available and includes walltime rather than only smoke checks.
-- Every opened, reopened or updated PR receives one **Performance** comment with **Run benchmark** and **Use confirmed credit** checkboxes. A new head resets the previous head's request.
+- Every opened, reopened or updated PR receives one **Performance** comment with **Run benchmark** and **Use confirmed credit** checkboxes. A new head resets the previous head's request, result, refusal or tick. A push does not change a comment that no run or tick has used, because every edit is new activity for agents and tools that watch the PR. An admitted automatic run claims the comment for the live head. Ticking **Run benchmark** while it shows an older head refreshes it without spending and clears both boxes; make the selection again to run the benchmark. An automatic run skipped for its budget, its workflow files or a lack of relevant changes gives its reason in the job summary, not in the comment.
 - A collaborator with write, maintain or admin permission can tick **Run benchmark**. The controller checks live permission, comment identity, current head and both unchanged benchmark workflows (`pr-benchmark.yml` and its reusable `matrix-performance.yml`) before admitting spending.
 - The request reruns `pr-benchmark.yml` for that exact head. Its first attempt is discovery-only; the trusted verifier executes on later attempts. Its original event stays `pull_request`, including for forks. The PR executes with a read-only token, no secrets, no OIDC and no shared main-cache writes.
 - The controller and reporter execute tooling from main. They hold comment write authority; the PR benchmark does not. No PR artifact is executed or used to establish PR identity.
@@ -43,7 +43,7 @@ This repository ledger covers the two Hikyo workflows, not other repositories, d
 
    Expected: hosted smoke and admission checks run; an admitted Macro job measures and uploads the full suite. Inspect the actual runtime and upload before considering the integration verified. A timeout is a failed measurement, not proof that the suite fits.
 
-3. Open or update a PR after the workflows are on main. Expected: one Performance comment and a hosted request check. Tick **Run benchmark** as a maintainer. Expected: the same exact-head PR workflow starts another attempt, an assigned Macro job runs, and the comment links to its result. CodSpeed's asynchronous analysis may appear separately.
+3. Open or update a PR after the workflows are on main. Expected: one Performance comment and a hosted request check. Tick **Run benchmark** as a maintainer. If the comment shows an older head, the first tick only refreshes it, so tick again. Expected: the same exact-head PR workflow starts another attempt, an assigned Macro job runs, and the comment links to its result. CodSpeed's asynchronous analysis may appear separately.
 4. If the credit grant is active and eligible, confirm its balance/expiry and set the account's monthly Macro budget in CodSpeed Billing. Only then enable the local credit option:
 
    ```sh
