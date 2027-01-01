@@ -315,8 +315,10 @@ An existing installation keeps it with a startup warning, and diagnostics report
 it as degraded from 2027-06-02, however late it upgrades.
 From the release after 1.2.0, the first confirmed delivery to an origin with protocol 2 or
 3 closes the way back. One delivered or deleted name is enough, even if the push then
-fails. Hikyo then refuses to start, or to apply owner or node settings, with a lower
-protocol for that origin. To recover, put the newer entry back.
+fails. Hikyo then refuses to start with a lower protocol for that origin. A node that still
+runs with such an entry cannot apply changes to the managed owner settings or to its own
+node settings; changes of only the mail settings or the update channel still work. To
+recover, put the newer entry back and restart every node that had the older one.
 
 Adapter egress is public-address-only by default. To approve a private adapter
 origin (Forgejo or GitHub Enterprise Server), point `HIKYO_ADAPTER_EGRESS_POLICY_FILE` at a JSON object whose keys are

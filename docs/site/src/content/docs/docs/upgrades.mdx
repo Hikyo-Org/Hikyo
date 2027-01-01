@@ -418,13 +418,16 @@ Service-account tokens cannot grant access at all. How you can grant depends on 
 environment's reauthentication window. It is **0 by default** on a production instance,
 and always 0 on a protected environment.
 
-- **Window 0:** grant in the browser, with a passkey. The CLI and the API with an
-  authenticator code cannot.
-- **Window above 0**, with an authenticator enrolled: run `hikyo access grant add` in a
-  signed-in human session and answer the code. Or call `POST /api/v1/auth/reauth/totp`
-  with `environment_id` and `code` for each newly readable environment, with a new code
-  each time and the `session_token` from the previous answer. Then send the grant once,
-  with the last `session_token`, before the first window expires.
+- **Window 0, or no authenticator enrolled:** grant in the browser, with a passkey. The CLI
+  refuses, and at window 0 an authenticator code does not work through the API either.
+  Choose single capabilities there: a role template cannot ask for the passkey.
+- **Window above 0**, with an authenticator enrolled: run `hikyo access grant add` from a
+  terminal in a signed-in human session and enter the code. With `reauth.method` set to
+  `browser` the CLI refuses this, so grant in the browser. A script without a terminal has
+  to use the API: call `POST /api/v1/auth/reauth/totp` with `environment_id` and `code` for
+  each newly readable environment, with a new code each time and the `session_token` from
+  the previous answer. Then send the grant once, with the last `session_token`, before the
+  first window expires.
 - You can raise the window of an unprotected environment with
   `hikyo project-settings set --env E --reauth-window-seconds 300`. That applies to every
   disclosure in that environment until you set it back, so prefer the browser for a
@@ -437,7 +440,11 @@ Creating or cloning an environment under a name that newly gives a machine `read
 an `only` rule is now refused. Create it under a name that no `only` rule names, then
 rename it with `--confirm-widening` naming the principals who gain. `hikyo env rename` asks
 for a code where the window is above 0. Elsewhere, rename it in the browser's Project
-settings. See [Access rules](/docs/identity-and-access/#access-rules).
+settings. A definitions plan that creates such an environment is refused too. In a project
+whose definitions come from Git, make both changes in the bundle: apply it with the other
+name first, then with the new name. See
+[Git-governed definitions](/docs/git-governed-definitions/#the-loop) for that, and
+[Access rules](/docs/identity-and-access/#access-rules).
 
 ## Bootstrap whitespace and mail password upgrade notes
 
@@ -778,7 +785,7 @@ It can therefore only move to a stable release with a higher number than its own
 `hikyo update check` finds only a stable release that your nightly must skip, it
 names that release: wait for a stable release with a higher number, or stay on
 nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and follow the
-same rule: the first stable release for them is `1.1.1`.
+same rule: they need a stable release above `1.1.0`.
 
 The number alone does not allow the move. A nightly server cannot move to a stable
 release by the ordinary way, also when `hikyo update check` offers one: that needs an
@@ -786,7 +793,8 @@ authenticated route with a recovery-authorized bridge from a nightly to a stable
 and backup/restore proof. Without such a route the stable release refuses to start, before
 it changes the database, and Hikyo stays down until you put the nightly binary or image
 back. So do not replace a nightly server's binary or image with a stable release until its
-bridge is published. `sudo hikyo upgrade` installs nightlies only, also when a bridge exists.
+bridge is published. Without `--release-identity`, `sudo hikyo upgrade` selects nightlies
+only, also when a bridge exists.
 
 Hikyo `1.2.0` and earlier versions still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
