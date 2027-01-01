@@ -882,8 +882,11 @@ export const listEnvironments = <ThrowOnError extends boolean = false>(options: 
  * since the gate asks for a window over the new environment's id, which
  * no session can hold before the environment exists. Create it under a
  * name no `only` list names, reauthenticate over it, then rename it. A
- * machine gaining other permissions, `read` without `reveal` or
- * `reveal-history` included, needs the confirmation alone. A rule
+ * machine newly gaining `read` without `reveal` or `reveal-history` is
+ * refused the same way, with `read` as the disclosure capability, since
+ * it receives the config values. A machine gaining `read` and `reveal`
+ * together needs the caller to hold both. A machine newly reaching neither
+ * config values nor secret plaintext needs the confirmation alone. A rule
  * reaching every environment, or every one except other names, reaches
  * the new one without confirmation.
  *
@@ -920,9 +923,10 @@ export const createEnvironment = <ThrowOnError extends boolean = false>(options:
  * the same `confirm_widening` refusal: a clone that gives a machine
  * secret plaintext through an `only` name is always refused with
  * 409 `conflict`, as a creation is. Clone under a name no `only` list
- * names, reauthenticate over it, then rename it. A machine gaining other
- * permissions, `read` without `reveal` or `reveal-history` included,
- * needs the confirmation alone.
+ * names, reauthenticate over it, then rename it. A machine newly gaining
+ * `read` alone is refused the same way, with `read` as the disclosure
+ * capability. A machine newly reaching neither config values nor secret
+ * plaintext needs the confirmation alone.
  *
  * It is a separate route rather than a flag on `createEnvironment`
  * because its RESPONSE is different: a clone has to report what it could
@@ -1012,11 +1016,13 @@ export const getEnvironment = <ThrowOnError extends boolean = false>(options: Op
  * `all` list's exceptions, or into an `only` list. Such a rename is
  * refused with 409 `conflict` carrying `widening` until it is resent
  * with `confirm_widening` naming exactly those principals. A machine
- * that newly reaches secret plaintext (`read` with `reveal` or
- * `reveal-history`) also needs the caller's `manage-identities`, the
- * matching disclosure capability and a fresh reauthentication over the
- * environment; a machine gaining only other permissions needs the
- * confirmation alone. A rename that only narrows access needs no
+ * that newly reaches config values or secret plaintext also needs the
+ * caller's `manage-identities`, a fresh reauthentication over the
+ * environment, and the caller's own capability for each kind that is newly
+ * reached: `read` for config values, `reveal` or `reveal-history` for
+ * secret plaintext. A machine newly reaching neither needs the
+ * confirmation alone.
+ * A rename that only narrows access needs no
  * confirmation.
  *
  */
@@ -1404,8 +1410,8 @@ export const listOrgRules = <ThrowOnError extends boolean = false>(options: Opti
  * held there, unless org or instance authority permits unheld grants.
  * A workload or automation principal may hold a rule under its class's
  * allowlist and depth, in its owning project only, and never narrowed by
- * keys. A machine rule that makes secret plaintext newly reachable also
- * needs `manage-identities` on the project, the matching disclosure
+ * keys. A machine rule that makes config values or secret plaintext newly
+ * reachable also needs `manage-identities` on the project, the matching disclosure
  * capability and a live reauthentication window over each newly
  * reachable environment; a 409 names the environment to reauthenticate
  * over. Use replaceRules to edit a grouped rule card atomically.
@@ -1640,6 +1646,12 @@ export const listProjectGrants = <ThrowOnError extends boolean = false>(options:
  * grantor currently holds at or above the target scope, so a stolen
  * project-admin account is exactly the authority it was given and not
  * automatic compromise of the project's secrets.
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
  *
  */
 export const createProjectGrant = <ThrowOnError extends boolean = false>(options: Options<CreateProjectGrantData, ThrowOnError>): RequestResult<CreateProjectGrantResponses, CreateProjectGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateProjectGrantResponses, CreateProjectGrantErrors, ThrowOnError>({
@@ -1697,6 +1709,14 @@ export const resolveAccess = <ThrowOnError extends boolean = false>(options: Opt
 
 /**
  * Apply a role template at project scope.
+ *
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
+ *
  */
 export const applyProjectTemplate = <ThrowOnError extends boolean = false>(options: Options<ApplyProjectTemplateData, ThrowOnError>): RequestResult<ApplyProjectTemplateResponses, ApplyProjectTemplateErrors, ThrowOnError> => (options.client ?? client).post<ApplyProjectTemplateResponses, ApplyProjectTemplateErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1726,6 +1746,12 @@ export const revokeEnvGrant = <ThrowOnError extends boolean = false>(options: Op
  * `grant.list-env` — "who can reach this environment" must include the
  * org- and project-scoped grants that reach it, which an environment-only
  * listing would silently omit; list at org or project scope instead.
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
  *
  */
 export const createEnvGrant = <ThrowOnError extends boolean = false>(options: Options<CreateEnvGrantData, ThrowOnError>): RequestResult<CreateEnvGrantResponses, CreateEnvGrantErrors, ThrowOnError> => (options.client ?? client).post<CreateEnvGrantResponses, CreateEnvGrantErrors, ThrowOnError>({
@@ -1740,6 +1766,14 @@ export const createEnvGrant = <ThrowOnError extends boolean = false>(options: Op
 
 /**
  * Apply a role template on one environment.
+ *
+ * A grant that makes config values or secret plaintext newly reachable to
+ * a machine principal also needs `manage-identities` on the project, the
+ * matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+ * live reauthentication window over each newly reachable environment. A
+ * 409 names the environment to reauthenticate over, or the capability the
+ * caller lacks.
+ *
  */
 export const applyEnvTemplate = <ThrowOnError extends boolean = false>(options: Options<ApplyEnvTemplateData, ThrowOnError>): RequestResult<ApplyEnvTemplateResponses, ApplyEnvTemplateErrors, ThrowOnError> => (options.client ?? client).post<ApplyEnvTemplateResponses, ApplyEnvTemplateErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -1836,6 +1870,19 @@ export const getDefinitionsPlan = <ThrowOnError extends boolean = false>(options
 
 /**
  * Atomically apply a pinned definitions plan.
+ *
+ * A plan whose environment or folder changes give principals access
+ * through their rules is refused with 409 until `confirm_widening` names
+ * exactly those principals. When a machine newly reaches an environment's
+ * values, the caller also needs `manage-identities` on the project, a live
+ * reauthentication window over it, and their own capability for each kind
+ * that is newly reached: `read` for config values, `reveal` or
+ * `reveal-history` for secret plaintext. A 409 names the
+ * environment to reauthenticate over, or the capability the caller lacks.
+ * A plan that creates an environment whose name newly gives a machine
+ * `read` there through an `only` rule is always refused, because nobody
+ * can reauthenticate over that environment yet.
+ *
  */
 export const applyDefinitionsPlan = <ThrowOnError extends boolean = false>(options: Options<ApplyDefinitionsPlanData, ThrowOnError>): RequestResult<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError> => (options.client ?? client).post<ApplyDefinitionsPlanResponses, ApplyDefinitionsPlanErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

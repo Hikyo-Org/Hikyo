@@ -31,7 +31,12 @@ into a directory named only in its own local config.
 
 Create a workload service account, grant it `read` on the environment (and
 `reveal` under the project's machine-reveal opt-in if secrets must render),
-plus `report-delivery-status` so it can report what it applied. Then bind it. The commands below assume both selected keys are classified as
+plus `report-delivery-status` so it can report what it applied. Then bind it.
+
+Granting a machine `read` needs a reauthentication, and on a production instance usually
+the browser: see [Create and grant](/docs/machine-identities/#create-and-grant).
+
+The commands below assume both selected keys are classified as
 `config`; secret keys additionally require the project machine-reveal opt-in
 and an environment `reveal` grant:
 

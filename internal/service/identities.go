@@ -40,9 +40,10 @@ import (
 //	    plain manage-identities. NO disclosure gate, because incident
 //	    response must never be gated on disclosure rights.
 //
-// "Disclosure" is two capabilities, never one: `reveal` over newly reachable
-// CURRENT plaintext and `reveal-history` over newly reachable HISTORICAL
-// plaintext, computed independently. Auth.RequireDisclosureAuthority is the
+// "Disclosure" is never one capability: `reveal` over newly reachable CURRENT
+// plaintext, `reveal-history` over newly reachable HISTORICAL plaintext, and in
+// the widening row `read` over newly reachable config values (#1630), computed
+// independently. Auth.RequireDisclosureAuthority is the
 // single implementation both rows call.
 
 // DefaultCredentialLifetime is the per-credential default when a mint names
@@ -439,7 +440,13 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 			return errors.New("service: the identity surface has no reauthentication seam wired")
 		}
 		current, historical := slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical))
-		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, current, historical, now); err != nil {
+		// Before the reauthentication, so that nobody does one for a held change.
+		if !s.drill {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
+		}
+		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil, current, historical, now); err != nil {
 			return err
 		}
 
@@ -454,11 +461,6 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		hint, err := prefixHint(value)
 		if err != nil {
 			return err
-		}
-		if !s.drill {
-			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
-				return err
-			}
 		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialHikyoToken,

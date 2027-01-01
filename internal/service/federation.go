@@ -520,13 +520,14 @@ func (s *Federation) CreateBinding(ctx context.Context, actor Actor, scope domai
 			return errors.New("service: the federation surface has no reauthentication seam wired")
 		}
 		current, historical := slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical))
-		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, current, historical, now); err != nil {
-			return err
-		}
-
+		// Before the reauthentication, so that nobody does one for a held change.
 		if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
 			return err
 		}
+		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil, current, historical, now); err != nil {
+			return err
+		}
+
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialOIDCFederation,
 			Binding: authz.Binding{

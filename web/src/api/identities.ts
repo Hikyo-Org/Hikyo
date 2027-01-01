@@ -395,7 +395,7 @@ export type GrantOriginRef = { readonly kind: string; readonly subject: string }
 export type MachineEnvScope = {
   readonly id: string;
   readonly name: string;
-  /** `read` delivers configuration and secret PRESENCE, never plaintext. */
+  /** `read` delivers configuration values and secret PRESENCE, never secret plaintext. */
   readonly read: boolean;
   /** `reveal` is the standing decryption capability, the ◆ in the prototype. */
   readonly reveal: boolean;
@@ -468,7 +468,7 @@ export function disclosureReachText(reach: readonly MachineDisclosureReach[]): s
   return reach.map((environment) => {
     const classes = environment.current && environment.historical
       ? 'current and historical plaintext'
-      : environment.historical ? 'historical plaintext' : 'current plaintext';
+      : environment.historical ? 'historical plaintext' : environment.current ? 'current plaintext' : 'configuration values';
     return `${environment.name} (${classes})`;
   }).join(', ');
 }
@@ -483,7 +483,7 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
 
 /**
  * grantWideningReach is the mint's conjunct for a GRANT: the environments the
- * account would newly decrypt, not the whole post-state.
+ * account would newly read or decrypt, not the whole post-state.
  *
  * The difference is the ADR's, not a nuance: a mint adds no grants, so its
  * formula ranges over everything the account already reaches; a grant adds one,
@@ -491,23 +491,29 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
  * this server-side, and a client that asked for a ceremony over the whole
  * post-state would prompt for authority the server never consumes.
  *
- * A `read` grant can newly activate either existing disclosure capability.
- * Current and historical deltas are separate even when they share an environment.
+ * A `read` grant newly delivers the environment's config values (#1630), so it
+ * is listed even with neither secret class, and it can newly activate either
+ * disclosure capability. Current and historical deltas are separate even when
+ * they share an environment. `ruleReads` names the environments the account
+ * already reads through an access rule: the server counts those as reached too.
  */
 export function grantWideningReach(
   scope: readonly MachineEnvScope[],
   environmentId: string,
   capability: MachineGrantCapability,
+  ruleReads: readonly string[] = [],
 ): MachineDisclosureReach[] {
   return scope.flatMap((environment) => {
     const selected = environment.id === environmentId;
-    const read = environment.read || (selected && capability === 'read');
+    const reads = environment.read || ruleReads.includes(environment.id);
+    const read = reads || (selected && capability === 'read');
     const reveal = environment.reveal || (selected && capability === 'reveal');
     // Diff the classes independently. Existing historical reach does not make
     // a newly added current-plaintext path (or vice versa) vacuous.
-    const current = read && reveal && !(environment.read && environment.reveal);
-    const historical = read && environment.revealHistory && !(environment.read && environment.revealHistory);
-    return current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
+    const current = read && reveal && !(reads && environment.reveal);
+    const historical = read && environment.revealHistory && !(reads && environment.revealHistory);
+    const config = read && !reads;
+    return config || current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
   });
 }
 

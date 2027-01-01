@@ -511,6 +511,12 @@ export async function seedTenant(
     { name: HISTORY.spareWorkload, kind: 'workload' },
   );
 
+  // A machine `read` grant delivers config values, so it takes a fresh
+  // reauthentication over the environment (#1630).
+  token = (await call(token, 'POST', '/api/v1/auth/reauth/totp', zRotated, {
+    environment_id: dev,
+    code: await nextSeedCode(uri),
+  })).session_token;
   await call(
     token,
     'POST',
@@ -518,7 +524,7 @@ export async function seedTenant(
     zGrantResult,
     { principal: workload.principal_id, capability: 'read' },
   );
-  // A binding whose service account reaches no plaintext: `read` delivers
+  // A binding whose service account reaches no secret plaintext: `read` delivers
   // configuration and secret presence, so the mint formula's disclosure
   // conjunct is vacuous and no reauthentication is required here.
   await call(

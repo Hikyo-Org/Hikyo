@@ -40,7 +40,7 @@ import {
 import { templateLabel } from '../api/access-templates.ts';
 import { ApiError } from '../api/client.ts';
 import type { Grant } from '../api/identities.ts';
-import { runPasskeyCeremony } from '../api/values.ts';
+import { grantCeremonyFailureText, runPasskeyCeremony } from '../api/values.ts';
 import { instanceOrigin } from '../app/shell.ts';
 import { useCeremonyTask } from './useCeremonyTask.ts';
 import { useResetOnChange } from '../app/useResetOnChange.ts';
@@ -73,21 +73,8 @@ import { RuleEditorDialog } from './accessRules/RuleEditorDialog.tsx';
 import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
 import { WhoCan, type Question } from './accessRules/WhoCan.tsx';
-
-/**
- * wideningEnvironment reads the environment a reauth-required grant refusal
- * names, or null when the refusal is anything else. The detail is the
- * server's own caller-safe carrier (`… then retry (env_…)`), the same token the
- * CLI's inline ceremony keys on; nothing is inferred from a status alone.
- */
-function wideningEnvironment(error: unknown): string | null {
-  if (!(error instanceof ApiError) || error.status !== 409 || error.detail === undefined) {
-    return null;
-  }
-  const match = /reauthenticate over the environments this operation makes reachable, then retry \((env_[^)]+)\)/.exec(error.detail);
-  return match?.[1] ?? null;
-}
 import {
+  grantWideningEnvironment,
   ruleFailureText,
   RuleSaveFailure,
   rulesListingText,
@@ -1390,7 +1377,9 @@ export function GrantModal({
             ),
           onError: (error) => {
             onStage('grant');
-            setFailure(grantFailureText(error, { operation: 'create', scope: scope.kind }));
+            setFailure(grantWideningEnvironment(error) === null
+              ? grantFailureText(error, { operation: 'create', scope: scope.kind })
+              : 'This template gives a machine access that needs a passkey confirmation, which a template cannot ask for. Nothing was granted. Choose the capabilities one by one instead.');
           },
         },
       );
@@ -1406,9 +1395,9 @@ export function GrantModal({
         // the environment in the refusal. Answer each named environment with the
         // mint-purpose passkey ceremony the machine-access page uses, then retry
         // the capabilities that have not landed yet; completed lines stay live.
-        // Bounded by the DISTINCT environments the refusals name: an environment
-        // named twice means the ceremony did not satisfy the server, and asking
-        // the human again would be a loop, not a remedy.
+        // One ceremony covers one capability, so every capability that lands
+        // clears the set. An environment named twice without that means the
+        // ceremony did not satisfy the server: asking again would be a loop.
         let pending: readonly string[] = draft.capabilities;
         const done: GrantOutcomeView[] = [];
         const reauthenticated = new Set<string>();
@@ -1433,9 +1422,10 @@ export function GrantModal({
             if (partial !== null) {
               done.push(...partial.completed);
               pending = pending.slice(partial.completed.length);
+              if (partial.completed.length > 0) reauthenticated.clear();
             }
             const capability = pending[0] ?? '';
-            const widened = wideningEnvironment(cause);
+            const widened = grantWideningEnvironment(cause);
             if (widened === null) {
               onStage('grant');
               setFailure(refused(capability, grantFailureText(cause, { operation: 'create', scope: scope.kind })));
@@ -1455,7 +1445,7 @@ export function GrantModal({
             } catch (ceremonyError) {
               if (!workflow.isCurrent(task)) return;
               onStage('grant');
-              setFailure(refused(capability, grantFailureText(ceremonyError, { operation: 'create', scope: scope.kind })));
+              setFailure(refused(capability, grantCeremonyFailureText(ceremonyError)));
               return;
             }
           }

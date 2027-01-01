@@ -272,7 +272,9 @@ func seed(ctx context.Context, dir string, db *store.DB, kr *crypto.Keyring) err
 			return errors.New("supported automation identity creation refused")
 		}
 		if name != "ungranted" {
-			if _, err := grants.Create(ctx, actor, service.GrantSpec{Target: account.Principal, Capability: domain.CapRead, Scope: f.projectScope()}); err != nil {
+			// Host-local recovery writer: a machine read grant otherwise needs a
+			// signed-in human's reauthentication (#1630).
+			if _, err := grants.BreakGlassGrant(ctx, service.GrantSpec{Target: account.Principal, Capability: domain.CapRead, Scope: f.projectScope()}); err != nil {
 				return errors.New("supported automation read grant refused")
 			}
 		}
@@ -310,6 +312,6 @@ func mutate(ctx context.Context, dir string, db *store.DB, kr *crypto.Keyring, a
 	if action == "grant-remove" {
 		return grants.Revoke(ctx, actor, spec)
 	}
-	_, err := grants.Create(ctx, actor, spec)
+	_, err := grants.BreakGlassGrant(ctx, spec)
 	return err
 }
