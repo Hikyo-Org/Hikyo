@@ -107,13 +107,17 @@ func TestSelfConfigApplyAuditsTLSDowngrade(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		seeded, installDefault, key, value string
+		serving                            string // what this node still serves when it is behind
 		want                               int
 	}{
-		"strict to compat":                  {"strict", "compat", "HIKYO_TLS_PROFILE", "compat", 1},
-		"compat stays":                      {"compat", "compat", "HIKYO_ARGON2_TIME", "4", 0},
-		"strict to unset, existing install": {"strict", "compat", "HIKYO_TLS_PROFILE", "", 1},
-		"strict to unset, new install":      {"strict", "strict", "HIKYO_TLS_PROFILE", "", 0},
-		"unset to compat, new install":      {"", "strict", "HIKYO_TLS_PROFILE", "compat", 1},
+		"strict to compat":                  {"strict", "compat", "HIKYO_TLS_PROFILE", "compat", "", 1},
+		"compat stays":                      {"compat", "compat", "HIKYO_ARGON2_TIME", "4", "", 0},
+		"strict to unset, existing install": {"strict", "compat", "HIKYO_TLS_PROFILE", "", "", 1},
+		"strict to unset, new install":      {"strict", "strict", "HIKYO_TLS_PROFILE", "", "", 0},
+		"unset to compat, new install":      {"", "strict", "HIKYO_TLS_PROFILE", "compat", "", 1},
+		// Other nodes can serve the committed policy already.
+		"strict to compat, node behind": {"strict", "compat", "HIKYO_TLS_PROFILE", "compat", "compat", 1},
+		"compat stays, node behind":     {"compat", "compat", "HIKYO_ARGON2_TIME", "4", "strict", 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "tls-downgrade.db")}
@@ -133,6 +137,14 @@ func TestSelfConfigApplyAuditsTLSDowngrade(t *testing.T) {
 			})
 			if err := s.LoadRuntime(t.Context()); err != nil {
 				t.Fatal(err)
+			}
+			if tc.serving != "" {
+				old, err := runtimeconfig.Prepare(map[string]string{"HIKYO_TLS_PROFILE": tc.serving})
+				if err != nil {
+					t.Fatal(err)
+				}
+				active := s.installed.Load()
+				s.installed.Store(&selfConfigActive{owner: active.owner, incarnation: active.incarnation, generation: active.generation - 1, snapshotID: "behind", bundle: old})
 			}
 			applySelfConfigValue(t, s, local, tc.key, tc.value)
 			events := selfConfigEvents(t, s, local, audit.EventTransportTLSDowngraded)
