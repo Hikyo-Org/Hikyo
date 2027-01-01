@@ -192,8 +192,6 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	})
 }
 
-// Deleting the sessions is the last write. Refusing it must undo every grant,
-// rule, credential and event before it.
 // inviteMember binds a pending invitation to org A to the person's account.
 func inviteMember(t *testing.T, db *store.DB, p domain.PrincipalID) {
 	t.Helper()
@@ -205,6 +203,8 @@ func inviteMember(t *testing.T, db *store.DB, p domain.PrincipalID) {
 		`SELECT 'inv_`+string(p)+`', 'org_a', '`+string(p)+`@example.test', 'viewer', 'usr_orgadmin', id, `+blobLiteral(db, int(tag))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z' FROM accounts WHERE principal_id = '`+string(p)+`'`)
 }
 
+// Deleting the sessions is the last write. Refusing it must undo every grant,
+// rule, credential and event before it.
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-rollback")
@@ -245,8 +245,21 @@ func TestRemoveMemberRefusals(t *testing.T) {
 		execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_scim_read', 'g_scim_read', 'scim', 'group', `+ts+`)`)
 		seedOrigins(t, db)
 
+		// A refusal reads the same with and without an invitation.
+		refusal := func(p domain.PrincipalID) string {
+			t.Helper()
+			_, err := g.RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, p)
+			var detail interface{ SafeDetail() string }
+			if err == nil || !errors.As(err, &detail) {
+				t.Fatalf("removing %s = %v, want a refusal with a detail", p, err)
+			}
+			return err.Error() + "|" + detail.SafeDetail()
+		}
+		uninvited := refusal(grantee)
 		inviteMember(t, db, grantee)
-		inviteMember(t, db, orgAdmin)
+		if got := refusal(grantee); got != uninvited {
+			t.Errorf("the refusal shows the invitation: %q, without one %q", got, uninvited)
+		}
 		weak := service.Bearer(mintSession(t, db, orgAdmin, `["password"]`))
 		for name, tc := range map[string]struct {
 			actor  service.Actor
@@ -294,6 +307,11 @@ func TestRemoveMemberRefusals(t *testing.T) {
 		// With no instance holder left, orgAdmin is the last manager of org A.
 		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_ro_mm'`)
 		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_ro_mm'`)
+		uninvited = refusal(orgAdmin)
+		inviteMember(t, db, orgAdmin)
+		if got := refusal(orgAdmin); got != uninvited {
+			t.Errorf("the last manager's refusal shows the invitation: %q, without one %q", got, uninvited)
+		}
 		before := memberState(t, db, orgAdmin)
 		if _, err := g.RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, orgAdmin); !errors.Is(err, service.ErrLastMemberManager) {
 			t.Fatalf("the last manager removing themselves = %v, want ErrLastMemberManager", err)

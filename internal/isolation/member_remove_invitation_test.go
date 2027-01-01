@@ -93,6 +93,11 @@ func TestRemoveMemberWithdrawsPendingInvitations(t *testing.T) {
 			if _, err := grantSvc(db).Create(t.Context(), admin, service.GrantSpec{Target: p, Capability: domain.CapPin, Scope: prjScope()}); err != nil {
 				t.Fatal(err)
 			}
+			if _, err := (&service.Rules{DB: db}).Create(t.Context(), admin, service.RuleSpec{Target: p, Capability: domain.CapRead, Org: orgA,
+				Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}}); err != nil {
+				t.Fatal(err)
+			}
+			execRaw(t, db, `INSERT INTO access_requests (id, org_id, project_id, environment_id, policy_id, policy_version, requester_principal_id, capabilities, duration_seconds, reason, state, created_at, review_expires_at) VALUES ('ar_`+id+`', 'org_a', 'prj_a1', 'env_a1', 'pol_a', 1, '`+id+`', '["reveal"]', 3600, 'org a', 'open', `+ts+`, `+ts+`)`)
 			if id == "usr_inv_with" {
 				inviteMember(t, db, p)
 			}
@@ -102,7 +107,7 @@ func TestRemoveMemberWithdrawsPendingInvitations(t *testing.T) {
 				t.Fatal(err)
 			}
 			answers = append(answers, fmt.Sprintf("%+v", res))
-			events = append(events, strings.ReplaceAll(queryStrings(t, db, fmt.Sprintf(`SELECT type || payload || ' ' FROM audit_tenant_events WHERE seq > %d ORDER BY seq`, last)), id, "usr"))
+			events = append(events, strings.ReplaceAll(queryStrings(t, db, fmt.Sprintf(`SELECT type || ' ' || schema_version || ' ' || actor_class || ' ' || scope_class || ' ' || COALESCE(object_type, '') || ' ' || outcome || ' ' || origin || ' ' || payload || ' ' FROM audit_tenant_events WHERE seq > %d ORDER BY seq`, last)), id, "usr"))
 		}
 		if answers[0] != answers[1] || events[0] != events[1] || events[0] == "" {
 			t.Errorf("a removal shows the invitation:\n%s %s\n%s %s", answers[0], events[0], answers[1], events[1])
