@@ -506,7 +506,8 @@ for the [manual procedure](../operations/manual-upgrades.md), in which the *targ
 release, plans the route and migrates. The target accepts the new shard of the pinned log key, and it
 verifies a workflow-signed release under the same stable policy as v1.0.0 and v1.1.0, so the route is an
 ordinary edge. A primary-signed release falls under another policy digest and has no direct route without a
-recovery bridge, only one in two steps over a nightly with a lower number. The route was rehearsed on SQLite and PostgreSQL 18. The rehearsal used the published
+recovery bridge, only one in two steps over a nightly with a lower number. The manual procedure to a
+workflow-signed release was rehearsed on SQLite and PostgreSQL 18. The rehearsal used the published
 binaries with their embedded trust root replaced by a throwaway one.
 
 *What changes, for 1.2.0 and its patch releases only:*
@@ -624,8 +625,9 @@ one either.
   amended DEC-02 are for offline-signed manifests. These releases have none, and no tool signs one today.
 
 *Rejected:* keeping option 3 for this line. It adds the signing of every artifact with a long-lived
-key, a keyed build and publication path, a root rotation and a bridge ceremony, and leaves v1.0.0 and
-v1.1.0 without any route until all of that is done.
+key, a keyed build and publication path, a root rotation and a bridge ceremony. It leaves v1.0.0 and
+v1.1.0 without a route to a release of this line until the keyed path exists, and without a direct route
+until the rotation, the root transition and the bridge are also done. In between they have only the two-step route over a nightly with a lower number.
 
 Operational entry point: [online signing](../release/online-signing.md).
 Primary-source evidence: [release ceremony research](../research/release-signing-ceremonies.md).
