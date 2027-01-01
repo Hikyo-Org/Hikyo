@@ -87,6 +87,31 @@ func refuseGainsUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker
 	return nil
 }
 
+// keyMove is one key that moves from one folder to another.
+type keyMove struct{ id, from, to string }
+
+// refuseMovesUnderIncident asks the hold for everybody who gains by the moves in an
+// environment that is created later. Creating one gives a rule on all environments no new
+// access, so nothing else asks.
+func refuseMovesUnderIncident(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, scope domain.Scope, moves []keyMove) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	if open, err := incidentOpenFor(ctx, az, scope.Org); err != nil || !open {
+		return err
+	}
+	rules, err := az.RulesForProject(ctx, scope.Org, scope.Project)
+	if err != nil {
+		return err
+	}
+	later := []string{string(domain.FutureEnvWitness)}
+	var gains []WideningGain
+	for _, m := range moves {
+		gains = mergeGains(gains, moveGainsBeyond(moveReach(rules, scope, later, m.id, m.to), moveReach(rules, scope, later, m.id, m.from)))
+	}
+	return refuseGainsUnderIncident(ctx, az, maker, gainedPrincipals(gains), scope)
+}
+
 // incidentOpenFor reports whether any open incident could hold a change in org: one
 // the org owns, or one the instance does.
 func incidentOpenFor(ctx context.Context, az *authz.TxAuthorizer, org domain.OrgID) (bool, error) {

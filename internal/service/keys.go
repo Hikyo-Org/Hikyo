@@ -1041,6 +1041,9 @@ func (s *Keys) UpdateMetadata(ctx context.Context, actor Actor, scope domain.Sco
 			if err := refuseGainsUnderIncident(ctx, az, caller, gainedPrincipals(gains), scope); err != nil {
 				return err
 			}
+			if err := refuseMovesUnderIncident(ctx, az, caller, scope, []keyMove{{id, before.FolderPath, merged.FolderPath}}); err != nil {
+				return err
+			}
 		}
 		if err := r.Catalogue().UpdateMetadata(ctx, p, id, merged); err != nil {
 			return err

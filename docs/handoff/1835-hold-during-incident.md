@@ -17,6 +17,8 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   environment changes or is cloned, or a key moves: in `envChange.confirm` and `confirmWidenings`
   before the machine widening gate, in `Keys.UpdateMetadata`, and for a clone in
   `Environments.create`.
+- `refuseMovesUnderIncident` asks it again for what a key move shows in an environment created later:
+  creating one gives a rule on all environments nothing new, so nobody would ask then.
 - `refuseTransitGains` and `Pins.Set` ask it when somebody can do or read more than before.
   `FileTargets.UpdateKeys` asks it once when a key is added, and an emptied list of transit callers counts
   as more.

@@ -321,7 +321,7 @@ hikyo scim binding delete BINDING
 Grants that come from SCIM origins are released through SCIM, not by a manual grant
 removal. A surviving lockout-retention origin means the org has no other manager:
 assign and verify a clean manager first. When an incident on the organisation or
-  one of its projects is open, a responder does that.
+one of its projects is open, a responder does that.
 
 ### 4.5 Login providers and linked identities
 

@@ -627,3 +627,72 @@ func TestIncidentHoldsSCIMMappingsWithoutStepUp(t *testing.T) {
 		}
 	})
 }
+
+// A rule on all environments also reaches one that is created later, and creating it asks
+// nobody. So a move that the rule gains by is held although it shows nothing today.
+func TestIncidentHoldsMovesThatShowLater(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx, actor := t.Context(), service.LocalPrincipal(alice)
+		f := seedDefinitionsProject(t, db, "heldlater", true)
+		project := domain.Scope{Org: orgA, Project: f.project}
+		keys, svc := keySvc(t, db), definitionsService(t, db)
+		key := queryString(t, db, `SELECT id FROM keys WHERE project_id = '`+string(f.project)+`' AND name = 'BASE_KEY'`)
+		move := func(to string) error {
+			_, err := keys.UpdateMetadata(ctx, actor, project, key, service.KeyMetadataUpdate{FolderPath: &to}, nil)
+			return err
+		}
+		if err := move("kept"); err != nil {
+			t.Fatal(err)
+		}
+		now := strings.Fields(queryStrings(t, db, `SELECT name || ' ' FROM environments WHERE project_id = '`+string(f.project)+`'`))
+		for id, where := range map[string]domain.Where{
+			"usr_later_all":  {EnvMode: domain.AxisAll, EnvNames: now, KeyMode: domain.AxisAll, Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("kept")}}},
+			"usr_later_only": {EnvMode: domain.AxisOnly, EnvNames: []string{"future"}, KeyMode: domain.AxisOnly, Keys: map[domain.ProjectID][]domain.RuleKeyItem{f.project: {folderItem("open"), folderItem("other")}}},
+		} {
+			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('`+id+`', 'human', `+ts+`)`)
+			where.Projects = []domain.ProjectID{f.project}
+			if _, err := (&service.Rules{DB: db}).Create(ctx, service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: domain.CapEdit, Org: orgA, Where: where}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		apply := func(to string) func() error {
+			t.Helper()
+			bundle := parseDefinitions(t, exportDefinitions(t, svc, f))
+			for i := range bundle.Keys {
+				if bundle.Keys[i].Name == "BASE_KEY" {
+					bundle.Keys[i].FolderPath = to
+				}
+			}
+			plan := planDefinitions(t, svc, f, encodeDefinitions(t, bundle))
+			return func() error {
+				_, err := svc.Apply(ctx, actor, f.scope(), plan.ID, service.ApplyOptions{})
+				return err
+			}
+		}
+		state := func() string {
+			t.Helper()
+			return queryString(t, db, `SELECT folder_path FROM keys WHERE id = '`+key+`'`)
+		}
+		for _, incident := range []struct {
+			kind  domain.IncidentScopeKind
+			scope string
+		}{{domain.IncidentScopeProject, string(f.project)}, {domain.IncidentScopeAccount, "usr_later_all"}} {
+			closeIncidentRows(t, db)
+			openIncidentRow(t, db, incident.kind, incident.scope, string(orgA))
+			wantHeld(t, db, alice, state, []heldChange{{"moving the key out of the excepted folder", func() error { return move("open") }}})
+			wantFree(t, []heldChange{
+				{"moving it between folders that the rule covers", func() error { return move("other") }},
+				{"moving it back into the excepted folder", func() error { return move("kept") }},
+			})
+			wantHeld(t, db, alice, state, []heldChange{{"an apply that moves it out", apply("open")}})
+			wantFree(t, []heldChange{{"an apply that moves it back", apply("kept")}})
+		}
+		// Somebody whose rule lists names gains by a name, which is asked for then.
+		closeIncidentRows(t, db)
+		openIncidentRow(t, db, domain.IncidentScopeAccount, "usr_later_only", string(orgA))
+		wantFree(t, []heldChange{{"a move for somebody who reaches no environment yet", func() error { return move("open") }}})
+		if _, err := cloneSvc(t, db).CreateConfirming(ctx, service.LocalPrincipal(alice), project, "future", nil, nil); err == nil {
+			t.Error("creating the environment that the rule names was neither confirmed nor held")
+		}
+	})
+}
