@@ -1351,8 +1351,8 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * neither the answer nor an audit event names it, so a removal does not show
  * which address belongs to the person. When open requests are all it finds,
  * sessions and developer credentials stay, as after cancelling one. Either all
- * of it happens or none of it. Each revocation is recorded as its own audit
- * event.
+ * of it happens or none of it. Each revoked grant, rule, temporary access and
+ * developer credential and each cancelled request has its own audit event.
  *
  * Grants in other organisations and at instance scope stay, and an
  * instance grant can still give access here. The person signs in again to

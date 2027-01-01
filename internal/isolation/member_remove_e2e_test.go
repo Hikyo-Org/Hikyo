@@ -203,24 +203,32 @@ func inviteMember(t *testing.T, db *store.DB, p domain.PrincipalID) {
 		`SELECT 'inv_`+string(p)+`', 'org_a', '`+string(p)+`@example.test', 'viewer', 'usr_orgadmin', id, `+blobLiteral(db, int(tag))+`, 0, `+ts+`, '2099-01-01T00:00:00.000000Z' FROM accounts WHERE principal_id = '`+string(p)+`'`)
 }
 
-// Deleting the sessions is the last write. Refusing it must undo every grant,
-// rule, credential and event before it.
+// A failure must undo everything before it: the first is met when a revoked rule ends the
+// sessions, the second after the invitation was withdrawn.
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-rollback")
-		if db.Engine() == store.EngineSQLite {
-			execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'removal refused'); END`)
-		} else {
-			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused'; END; $$; CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
-		}
 		inviteMember(t, db, leaver)
-		before := memberState(t, db, leaver)
-		_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
-		if err == nil || !strings.Contains(err.Error(), "removal refused") {
-			t.Fatalf("removal = %v, want the injected failure", err)
+		if db.Engine() == store.EnginePostgres {
+			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused at %', TG_TABLE_NAME; END; $$`)
 		}
-		if after := memberState(t, db, leaver); !mapsEqual(before, after) {
-			t.Fatalf("a failed removal left changes: before %v, after %v", before, after)
+		for _, at := range []struct{ table, write string }{{"sessions", "DELETE"}, {"developer_credentials", "UPDATE"}} {
+			drop := `DROP TRIGGER refuse_removal`
+			if db.Engine() == store.EngineSQLite {
+				execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE `+at.write+` ON `+at.table+` BEGIN SELECT RAISE(ABORT, 'removal refused at `+at.table+`'); END`)
+			} else {
+				execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE `+at.write+` ON `+at.table+` FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
+				drop += ` ON ` + at.table
+			}
+			before := memberState(t, db, leaver)
+			_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
+			if err == nil || !strings.Contains(err.Error(), "removal refused at "+at.table) {
+				t.Fatalf("removal = %v, want the failure injected at %s", err, at.table)
+			}
+			if after := memberState(t, db, leaver); !mapsEqual(before, after) || after["invitations"] != 1 {
+				t.Fatalf("a removal that failed at %s left changes: before %v, after %v", at.table, before, after)
+			}
+			execRaw(t, db, drop)
 		}
 		if _, err := e.pv.List(t.Context(), service.Bearer(e.admin.token), envScope(envA1)); err != nil {
 			t.Fatalf("the member's session after a failed removal: %v", err)
