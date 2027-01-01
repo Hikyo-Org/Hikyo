@@ -131,7 +131,7 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		must(version("signs", 2, 1))
 		must(version("macs", 2, 1))
 		must(version("datakeys", 2, 1))
-		// Version 1 is compromised, so a lower bound gives no older version to write with.
+		// Versions 1 and 2 are compromised, so a lower bound gives no older version to write with.
 		one("leaked", "ed25519", "sign")
 		must(change("leaked", "compromise"))
 		_, err = svc.RotateKey(ctx, me, transitScope, "leaked")

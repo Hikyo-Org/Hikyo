@@ -56,6 +56,12 @@ func openIncidentOnInsert(t *testing.T, db *store.DB, table string) {
 	execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` FOR EACH ROW EXECUTE FUNCTION incident_during()`)
 }
 
+// settledOutcomes lists the outcomes the trail holds for one event type, sorted.
+func settledOutcomes(t *testing.T, db *store.DB, event string) string {
+	t.Helper()
+	return queryStrings(t, db, `SELECT outcome || ' ' FROM audit_tenant_events WHERE type = '`+event+`' ORDER BY outcome`)
+}
+
 // heldThenAllowed asks one writer in turn: a bystander is held while an incident
 // covers it and free once that is closed, another org's incident holds nobody, and
 // a responder is never held.
@@ -664,6 +670,9 @@ func TestIncidentOpenedWhileALeaseIsMinted(t *testing.T) {
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'dynamic.lease_disclosed'`); n != 1 {
 			t.Fatalf("disclosed leases = %d, want only the one before the incident", n)
 		}
+		if got := settledOutcomes(t, db, "dynamic.lease_transition_outcome"); got != "failure success " {
+			t.Fatalf("recorded outcomes = %q, want one success before the incident and one failure", got)
+		}
 		if worked, err := f.svc.RunLeaseSweep(t.Context(), "worker-hold"); err != nil || !worked {
 			t.Fatalf("the sweep = %v, %v; want it to take the held lease", worked, err)
 		}
@@ -728,6 +737,12 @@ func TestIncidentOpenedWhileACertificateIsSigned(t *testing.T) {
 		}
 		if got := queryStrings(t, db, `SELECT state || ' ' FROM pki_certificates ORDER BY created_at, state`); got != "failed issued " && got != "issued failed " {
 			t.Fatalf("certificate states = %q, want the first issued and the second failed", got)
+		}
+		if got := settledOutcomes(t, db, "pki.certificate_transition_outcome"); got != "failure success " {
+			t.Fatalf("recorded outcomes = %q, want one success before the incident and one failure", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'pki.certificate_key_disclosed'`); n != 1 {
+			t.Fatalf("disclosed keys = %d, want only the one before the incident", n)
 		}
 		closeIncidentRows(t, db)
 		if _, err := svc.RenewCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), first.Certificate.ID); err != nil {

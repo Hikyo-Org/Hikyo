@@ -841,8 +841,9 @@ func (a transitAccess) gives(p domain.PrincipalID, was transitAccess) bool {
 }
 
 // oldest is the lowest version op runs with, 0 when it always takes the latest. A
-// compromised version only decrypts and rewraps, as producingVersion and consumingVersion
-// decide it.
+// compromised version is only read, by decrypt and rewrap, as producingVersion and
+// consumingVersion decide it. Rewrap also needs a latest version that is not compromised;
+// it counts without one, because a rotation, which is not held, would supply it.
 func (a transitAccess) oldest(op string) uint32 {
 	switch op {
 	case TransitOpEncrypt, TransitOpSign, TransitOpHMAC:

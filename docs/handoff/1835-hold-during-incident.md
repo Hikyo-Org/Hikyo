@@ -56,12 +56,13 @@ emergency access are covered in their own test files.
 
 ## 2027-01-01 follow-up
 
-- Previewing an email invitation gives the answer of accepting it. `Preview` asks `templateHeld`, which has
+- Previewing an email invitation that an incident holds gives the same `404` as accepting it. `Preview` asks `templateHeld`, which has
   to decide as `writeGrantRowState` does for `Accept`: only a grant the person does not have yet is held.
 - `SignupDoor` asks the same `signupHeld` as a sign-up and shows one that is held as paused. The Members
   panel still shows the policy as active.
 - A new certificate and a new lease ask the hold twice: with the intent and again when they settle. A held
   certificate is recorded as failed, and the role of a held lease is dropped. An SSH certificate is signed
   and recorded in one transaction, so it asks once. Renewals are not held.
-- `transitAccess.oldest` counts the compromise mark, so a lower bound that lets nobody use an older version
-  is not held.
+- `transitAccess.oldest` counts the compromise mark for encrypt, sign, hmac, verify and hmac-verify, so a
+  lower bound that adds only compromised versions is not held for them. Decrypt and rewrap read such a
+  version, so for them it is.

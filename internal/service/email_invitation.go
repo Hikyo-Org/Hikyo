@@ -501,8 +501,8 @@ func templateHeld(ctx context.Context, az *authz.TxAuthorizer, maker authz.Ident
 	return false, nil
 }
 
-// Preview shows what a token offers the signed-in person, and answers as Accept
-// would. It writes nothing except the cause of a refusal.
+// Preview shows what a token offers the signed-in person, and refuses with the uniform
+// answer where Accept would. It writes nothing except the cause of a refusal.
 func (s *EmailInvitations) Preview(ctx context.Context, actor Actor, token string) (EmailInvitationOffer, error) {
 	var (
 		offer EmailInvitationOffer
