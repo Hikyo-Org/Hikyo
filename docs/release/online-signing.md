@@ -514,10 +514,16 @@ changed the running Vaultwarden instance or its backups.
 
 For a compromised GitHub account or workflow, first stop release authority and
 revoke affected GitHub credentials. Audit source, workflow changes, tags and
-published subjects. Use recovery-authorized policy revocation for affected
-manifest hashes; do not assume keyless signing makes malicious releases safe.
-Policy changes require an explicitly reviewed recovery-signed update, not
-another ordinary release signature. A root change remains an out-of-band
+published subjects; do not assume keyless signing makes malicious releases safe.
+Withdraw an affected stable release with recovery-signed metadata that no longer
+lists it. Do not add it to `revoked_manifests` in the stable policy: that changes
+the policy digest, and v1.0.0 and v1.1.0 depend on it
+([signing decision](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
+Newer verifiers also accept metadata that the release workflow signed, so this
+protects them only after the workflow can no longer sign. Nightlies have
+their own policy, where `revoked_manifests`
+[still applies](../operations/signed-nightlies.md). Both changes require an explicitly
+reviewed recovery-signed update, not another ordinary release signature. A root change remains an out-of-band
 rebootstrap for already installed verifiers.
 
 Loss of recovery custody requires out-of-band recovery-root replacement.
