@@ -80,12 +80,12 @@ the protocol 2 guide first, in the same maintenance.
 1. Create the new key in an empty directory (`psk-keygen` never overwrites) and
    deliver it as above.
 2. On the receiver, pin both, giving the old key a `not_after` no more than 30
-   days ahead, and restart:
+   days ahead, and restart. Replace `YYYY-MM-DD` by your date:
 
    ```json
    "psks": [
      { "file": "psk-new.key" },
-     { "file": "psk.key", "not_after": "2027-01-15T00:00:00Z" }
+     { "file": "psk.key", "not_after": "YYYY-MM-DDT00:00:00Z" }
    ]
    ```
 
