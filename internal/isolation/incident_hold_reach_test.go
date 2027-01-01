@@ -131,6 +131,12 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		must(version("signs", 2, 1))
 		must(version("macs", 2, 1))
 		must(version("datakeys", 2, 1))
+		// Version 1 is compromised, so a lower bound gives no older version to write with.
+		one("leaked", "ed25519", "sign")
+		must(change("leaked", "compromise"))
+		_, err = svc.RotateKey(ctx, me, transitScope, "leaked")
+		must(err)
+		must(version("leaked", 3, 1))
 		for _, name := range []string{"open", "unlisted"} {
 			mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: name, Algorithm: "xchacha20-poly1305"})
 		}
@@ -144,6 +150,7 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 
 		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
 		wantFree(t, []heldChange{
+			{"signing with a compromised version", func() error { return version("leaked", 2, 1) }},
 			{"narrowing what a caller may do", func() error {
 				return callers("held", service.TransitCallerEntry{PrincipalID: listed, Operations: []string{"decrypt"}})
 			}},
@@ -302,7 +309,7 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 			if held := errors.Is(err, service.ErrIncidentHold); held != c.held || !held && err != nil {
 				t.Errorf("%s: making a secret readable = %v, want held %v", c.name, err, c.held)
 			}
-			if got := state(); got == "config" == c.held {
+			if got := state(); (got == "config") == c.held {
 				t.Errorf("%s: the key is %s, held %v", c.name, got, c.held)
 			}
 		}

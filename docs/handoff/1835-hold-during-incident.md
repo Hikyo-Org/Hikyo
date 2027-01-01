@@ -26,10 +26,7 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   capability, such as `Keys.Reclassify` to config. It asks only for the subjects of open account
   incidents whether they gain.
 - A SCIM mapping passes the person who makes it (`scimContext.maker`), so the hold judges their session.
-- A sign-up is refused before the budget, next to the policy check. `SignupDoor` asks the same
-  `signupHeld` and shows such a sign-up as paused. The Members panel still shows its policy as active.
-- `Preview` of an email invitation asks `templateHeld`, which has to decide as `writeGrantRowState`
-  does for `Accept`: only a grant the person does not have yet is held.
+- A sign-up is refused before the budget, next to the policy check.
 - The restore drill sets `Identities.drill`, because the scratch copy of an old
   release has no incidents table.
 - `narrows` decides whether a replaced rule only takes access away. It answers
@@ -47,8 +44,8 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
   adapters and dynamic providers are read right before it, each in a transaction of
   its own, so a SCIM credential a responder makes in that short gap is not seen.
 - No migration, no new operation and no new API field. The grant, template,
-  email invitation and machine reveal routes now declare the 409 they answer. Previewing or accepting an
-  invitation and signing up keep their uniform refusal and record the cause `incident-hold`.
+  email invitation and machine reveal routes now declare the 409 they answer. Accepting an invitation
+  and signing up keep their uniform refusal and record the cause `incident-hold`.
 
 ## Coverage
 
@@ -56,3 +53,15 @@ names and rotation steps came earlier in #2401. The owner decided the rest on
 under an open incident and after closing, a responder on the shared paths, the area
 rules, renewal and revocation, and the second listing. SSH certificates and
 emergency access are covered in their own test files.
+
+## 2027-01-01 follow-up
+
+- Previewing an email invitation gives the answer of accepting it. `Preview` asks `templateHeld`, which has
+  to decide as `writeGrantRowState` does for `Accept`: only a grant the person does not have yet is held.
+- `SignupDoor` asks the same `signupHeld` as a sign-up and shows one that is held as paused. The Members
+  panel still shows the policy as active.
+- A new certificate and a new lease ask the hold twice: with the intent and again when they settle. A held
+  certificate is recorded as failed, and the role of a held lease is dropped. An SSH certificate is signed
+  and recorded in one transaction, so it asks once. Renewals are not held.
+- `transitAccess.oldest` counts the compromise mark, so a lower bound that lets nobody use an older version
+  is not held.

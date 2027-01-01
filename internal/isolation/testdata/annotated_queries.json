@@ -2981,7 +2981,7 @@
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
     "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active, and so do the two reads that answer as the write would: the preview of an email invitation for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active. Two reads ask as well, to answer as the write would: the preview of an email invitation, for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "postgres",
@@ -7362,7 +7362,7 @@
     "name": "OpenIncidentsCovering",
     "annotation": "authn-resolution",
     "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
-    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active, and so do the two reads that answer as the write would: the preview of an email invitation for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active. Two reads ask as well, to answer as the write would: the preview of an email invitation, for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
   },
   {
     "engine": "sqlite",

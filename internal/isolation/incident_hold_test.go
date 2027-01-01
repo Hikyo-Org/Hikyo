@@ -43,6 +43,19 @@ func makeResponder(t *testing.T, db *store.DB, p domain.PrincipalID) {
 	seedOrigins(t, db)
 }
 
+// openIncidentOnInsert opens an incident on project A1 together with every row that
+// table gets: after the hold was asked for it and before the outside call it records.
+func openIncidentOnInsert(t *testing.T, db *store.DB, table string) {
+	t.Helper()
+	open := `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_during_' || NEW.id, 'project', 'prj_a1', 'org_a', 'usr_x', ` + ts + `)`
+	if db.Engine() == store.EngineSQLite {
+		execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` BEGIN `+open+`; END`)
+		return
+	}
+	execRaw(t, db, `CREATE FUNCTION incident_during() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN `+open+`; RETURN NEW; END; $$`)
+	execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` FOR EACH ROW EXECUTE FUNCTION incident_during()`)
+}
+
 // heldThenAllowed asks one writer in turn: a bystander is held while an incident
 // covers it and free once that is closed, another org's incident holds nobody, and
 // a responder is never held.
@@ -632,6 +645,34 @@ func TestIncidentHoldsLeases(t *testing.T) {
 	})
 }
 
+// An incident that opens while the provider creates the role holds the lease: nobody gets
+// the password, and the worker drops the role.
+func TestIncidentOpenedWhileALeaseIsMinted(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f, _ := fakeRenewalFixture(t, db)
+		openIncidentOnInsert(t, db, "dynamic_leases")
+		got, err := f.svc.MintLease(t.Context(), f.actor, f.scope, service.MintLeaseRequest{ProviderID: f.lease.Lease.ProviderID, MaxTTLSeconds: 3600})
+		if !errors.Is(err, service.ErrIncidentHold) || got.Password != "" || got.Username != "" {
+			t.Fatalf("a lease minted while an incident opened = %+v, %v; want ErrIncidentHold and nothing else", got.Lease, err)
+		}
+		state := func() string {
+			return queryString(t, db, `SELECT state FROM dynamic_leases WHERE id <> '`+f.lease.Lease.ID+`'`)
+		}
+		if state() != "revoking" {
+			t.Fatalf("the held lease is %s, want revoking", state())
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'dynamic.lease_disclosed'`); n != 1 {
+			t.Fatalf("disclosed leases = %d, want only the one before the incident", n)
+		}
+		if worked, err := f.svc.RunLeaseSweep(t.Context(), "worker-hold"); err != nil || !worked {
+			t.Fatalf("the sweep = %v, %v; want it to take the held lease", worked, err)
+		}
+		if state() != "revoked" {
+			t.Fatalf("after the sweep the held lease is %s, want revoked", state())
+		}
+	})
+}
+
 func TestIncidentHoldsPKICertificates(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
@@ -655,6 +696,46 @@ func TestIncidentHoldsPKICertificates(t *testing.T) {
 			_, err := svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", CSRPEM: csr, DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour})
 			return err
 		})
+	})
+}
+
+// An incident that opens while a certificate is being signed holds a new one, which is
+// recorded as failed. A renewal goes through.
+func TestIncidentOpenedWhileACertificateIsSigned(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx, clock := t.Context(), &pkiClock{now: time.Now().UTC().Truncate(time.Second)}
+		svc, op := pkiSvc(t, db, clock), service.LocalPrincipal(root)
+		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "issuing", CommonName: "Root", TTL: 365 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		pkiGrant(t, db, "g_hold_pki", alice, domain.CapIssueCertificate, envA1)
+		if _, err := svc.CreateProfile(ctx, op, "web", pkiWebPolicy()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.BindProfile(ctx, op, "web", string(orgA), string(prjA1), string(envA1)); err != nil {
+			t.Fatal(err)
+		}
+		issue := func() (service.CertificateIssueResult, error) {
+			return svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", GenerateKey: true, KeyAlgorithm: "ecdsa-p256", DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour})
+		}
+		first, err := issue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		openIncidentOnInsert(t, db, "pki_certificates")
+		if got, err := issue(); !errors.Is(err, service.ErrIncidentHold) || len(got.PrivateKeyPEM) != 0 || got.Certificate.ID != "" {
+			t.Fatalf("a certificate signed while an incident opened = %+v, %v; want ErrIncidentHold and nothing else", got.Certificate, err)
+		}
+		if got := queryStrings(t, db, `SELECT state || ' ' FROM pki_certificates ORDER BY created_at, state`); got != "failed issued " && got != "issued failed " {
+			t.Fatalf("certificate states = %q, want the first issued and the second failed", got)
+		}
+		closeIncidentRows(t, db)
+		if _, err := svc.RenewCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), first.Certificate.ID); err != nil {
+			t.Fatalf("a renewal while an incident opened: %v", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE status = 'open'`); n != 1 {
+			t.Fatalf("incidents opened during the renewal = %d, want 1", n)
+		}
 	})
 }
 

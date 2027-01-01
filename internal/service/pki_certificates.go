@@ -352,13 +352,16 @@ func recordCertificateOutcome(ctx context.Context, r store.Repos, proof authz.Pr
 // settleLeaf is the OUTCOME transaction for issue and renew: re-authorize,
 // re-apply the caller-class gate (without a second ceremony), fence on the
 // issuer row, then record the signed leaf. A nil DER, failed binding lookup
-// or caller gate, or lost issuer fence records `failed`. Authorization and
+// or caller gate, lost issuer fence, or an incident that now holds a new
+// certificate records `failed`; the last is returned as ErrIncidentHold. Authorization and
 // transaction errors are returned and can leave the row `issuing` for the
 // worker to mark `unknown`. The boolean reports issuance only when err is nil.
 func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, plan leafPlan, der []byte, kind string, generated bool, onSuccess, onFailure func(context.Context, store.Repos, authz.Proof) error) (CertificateView, bool, error) {
 	var settled CertificateView
 	var issued bool
+	var held error
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		held = nil
 		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, op, scope, now)
 		if err != nil {
@@ -371,6 +374,14 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 				issued = false
 			} else if err := s.pkiCallerGate(ctx, az, caller, scope, plan.policy, generated, false, now); err != nil {
 				issued = false
+			}
+		}
+		// An incident may have opened since the intent. Renewal is not held.
+		if issued && op == authz.OpCertificateIssue {
+			if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); errors.Is(err, ErrIncidentHold) {
+				issued, held = false, err
+			} else if err != nil {
+				return err
 			}
 		}
 		if issued {
@@ -429,7 +440,7 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 		settled, err = pkiCertificateView(cert, plan.issuer)
 		return err
 	})
-	return settled, issued, err
+	return settled, issued, firstErr(err, held)
 }
 
 func envScopeRequired(scope domain.Scope, what string) error {
@@ -540,8 +551,8 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 	}
 	settled, issued, err := s.settleLeaf(ctx, actor, authz.OpCertificateIssue, scope, plan, der, "issue", req.GenerateKey, nil, nil)
 	if err != nil {
-		// The row stays `issuing`; the worker moves it to `unknown` and the
-		// CRL publishes it. Never reported as success.
+		// Unless an incident held it, the row stays `issuing`; the worker moves
+		// it to `unknown` and the CRL publishes it. Never reported as success.
 		return CertificateIssueResult{}, err
 	}
 	if signErr != nil {
