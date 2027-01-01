@@ -69,3 +69,27 @@ func TestStableSourcesNameEveryPublishedRelease(t *testing.T) {
 		}
 	}
 }
+
+// The oldest legacy source is the floor of span edges: the oldest database that a release
+// upgrades directly. The first published nightly, run 27, is the oldest published release and
+// has 49 migrations.
+func TestStableSourcesKeepTheFloorAtTheOldestPublishedRelease(t *testing.T) {
+	raw, err := os.ReadFile("../../release/compatibility/sources.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources struct {
+		Engines map[releaseidentity.Engine][]upgradecompat.SourceEdge `json:"engines"`
+	}
+	if err := json.Unmarshal(raw, &sources); err != nil {
+		t.Fatal(err)
+	}
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		if !slices.ContainsFunc(sources.Engines[engine], func(edge upgradecompat.SourceEdge) bool {
+			count := len(edge.Migrations.Entries)
+			return edge.Source.Genesis == releaseidentity.LegacyGenesisV1 && count > 0 && count <= 49
+		}) {
+			t.Errorf("%s: no legacy source with at most 49 migrations. This entry is the oldest database that every release upgrades directly; to raise it, replace it with an entry at the new floor, never delete it, or older installations lose their route.", engine)
+		}
+	}
+}

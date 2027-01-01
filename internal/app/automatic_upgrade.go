@@ -83,7 +83,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	fs := flag.NewFlagSet("hikyo upgrade", flag.ContinueOnError)
 	fs.SetOutput(out)
 	configuration := fs.String("config", hostupgrade.ConfigPath, "root-owned deployment configuration")
-	version := fs.String("target", "", "exact nightly version; default is latest signed nightly")
+	version := fs.String("target", "", "exact stable or nightly version; default is latest signed nightly")
 	releaseIdentity := fs.String("release-identity", "", "independently selected exact stable or nightly release identity JSON")
 	routeSHA256 := fs.String("route-sha256", "", "exact independently staged route digest; requires --release-identity")
 	eligibilityUntil := fs.String("eligibility-until", "", "verified security selection expiry (RFC3339); requires --release-identity")
@@ -327,7 +327,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		fmt.Fprintln(out, "1/5 Verifying the selected signed release and migration route.")
 		target, err = prepareExactAutomaticRelease(ctx, source, installer, *expected)
 	} else {
-		fmt.Fprintln(out, "1/5 Verifying the signed nightly and migration route.")
+		_, _ = fmt.Fprintln(out, "1/5 Verifying the signed release and migration route.")
 		var status updatecheck.Status
 		status, err = selectAutomaticRelease(ctx, source, *version)
 		if err != nil {
@@ -335,9 +335,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		}
 		if previous != nil && previous.Phase != "complete" {
 			// The unfinished operation pins its exact authenticated target.
-			target, err = installer.PrepareNightlySource(ctx, status, previous.Target)
+			target, err = installer.PrepareReleaseSource(ctx, status, previous.Target)
 		} else {
-			target, err = installer.PrepareNightly(ctx, status)
+			target, err = installer.PrepareRelease(ctx, status)
 		}
 	}
 	if err != nil {
@@ -365,12 +365,7 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	diagnostics.Printf(ctx, 1, "  Resolving the migration route from the installed release.")
 	previous.readSavedRoute(ctx, journalPath)
-	var route automaticRoute
-	if expected != nil {
-		route, err = discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous, true)
-	} else {
-		route, err = prepareAutomaticRoute(ctx, cfg, installer, source, target, pinned, database, previous)
-	}
+	route, err := discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{database}, database.Engine, previous)
 	if err != nil {
 		return err
 	}
@@ -401,6 +396,12 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	}
 	if previous != nil && previous.Phase != "complete" && previous.Route != route.Plan.Digest() {
 		return errors.New("unfinished upgrade route differs from current authenticated evidence")
+	}
+	// A selected exact identity and an unfinished operation were already decided.
+	if expected == nil && (previous == nil || previous.Phase == "complete") {
+		if err := confirmStableToNightly(route.Plan.Source(), target.Identity, confirm); err != nil {
+			return err
+		}
 	}
 	diagnostics.Printf(ctx, 1, "  Route has %d step(s). Staging the route bundle for the service.", len(route.Plan.Steps()))
 	publicBundle, err := host.StagePublicBundle(route.Directory)
@@ -573,6 +574,29 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 		return fmt.Errorf("Hikyo %s is upgraded and ready; temporary artifact cleanup failed: %w", target.Identity.Version, err)
 	}
 	fmt.Fprintf(out, "Hikyo %s is upgraded and ready. Encrypted backup retained at %s.\n", target.Identity.Version, journal.Runtime.CiphertextPath)
+	return nil
+}
+
+// confirmStableToNightly asks before a stable installation moves to a development
+// build, which only a stable release with a higher version number can replace.
+func confirmStableToNightly(installed releaseidentity.Source, target releaseidentity.Identity, confirm func(string) (bool, error)) error {
+	if !installed.IsRelease() || installed.Release.Profile != releaseidentity.StableV1 || target.Profile != releaseidentity.NightlyV1 {
+		return nil
+	}
+	noTerminal := errors.New("changing from a stable release to a nightly needs your answer, and nothing changed: run sudo hikyo upgrade from a terminal, or choose a stable release with --target")
+	if confirm == nil {
+		return noTerminal
+	}
+	yes, err := confirm(fmt.Sprintf("The server runs stable %s. Nightly %s is a development build. After this upgrade, you can go back to a stable release only with one that has a higher version number than the nightly. Upgrade to the nightly?", installed.Release.Version, target.Version))
+	if errors.Is(err, disclose.ErrNoDestination) {
+		return noTerminal
+	}
+	if err != nil {
+		return err
+	}
+	if !yes {
+		return errors.New("upgrade to the nightly declined: nothing changed")
+	}
 	return nil
 }
 

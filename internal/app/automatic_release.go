@@ -31,13 +31,24 @@ func nightlyStatus(release updatecheck.Release) (updatecheck.Status, error) {
 	return updatecheck.Status{Available: true, Channel: updatecheck.ChannelNightly, LatestVersion: release.Version, Prerelease: true, Immutable: true, Assets: release.Assets, URL: release.URL}, nil
 }
 
+// releaseStatus selects one published release as the stable or nightly it is.
+func releaseStatus(release updatecheck.Release) (updatecheck.Status, error) {
+	if release.Prerelease {
+		return nightlyStatus(release)
+	}
+	if !release.Immutable {
+		return updatecheck.Status{}, errors.New("automatic upgrade requires an immutable release")
+	}
+	return updatecheck.Status{Available: true, Channel: updatecheck.ChannelStable, LatestVersion: release.Version, Immutable: true, Assets: release.Assets, URL: release.URL}, nil
+}
+
 func selectAutomaticRelease(ctx context.Context, source automaticReleaseSource, version string) (updatecheck.Status, error) {
 	if version != "" {
 		release, err := source.ReleaseByVersion(ctx, version)
 		if err != nil {
 			return updatecheck.Status{}, err
 		}
-		return nightlyStatus(release)
+		return releaseStatus(release)
 	}
 	releases, err := source.Releases(ctx)
 	if err != nil {
@@ -69,18 +80,11 @@ type automaticReleasePreparer interface {
 	AssembleNightlyRoute(context.Context, selfupdate.PreparedNightly, []selfupdate.PreparedNightly) (string, error)
 }
 
-// prepareAutomaticRoute follows only authenticated identity references. It
-// stops as soon as the actual source has a complete authenticated route, so a
-// recent installation does not download unrelated predecessor history.
-func prepareAutomaticRoute(ctx context.Context, cfg *config.Config, installer automaticReleasePreparer, source automaticReleaseSource, target selfupdate.PreparedNightly, pinned releasetrust.PinnedTrust, database upgrade.Config, previous *automaticJournal) (automaticRoute, error) {
-	return discoverAutomaticRoute(ctx, cfg, installer, source, target, pinned, automaticStore{database}, database.Engine, previous)
-}
-
-func discoverAutomaticRoute(ctx context.Context, cfg *config.Config, installer automaticReleasePreparer, source automaticReleaseSource, target selfupdate.PreparedNightly, pinned releasetrust.PinnedTrust, database automaticInspection, engine releaseidentity.Engine, previous *automaticJournal) (automaticRoute, error) {
-	return discoverReleaseRoute(ctx, cfg, installer, source, target, pinned, database, engine, previous, false)
-}
-
-func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer automaticReleasePreparer, source automaticReleaseSource, target selfupdate.PreparedNightly, pinned releasetrust.PinnedTrust, database automaticInspection, engine releaseidentity.Engine, previous *automaticJournal, allowStable bool) (automaticRoute, error) {
+// discoverReleaseRoute follows authenticated identity references, plus the
+// installed release itself. It stops as soon as the actual source has a complete
+// authenticated route, so a recent installation does not download unrelated
+// predecessor history.
+func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer automaticReleasePreparer, source automaticReleaseSource, target selfupdate.PreparedNightly, pinned releasetrust.PinnedTrust, database automaticInspection, engine releaseidentity.Engine, previous *automaticJournal) (automaticRoute, error) {
 	result := automaticRoute{Directory: target.BundleDirectory, Executables: map[releaseidentity.Identity]selfupdate.PreparedNightly{target.Identity: target}}
 	floor := releaseidentity.SnapshotFloor{}
 	control, err := database.Control(ctx)
@@ -175,6 +179,12 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 			if err != nil {
 				return result, errors.Join(lastPlanError, err)
 			}
+			// A span edge leaves the installed release although no declaration names
+			// it. A route that exists without it, such as over a recovery bridge, must
+			// not depend on a release that may be withdrawn.
+			if preferred.IsRelease() && !candidatePlan.Valid() && !slices.Contains(references, preferred.Release) {
+				references = append(references, preferred.Release)
+			}
 			for _, identity := range references {
 				// Bundled releases need no fetch but still count toward the release bound.
 				if bundled(identity) {
@@ -222,7 +232,7 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 				if len(found.Steps()) == 0 {
 					return result, nil
 				}
-				return completeAutomaticRouteExecutables(ctx, installer, source, result, allowStable)
+				return completeAutomaticRouteExecutables(ctx, installer, source, result)
 			}
 			// Fetch only the route's releases in full and plan again from the
 			// complete bundle: evidence never grants a route by itself.
@@ -242,7 +252,7 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 				if _, present := result.Executables[identity]; present {
 					continue
 				}
-				prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity, allowStable)
+				prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity)
 				if err != nil {
 					return result, errors.Join(lastPlanError, err)
 				}
@@ -267,20 +277,26 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 		identity := references[0]
 		visited[identity] = true
 		expandedDepth = depths[identity]
+		failed := func(err error) error {
+			if preferred.IsRelease() && identity == preferred.Release {
+				err = fmt.Errorf("authenticate the installed release %s: %w", identity.Version, err)
+			}
+			return errors.Join(lastPlanError, err)
+		}
 		if hasEvidence && identity.Profile == releaseidentity.NightlyV1 {
 			material, err := fetchRouteEvidence(ctx, evidenceSource, source, identity)
 			if err != nil {
-				return result, errors.Join(lastPlanError, err)
+				return result, failed(err)
 			}
 			if view, err = view.WithNightlyEvidence(map[releaseidentity.Identity]releasetrust.NightlyMaterial{identity: material}); err != nil {
-				return result, errors.Join(lastPlanError, err)
+				return result, failed(err)
 			}
 			evidence[identity] = material
 			continue
 		}
-		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity, allowStable)
+		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, identity)
 		if err != nil {
-			return result, errors.Join(lastPlanError, err)
+			return result, failed(err)
 		}
 		result.Executables[identity] = prepared
 		if result.Directory, err = assembleAutomaticRoute(ctx, installer, target, result.Executables); err != nil {
@@ -346,12 +362,12 @@ func fetchRouteEvidence(ctx context.Context, evidence nightlyEvidenceSource, sou
 
 // Complete bundles can survive a restart independently of their executable
 // cache. Authenticate every selected payload before the route can be applied.
-func completeAutomaticRouteExecutables(ctx context.Context, installer automaticReleasePreparer, source automaticReleaseSource, route automaticRoute, allowStable bool) (automaticRoute, error) {
+func completeAutomaticRouteExecutables(ctx context.Context, installer automaticReleasePreparer, source automaticReleaseSource, route automaticRoute) (automaticRoute, error) {
 	for _, step := range route.Plan.Steps() {
 		if _, present := route.Executables[step.Target]; present {
 			continue
 		}
-		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, step.Target, allowStable)
+		prepared, err := prepareAutomaticRouteExecutable(ctx, installer, source, step.Target)
 		if err != nil {
 			return route, err
 		}
@@ -360,19 +376,13 @@ func completeAutomaticRouteExecutables(ctx context.Context, installer automaticR
 	return route, nil
 }
 
-func prepareAutomaticRouteExecutable(ctx context.Context, installer automaticReleasePreparer, source automaticReleaseSource, identity releaseidentity.Identity, allowStable bool) (selfupdate.PreparedNightly, error) {
-	if identity.Profile != releaseidentity.NightlyV1 && !allowStable {
-		return selfupdate.PreparedNightly{}, errors.New("automatic nightly upgrade cannot cross into a stable release")
-	}
+func prepareAutomaticRouteExecutable(ctx context.Context, installer automaticReleasePreparer, source automaticReleaseSource, identity releaseidentity.Identity) (selfupdate.PreparedNightly, error) {
 	diagnostics.Printf(ctx, 1, "  Route from the installed release needs %s; fetching its evidence.\n", identity.Version)
 	release, err := source.ReleaseByVersion(ctx, identity.Version)
 	if err != nil {
 		return selfupdate.PreparedNightly{}, err
 	}
-	status, err := nightlyStatus(release)
-	if allowStable && !release.Prerelease && release.Immutable {
-		status, err = updatecheck.Status{Available: true, Channel: updatecheck.ChannelStable, LatestVersion: release.Version, Immutable: true, Assets: release.Assets, URL: release.URL}, nil
-	}
+	status, err := releaseStatus(release)
 	if err != nil {
 		return selfupdate.PreparedNightly{}, err
 	}

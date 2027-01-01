@@ -222,7 +222,7 @@ func stageSecurityImage(ctx context.Context, cfg *config.Config, expected releas
 	if err != nil || strings.TrimPrefix(digest, "sha256:") != string(target.BinarySHA256) {
 		return observed, errors.New("staging executable differs from authenticated image payload")
 	}
-	route, err := discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), nil, true)
+	route, err := discoverReleaseRoute(ctx, cfg, unattendedRouteInstaller{installer}, source, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), nil)
 	if err != nil {
 		return observed, err
 	}
@@ -366,7 +366,7 @@ func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directo
 	}
 	cached := stagedSecurityInstaller{installer: installer, stage: stage, floor: state.Floor}
 	discover := func(preparer automaticReleasePreparer, releases automaticReleaseSource) (automaticRoute, error) {
-		return discoverReleaseRoute(ctx, cfg, preparer, releases, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous, true)
+		return discoverReleaseRoute(ctx, cfg, preparer, releases, target, pinned, automaticStore{securityDatabase(cfg)}, releaseidentity.Engine(cfg.Store.Engine), previous)
 	}
 	route, err := discover(cached, cached)
 	if err != nil {
@@ -376,7 +376,7 @@ func preparedSecurityImageRoute(ctx context.Context, cfg *config.Config, directo
 		staged, current := err, unattendedRouteInstaller{installer}
 		err = nil
 		if target.BundleDirectory == stage.Target.BundleDirectory {
-			target, err = prepareAutomaticRouteExecutable(ctx, current, source, target.Identity, true)
+			target, err = prepareAutomaticRouteExecutable(ctx, current, source, target.Identity)
 		}
 		if err == nil {
 			route, err = discover(current, source)
