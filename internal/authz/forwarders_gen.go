@@ -1303,6 +1303,11 @@ func (a *TxAuthorizer) ResolveChain(ctx context.Context, scope domain.Scope) (do
 	return a.r.ResolveChain(ctx, scope)
 }
 
+// ResolveRuleKey reads one key's id and folder, by exactly one of id or name.
+func (a *TxAuthorizer) ResolveRuleKey(ctx context.Context, org, project, id, name string) (domain.RuleKey, error) {
+	return a.r.ResolveRuleKey(ctx, org, project, id, name)
+}
+
 // RestoreState reads the instance's restore posture.
 func (a *TxAuthorizer) RestoreState(ctx context.Context) (RestoreState, error) {
 	return a.r.RestoreState(ctx)

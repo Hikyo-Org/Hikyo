@@ -11,6 +11,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -96,11 +97,21 @@ func TestIncidentHoldArea(t *testing.T) {
 		if err := grant(domain.CapEdit, domain.Scope{Org: orgA, Project: prjA2}); err != nil {
 			t.Errorf("a grant in another project: %v", err)
 		}
-		// An instance-wide grant reaches the project, so its org's responder is not enough.
-		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_root', '`+string(orgAdmin)+`', 'manage-members', `+ts+`)`)
+		// An instance-wide grant reaches every org, so it takes a responder for each open
+		// incident.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('g_hold_root', '`+string(custodian)+`', 'manage-members', `+ts+`)`)
 		makeResponder(t, db, custodian)
-		if err := grant(domain.CapRead, domain.Scope{}); !errors.Is(err, service.ErrIncidentHold) {
-			t.Errorf("an instance-wide grant = %v, want ErrIncidentHold", err)
+		instanceWide := func() error {
+			_, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(custodian), service.GrantSpec{Target: reader, Capability: domain.CapRead, Scope: domain.Scope{}})
+			return err
+		}
+		other := openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+		if err := instanceWide(); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("an instance-wide grant by a responder of one org, with an incident in another = %v, want ErrIncidentHold", err)
+		}
+		execRaw(t, db, `UPDATE incidents SET status = 'closed', closed_by = 'usr_x', closed_at = `+ts+` WHERE id = '`+other+`'`)
+		if err := instanceWide(); err != nil {
+			t.Errorf("the same with an incident in their own org only: %v", err)
 		}
 		// Access that exists already is no new access.
 		if err := grant(domain.CapRead, orgAScope); err != nil {
@@ -204,6 +215,38 @@ func TestIncidentHoldsRules(t *testing.T) {
 		}
 		if _, err := replace(narrow[0].ID, where(false, prjA1, prjA2)); !errors.Is(err, service.ErrIncidentHold) {
 			t.Errorf("widening it again = %v, want ErrIncidentHold", err)
+		}
+
+		// From a folder to one key in it is narrower too, and to a key of another folder not.
+		closeIncidentRows(t, db)
+		keys := map[string]string{}
+		for name, folder := range map[string]string{"OPS_KEY": "ops", "OTHER_KEY": "other"} {
+			key, err := keySvc(t, db).Create(t.Context(), service.LocalPrincipal(custodian), prjScope(), service.KeySpec{Name: name, FolderPath: folder, Classification: string(schema.Config),
+				Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}}, Presence: schema.DefaultPresenceRules()}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys[name] = key.ID
+		}
+		byKey := func(item domain.RuleKeyItem) service.RuleSpec {
+			return service.RuleSpec{Target: grantee, Capability: domain.CapEdit, Org: orgA, Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisAll,
+				KeyMode: domain.AxisOnly, Keys: map[domain.ProjectID][]domain.RuleKeyItem{prjA1: {item}}}}
+		}
+		ops, err := rules.Create(t.Context(), service.LocalPrincipal(orgAdmin), byKey(folderItem("ops")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		toKey := func(name string) error {
+			_, err := rules.Replace(t.Context(), service.LocalPrincipal(orgAdmin), service.ReplaceRulesSpec{Target: grantee, Org: orgA, Revoke: []string{ops.ID},
+				Create: []service.RuleSpec{byKey(domain.RuleKeyItem{KeyID: keys[name]})}})
+			return err
+		}
+		if err := toKey("OTHER_KEY"); !errors.Is(err, service.ErrIncidentHold) {
+			t.Errorf("from a folder to a key of another one = %v, want ErrIncidentHold", err)
+		}
+		if err := toKey("OPS_KEY"); err != nil {
+			t.Errorf("from a folder to one key in it: %v", err)
 		}
 	})
 }

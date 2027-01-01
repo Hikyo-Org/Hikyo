@@ -59,6 +59,9 @@ func TestNarrows(t *testing.T) {
 		"a project without the old exception":   {rule(one), rule(all, keys(domain.AxisAll, folder("db"))), false},
 		"a project with the old exception":      {rule(one, keys(domain.AxisAll, folder("db"))), rule(all, keys(domain.AxisAll, folder("db"))), true},
 		"one key of two":                        {rule(one, keys(domain.AxisOnly, key("k1"))), rule(one, keys(domain.AxisOnly, key("k1"), key("k2"))), true},
+		"one key of a folder":                   {rule(one, keys(domain.AxisOnly, key("k1"))), rule(one, keys(domain.AxisOnly, folder("db"))), true},
+		"a key of another folder":               {rule(one, keys(domain.AxisOnly, key("k3"))), rule(one, keys(domain.AxisOnly, folder("db"))), false},
+		"a key whose folder is unknown":         {rule(one, keys(domain.AxisOnly, key("k9"))), rule(one, keys(domain.AxisOnly, folder("db"))), false},
 		"another key":                           {rule(one, keys(domain.AxisOnly, key("k3"))), rule(one, keys(domain.AxisOnly, key("k1"))), false},
 		"a key that may be in an excepted part": {rule(one, keys(domain.AxisOnly, key("k1"))), rule(one, keys(domain.AxisAll, folder("db"))), false},
 		"another capability":                    {rule(func(r *domain.Rule) { r.Capability = domain.CapPin }), rule(), false},
@@ -66,7 +69,7 @@ func TestNarrows(t *testing.T) {
 		"another org":                           {rule(func(r *domain.Rule) { r.Org = "org_b" }), rule(), false},
 		"no project":                            {rule(func(r *domain.Rule) { r.Where.Projects = nil }), rule(), false},
 	} {
-		if got := narrows(c.old, c.next); got != c.want {
+		if got := narrows(c.old, c.next, ruleKeyFolders{"p1": {"k1": "db", "k3": "other"}}); got != c.want {
 			t.Errorf("%s: narrows = %v, want %v", name, got, c.want)
 		}
 	}

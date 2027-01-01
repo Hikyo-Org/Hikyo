@@ -1350,6 +1350,7 @@ func presenceRowsFor(keyID string, p schema.PresenceRules) []store.KeyPresence {
 func refuseDeclassifying(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) error {
 	project := domain.Scope{Org: scope.Org, Project: scope.Project}
 	var rules []domain.Rule
+	var envs []domain.EnvID
 	rulesRead := false
 	return refuseForAllUnderIncident(ctx, az, caller, project, func(p domain.PrincipalID) (bool, error) {
 		reads, err := grantsWhenReleased(ctx, az, p, func(g domain.Grant) bool {
@@ -1362,9 +1363,16 @@ func refuseDeclassifying(ctx context.Context, az *authz.TxAuthorizer, caller aut
 			if rules, err = az.RulesForProject(ctx, scope.Org, scope.Project); err != nil {
 				return false, err
 			}
+			if envs, err = az.EnvironmentsInProject(ctx, project); err != nil {
+				return false, err
+			}
 			rulesRead = true
 		}
-		return slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Principal == p && r.Capability == domain.CapRead }), nil
+		return slices.ContainsFunc(rules, func(r domain.Rule) bool {
+			return r.Principal == p && slices.ContainsFunc(envs, func(env domain.EnvID) bool {
+				return r.Reaches(domain.CapRead, domain.LevelEnv, domain.Scope{Org: scope.Org, Project: scope.Project, Env: env}, nil)
+			})
+		}), nil
 	})
 }
 

@@ -663,19 +663,20 @@ incident containment:
   open enumerates what the scope leaves behind, as items, and ends nothing.
   Except for an adapter incident, it holds new grants, access rules,
   credentials and some settings there until the incident closes, unless an
-  incident responder makes them. Opening a scope that already has an open
-  incident adds only the missing objects. resume does the work: it lists the
-  open items and stops unless you confirm them with --yes, then asks for your
-  TOTP code (or password if you have no factor), runs each item through its
-  owner function once and cannot be undone. It is refused, spending nothing, if
-  the open items changed since the listing, or if the server lists the scope
-  again and finds a credential, invitation or lease to revoke that the incident
-  does not list yet. items shows a refused item (its owner said no) apart from
-  one that is not yet run, and a rotation's own state as the server read it
-  just now. attest records your statement that an open item was dealt with
-  outside this system; it is not a confirmation. release lifts one contained
-  account the incident holds: without --yes it only says what it would do, then
-  it asks for your TOTP code (or password); an account with a password needs a
+  incident responder makes them. The account an incident was opened on is held
+  even if it is a responder. Opening a scope that already has an open incident
+  adds only the missing objects. resume does the work: it lists the open items
+  and stops unless you confirm them with --yes, then asks for your TOTP code
+  (or password if you have no factor), runs each item through its owner
+  function once and cannot be undone. It is refused, spending nothing, if the
+  open items changed since the listing, or if the server lists the scope again
+  and finds a credential, invitation or lease to revoke that the incident does
+  not list yet. items shows a refused item (its owner said no) apart from one
+  that is not yet run, and a rotation's own state as the server read it just
+  now. attest records your statement that an open item was dealt with outside
+  this system; it is not a confirmation. release lifts one contained account
+  the incident holds: without --yes it only says what it would do, then it asks
+  for your TOTP code (or password); an account with a password needs a
   credential established while this incident holds it, and every linked
   identity needs an attested item (an account with neither is not released). It
   restores no session, grant or delegation. close first lists the scope again.

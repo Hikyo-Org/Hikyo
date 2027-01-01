@@ -175,9 +175,10 @@ The oldest events come first: while `exhausted` is false, repeat with `--after-s
 `next_after_seq` and `--to-seq` set to `upper_seq`. Then read it with
 `hikyo incident show INCIDENT`.
 Containing the last `manage-members` holder of an organisation, or your own account, is
-refused and the item reads `refused`: assign another clean manager first (as a responder,
-because the open incident holds the grant for everyone else), and have another operator
-contain your own account.
+refused and the item reads `refused`: assign another clean manager first, and have another operator
+contain your own account. An account incident holds only what that account receives or makes, so
+anybody who may grant `manage-members` can assign the new manager. When an incident on the
+organisation or one of its projects is open too, it takes a responder.
 
 ```sh
 hikyo incident open --scope account --account PRINCIPAL          # lists; holds new grants, rules, credentials

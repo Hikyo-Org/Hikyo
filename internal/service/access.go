@@ -1361,8 +1361,9 @@ func grantAccess(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p a
 }
 
 // writeAccessGrantRows adds one environment grant per capability, all sharing
-// the request and absolute expiry. It returns the first ID-generation or grant
-// write error; the caller owns rollback of any rows already written.
+// the request and absolute expiry. It returns ErrIncidentHold before any row when
+// an open incident holds the access, or the first ID-generation or grant write
+// error; the caller owns rollback of any rows already written.
 func writeAccessGrantRows(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, holder domain.PrincipalID, scope domain.Scope,
 	requestID string, caps []string, now, expires time.Time) error {
 	if err := refuseUnderIncident(ctx, az, maker, holder, scope); err != nil {

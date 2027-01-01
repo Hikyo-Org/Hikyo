@@ -108,6 +108,20 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 				return err
 			}
 		}
+		held, err := incidentOpenFor(ctx, az, spec.Org)
+		if err != nil {
+			return err
+		}
+		var folders ruleKeyFolders
+		if held {
+			rules := slices.Clone(revoked)
+			for _, add := range adds {
+				rules = append(rules, add.rule)
+			}
+			if folders, err = readRuleKeyFolders(ctx, az, rules...); err != nil {
+				return err
+			}
+		}
 		out = make([]RuleView, 0, len(adds))
 		for i, add := range adds {
 			id, err := newID("rul")
@@ -116,7 +130,7 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 			}
 			add.rule.ID = id
 			// Narrowing a rule takes access away, which an incident never holds.
-			if !slices.ContainsFunc(revoked, func(old domain.Rule) bool { return narrows(old, add.rule) }) {
+			if held && !slices.ContainsFunc(revoked, func(old domain.Rule) bool { return narrows(old, add.rule, folders) }) {
 				if err := refuseRuleUnderIncident(ctx, az, add.caller, add.rule); err != nil {
 					return err
 				}

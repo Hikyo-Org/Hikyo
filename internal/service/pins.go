@@ -258,13 +258,20 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 		if err != nil {
 			return err
 		}
+		secrets := disclosedSecrets
 		if gains && !historyGated {
 			// Once it is no longer current, delivery asks whether whoever set the pin holds
 			// this, whatever session they used here.
 			if gains, err = az.RegistrationAuthorityHolds(ctx, caller.Principal, authz.OpPinSetHistory, scope); err != nil {
 				return err
 			}
+			if gains {
+				if secrets, err = pinnedHistoricalSecrets(ctx, r, p, target); err != nil {
+					return err
+				}
+			}
 		}
+		gains = gains && len(secrets) > 0
 		// A value that was config in that revision and is, or once was, secret goes to a
 		// workload that only reads.
 		gains = gains || slices.ContainsFunc(disclosedSecrets, func(e store.SnapshotEntry) bool { return e.Classification != string(schema.Secret) })

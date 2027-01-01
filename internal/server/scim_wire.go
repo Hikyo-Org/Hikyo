@@ -133,7 +133,8 @@ func scimError(err error) *scimproto.Error {
 	case errors.Is(err, domain.ErrNotFound):
 		return scimproto.NotFound()
 	case errors.Is(err, service.ErrIncidentHold):
-		return scimproto.Conflict("An open incident holds new access in this organisation. Retry after it is closed.")
+		// No scimType: `uniqueness` is for a duplicate value.
+		return &scimproto.Error{Status: http.StatusConflict, Detail: "An open incident holds new access in this organisation. Retry after it is closed."}
 	case errors.Is(err, domain.ErrConflict):
 		return scimproto.Conflict("The current state refuses this request.")
 	case errors.Is(err, domain.ErrInvalid):

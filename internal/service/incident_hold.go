@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -213,10 +214,40 @@ func responderThroughout(ctx context.Context, az *authz.TxAuthorizer, inc authz.
 	return az.RegistrationAuthorityHolds(ctx, maker, authz.OpIncidentOrg, domain.Scope{Org: inc.OrgID})
 }
 
+// ruleKeyFolders is the folder of each key that rules select, by project and key id.
+type ruleKeyFolders map[domain.ProjectID]map[string]string
+
+// readRuleKeyFolders reads them in the caller's transaction. A key that is gone is left
+// out, and the comparison then refuses to call a rule narrower.
+func readRuleKeyFolders(ctx context.Context, az *authz.TxAuthorizer, rules ...domain.Rule) (ruleKeyFolders, error) {
+	out := ruleKeyFolders{}
+	for _, rule := range rules {
+		for project, items := range rule.Where.Keys {
+			for _, item := range items {
+				if item.IsFolder || out[project][item.KeyID] != "" {
+					continue
+				}
+				key, err := az.ResolveRuleKey(ctx, string(rule.Org), string(project), item.KeyID, "")
+				if errors.Is(err, domain.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				if out[project] == nil {
+					out[project] = map[string]string{}
+				}
+				out[project][item.KeyID] = key.Folder
+			}
+		}
+	}
+	return out, nil
+}
+
 // narrows reports whether putting next in the place of old only takes access away,
 // now and for projects, environments and keys added later. It answers false when it
 // cannot tell, as for a single key whose folder decides.
-func narrows(old, next domain.Rule) bool {
+func narrows(old, next domain.Rule, folders ruleKeyFolders) bool {
 	if old.Principal != next.Principal || old.Capability != next.Capability || old.Org != next.Org {
 		return false
 	}
@@ -225,7 +256,7 @@ func narrows(old, next domain.Rule) bool {
 		projects = []domain.ProjectID{domain.FutureProjectWitness} // folders and names are the same everywhere
 	}
 	for _, project := range projects {
-		if !old.Where.ContainsWhereInProject(next.Where, project, nil) {
+		if !old.Where.ContainsWhereInProject(next.Where, project, folders[project]) {
 			return false
 		}
 	}

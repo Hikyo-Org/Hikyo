@@ -8341,8 +8341,9 @@ export type EstablishCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -8494,8 +8495,9 @@ export type LoginChallengeTotpErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -8669,8 +8671,9 @@ export type LoginChallengeWebauthnFinishErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -8852,8 +8855,9 @@ export type SetPasswordErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -8971,8 +8975,9 @@ export type EnrolTotpConfirmErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -9058,8 +9063,9 @@ export type StepUpTotpErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -9145,8 +9151,9 @@ export type ReauthTotpErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -9736,8 +9743,9 @@ export type ShowCliReauthTransactionErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -9817,8 +9825,9 @@ export type ApproveCliReauthErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -9869,8 +9878,9 @@ export type RedeemCliReauthErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -10053,8 +10063,9 @@ export type RegenerateRecoveryCodesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -10274,8 +10285,9 @@ export type CreateOrgErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -10359,8 +10371,9 @@ export type DeleteOrgErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -10527,8 +10540,9 @@ export type RenameOrgErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -10695,8 +10709,9 @@ export type CreateProjectErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -11266,8 +11281,9 @@ export type DeleteProjectErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -11442,8 +11458,9 @@ export type RenameProjectErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -11967,8 +11984,9 @@ export type CreateEnvironmentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -12063,8 +12081,9 @@ export type CloneEnvironmentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -12259,8 +12278,9 @@ export type DeleteEnvironmentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -12443,8 +12463,9 @@ export type RenameEnvironmentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -12619,8 +12640,9 @@ export type SetProjectCapacityErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -12962,8 +12984,9 @@ export type CreateFolderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13230,8 +13253,9 @@ export type RenameFolderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13326,8 +13350,9 @@ export type RevokeInstanceGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13484,8 +13509,9 @@ export type CreateInstanceGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13571,8 +13597,9 @@ export type ApplyInstanceTemplateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13658,8 +13685,9 @@ export type InviteInstanceMemberErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13745,8 +13773,9 @@ export type DeleteInstanceRegistrationPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -13903,8 +13932,9 @@ export type PutInstanceRegistrationPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14004,8 +14034,9 @@ export type RevokeOrgGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14172,8 +14203,9 @@ export type CreateOrgGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14268,8 +14300,9 @@ export type RemoveOrgMemberErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14436,8 +14469,9 @@ export type CreateRuleErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14528,8 +14562,9 @@ export type ReplaceRulesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14707,8 +14742,9 @@ export type ApplyOrgTemplateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14799,8 +14835,9 @@ export type InviteOrgMemberErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -14967,8 +15004,9 @@ export type InviteOrgMemberByEmailErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15139,8 +15177,9 @@ export type DeleteOrgRegistrationPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15307,8 +15346,9 @@ export type PutOrgRegistrationPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15412,8 +15452,9 @@ export type RevokeProjectGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15588,8 +15629,9 @@ export type CreateProjectGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15864,8 +15906,9 @@ export type ApplyProjectTemplateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -15973,8 +16016,9 @@ export type RevokeEnvGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -16073,8 +16117,9 @@ export type CreateEnvGrantErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -16173,8 +16218,9 @@ export type ApplyEnvTemplateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -16625,8 +16671,9 @@ export type CreateDefinitionsPlanErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -16809,8 +16856,9 @@ export type ApplyDefinitionsPlanErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17152,8 +17200,9 @@ export type SetMachineRevealErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17338,8 +17387,9 @@ export type CreateKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17431,8 +17481,9 @@ export type DeleteKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17615,8 +17666,9 @@ export type UpdateKeyMetadataErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17715,8 +17767,9 @@ export type RenameKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17815,8 +17868,9 @@ export type UpdateKeyDeclarationErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -17915,8 +17969,9 @@ export type ReclassifyKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18015,8 +18070,9 @@ export type SetKeyGroupErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18201,8 +18257,9 @@ export type CreateKeyGroupErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18294,8 +18351,9 @@ export type DeleteKeyGroupErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18478,8 +18536,9 @@ export type RenameKeyGroupErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18858,8 +18917,9 @@ export type SetValueErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -18954,8 +19014,9 @@ export type DeclareValuesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -19061,8 +19122,9 @@ export type InitializeValueErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -19157,8 +19219,9 @@ export type CopyValuesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -19528,8 +19591,9 @@ export type ImportValuesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -19985,8 +20049,9 @@ export type SetMyPersonalValueErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -20575,8 +20640,9 @@ export type SignupRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -20660,8 +20726,9 @@ export type SignupVerifyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -20747,8 +20814,9 @@ export type TestInstanceMailErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -20931,8 +20999,9 @@ export type OidcStartErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -21119,8 +21188,9 @@ export type Oauth2StartErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -21501,8 +21571,9 @@ export type UpdateMyProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22032,8 +22103,9 @@ export type OpenIncidentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22296,8 +22368,9 @@ export type ResumeIncidentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22385,8 +22458,9 @@ export type AttestIncidentItemErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22477,8 +22551,9 @@ export type CloseIncidentErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22569,8 +22644,9 @@ export type ReleaseIncidentPrincipalErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -22954,8 +23030,9 @@ export type StepUpPasskeyFinishErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -23119,8 +23196,9 @@ export type ReauthPasskeyFinishErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -23588,8 +23666,9 @@ export type PutOidcProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -23903,8 +23982,9 @@ export type PutOauth2ProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -24203,8 +24283,9 @@ export type RequestInstanceUpdateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -24582,8 +24663,9 @@ export type PatchSamlProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -24674,8 +24756,9 @@ export type PutSamlProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -24766,8 +24849,9 @@ export type RefreshSamlProviderMetadataErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -24917,8 +25001,9 @@ export type RotateSamlSpKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25002,8 +25087,9 @@ export type RetireSamlSpKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25087,8 +25173,9 @@ export type CompromiseRetireSamlSpKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25263,8 +25350,9 @@ export type CreateServiceAccountErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25447,8 +25535,9 @@ export type SetServiceAccountAllowedNetworksErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25631,8 +25720,9 @@ export type MintMachineCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25808,8 +25898,9 @@ export type GetInstanceConfigErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25895,8 +25986,9 @@ export type PreviewInstanceConfigAdoptionErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -25982,8 +26074,9 @@ export type AdoptInstanceConfigErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26069,8 +26162,9 @@ export type ApplyInstanceConfigErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26156,8 +26250,9 @@ export type CancelInstanceConfigApplyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26243,8 +26338,9 @@ export type TestInstanceConfigMailErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26550,8 +26646,9 @@ export type CreateFederationIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26639,8 +26736,9 @@ export type DeleteFederationIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -26826,8 +26924,9 @@ export type CreateFederatedBindingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27014,8 +27113,9 @@ export type ChangeEnvironmentParameterErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27143,8 +27243,9 @@ export type FetchDeliveryErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27220,8 +27321,9 @@ export type ReconcileOfflineRecordsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27381,8 +27483,9 @@ export type ReportDeliveryTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27631,8 +27734,9 @@ export type CreateScimBindingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -27900,8 +28004,9 @@ export type DeleteScimMappingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -28076,8 +28181,9 @@ export type CreateScimMappingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -28172,8 +28278,9 @@ export type UpdateScimMappingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -28348,8 +28455,9 @@ export type MintScimCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30090,8 +30198,9 @@ export type PrepareRemotePairingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30177,8 +30286,9 @@ export type ListRemotePairingInvitesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30264,8 +30374,9 @@ export type CreateRemotePairingInviteErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30353,8 +30464,9 @@ export type RevokeRemotePairingInviteErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30440,8 +30552,9 @@ export type PairRemoteErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30527,8 +30640,9 @@ export type StartRemotePairingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30614,8 +30728,9 @@ export type FinishRemotePairingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30701,8 +30816,9 @@ export type RedeemRemotePairingErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -30930,8 +31046,9 @@ export type AddRemoteErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -31186,8 +31303,9 @@ export type RenameRemoteErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -31420,8 +31538,9 @@ export type RevokeInstanceConnectionErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -31732,8 +31851,9 @@ export type AddWorkspaceOriginErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -32410,8 +32530,9 @@ export type PublishPendingChangesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -32593,8 +32714,9 @@ export type CreateApprovalPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -32771,8 +32893,9 @@ export type UpdateApprovalPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -32956,8 +33079,9 @@ export type VoteApprovalRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33217,8 +33341,9 @@ export type CreateAccessPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33395,8 +33520,9 @@ export type UpdateAccessPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33579,8 +33705,9 @@ export type CreateAccessRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33679,8 +33806,9 @@ export type EmergencyAccessErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33780,8 +33908,9 @@ export type VoteAccessRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33874,8 +34003,9 @@ export type CancelAccessRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -33968,8 +34098,9 @@ export type RevokeAccessRequestErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -34068,8 +34199,9 @@ export type DiffRevisionsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -34168,8 +34300,9 @@ export type RevealRevisionDiffErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -34446,8 +34579,9 @@ export type DiscardPendingDraftsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -34547,8 +34681,9 @@ export type RollbackRevisionErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -34731,8 +34866,9 @@ export type CreateRevisionPinErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -35009,8 +35145,9 @@ export type GetRevisionErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -35109,8 +35246,9 @@ export type ExportValuesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -36713,8 +36851,9 @@ export type RotateDekErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -36793,8 +36932,9 @@ export type ReencryptInstanceErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -36873,8 +37013,9 @@ export type RotateMasterKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -36960,8 +37101,9 @@ export type RotateRootKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37049,8 +37191,9 @@ export type ReencryptProjectErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37284,8 +37427,9 @@ export type CreateAdapterErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37370,8 +37514,9 @@ export type DeleteAdapterErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37536,8 +37681,9 @@ export type UpdateAdapterOriginErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37620,8 +37766,9 @@ export type CancelAdapterMoveErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37786,8 +37933,9 @@ export type ResumeAdapterMoveErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37875,8 +38023,9 @@ export type RevokeAdapterCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -37966,8 +38115,9 @@ export type SetAdapterCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38132,8 +38282,9 @@ export type AddAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38218,8 +38369,9 @@ export type RemoveAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38386,8 +38538,9 @@ export type UpdateAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38474,8 +38627,9 @@ export type PlanAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38558,8 +38712,9 @@ export type SyncAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38642,8 +38797,9 @@ export type PauseAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38726,8 +38882,9 @@ export type ResumeAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38810,8 +38967,9 @@ export type TestAdapterTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -38901,8 +39059,9 @@ export type AdoptAdapterTargetNamesErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39065,8 +39224,9 @@ export type CreateFileTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39149,8 +39309,9 @@ export type DeleteFileTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39315,8 +39476,9 @@ export type UpdateFileTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39387,8 +39549,9 @@ export type ReportFileTargetErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39557,8 +39720,9 @@ export type CreateDynamicProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39646,8 +39810,9 @@ export type DeleteDynamicProviderErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39810,8 +39975,9 @@ export type RevokeDynamicProviderCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -39901,8 +40067,9 @@ export type SetDynamicProviderCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40073,8 +40240,9 @@ export type MintLeaseErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40247,8 +40415,9 @@ export type RenewLeaseErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40414,8 +40583,9 @@ export type SettleLeaseErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40599,8 +40769,9 @@ export type CreateRotationErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40703,8 +40874,9 @@ export type DeleteRotationErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40877,8 +41049,9 @@ export type PauseRotationErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -40972,8 +41145,9 @@ export type ResumeRotationErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41067,8 +41241,9 @@ export type ReleaseRotationHoldErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41162,8 +41337,9 @@ export type RunRotationNowErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41429,8 +41605,9 @@ export type CreateSshCaErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41517,8 +41694,9 @@ export type DeleteSshCaErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41691,8 +41869,9 @@ export type RotateSshCaErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41780,8 +41959,9 @@ export type RetireSshCaKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -41947,8 +42127,9 @@ export type GetSshKrlErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -42119,8 +42300,9 @@ export type CreateSshProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -42377,8 +42559,9 @@ export type UpdateSshProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -42565,8 +42748,9 @@ export type IssueSshCertificateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -42875,8 +43059,9 @@ export type CreatePkiIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43037,8 +43222,9 @@ export type RotatePkiIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43126,8 +43312,9 @@ export type InstallPkiIssuerCertificateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43215,8 +43402,9 @@ export type ReleasePkiIssuerHoldErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43305,8 +43493,9 @@ export type RetirePkiIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43395,8 +43584,9 @@ export type RevokePkiIssuerErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43559,8 +43749,9 @@ export type PublishPkiIssuerCrlErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43717,8 +43908,9 @@ export type CreatePkiProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43806,8 +43998,9 @@ export type DeletePkiProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -43968,8 +44161,9 @@ export type UpdatePkiProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44057,8 +44251,9 @@ export type BindPkiProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44147,8 +44342,9 @@ export type UnbindPkiProfileErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44419,8 +44615,9 @@ export type IssueCertificateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44599,8 +44796,9 @@ export type RenewCertificateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44700,8 +44898,9 @@ export type RevokeCertificateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -44951,8 +45150,9 @@ export type CreateTransitKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45131,8 +45331,9 @@ export type ConfigureTransitKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45229,8 +45430,9 @@ export type RotateTransitKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45327,8 +45529,9 @@ export type ChangeTransitKeyStateErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45425,8 +45628,9 @@ export type TrimTransitKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45523,8 +45727,9 @@ export type TransitEncryptErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45627,8 +45832,9 @@ export type TransitDecryptErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45731,8 +45937,9 @@ export type TransitRewrapErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45835,8 +46042,9 @@ export type TransitDataKeyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -45939,8 +46147,9 @@ export type TransitSignErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46043,8 +46252,9 @@ export type TransitVerifyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46147,8 +46357,9 @@ export type TransitHmacErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46251,8 +46462,9 @@ export type TransitVerifyHmacErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46351,8 +46563,9 @@ export type MintDeveloperCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46438,8 +46651,9 @@ export type RevokeAllMyDeveloperCredentialsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46525,8 +46739,9 @@ export type ListMyDeveloperCredentialsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46617,8 +46832,9 @@ export type RevokeMyDeveloperCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46713,8 +46929,9 @@ export type ListProjectDeveloperCredentialsErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46813,8 +47030,9 @@ export type RevokeProjectDeveloperCredentialErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46900,8 +47118,9 @@ export type GetDeveloperCredentialPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */
@@ -46987,8 +47206,9 @@ export type SetDeveloperCredentialPolicyErrors = {
     /**
      * The caller is authorized, but the current state refuses: a name already
      * in use among live siblings, a parent that still has children (deletes
-     * never cascade), or a structural bound reached (`limit_exceeded`, whose
-     * message names the bound). Decided after authorization, so it discloses
+     * never cascade), a structural bound reached (`limit_exceeded`, whose
+     * message names the bound), or an open incident that holds this change until
+     * it is closed or an incident responder makes it. Decided after authorization, so it discloses
      * nothing a caller could not already read.
      *
      */

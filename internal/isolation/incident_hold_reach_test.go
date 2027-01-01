@@ -107,6 +107,13 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 		_, err = svc.RotateKey(ctx, me, transitScope, "newer")
 		must(err)
 		must(version("newer", 2, 1))
+		// Retired, so its caller only reads.
+		create("reader", "")
+		_, err = svc.RotateKey(ctx, me, transitScope, "reader")
+		must(err)
+		must(version("reader", 2, 1))
+		must(callers("reader", service.TransitCallerEntry{PrincipalID: listed, Operations: []string{"decrypt"}}))
+		must(change("reader", "retire"))
 		for _, name := range []string{"open", "unlisted"} {
 			mustTransitKey(t, svc, service.CreateTransitKeyRequest{Name: name, Algorithm: "xchacha20-poly1305"})
 		}
@@ -137,6 +144,10 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 				return err
 			}},
 			{"retiring an active key", func() error { return change("unlisted", "retire") }},
+			{"letting a caller write with a retired key", func() error {
+				return callers("reader", service.TransitCallerEntry{PrincipalID: listed, Operations: both})
+			}},
+			{"writing with an older version on a retired key", func() error { return version("reader", 1, 1) }},
 			{"disabling a key", func() error { return change("held", "disable") }},
 			{"widening the callers of a disabled key", func() error { return callers("spare", service.TransitCallerEntry{PrincipalID: user, Operations: both}) }},
 		})
@@ -150,6 +161,7 @@ func TestIncidentHoldsTransitKeyUse(t *testing.T) {
 			}},
 			{"clearing the list of callers", func() error { return callers("held") }},
 			{"reading with an older version", func() error { return version("old", 2, 1) }},
+			{"enabling a retired key whose caller may write", func() error { return change("reader", "enable") }},
 			{"writing with an older version", func() error { return version("old", 1, 1) }},
 			{"enabling a disabled key", func() error { return change("off", "enable") }},
 			{"retiring a disabled key", func() error { return change("off-too", "retire") }},
@@ -225,6 +237,7 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 			{"reads by temporary access", `'read', 'org_a', 'PROJECT', 'ENV'`, "", false, true},
 			{"reads by temporary access, contained now", `'read', 'org_a', 'PROJECT', 'ENV'`, "", true, true},
 			{"reads another project", `'read', 'org_a', 'prj_a1', NULL`, "", false, false},
+			{"reads by a rule for an environment that does not exist yet", "", domain.CapRead, false, false},
 			{"pins only", `'pin', 'org_a', 'PROJECT', NULL`, "", false, false},
 			{"edits by a rule only", "", domain.CapEdit, false, false},
 		} {
@@ -242,8 +255,12 @@ func TestIncidentHoldsMakingASecretReadable(t *testing.T) {
 				}
 			}
 			if c.rule != "" {
+				where := domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}
+				if strings.Contains(c.name, "does not exist yet") {
+					where.EnvMode, where.EnvNames = domain.AxisOnly, []string{"future"}
+				}
 				if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.RuleSpec{Target: domain.PrincipalID(id), Capability: c.rule, Org: orgA,
-					Where: domain.Where{Projects: []domain.ProjectID{f.project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll}}); err != nil {
+					Where: where}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -489,6 +506,25 @@ func TestIncidentHoldsPinsToEarlierSecrets(t *testing.T) {
 			t.Errorf("pinning a revision in which a secret was config = %v, want ErrIncidentHold", err)
 		}
 		execRaw(t, db, `UPDATE keys SET classification = 'config' WHERE name = 'DATABASE_URL' AND project_id = 'prj_a1'`)
+
+		// An environment whose revisions hold no secret shows none, whoever reads its history.
+		calm, err := cloneSvc(t, db).CreateConfirming(t.Context(), service.LocalPrincipal(custodian), prjScope(), "calm", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []domain.PrincipalID{identAdmin, historian.Principal} {
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) SELECT 'g_calm_' || id, principal_id, capability, org_id, project_id, '`+calm.ID+`', created_at FROM grants WHERE principal_id = '`+string(p)+`' AND env_id = 'env_a1'`)
+		}
+		for _, value := range []string{"postgres://calm-1", "postgres://calm-2"} {
+			publishDeliveryValues(t, db, domain.EnvID(calm.ID), map[string]string{"DATABASE_URL": value})
+		}
+		for name, back := range map[string]int64{"an earlier": 1, "the current": 0} {
+			revision := latestRevision(t, db, calm.ID) - back
+			wantFree(t, []heldChange{{"pinning " + name + " revision without secrets", func() error {
+				_, err := pins.Set(t.Context(), service.LocalPrincipal(identAdmin), envScope(domain.EnvID(calm.ID)), service.SetPinRequest{WorkloadPrincipalID: historian.Principal, Revision: revision})
+				return err
+			}}})
+		}
 
 		// Delivery refuses a pin whose author lost what setting it needs, so setting the same
 		// one again starts it.

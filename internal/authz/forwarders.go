@@ -492,6 +492,8 @@ type txForwarded interface {
 
 	// LiveAccessGrants lists a principal's unexpired temporary grants.
 	LiveAccessGrants(ctx context.Context, p domain.PrincipalID, now time.Time) ([]AccessGrant, error)
+	// ResolveRuleKey reads one key's id and folder, by exactly one of id or name.
+	ResolveRuleKey(ctx context.Context, org, project, id, name string) (domain.RuleKey, error)
 	LiveMachineCredentialCount(ctx context.Context, serviceAccountID string, epoch int64, now time.Time) (int64, error)
 	LiveMachineCredentialCounts(ctx context.Context, scope domain.Scope, epoch int64, now time.Time) (map[string]int64, error)
 

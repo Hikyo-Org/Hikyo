@@ -750,7 +750,7 @@ func (s *Transit) ConfigureKey(ctx context.Context, actor Actor, scope domain.Sc
 		if err != nil {
 			return err
 		}
-		was := transitAccess{state: k.State, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion}
+		was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion}
 		is := was
 		is.minEncrypt, is.minDecrypt = m.MinEncryptVersion, m.MinDecryptVersion
 		if req.Callers != nil {
@@ -809,47 +809,54 @@ var transitTransitions = map[string]struct {
 // transitAccess is what decides who may do what with a key, beside their grants.
 type transitAccess struct {
 	state                  string
+	allowed                []string              // the operations the key permits at all
 	callers                []store.TransitCaller // empty: every holder of crypto-use
 	minEncrypt, minDecrypt uint32
 }
 
-// transitUseRank orders what a state permits: nothing, reading only, everything.
-func transitUseRank(state string) int {
-	switch state {
-	case TransitStateActive:
-		return 2
-	case TransitStateRetired:
-		return 1
+// uses are the operations p may run with the key. Somebody unlisted is "".
+func (a transitAccess) uses(p domain.PrincipalID) []string {
+	ops := a.allowed
+	if len(a.callers) > 0 {
+		i := slices.IndexFunc(a.callers, func(c store.TransitCaller) bool { return c.PrincipalID == string(p) })
+		if i < 0 {
+			return nil
+		}
+		ops = a.callers[i].Operations
 	}
-	return 0
+	return slices.DeleteFunc(slices.Clone(ops), func(op string) bool {
+		return a.state != TransitStateActive && (a.state != TransitStateRetired || transitProducing[op])
+	})
+}
+
+// gives reports whether p may do more with the key than under was: another operation, or
+// one they have with an older version. Rewrap reads with one version and writes with another.
+func (a transitAccess) gives(p domain.PrincipalID, was transitAccess) bool {
+	before := was.uses(p)
+	return slices.ContainsFunc(a.uses(p), func(op string) bool {
+		return !slices.Contains(before, op) ||
+			transitProducing[op] && a.minEncrypt < was.minEncrypt ||
+			(!transitProducing[op] || op == TransitOpRewrap) && a.minDecrypt < was.minDecrypt
+	})
 }
 
 // refuseTransitGains asks the incident hold for everybody who may do more with the key
-// after the change than before it. Emptying the list of callers counts as more.
+// after the change than before it.
 func refuseTransitGains(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope, was, is transitAccess) error {
-	if transitUseRank(is.state) == 0 {
-		return nil
-	}
-	mayUse := func(p domain.PrincipalID) (bool, error) {
+	gains := func(p domain.PrincipalID) (bool, error) {
+		if !is.gives(p, was) {
+			return false, nil
+		}
 		return grantsWhenReleased(ctx, az, p, func(g domain.Grant) bool {
 			return g.Capability == domain.CapCryptoUse && scopeCovers(g.Scope, scope)
 		})
 	}
-	forAll := transitUseRank(is.state) > transitUseRank(was.state) || is.minEncrypt < was.minEncrypt || is.minDecrypt < was.minDecrypt
-	if len(is.callers) == 0 {
-		if !forAll && len(was.callers) == 0 {
-			return nil
-		}
-		return refuseForAllUnderIncident(ctx, az, caller, scope, mayUse)
+	// Emptying the list gives the key to everybody it did not name.
+	if len(is.callers) == 0 && is.gives("", was) {
+		return refuseForAllUnderIncident(ctx, az, caller, scope, gains)
 	}
 	for _, c := range is.callers {
-		if !forAll {
-			i := slices.IndexFunc(was.callers, func(b store.TransitCaller) bool { return b.PrincipalID == c.PrincipalID })
-			if len(was.callers) == 0 || i >= 0 && !slices.ContainsFunc(c.Operations, func(op string) bool { return !slices.Contains(was.callers[i].Operations, op) }) {
-				continue
-			}
-		}
-		ok, err := mayUse(domain.PrincipalID(c.PrincipalID))
+		ok, err := gains(domain.PrincipalID(c.PrincipalID))
 		if err != nil {
 			return err
 		}
@@ -911,7 +918,7 @@ func (s *Transit) ChangeKeyState(ctx context.Context, actor Actor, scope domain.
 			if err != nil {
 				return err
 			}
-			was := transitAccess{state: k.State, callers: listed}
+			was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed}
 			is := was
 			is.state = transition.to
 			if err := refuseTransitGains(ctx, az, caller, scope, was, is); err != nil {

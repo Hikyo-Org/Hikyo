@@ -314,6 +314,7 @@
   "ReplaceRegistrationPolicy": "func(ctx context.Context, p RegistrationPolicy, expected int64) (bool, error)",
   "ResolveAccess": "func(ctx context.Context, p Proof, pop AccessPopulation, capability domain.Capability, key *KeyTarget) ([]AccessAnswer, error)",
   "ResolveChain": "func(ctx context.Context, scope domain.Scope) (domain.Scope, error)",
+  "ResolveRuleKey": "func(ctx context.Context, org, project, id, name string) (domain.RuleKey, error)",
   "RestoreState": "func(ctx context.Context) (RestoreState, error)",
   "RestrictPrivacyPrincipal": "func(ctx context.Context, p, state string) error",
   "RevokeAllSessionsFor": "func(ctx context.Context, p domain.PrincipalID) error",
