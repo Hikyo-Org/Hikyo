@@ -440,6 +440,12 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 			return errors.New("service: the identity surface has no reauthentication seam wired")
 		}
 		current, historical := slices.Sorted(maps.Keys(reach.Current)), slices.Sorted(maps.Keys(reach.Historical))
+		// Before the reauthentication, so that nobody does one for a held change.
+		if !s.drill {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
+		}
 		if err := s.Auth.RequireDisclosureAuthority(ctx, az, caller, actorGrants, scope, nil, current, historical, now); err != nil {
 			return err
 		}
@@ -455,11 +461,6 @@ func (s *Identities) mintCredential(ctx context.Context, write func(context.Cont
 		hint, err := prefixHint(value)
 		if err != nil {
 			return err
-		}
-		if !s.drill {
-			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
-				return err
-			}
 		}
 		if err := az.CreateMachineCredential(ctx, authz.NewCredential{
 			ID: credID, ServiceAccountID: sa.ID, Kind: domain.CredentialHikyoToken,

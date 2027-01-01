@@ -472,8 +472,15 @@ func (s *Grants) checkMachineWidening(
 	post := append(append([]domain.Grant{}, pre...), domain.Grant{
 		Capability: spec.Capability, Scope: spec.Scope,
 	})
-	delta, err := gateMachineWidening(ctx, az, s.Auth, caller, actorGrants, project, envs, pre, post, s.now())
-	if err != nil || delta.empty() {
+	delta := machineWideningDelta(project, envs, pre, post)
+	if delta.empty() {
+		return nil, nil
+	}
+	// Before the reauthentication, so that nobody does one for a held change.
+	if err := refuseUnderIncident(ctx, az, caller, spec.Target, spec.Scope); err != nil {
+		return nil, err
+	}
+	if err := requireMachineWidening(ctx, az, s.Auth, caller, actorGrants, project, delta, s.now()); err != nil {
 		return nil, err
 	}
 	return &grantEventInput{
@@ -516,11 +523,12 @@ func (d machineDelta) empty() bool {
 	return len(d.config) == 0 && len(d.current) == 0 && len(d.historical) == 0
 }
 
-// gateMachineWidening is the widening row over one project, shared by the
-// grant and rule surfaces: the delta from pre to post, per authority class,
-// needs `manage-identities(project)`, the matching disclosure capability and
-// a live reauthentication window. It returns the delta; an empty delta
-// passes with no conjunct asked.
+// gateMachineWidening is the widening row over one project, for the rule
+// surface: the delta from pre to post, per authority class, needs
+// `manage-identities(project)`, the matching disclosure capability and a live
+// reauthentication window. It returns the delta; an empty delta passes with no
+// conjunct asked. The grant surface calls the two halves itself, because it
+// asks the incident hold between them.
 func gateMachineWidening(ctx context.Context, az *authz.TxAuthorizer, auth *Auth, caller authz.Identity,
 	actorGrants []authz.GrantRow, project domain.Scope, envs []domain.EnvID, pre, post []domain.Grant,
 	now time.Time) (machineDelta, error) {

@@ -1355,3 +1355,66 @@ func TestIncidentResumeByAResponderWhoReadsLess(t *testing.T) {
 		}
 	})
 }
+
+// A change that an incident holds is refused before the reauthentication: nobody is
+// sent to prove themselves for a change that is refused anyway.
+func TestIncidentHoldComesBeforeReauthentication(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newFedRig(t, db)
+		shape := oidctest.GitHubActionsShape("acme/app", 4242, 77, "refs/heads/main", "push")
+		r.configureIssuer(t, domain.IssuerGitHubActions, []string{shape.DefaultAudience})
+		caller := service.LocalPrincipal(identRevatr) // may do all of it, and holds no window
+		accounts := map[string]service.ServiceAccountView{}
+		for _, name := range []string{"reaching", "new"} {
+			sa, err := r.ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), name, domain.ClassWorkload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accounts[name] = sa
+		}
+		reaching, fresh := accounts["reaching"], accounts["new"]
+		seedMachineReveal(t, db, "g_first_read", reaching.Principal, domain.CapRead, envA1)
+		seedMachineReveal(t, db, "g_first_reveal", reaching.Principal, domain.CapReveal, envA1)
+		rules := &service.Rules{DB: db, Auth: authWithWindow(db)}
+		rule := service.RuleSpec{Target: fresh.Principal, Capability: domain.CapRead, Org: orgA, Where: domain.Where{
+			Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisOnly, Envs: map[domain.ProjectID][]domain.EnvID{prjA1: {envA1}}, KeyMode: domain.AxisAll}}
+		writes := []struct {
+			name  string
+			write func() error
+		}{
+			{"grant", func() error {
+				_, err := grantSvcWithAuth(db).Create(t.Context(), caller, service.GrantSpec{Target: fresh.Principal, Capability: domain.CapRead, Scope: envScope(envA1)})
+				return err
+			}},
+			{"rule", func() error {
+				_, err := rules.Create(t.Context(), caller, rule)
+				return err
+			}},
+			{"rule replacement", func() error {
+				_, err := rules.Replace(t.Context(), caller, service.ReplaceRulesSpec{Org: orgA, Target: fresh.Principal, Create: []service.RuleSpec{rule}})
+				return err
+			}},
+			{"token", func() error {
+				_, err := r.ident.MintCredential(t.Context(), caller, prjScope(), reaching.ID, service.MintRequest{})
+				return err
+			}},
+			{"federation binding", func() error {
+				_, err := r.fed.CreateBinding(t.Context(), caller, prjScope(), reaching.ID, service.BindingRequest{
+					Issuer: r.idp.Issuer(), Subject: shape.Subject, Audience: hikyoAudience, RequiredClaims: pinsOf(t, shape),
+				})
+				return err
+			}},
+		}
+		for _, w := range writes {
+			if err := w.write(); !errors.Is(err, service.ErrReauthRequired) {
+				t.Errorf("%s without an incident = %v, want ErrReauthRequired", w.name, err)
+			}
+		}
+		openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+		for _, w := range writes {
+			if err := w.write(); !errors.Is(err, service.ErrIncidentHold) {
+				t.Errorf("%s under an incident = %v, want ErrIncidentHold", w.name, err)
+			}
+		}
+	})
+}
