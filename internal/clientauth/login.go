@@ -239,12 +239,13 @@ func LoginDeviceNotify(ctx context.Context, tr Transport, prompt io.Writer, prov
 	verificationQuery, queryErr := url.ParseQuery(verification.RawQuery)
 	origin := verification.Scheme + "://" + verification.Host
 	shapeValid := verification.User == nil && verification.Path == "/login/cli" && verification.RawPath == "" && verification.Fragment == "" && queryErr == nil && len(verificationQuery) == 1 && len(verificationQuery["device"]) == 1 && verificationQuery.Get("device") == "1" && started.DeviceCode != "" && len(started.DeviceCode) <= 512 && validInterval && interval >= 5*time.Second && validLifetime && lifetime <= 15*time.Minute && validDeviceUserCode(started.UserCode) && !started.ExpiresAt.IsZero()
-	// A sign-in address on another origin is the one malformed shape a user can
-	// fix, so name both origins; every other shape keeps the generic refusal.
+	// A sign-in address on another origin is the one malformed shape that can be
+	// put right, so name both origins; every other shape keeps the generic refusal.
+	// The client cannot know which one is right, so it recommends neither.
 	if shapeValid && verification.Host != "" && origin != tr.Origin() {
 		if shown, ok := displayableOrigin(origin); ok && shown != tr.Origin() {
 			return apigen.LoginResult{}, clienterr.Failf(clienterr.ExitInternal,
-				"the server's sign-in address is %s but you used %s; log in with %s", shown, tr.Origin(), shown)
+				"the server's sign-in address is %s but you used %s; check with your administrator which one is right before you sign in", shown, tr.Origin())
 		}
 	}
 	if !shapeValid || origin != tr.Origin() {
