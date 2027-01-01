@@ -489,7 +489,7 @@ type OpenIncidentsCoveringParams struct {
 	Holder    string
 }
 
-// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
+// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active. Two reads ask as well, to answer as the write would: the preview of an email invitation, for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
 // hikyo:authn-resolution
 func (q *Queries) OpenIncidentsCovering(ctx context.Context, arg OpenIncidentsCoveringParams) ([]Incident, error) {
 	rows, err := q.db.Query(ctx, openIncidentsCovering,

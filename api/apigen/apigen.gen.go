@@ -6144,12 +6144,13 @@ type AuthMethods struct {
 	SignupMethods []SignupMethod `json:"signup_methods"`
 
 	// SignupOpen The addressed scope (the instance, or `?org=`) has an active
-	// registration policy: the sign-up door is open.
+	// registration policy and no open incident holds the access a sign-up
+	// would give: the sign-up door is open.
 	SignupOpen bool `json:"signup_open"`
 
-	// SignupPaused The addressed scope has a policy that is inactive. The public page
-	// renders only "Sign-up is paused."; the cause renders on the
-	// Members panel (#587 d3). False when the scope has no policy.
+	// SignupPaused The addressed scope has a policy, but the door is not open. The public page
+	// renders only "Sign-up is paused."; why a policy is inactive renders on
+	// the Members panel (#587 d3). False when the scope has no policy.
 	SignupPaused bool `json:"signup_paused"`
 }
 

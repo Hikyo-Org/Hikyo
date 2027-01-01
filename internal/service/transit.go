@@ -750,7 +750,7 @@ func (s *Transit) ConfigureKey(ctx context.Context, actor Actor, scope domain.Sc
 		if err != nil {
 			return err
 		}
-		was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion}
+		was := transitAccess{state: k.State, allowed: k.AllowedOperations, callers: listed, minEncrypt: k.MinEncryptVersion, minDecrypt: k.MinDecryptVersion, compromised: k.CompromisedThroughVersion}
 		is := was
 		is.minEncrypt, is.minDecrypt = m.MinEncryptVersion, m.MinDecryptVersion
 		if req.Callers != nil {
@@ -812,6 +812,7 @@ type transitAccess struct {
 	allowed                []string              // the operations the key permits at all
 	callers                []store.TransitCaller // empty: every holder of crypto-use
 	minEncrypt, minDecrypt uint32
+	compromised            uint32 // versions up to this one only decrypt
 }
 
 // uses are the operations p may run with the key. Somebody unlisted is "".
@@ -835,10 +836,24 @@ func (a transitAccess) uses(p domain.PrincipalID) []string {
 func (a transitAccess) gives(p domain.PrincipalID, was transitAccess) bool {
 	before := was.uses(p)
 	return slices.ContainsFunc(a.uses(p), func(op string) bool {
-		return !slices.Contains(before, op) ||
-			(op == TransitOpEncrypt || op == TransitOpSign || op == TransitOpHMAC) && a.minEncrypt < was.minEncrypt ||
-			(!transitProducing[op] || op == TransitOpRewrap) && a.minDecrypt < was.minDecrypt
+		return !slices.Contains(before, op) || a.oldest(op) < was.oldest(op)
 	})
+}
+
+// oldest is the lowest version op runs with, 0 when it always takes the latest. A
+// compromised version is only read, by decrypt and rewrap, as producingVersion and
+// consumingVersion decide it. Rewrap also needs a latest version that is not compromised;
+// it counts without one, because a rotation, which is not held, would supply it.
+func (a transitAccess) oldest(op string) uint32 {
+	switch op {
+	case TransitOpEncrypt, TransitOpSign, TransitOpHMAC:
+		return max(a.minEncrypt, a.compromised+1)
+	case TransitOpVerify, TransitOpHMACVerify:
+		return max(a.minDecrypt, a.compromised+1)
+	case TransitOpDecrypt, TransitOpRewrap:
+		return a.minDecrypt
+	}
+	return 0
 }
 
 // refuseTransitGains asks the incident hold for everybody who may do more with the key

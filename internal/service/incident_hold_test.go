@@ -110,3 +110,32 @@ func TestSplitListing(t *testing.T) {
 		}
 	}
 }
+
+// A lower version bound gives something only when the operation then accepts an older
+// version, and a compromised version is good for reading only.
+func TestTransitAccessGivesAnOlderVersion(t *testing.T) {
+	type bounds struct{ encrypt, decrypt, compromised uint32 }
+	for _, tc := range []struct {
+		op      string
+		was, is bounds
+		want    bool
+	}{
+		{TransitOpEncrypt, bounds{3, 1, 0}, bounds{2, 1, 0}, true},
+		{TransitOpEncrypt, bounds{3, 1, 1}, bounds{2, 1, 1}, true},
+		{TransitOpEncrypt, bounds{3, 1, 2}, bounds{2, 1, 2}, false},
+		{TransitOpSign, bounds{3, 1, 2}, bounds{1, 1, 2}, false},
+		{TransitOpHMAC, bounds{4, 1, 2}, bounds{1, 1, 2}, true},
+		{TransitOpVerify, bounds{3, 3, 2}, bounds{3, 1, 2}, false},
+		{TransitOpHMACVerify, bounds{3, 3, 1}, bounds{3, 1, 1}, true},
+		{TransitOpDecrypt, bounds{3, 3, 2}, bounds{3, 1, 2}, true},
+		{TransitOpRewrap, bounds{3, 3, 2}, bounds{3, 1, 2}, true},
+		{TransitOpDataKey, bounds{3, 3, 0}, bounds{1, 1, 0}, false},
+	} {
+		access := func(b bounds) transitAccess {
+			return transitAccess{state: TransitStateActive, allowed: []string{tc.op}, minEncrypt: b.encrypt, minDecrypt: b.decrypt, compromised: b.compromised}
+		}
+		if got := access(tc.is).gives("usr_a", access(tc.was)); got != tc.want {
+			t.Errorf("%s from %+v to %+v gives = %v, want %v", tc.op, tc.was, tc.is, got, tc.want)
+		}
+	}
+}

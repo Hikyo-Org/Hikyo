@@ -476,8 +476,33 @@ func checkInviter(ctx context.Context, az *authz.TxAuthorizer, row authz.EmailIn
 	return nil, nil
 }
 
-// Preview shows what a token offers the signed-in person. It writes nothing
-// except the cause of a refusal.
+// templateHeld reports whether the hold would refuse maker the template's grants for
+// themselves at scope, as writeGrantRowState decides it: a grant they have is not asked.
+func templateHeld(ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, template domain.Template, scope domain.Scope) (bool, error) {
+	caps, err := domain.ExpandTemplate(template, domain.LevelOrg)
+	if err != nil {
+		return false, err
+	}
+	for _, capability := range caps {
+		rows, err := az.FindGrantRows(ctx, maker.Principal, domain.Grant{Capability: capability, Scope: scope})
+		if err != nil {
+			return false, err
+		}
+		if findGrant(rows, capability, scope) != nil {
+			continue
+		}
+		// The hold depends on maker and scope alone, so one missing grant decides.
+		err = refuseUnderIncident(ctx, az, maker, maker.Principal, scope)
+		if errors.Is(err, ErrIncidentHold) {
+			return true, nil
+		}
+		return false, err
+	}
+	return false, nil
+}
+
+// Preview shows what a token offers the signed-in person, and refuses with the uniform
+// answer where Accept would. It writes nothing except the cause of a refusal.
 func (s *EmailInvitations) Preview(ctx context.Context, actor Actor, token string) (EmailInvitationOffer, error) {
 	var (
 		offer EmailInvitationOffer
@@ -486,7 +511,7 @@ func (s *EmailInvitations) Preview(ctx context.Context, actor Actor, token strin
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		offer, ref = EmailInvitationOffer{}, nil
 		now := s.now()
-		_, row, refusal, err := s.resolveEmailInvitation(ctx, az, actor, token, "preview", now)
+		identity, row, refusal, err := s.resolveEmailInvitation(ctx, az, actor, token, "preview", now)
 		if err != nil || refusal != nil {
 			ref = refusal
 			return err
@@ -501,6 +526,15 @@ func (s *EmailInvitations) Preview(ctx context.Context, actor Actor, token strin
 		}
 		if err != nil {
 			return err
+		}
+		az.SetClock(now)
+		held, err := templateHeld(ctx, az, identity, domain.Template(row.Template), domain.Scope{Org: row.OrgID})
+		if err != nil {
+			return err
+		}
+		if held {
+			ref = &emailInvitationRefusal{cause: "incident-hold", step: "preview", invitation: row.ID, org: row.OrgID}
+			return nil
 		}
 		offer = EmailInvitationOffer{Org: row.OrgID, OrgName: name, Template: domain.Template(row.Template), ExpiresAt: row.ExpiresAt}
 		return nil

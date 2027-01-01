@@ -671,15 +671,18 @@ after the release, with nothing on the rotation to show the incident.
 
 ## Amendment: an open incident holds new access and credentials (#1835)
 
-**Hold.** From opening until closing, the changes listed under Held are refused in the
-incident's area, unless the maker is a responder: someone who holds
-`credential-reset` where the incident is authorized (O2), in a session that could open it, with the
-same second factor and step-up. The answer is a conflict, except for an
-accepted invitation and a sign-up, which keep their uniform refusal and record the cause
-`incident-hold`; a refused developer credential records it too. The check runs in the write's own
-transaction, after its own authorization. It adds no capability and no state: the open incident
-row is the state, and an existing index serves the read. An incident whose org is gone belongs to
-the instance here too.
+**Hold.** From opening until closing, the changes listed under Held are refused in the incident's
+area, unless the maker is a responder: someone who holds `credential-reset` where the incident is
+authorized (O2), in a session that could open it, with the same second factor and step-up. The
+answer is a conflict, except for an accepted invitation and a sign-up, which keep their uniform
+refusal and record the cause `incident-hold`; a refused developer credential records it too.
+Previewing an invitation gives the same answer as accepting it and records the same cause, and the
+public sign-up page shows a sign-up that is held as paused. The check runs in the write's own
+transaction, after its own authorization. A new certificate and a new lease need an outside step, so
+they ask again when they settle: an incident that opened in between makes the certificate a failed
+one and drops the lease's role. The hold adds no capability and no state: the open incident row is
+the state, and an existing index serves the read. An incident whose org is gone belongs to the
+instance here too.
 
 - **Area.** An org incident covers the org. A project incident covers the project and an org-wide
   write, because that reaches the project. Both also cover an instance-wide write, for the same

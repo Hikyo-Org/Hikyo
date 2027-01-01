@@ -43,6 +43,25 @@ func makeResponder(t *testing.T, db *store.DB, p domain.PrincipalID) {
 	seedOrigins(t, db)
 }
 
+// openIncidentOnInsert opens an incident on project A1 together with every row that
+// table gets: after the hold was asked for it and before the outside call it records.
+func openIncidentOnInsert(t *testing.T, db *store.DB, table string) {
+	t.Helper()
+	open := `INSERT INTO incidents (id, scope_kind, scope_id, org_id, opened_by, opened_at) VALUES ('inc_during_' || NEW.id, 'project', 'prj_a1', 'org_a', 'usr_x', ` + ts + `)`
+	if db.Engine() == store.EngineSQLite {
+		execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` BEGIN `+open+`; END`)
+		return
+	}
+	execRaw(t, db, `CREATE FUNCTION incident_during() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN `+open+`; RETURN NEW; END; $$`)
+	execRaw(t, db, `CREATE TRIGGER incident_during AFTER INSERT ON `+table+` FOR EACH ROW EXECUTE FUNCTION incident_during()`)
+}
+
+// settledOutcomes lists the outcomes the trail holds for one event type, sorted.
+func settledOutcomes(t *testing.T, db *store.DB, event string) string {
+	t.Helper()
+	return queryStrings(t, db, `SELECT outcome || ' ' FROM audit_tenant_events WHERE type = '`+event+`' ORDER BY outcome`)
+}
+
 // heldThenAllowed asks one writer in turn: a bystander is held while an incident
 // covers it and free once that is closed, another org's incident holds nobody, and
 // a responder is never held.
@@ -638,6 +657,37 @@ func TestIncidentHoldsLeases(t *testing.T) {
 	})
 }
 
+// An incident that opens while the provider creates the role holds the lease: nobody gets
+// the password, and the worker drops the role.
+func TestIncidentOpenedWhileALeaseIsMinted(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f, _ := fakeRenewalFixture(t, db)
+		openIncidentOnInsert(t, db, "dynamic_leases")
+		got, err := f.svc.MintLease(t.Context(), f.actor, f.scope, service.MintLeaseRequest{ProviderID: f.lease.Lease.ProviderID, MaxTTLSeconds: 3600})
+		if !errors.Is(err, service.ErrIncidentHold) || got.Password != "" || got.Username != "" {
+			t.Fatalf("a lease minted while an incident opened = %+v, %v; want ErrIncidentHold and nothing else", got.Lease, err)
+		}
+		state := func() string {
+			return queryString(t, db, `SELECT state FROM dynamic_leases WHERE id <> '`+f.lease.Lease.ID+`'`)
+		}
+		if state() != "revoking" {
+			t.Fatalf("the held lease is %s, want revoking", state())
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'dynamic.lease_disclosed'`); n != 1 {
+			t.Fatalf("disclosed leases = %d, want only the one before the incident", n)
+		}
+		if got := settledOutcomes(t, db, "dynamic.lease_transition_outcome"); got != "failure success " {
+			t.Fatalf("recorded outcomes = %q, want one success before the incident and one failure", got)
+		}
+		if worked, err := f.svc.RunLeaseSweep(t.Context(), "worker-hold"); err != nil || !worked {
+			t.Fatalf("the sweep = %v, %v; want it to take the held lease", worked, err)
+		}
+		if state() != "revoked" {
+			t.Fatalf("after the sweep the held lease is %s, want revoked", state())
+		}
+	})
+}
+
 func TestIncidentHoldsPKICertificates(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
@@ -661,6 +711,52 @@ func TestIncidentHoldsPKICertificates(t *testing.T) {
 			_, err := svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", CSRPEM: csr, DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour})
 			return err
 		})
+	})
+}
+
+// An incident that opens while a certificate is being signed holds a new one, which is
+// recorded as failed. A renewal goes through.
+func TestIncidentOpenedWhileACertificateIsSigned(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx, clock := t.Context(), &pkiClock{now: time.Now().UTC().Truncate(time.Second)}
+		svc, op := pkiSvc(t, db, clock), service.LocalPrincipal(root)
+		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "issuing", CommonName: "Root", TTL: 365 * 24 * time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+		pkiGrant(t, db, "g_hold_pki", alice, domain.CapIssueCertificate, envA1)
+		if _, err := svc.CreateProfile(ctx, op, "web", pkiWebPolicy()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.BindProfile(ctx, op, "web", string(orgA), string(prjA1), string(envA1)); err != nil {
+			t.Fatal(err)
+		}
+		issue := func() (service.CertificateIssueResult, error) {
+			return svc.IssueCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), service.CertificateIssueRequest{Profile: "web", GenerateKey: true, KeyAlgorithm: "ecdsa-p256", DNSNames: []string{"api.svc.example.com"}, TTL: time.Hour})
+		}
+		first, err := issue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		openIncidentOnInsert(t, db, "pki_certificates")
+		if got, err := issue(); !errors.Is(err, service.ErrIncidentHold) || len(got.PrivateKeyPEM) != 0 || got.Certificate.ID != "" {
+			t.Fatalf("a certificate signed while an incident opened = %+v, %v; want ErrIncidentHold and nothing else", got.Certificate, err)
+		}
+		if got := queryStrings(t, db, `SELECT state || ' ' FROM pki_certificates ORDER BY created_at, state`); got != "failed issued " && got != "issued failed " {
+			t.Fatalf("certificate states = %q, want the first issued and the second failed", got)
+		}
+		if got := settledOutcomes(t, db, "pki.certificate_transition_outcome"); got != "failure success " {
+			t.Fatalf("recorded outcomes = %q, want one success before the incident and one failure", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'pki.certificate_key_disclosed'`); n != 1 {
+			t.Fatalf("disclosed keys = %d, want only the one before the incident", n)
+		}
+		closeIncidentRows(t, db)
+		if _, err := svc.RenewCertificate(ctx, service.LocalPrincipal(alice), envScope(envA1), first.Certificate.ID); err != nil {
+			t.Fatalf("a renewal while an incident opened: %v", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM incidents WHERE status = 'open'`); n != 1 {
+			t.Fatalf("incidents opened during the renewal = %d, want 1", n)
+		}
 	})
 }
 
@@ -777,6 +873,77 @@ func TestIncidentHoldsEmailInvitations(t *testing.T) {
 		closeIncidentRows(t, db)
 		if _, err := rig.svc.Accept(t.Context(), session, token); err != nil {
 			t.Fatalf("the invitation after the incident closed: %v", err)
+		}
+	})
+}
+
+// Previewing an invitation gives the answer that accepting it would give, with and
+// without an open incident.
+func TestIncidentInvitationPreviewAnswersAsAccept(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		rig := newEmailInvitationRig(t, db, true)
+		guest := rig.account("usr_guest", "guest@example.test")
+		if _, err := rig.send(orgAdmin, "guest@example.test"); err != nil {
+			t.Fatal(err)
+		}
+		token := rig.token(0)
+		strong := service.Bearer(mintStrongSession(t, db, guest))
+		offered := func(what string, actor service.Actor) {
+			t.Helper()
+			if offer, err := rig.svc.Preview(t.Context(), actor, token); err != nil || offer.Org != orgA {
+				t.Fatalf("%s: preview = %+v, %v; want the offer", what, offer, err)
+			}
+		}
+		// Both refuse with the same error, and the trail names the step of each.
+		refused := func(what string, actor service.Actor) {
+			t.Helper()
+			before := rig.refusals("incident-hold")
+			offer, previewed := rig.svc.Preview(t.Context(), actor, token)
+			_, accepted := rig.svc.Accept(t.Context(), actor, token)
+			uniform := func(err error) bool {
+				return errors.Is(err, domain.ErrNotFound) && err.Error() == domain.ErrNotFound.Error()
+			}
+			if !uniform(previewed) || !uniform(accepted) || offer != (service.EmailInvitationOffer{}) {
+				t.Fatalf("%s: preview = %+v, %v and accept = %v; want the uniform not found for both", what, offer, previewed, accepted)
+			}
+			if n := rig.refusals("incident-hold") - before; n != 2 || rig.rows() != 1 {
+				t.Fatalf("%s: %d recorded holds and %d invitations, want 2 and 1", what, n, rig.rows())
+			}
+		}
+
+		offered("no incident", strong)
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgB), string(orgB))
+		offered("another org's incident", strong)
+		for _, in := range []struct {
+			kind  domain.IncidentScopeKind
+			scope string
+		}{{domain.IncidentScopeOrg, string(orgA)}, {domain.IncidentScopeProject, string(prjA1)}, {domain.IncidentScopeAccount, string(guest)}} {
+			openIncidentRow(t, db, in.kind, in.scope, string(orgA))
+			refused(string(in.kind)+" incident", strong)
+			closeIncidentRows(t, db)
+			offered("after the "+string(in.kind)+" incident", strong)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'member.email_invitation_refused' AND payload LIKE '%"cause":"incident-hold"%' AND payload LIKE '%"step":"preview"%'`); n != 3 {
+			t.Fatalf("holds recorded for a preview = %d, want 3", n)
+		}
+
+		// A responder passes, with a session that could open the incident.
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		makeResponder(t, db, guest)
+		offered("a responder", strong)
+		refused("a responder with a password only", service.Bearer(seedSessionFactors(t, db, guest, `["password"]`)))
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id = 'g_resp_usr_guest'`)
+		execRaw(t, db, `DELETE FROM grants WHERE id = 'g_resp_usr_guest'`)
+
+		// Only a grant the guest does not have yet is held.
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_guest_read', 'usr_guest', 'read', 'org_a', `+ts+`)`)
+		seedOrigins(t, db)
+		execRaw(t, db, `UPDATE org_email_invitations SET template = 'editor'`)
+		refused("a template that adds to what the guest has", strong)
+		execRaw(t, db, `UPDATE org_email_invitations SET template = 'viewer'`)
+		offered("a template the guest has already", strong)
+		if _, err := rig.svc.Accept(t.Context(), strong, token); err != nil {
+			t.Fatalf("accepting what the guest has already, during an incident: %v", err)
 		}
 	})
 }
