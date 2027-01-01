@@ -139,6 +139,10 @@ type Grants struct {
 	// resolved: a grant to exactly that target skips the organisation
 	// footprint gate. Every other grant rule still applies.
 	invitee domain.PrincipalID
+	// maker is who makes the access when that is not the granting caller: the
+	// person who accepts an invitation, with the session they use, or signs up. An
+	// open incident holds access by its maker.
+	maker authz.Identity
 }
 
 func (s *Grants) now() time.Time {
@@ -348,7 +352,11 @@ func (s *Grants) grantOneWithInvalidation(
 	if s.originKind != "" {
 		origin.Kind = s.originKind
 	}
-	out, err := writeGrantRowState(ctx, az, spec, origin, now)
+	maker := caller
+	if s.maker.Principal != "" {
+		maker = s.maker
+	}
+	out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -947,8 +955,8 @@ func checkMachineProject(ctx context.Context, az *authz.TxAuthorizer, target dom
 // exactly two things — the origin kind and where the audit event goes. Keeping
 // them one body is not tidiness: the divergence is what let a swallowed read
 // error live in one caller and not the other.
-func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
-	out, err := writeGrantRowState(ctx, az, spec, origin, now)
+func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, maker authz.Identity, now time.Time) (GrantResult, error) {
+	out, err := writeGrantRowState(ctx, az, spec, origin, maker, now)
 	if err != nil {
 		return GrantResult{}, err
 	}
@@ -960,7 +968,10 @@ func writeGrantRow(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, 
 	return out, nil
 }
 
-func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, now time.Time) (GrantResult, error) {
+// writeGrantRowState refuses a new row under an open incident, by who makes it.
+// The host-local recovery command makes its rows as breakGlassSubject and is
+// never held: it is how an org without a member manager gets one back.
+func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantSpec, origin authz.Origin, maker authz.Identity, now time.Time) (GrantResult, error) {
 	var out GrantResult
 	rows, err := az.FindGrantRows(ctx, spec.Target, domain.Grant{Capability: spec.Capability, Scope: spec.Scope})
 	if err != nil {
@@ -971,6 +982,11 @@ func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantS
 	if existing != nil {
 		out.GrantID = existing.ID
 	} else {
+		if maker.Principal != breakGlassSubject {
+			if err := refuseUnderIncident(ctx, az, maker, spec.Target, spec.Scope); err != nil {
+				return GrantResult{}, err
+			}
+		}
 		// The per-org sanity cap (ops-spec § 8: ≤ 1000 grants per org). Counted
 		// under this transaction so a concurrent mint cannot walk past it, and
 		// only for org-anchored grants — instance-scope grants are the tiny
@@ -1697,7 +1713,7 @@ func (s *Grants) BreakGlassGrant(ctx context.Context, spec GrantSpec) (GrantResu
 			return err
 		}
 		out, err = writeGrantRow(ctx, az, spec,
-			authz.Origin{Kind: domain.OriginBreakGlass, Subject: breakGlassSubject}, now)
+			authz.Origin{Kind: domain.OriginBreakGlass, Subject: breakGlassSubject}, authz.Identity{Principal: breakGlassSubject}, now)
 		if err != nil {
 			return err
 		}

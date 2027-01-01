@@ -6,11 +6,11 @@ require (
 	filippo.io/age v1.4.0
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Masterminds/semver/v3 v3.5.0
-	github.com/aws/aws-sdk-go-v2 v1.51.2
-	github.com/aws/aws-sdk-go-v2/config v1.34.3
-	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
-	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
-	github.com/aws/smithy-go v1.32.1
+	github.com/aws/aws-sdk-go-v2 v1.51.3
+	github.com/aws/aws-sdk-go-v2/config v1.34.4
+	github.com/aws/aws-sdk-go-v2/credentials v1.22.4
+	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
+	github.com/aws/smithy-go v1.33.0
 	github.com/beevik/etree v1.8.1
 	github.com/cloudflare/circl v1.6.5
 	github.com/coreos/go-oidc/v3 v3.22.0
@@ -108,26 +108,27 @@ require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.29 // indirect
-	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.17 // indirect
+	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.18 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/s3/manager v1.22.34 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
-	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.21 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.21 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.21 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.33 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.16 // indirect
-	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.21 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.15 // indirect
 	github.com/aws/aws-sdk-go-v2/service/kms v1.63.0 // indirect
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1 // indirect
-	github.com/aws/aws-sdk-go-v2/service/signin v1.16.3 // indirect
-	github.com/aws/aws-sdk-go-v2/service/sso v1.41.3 // indirect
-	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/signin v1.16.4 // indirect
+	github.com/aws/aws-sdk-go-v2/service/sso v1.41.4 // indirect
+	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.4 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect
 	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
+	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.7 // indirect
@@ -286,8 +287,8 @@ require (
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
-	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.45.0 // indirect
-	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.45.0 // indirect
+	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.48.0 // indirect
+	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.48.0 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect

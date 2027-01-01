@@ -357,6 +357,15 @@ func refusal(err, zeroRows error) error {
 	return zeroRows
 }
 
+// heldNamesError tells the operator of a stopped move why it cannot be resumed.
+type heldNamesError struct{}
+
+func (heldNamesError) Error() string   { return "store: the move still owns names on the old route" }
+func (heldNamesError) Unwrap() []error { return []error{ErrConflict, adapter.ErrOperatorReview} }
+func (heldNamesError) SafeDetail() string {
+	return "the move still owns names on the old route; cancel it, then start it again, and keep the old names if Hikyo cannot remove them"
+}
+
 func resumeAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, move AdapterMove, authorityPrincipalID string, at time.Time) error {
 	stamp := at
 	// Attention can originate from a held scrub, not just failed activation.
@@ -366,7 +375,7 @@ func resumeAdapterMove(ctx context.Context, db adapterDB, chain domain.Scope, mo
 		return err
 	}
 	if unresolved != 0 {
-		return fmt.Errorf("%w: resolve old route custody before replacement", adapter.ErrOperatorReview)
+		return heldNamesError{}
 	}
 
 	if rows, err := db.adapterMoveQueries().activate(ctx, authorityPrincipalID, move.ID, chain.Org, chain.Project); err != nil || rows != 1 {

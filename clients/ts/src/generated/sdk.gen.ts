@@ -1351,10 +1351,14 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * Revokes, in one transaction, everything the principal holds in this
  * organisation: grants at organisation, project and environment scope,
  * member access rules, temporary access and developer credentials. It
- * also closes their open access requests and ends their sessions, as any
- * single revocation does. When open requests are all it finds, sessions and
- * developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
- * revocation is recorded as its own audit event.
+ * also closes their open access requests and withdraws their pending email
+ * invitations to this organisation. It ends their sessions, as any single
+ * revocation does. A withdrawn invitation stays listed until it expires, and
+ * neither the answer nor an audit event names it, so a removal does not show
+ * which address belongs to the person. When open requests are all it finds,
+ * sessions and developer credentials stay, as after cancelling one. Either all
+ * of it happens or none of it. Each revoked grant, rule, temporary access and
+ * developer credential and each cancelled request has its own audit event.
  *
  * Grants in other organisations and at instance scope stay, and an
  * instance grant can still give access here. The person signs in again to
@@ -2988,6 +2992,11 @@ export const listOpenIncidents = <ThrowOnError extends boolean = false>(options?
  * open incident enumerates again and adds only the objects the ledger lacks
  * (`reopened`), so a repeat never resets a recorded outcome.
  *
+ * Until an account, org or project incident is closed, new grants, access
+ * rules, credentials and some settings in its scope need an incident
+ * responder. For anyone else that is a `409`; accepting an invitation and signing up keep their uniform
+ * refusal.
+ *
  * The caller needs credential-reset at the incident's owning org, or at the
  * instance for an incident that spans orgs. This route dispatches between the
  * two by the target. Every failure that could enumerate an account target
@@ -3036,10 +3045,20 @@ export const listIncidentItems = <ThrowOnError extends boolean = false>(options:
 /**
  * Run the open items and report what the pass did.
  *
- * Opening an incident only enumerates what the scope leaves behind; this route
- * does the work. It re-reads each open item and runs its owner function once.
+ * Opening an incident enumerates what the scope leaves behind and ends nothing;
+ * this route does the work. It re-reads each open item and runs its owner function once.
  * Only an owner's confirmation writes `done`; anything else leaves the item
  * open. The counts describe this pass only.
+ *
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease to revoke that the ledger does not list as such yet,
+ * that joins the ledger and the call is a `409` that runs nothing and spends
+ * no proof. Other new objects join the ledger and wait for the next resume; in
+ * an org incident, new people and linked identities are left out. A replacement
+ * machine credential also joins and waits, if its maker was a responder before
+ * the incident opened, still is, and was not contained, or the subject of an
+ * account incident, in an incident that was open when the credential was made
+ * or later.
  *
  * Resume performs the containment, so it needs a fresh account-security
  * proof (your TOTP code, or your password if you have no factor) of its own,
@@ -3091,6 +3110,15 @@ export const attestIncidentItem = <ThrowOnError extends boolean = false>(options
  * contained: release it first (`releaseIncidentPrincipal`), because a closed
  * incident can no longer release it. A principal another open incident also
  * recorded as contained is handed to that incident, still contained.
+ *
+ * It first lists the incident's scope again. When it finds a credential,
+ * invitation or lease that the ledger does not list yet (a responder's
+ * replacement included), a replacement whose maker is no longer a trusted
+ * responder, or a source too long to list that the ledger does not name yet,
+ * that joins the ledger and the call is a `409` that leaves the incident open,
+ * also with residuals accepted. Close again after checking it. Other new
+ * objects neither join the ledger nor stop the call, and in an org incident
+ * nothing about linked identities does.
  *
  */
 export const closeIncident = <ThrowOnError extends boolean = false>(options: Options<CloseIncidentData, ThrowOnError>): RequestResult<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError> => (options.client ?? client).post<CloseIncidentResponses, CloseIncidentErrors, ThrowOnError>({
@@ -4309,10 +4337,11 @@ export const getScimCredential = <ThrowOnError extends boolean = false>(options:
 /**
  * The provisioned user directory, with per-user attention flags.
  *
- * Carries the loud per-user flag a deprovision raises: the identity
- * provider declared this human gone, and grants made by hand in this org
- * remain and are still usable. That flag exists precisely because a human
- * must decide about the manual remainder.
+ * Deactivating a user ends the grants made by hand in this org too, except
+ * the org's last `manage-members` grant, unless another active user in this
+ * binding belongs to the same account. A user
+ * that an earlier version deactivated can still hold grants given by hand, and
+ * carries a flag that says so.
  *
  */
 export const listScimDirectoryUsers = <ThrowOnError extends boolean = false>(options: Options<ListScimDirectoryUsersData, ThrowOnError>): RequestResult<ListScimDirectoryUsersResponses, ListScimDirectoryUsersErrors, ThrowOnError> => (options.client ?? client).get<ListScimDirectoryUsersResponses, ListScimDirectoryUsersErrors, ThrowOnError>({
@@ -4391,7 +4420,9 @@ export const scimListUsers = <ThrowOnError extends boolean = false>(options: Opt
  * account is ATTACHED instead, through the same query path and with a
  * byte-shape-identical response, so a caller cannot tell the two apart.
  * Grants come only from group mappings. The `password` attribute is
- * refused by name: provisioning never establishes credentials.
+ * refused by name: provisioning never establishes credentials. Creating
+ * an inactive user for an existing account deactivates the person, as a
+ * DELETE does.
  *
  */
 export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Options<ScimCreateUserData, ThrowOnError>): RequestResult<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError> => (options.client ?? client).post<ScimCreateUserResponses, ScimCreateUserErrors, ThrowOnError>({
@@ -4407,13 +4438,15 @@ export const scimCreateUser = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Deprovision and remove a user from this binding's directory.
  *
- * Releases every origin this binding holds for the user, removes every
- * member reference to them from this binding's groups in the same
- * transaction, and advances their session generation UNCONDITIONALLY —
- * even when no grant row changed, because the identity provider has
- * declared this human gone. The account and its identity links survive:
- * other organisations' memberships and other providers are not this
- * provider's to kill.
+ * Ends the person's access in this org, given by hand or by a group
+ * mapping of this binding, and removes every member reference to them
+ * from this binding's groups in the same transaction. Kept are the org's
+ * last `manage-members` grant, grants of another binding, instance-scope
+ * grants, issued dynamic database leases until they expire, and
+ * everything given by hand while another active user in this
+ * binding belongs to the same account. The account, its sessions and its
+ * identity links stay: other organisations' memberships and other
+ * providers are not this provider's to end.
  *
  */
 export const scimDeleteUser = <ThrowOnError extends boolean = false>(options: Options<ScimDeleteUserData, ThrowOnError>): RequestResult<ScimDeleteUserResponses, ScimDeleteUserErrors, ThrowOnError> => (options.client ?? client).delete<ScimDeleteUserResponses, ScimDeleteUserErrors, ThrowOnError>({
@@ -4439,7 +4472,8 @@ export const scimGetUser = <ThrowOnError extends boolean = false>(options: Optio
  * attribute. Everything else is `invalidPath`, `members` on a User
  * included. A PATCH is ATOMIC: one invalid operation fails the whole
  * request with nothing committed. Stringified booleans for `active` are
- * normalized on ingest, a named tolerance.
+ * normalized on ingest, a named tolerance. Setting `active` to false ends
+ * the person's access in this org as a DELETE does.
  *
  */
 export const scimPatchUser = <ThrowOnError extends boolean = false>(options: Options<ScimPatchUserData, ThrowOnError>): RequestResult<ScimPatchUserResponses, ScimPatchUserErrors, ThrowOnError> => (options.client ?? client).patch<ScimPatchUserResponses, ScimPatchUserErrors, ThrowOnError>({
@@ -4462,6 +4496,8 @@ export const scimPatchUser = <ThrowOnError extends boolean = false>(options: Opt
  * an identifier migration at the identity provider is the rebinding
  * hazard the identity model exists to prevent. `groups` is ignored on
  * input; membership is authored exclusively through Group operations.
+ * Setting `active` to false ends the person's access in this org as a
+ * DELETE does.
  *
  */
 export const scimReplaceUser = <ThrowOnError extends boolean = false>(options: Options<ScimReplaceUserData, ThrowOnError>): RequestResult<ScimReplaceUserResponses, ScimReplaceUserErrors, ThrowOnError> => (options.client ?? client).put<ScimReplaceUserResponses, ScimReplaceUserErrors, ThrowOnError>({

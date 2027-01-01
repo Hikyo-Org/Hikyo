@@ -5,6 +5,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // deliveryClient is the fetch and status-report surface the reconciler depends
@@ -18,10 +19,10 @@ type deliveryClient interface {
 	Tombstone(ctx context.Context, org, project, environment, bearer string, body apigen.DeliveryTargetTombstoneRequest) (int, error)
 }
 
-// clientFactory builds a deliveryClient for one instance's URL and CA bundle.
-// The reconciler's NewClientForURL hook defaults to this.
-func defaultClientFactory(rawURL string, caBundlePEM []byte) (deliveryClient, error) {
-	c, err := opclient.NewClient(rawURL, caBundlePEM, "hikyo-operator/"+Version)
+// defaultClientFactory builds a deliveryClient for one instance's URL, CA bundle
+// and TLS profile. The reconciler's NewClientForURL hook defaults to this.
+func defaultClientFactory(rawURL string, caBundlePEM []byte, profile tlspolicy.Profile) (deliveryClient, error) {
+	c, err := opclient.NewClient(rawURL, caBundlePEM, "hikyo-operator/"+Version, opclient.WithTLSProfile(profile))
 	if err != nil {
 		return nil, err // never a non-nil interface around a nil *Client
 	}

@@ -7,8 +7,8 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// Deactivation ends this org's developer credentials even while a manual grant
-// keeps them authorised, for good, and leaves another org's alone (#1831).
+// Deactivation ends this org's developer credentials for good and leaves
+// another org's alone (#1831).
 func TestSCIMDeactivationRevokesOrgDeveloperCredentials(t *testing.T) {
 	forEngines(t, runSCIMDeactivationRevokesOrgDeveloperCredentials)
 }
@@ -84,14 +84,13 @@ func runSCIMInactiveAttachRevokesOrgDeveloperCredentials(t *testing.T, db *store
 	seedOrigins(t, db)
 	insertDeveloperCredential(t, db, "devc_inactive", "devp_inactive", principal, "org_a", "prj_a1", "env_a1", "2099-01-01T00:00:00.000000Z")
 	desired.Active = false
-	again, err := s.CreateUser(ctx, wire, orgA, binding, desired)
-	if err != nil {
+	if _, err := s.CreateUser(ctx, wire, orgA, binding, desired); err != nil {
 		t.Fatal(err)
 	}
 	if got := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id = 'devc_inactive' AND revoked_at IS NOT NULL`); got != 1 {
 		t.Fatalf("inactive attach left the developer credential live")
 	}
-	if got := queryInt(t, db, `SELECT COUNT(*) FROM scim_attention WHERE subject_ref = '`+again.ID+`'`); got != 1 {
-		t.Fatalf("manual-grants attention rows = %d, want 1", got)
+	if got := queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE id = 'g_inactive'`); got != 0 {
+		t.Fatal("inactive attach left a grant given by hand")
 	}
 }

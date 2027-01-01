@@ -247,8 +247,10 @@ authenticate them (E-11).
 
 The persisted PQ floor and the installed-release mark sit beside
 `release-trust.json` in the installation state directory. Do not delete or lower
-them. There is no supported way to move to a lower sequence under strict trust;
-database restore keeps following [failure and restore](#failure-and-restore).
+them. There is no supported way to move to a lower sequence under strict trust, except
+to start the release that is still installed, see
+[below](#recover-from-a-refused-release); database restore keeps following
+[failure and restore](#failure-and-restore).
 
 ### Recover from a refused release
 
@@ -277,6 +279,32 @@ installed or PQ-verified release is a rollback. Approving a digest does not clea
 it. If it refuses a digest at the PQ-verified sequence for the release you
 verified before, restore that release's PQ signature set in the evidence
 directory.
+
+The release that is still installed can get this refusal too, after an upgrade to a
+target with a PQ signature set that did not finish or was rolled back. The sequence of
+that target is remembered once its startup check accepted it:
+
+- in an unattended container, when it begins to prepare;
+- with `sudo hikyo upgrade`, only when it begins to migrate;
+- in a manual upgrade, as soon as you run its `hikyo migrate` or start its server, also
+  when that then refuses, for example without backup evidence.
+
+If the target can still finish, start it again and change nothing. A container image up
+to and including 1.2.0 instead stops with `stable rollback or equivocation refused`,
+when another image recorded a newer release and trust list. In a container, the steps
+below do not help when a target up to and including 1.2.0 recorded itself in
+`unattended/image.json`: follow the
+[limits for containers](unattended-container-upgrades.md#interruption-and-browser-behavior)
+instead.
+
+To start the installed release after one of these refusals, remove `HIKYO_PQ_ROOT_FILE`,
+`HIKYO_PQ_ROOT_SHA256` and `HIKYO_PQ_EVIDENCE_DIR`, set `HIKYO_RELEASE_TRUST=strict` and
+approve the digest of that release as in step 1. If the security coordinator rolled the
+upgrade back, a restart alone is not enough: see
+[automatic rollback](security-maintenance.md#automatic-rollback-to-the-fenced-snapshot).
+Put the three settings back in the step that starts the next target, not earlier: with
+them the installed release is refused again at its next start. With the security
+coordinator, do that only when the next update is installed.
 
 ## Fresh native installation
 
@@ -332,30 +360,29 @@ X25519; this manual route is the supported one. A hybrid export writes a
 `backup-receipt/v2` receipt. See
 [Hybrid post-quantum recipients](https://hikyo.app/docs/backup-and-restore/#hybrid-post-quantum-recipients-opt-in).
 
-On the operator custody host, use the reported ciphertext and receipt paths,
-the same public trust and an independently empty scratch target:
+On the operator custody host, use the reported ciphertext and receipt paths, the same
+public trust and an independently empty scratch target. The host needs `cosign` and `jq`, and
+these settings for the drill:
 
 ```sh
-hikyo backup upgrade-drill \
-  --from "$UPGRADE_ARCHIVE" --receipt "$UPGRADE_RECEIPT" \
-  --identity-file /custody/age-identity \
-  --root-key-file /separate-escrow/root-key \
-  --signing-key /operator-custody/attestation.key \
-  --target-sqlite /scratch/unique-upgrade-drill.db \
-  --principal "$RECOVERY_PRINCIPAL" --project "$RECOVERY_PROJECT" \
-  --out /srv/upgrade-attestations
+UPGRADE_ARCHIVE=/custody/the-reported-ciphertext.age
+UPGRADE_RECEIPT=/custody/the-reported-receipt.json
+RECOVERY_PRINCIPAL=the-principal-id
+RECOVERY_PROJECT=ORG_ID/PROJECT_ID
+export HIKYO_DB=sqlite:/scratch/unused.db
+export HIKYO_UPGRADE_BUNDLE=/custody/bundle
+export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
+export HIKYO_UPGRADE_STATE_DIR=/custody/state
+export HIKYO_UPGRADE_OPERATOR_INSTANCE="$(jq -er .snapshot.instance_id "$UPGRADE_RECEIPT")"
 ```
 
-For PostgreSQL replace `--target-sqlite` with
-`--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
-source engine. An offline drill can name the independently recorded instance
-through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Its `HIKYO_UPGRADE_STATE_DIR` is then a
-private directory (mode 0700) with a current copy of the installation's
-`operator-custody.json` (mode 0600). Set `HIKYO_DB` to a SQLite file that does not
-exist, in a directory that does, for example `sqlite:/scratch/unused.db`, also when the
-installation uses PostgreSQL. When the signing key has a password, set
-`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live
-export.
+`HIKYO_DB` names a SQLite file that does not exist, in a directory that does, also when the
+installation uses PostgreSQL. The bundle is the same as on the server.
+`HIKYO_UPGRADE_STATE_DIR` is a private directory (mode 0700) with a current copy of the
+installation's `operator-custody.json` (mode 0600), and the drill only reads it. The instance
+id must be the one that you recorded for this installation: compare it before you run the
+drill, and do not only trust the receipt. When the signing key has a password, set
+`COSIGN_PASSWORD`: the drill does not ask for it. Remove the instance override for live export.
 
 `RECOVERY_PRINCIPAL` is a person who may manage machine identities in the project
 `RECOVERY_PROJECT`, written as `ORG_ID/PROJECT_ID`. When the server does not run, read both
@@ -375,7 +402,36 @@ psql "$DSN" -c "SELECT principal_id, username FROM accounts" \
   -c "SELECT org_id || '/' || id, name FROM projects"
 ```
 
-The value for `HIKYO_UPGRADE_OPERATOR_INSTANCE` is `instance_id` in `operator-custody.json`.
+Then run the drill:
+
+```sh
+hikyo backup upgrade-drill \
+  --from "$UPGRADE_ARCHIVE" --receipt "$UPGRADE_RECEIPT" \
+  --identity-file /custody/age-identity \
+  --root-key-file /separate-escrow/root-key \
+  --signing-key /operator-custody/attestation.key \
+  --target-sqlite /scratch/unique-upgrade-drill.db \
+  --principal "$RECOVERY_PRINCIPAL" --project "$RECOVERY_PROJECT" \
+  --out /srv/upgrade-attestations
+```
+
+Up to and including 1.2.0, the drill needs both `--principal` and `--project` as soon as a
+user exists. Without an organization, make one with a project on the running server before
+you export, or make a later release the target: then export, drill, migrate and start with
+that release, because the evidence counts only for the release it was made for. Its release
+notes must list your release as a supported source.
+
+From the release after 1.2.0, leave out both when no organization exists besides the
+protected instance configuration. Nobody can hold a machine credential then, and the
+drill reports `credential: authoritatively-no-credential-scope`, or
+`authoritatively-no-unreconciled-principal` when no user exists either. With any other
+organization it refuses without them. If that organization has no project, make one on
+the running server before you export. A backup that you already restored on a new host
+without one cannot pass this drill.
+
+For PostgreSQL replace `--target-sqlite` with
+`--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
+source engine.
 
 Only clean scratch resources owned by this run; retain failures for inspection.
 

@@ -688,6 +688,11 @@ type DynamicProvider struct {
 	CreatedAt                 pgtype.Timestamptz
 }
 
+type EncryptedWebhookProtocolFloor struct {
+	Origin   string
+	Protocol int64
+}
+
 type Environment struct {
 	ID                   string
 	OrgID                string

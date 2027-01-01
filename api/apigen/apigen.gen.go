@@ -50966,6 +50966,20 @@ func (response CreateInstanceGrant404JSONResponse) VisitCreateInstanceGrantRespo
 	return err
 }
 
+type CreateInstanceGrant409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateInstanceGrant409JSONResponse) VisitCreateInstanceGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateInstanceGrant429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response CreateInstanceGrant429JSONResponse) VisitCreateInstanceGrantResponse(w http.ResponseWriter) error {
@@ -51084,6 +51098,20 @@ func (response ApplyInstanceTemplate404JSONResponse) VisitApplyInstanceTemplateR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyInstanceTemplate409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ApplyInstanceTemplate409JSONResponse) VisitApplyInstanceTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -61009,6 +61037,20 @@ func (response InviteOrgMemberByEmail404JSONResponse) VisitInviteOrgMemberByEmai
 	return err
 }
 
+type InviteOrgMemberByEmail409JSONResponse struct{ ConflictJSONResponse }
+
+func (response InviteOrgMemberByEmail409JSONResponse) VisitInviteOrgMemberByEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type InviteOrgMemberByEmail429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response InviteOrgMemberByEmail429JSONResponse) VisitInviteOrgMemberByEmailResponse(w http.ResponseWriter) error {
@@ -61474,6 +61516,20 @@ func (response CreateOrgGrant404JSONResponse) VisitCreateOrgGrantResponse(w http
 	return err
 }
 
+type CreateOrgGrant409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateOrgGrant409JSONResponse) VisitCreateOrgGrantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateOrgGrant429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response CreateOrgGrant429JSONResponse) VisitCreateOrgGrantResponse(w http.ResponseWriter) error {
@@ -61593,6 +61649,20 @@ func (response ApplyOrgTemplate404JSONResponse) VisitApplyOrgTemplateResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyOrgTemplate409JSONResponse struct{ ConflictJSONResponse }
+
+func (response ApplyOrgTemplate409JSONResponse) VisitApplyOrgTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -87037,6 +87107,20 @@ func (response SetMachineReveal404JSONResponse) VisitSetMachineRevealResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetMachineReveal409JSONResponse struct{ ConflictJSONResponse }
+
+func (response SetMachineReveal409JSONResponse) VisitSetMachineRevealResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

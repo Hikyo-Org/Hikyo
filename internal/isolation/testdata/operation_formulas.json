@@ -2430,6 +2430,14 @@
     ]
   },
   {
+    "operation": "scim-user.end-access",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "scim-provision@org"
+    ]
+  },
+  {
     "operation": "scim-user.get",
     "class": "tenant",
     "level": "org",

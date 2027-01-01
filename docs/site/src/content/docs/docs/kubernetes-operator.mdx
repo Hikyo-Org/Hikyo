@@ -470,6 +470,7 @@ nothing and drop that grant.
 Only cluster admins should create instances. The complete `spec` is immutable.
 `url` must use HTTPS, `caBundle` is an optional base64-encoded PEM bundle, and
 `audience` is required when any `HikyoSecret` uses ServiceAccount federation.
+`tlsProfile` is optional; set it to `strict` on every new instance.
 
 ```yaml
 apiVersion: hikyo.dev/v1alpha1
@@ -480,10 +481,45 @@ spec:
   url: https://hikyo.example.com
   caBundle: <base64-encoded-PEM-bundle>
   audience: https://hikyo.example.com/kubernetes/primary
+  tlsProfile: strict
 ```
 
 There is no credential field and no insecure TLS option. Create a new
-`HikyoInstance` to change its endpoint, CA bundle, or audience.
+`HikyoInstance` to change its endpoint, CA bundle, audience, or TLS profile.
+
+### TLS profile of the connection
+
+| `spec.tlsProfile` | Key exchange |
+| --- | --- |
+| `strict` | TLS 1.3 with the hybrid `X25519MLKEM768` group only. The operator refuses any other server before it sends a credential. |
+| `compat` or absent | Also allows TLS 1.2 and classical groups. After each start, the operator logs one warning per instance that a `HikyoSecret` uses. |
+
+An instance without the field keeps working as before, also after an operator
+upgrade. `strict` protects the key exchange only. `caBundle` decides how the
+server is authenticated.
+
+Use `compat` only when the server, or the proxy in front of it, cannot negotiate
+`X25519MLKEM768`. With `strict` such a server gives `Synced=False` with reason
+`FetchFailed` and a `tls:` error in the condition message. The Secret that was
+already delivered stays in place.
+
+Upgrade both the operator and its CRDs before you use the field. Helm does not
+upgrade CRDs, and a cluster with the older CRD drops the field or refuses the
+manifest. An older operator ignores the field and connects as `compat`. Check
+that the API server stored it:
+
+```sh
+kubectl get hikyoinstance primary -o jsonpath='{.spec.tlsProfile}{"\n"}'
+```
+
+To move an existing instance to `strict`, delete the `HikyoInstance` and create
+it again under the same name with `tlsProfile: strict`. Its resources keep their
+Secrets and fail to sync until the new instance exists.
+The new object has a new UID, which changes the rollout stamp, so workloads that
+opted into rollouts restart once. With status reporting on, each resource also
+gets a new row in Hikyo, and its old row turns stale and disappears after 30 days.
+
+### Post-quantum authentication of the server
 
 If `caBundle` contains only ML-DSA-65 root certificates, the operator requires
 the whole server chain to be ML-DSA-65 and refuses a classical one. Point `url`
@@ -831,7 +867,7 @@ The operator uses this closed reason set:
 | `Ready=False` | `Blocked` | A refusal or failure is active. |
 | `Synced=True` | `Delivered` | Full delivery was written. |
 | `Synced=True` | `Current` | The conditional cursor was current; nothing was written. |
-| `Synced=False` | `FetchFailed` | Network error, 5xx, 429, TokenRequest, or federation failure; retain and retry. |
+| `Synced=False` | `FetchFailed` | Network error, a server that cannot meet the [`strict` TLS profile](#tls-profile-of-the-connection), 5xx, 429, TokenRequest, or federation failure; retain and retry. |
 | `Synced=False` | `Unauthenticated` | The server answered 401: the credential was rejected. The condition message names the remedy for the credential mode (mint a new credential and update the bootstrap Secret, or check the federation issuer); retain and retry. |
 | `Synced=False` | `TrustFailed` | The server certificate failed TLS verification. Check the `HikyoInstance` `spec.caBundle`; retain and retry. |
 | `Synced=False` | `NotMaterialized` | No published revision exists; retain or remain empty and retry. |

@@ -770,6 +770,10 @@ func (a *TxAuthorizer) IncidentItems(ctx context.Context, incidentID, afterID st
 	return a.r.IncidentItems(ctx, incidentID, afterID, limit, openOnly)
 }
 
+func (a *TxAuthorizer) IncidentLists(ctx context.Context, incidentID, ownerFunction, objectKind, objectID string) (bool, error) {
+	return a.r.IncidentLists(ctx, incidentID, ownerFunction, objectKind, objectID)
+}
+
 // IncidentMemberAccountExists reports whether a principal is a human with an
 // account row, and whether its privacy is active, whatever its containment: an
 // org incident's member selection, which its owners check after containing.
@@ -822,8 +826,8 @@ func (a *TxAuthorizer) InvalidateReauthWindowsForEnvironment(ctx context.Context
 	return a.r.DeleteReauthWindowsForEnvironment(ctx, environmentID)
 }
 
-func (a *TxAuthorizer) InvalidateRestoredAdapterCredentials(ctx context.Context) error {
-	return a.r.InvalidateRestoredAdapterCredentials(ctx)
+func (a *TxAuthorizer) InvalidateRestoredAdapterCredentials(ctx context.Context, now time.Time) error {
+	return a.r.InvalidateRestoredAdapterCredentials(ctx, now)
 }
 
 func (a *TxAuthorizer) InvalidateRestoredDynamicProviderCredentials(ctx context.Context) error {
@@ -1013,6 +1017,10 @@ func (a *TxAuthorizer) OIDCTransactionByState(ctx context.Context, stateVerifier
 // false for a stale version, a terminal item or a closed incident.
 func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Incident, bool, error) {
 	return a.r.OpenIncident(ctx, n)
+}
+
+func (a *TxAuthorizer) OpenIncidentsCovering(ctx context.Context, scope domain.Scope, maker, holder domain.PrincipalID) ([]Incident, error) {
+	return a.r.OpenIncidentsCovering(ctx, scope, maker, holder)
 }
 
 func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
@@ -1295,6 +1303,11 @@ func (a *TxAuthorizer) ResolveChain(ctx context.Context, scope domain.Scope) (do
 	return a.r.ResolveChain(ctx, scope)
 }
 
+// ResolveRuleKey reads one key's id and folder, by exactly one of id or name.
+func (a *TxAuthorizer) ResolveRuleKey(ctx context.Context, org, project, id, name string) (domain.RuleKey, error) {
+	return a.r.ResolveRuleKey(ctx, org, project, id, name)
+}
+
 // RestoreState reads the instance's restore posture.
 func (a *TxAuthorizer) RestoreState(ctx context.Context) (RestoreState, error) {
 	return a.r.RestoreState(ctx)
@@ -1472,6 +1485,10 @@ func (a *TxAuthorizer) StrandedRevealPrincipals(ctx context.Context, org, projec
 	return a.r.StrandedRevealPrincipals(ctx, org, project, env)
 }
 
+func (a *TxAuthorizer) SuspectedSince(ctx context.Context, p domain.PrincipalID, since time.Time) (bool, error) {
+	return a.r.SuspectedSince(ctx, p, since)
+}
+
 func (a *TxAuthorizer) SweepExpiredWorkspaceHandoffs(ctx context.Context, before time.Time) (int64, error) {
 	return a.r.SweepExpiredWorkspaceHandoffs(ctx, before)
 }
@@ -1519,6 +1536,10 @@ func (a *TxAuthorizer) TransitionIncidentItem(ctx context.Context, t ItemTransit
 	return a.r.TransitionIncidentItem(ctx, t)
 }
 
+func (a *TxAuthorizer) UnbindOrgEmailInvitationsForPrincipal(ctx context.Context, org domain.OrgID, p domain.PrincipalID) error {
+	return a.r.UnbindOrgEmailInvitationsForPrincipal(ctx, org, p)
+}
+
 // UnreconciledContainedPrincipals names the pending principals that containment holds.
 func (a *TxAuthorizer) UnreconciledContainedPrincipals(ctx context.Context) ([]domain.PrincipalID, error) {
 	return a.r.UnreconciledContainedPrincipals(ctx)
@@ -1562,6 +1583,10 @@ func (a *TxAuthorizer) UpsertOrgEmailInvitation(ctx context.Context, n EmailInvi
 
 func (a *TxAuthorizer) VerifiedAccountEmailExists(ctx context.Context, email string) (bool, error) {
 	return a.r.VerifiedAccountEmailExists(ctx, email)
+}
+
+func (a *TxAuthorizer) WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error) {
+	return a.r.WasResponderAt(ctx, p, org, at)
 }
 
 // WebAuthnCeremonyByChallenge resolves a ceremony by its challenge verifier.

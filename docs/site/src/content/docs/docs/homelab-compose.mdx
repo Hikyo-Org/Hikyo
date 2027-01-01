@@ -209,7 +209,9 @@ with no second factor.
 
 - **Reboot:** `restart: unless-stopped` brings both containers back, with no
   unseal step.
-- **Updates:** `sudo docker compose pull && sudo docker compose up -d`. The new
+- **Updates:** first stop Hikyo with
+  `sudo docker compose stop` and [copy its database](/docs/container-upgrades/#before-a-newer-image). Then run
+  `sudo docker compose pull && sudo docker compose up -d`. The new
   image verifies its release, backs up, rehearses the restore and migrates. See
   [container upgrades](/docs/container-upgrades/).
 - **Backups:** set up [encrypted backups](/docs/backup-and-restore/) and copy

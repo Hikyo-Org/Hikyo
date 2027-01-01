@@ -613,27 +613,14 @@ func runSCIMAttentionStatePairs(t *testing.T, db *store.DB) {
 	}
 	record()
 
-	// manual_grants_remain: raised by a deprovision with a surviving hand
-	// grant, cleared when the hand grant goes.
-	principal := principalOf(t, db, accountOf(t, db, user.ID))
-	scope := domain.Scope{Org: orgA, Project: prjA1}
-	if _, err := grantSvc(db).Create(ctx, service.LocalPrincipal(orgAdmin), service.GrantSpec{
-		Target: principal, Capability: domain.CapEdit, Scope: scope,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// manual_grants_remain: raised only by versions whose deactivation kept hand
+	// grants, cleared by reactivation.
 	off, on := false, true
 	if _, err := s.PatchUser(ctx, wire, orgA, bindingID, user.ID,
 		[]service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
 		t.Fatal(err)
 	}
-	record()
-	if err := grantSvc(db).Revoke(ctx, service.LocalPrincipal(orgAdmin), service.GrantSpec{
-		Target: principal, Capability: domain.CapEdit, Scope: scope,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// Reactivation reconciles the flag: the remainder is gone, so the state is.
+	seedManualRemains(t, db, bindingID, user.ID)
 	if _, err := s.PatchUser(ctx, wire, orgA, bindingID, user.ID,
 		[]service.UserPatchCommand{service.UserPatchSetActive{Active: on}}); err != nil {
 		t.Fatal(err)
@@ -713,11 +700,12 @@ func runSCIMAttentionStatePairs(t *testing.T, db *store.DB) {
 	}
 	record()
 
-	// All SIX states, each entered AND cleared with its audit pair. A state
+	// Every state this version raises is entered with an audit event, and all SIX
+	// are cleared with one. A state
 	// that can be entered and not left is a permanent warning nobody can act
 	// on, which is why the assertion runs in both directions.
 	for _, state := range domain.SCIMAttentionStates() {
-		if !entered[string(state)] {
+		if !entered[string(state)] && state != domain.AttentionManualGrantsRemain {
 			t.Errorf("attention state %q is never entered with an audit event", state)
 		}
 		if !cleared[string(state)] {

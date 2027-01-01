@@ -120,7 +120,9 @@ const (
 	OwnerDynamicCredential    = "dynamic_provider.credential_clear"
 	OwnerDynamicUpstream      = "dynamic_provider.upstream_revoke"
 	// OwnerConsumerAdoption is a consumer adopting a replacement credential: the
-	// ADR records it as attested, since Hikyo cannot observe the consumer.
+	// ADR records it as attested, since Hikyo cannot observe the consumer. It is
+	// how the ledger lists a machine credential a responder issued while the
+	// incident was open (#1835).
 	OwnerConsumerAdoption = "consumer.adopt"
 	// OwnerRotationHalt halts a scheduled credential rotation whose recorded
 	// authority principal is the contained account (#1471). It halts and never

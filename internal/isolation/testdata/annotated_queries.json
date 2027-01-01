@@ -71,6 +71,13 @@
   },
   {
     "engine": "postgres",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "AdmissionSerializedLock",
     "annotation": "instance-scoped",
     "hash": "33d6f9da36ab8ff5ddb218f33499145cebf3167b5c01f567053ba5c29bba593e",
@@ -1082,6 +1089,13 @@
   },
   {
     "engine": "postgres",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
+  },
+  {
+    "engine": "postgres",
     "name": "DeleteRestoredRemotes",
     "annotation": "authn-resolution",
     "hash": "9de916aa030b49d85f876861eaba67c674359d197d7f30d8e2a504dcfc7180ef",
@@ -1888,6 +1902,13 @@
     "name": "HoldRestoredRotations",
     "annotation": "authn-resolution",
     "hash": "5de08a9ed962448d61e3bc085b5a90df1385c549378ceec1e6d1f60137c031f2"
+  },
+  {
+    "engine": "postgres",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
   },
   {
     "engine": "postgres",
@@ -2957,6 +2978,13 @@
   },
   {
     "engine": "postgres",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+  },
+  {
+    "engine": "postgres",
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
@@ -3669,6 +3697,20 @@
   },
   {
     "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "postgres",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -3737,6 +3779,13 @@
     "name": "ResolveProjectChain",
     "annotation": "authn-resolution",
     "hash": "5987f3b6b5f15c366598fc6bd4f53aff29afb1bc4f8906e3ea035100b9c8bc7f"
+  },
+  {
+    "engine": "postgres",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
   },
   {
     "engine": "postgres",
@@ -4210,6 +4259,20 @@
   },
   {
     "engine": "postgres",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "c4e1429e9224bbd8081c3cee7a83fad7cfc0189f90a49550be2bfca97abeab0b",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "postgres",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "5b518430626381de1c609a7256fe08d8cadfcae35eab9c26ec307be8cb5d0622",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
+  },
+  {
+    "engine": "postgres",
     "name": "TouchInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "3085ba4d0d99821110d446340b88eb828a2b265d0ae3e1c69c14b6d43e404232"
@@ -4273,6 +4336,13 @@
     "annotation": "authn-resolution",
     "hash": "9eceb928a758b268439aee00923b56d099e3a337c65c8f0d17378a5c65d0080d",
     "reason": "A recorded outcome compare-and-sets one item of an open incident from an open outcome after the operation authorized credential-reset at the incident scope; a stale version or a terminal item changes nothing."
+  },
+  {
+    "engine": "postgres",
+    "name": "UnbindOrgEmailInvitationsForPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "3d54beaca4db6cfe548ae6e93e6c8983f4c8a71b87aee0b4d5631cbd85cfd131",
+    "reason": "SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate."
   },
   {
     "engine": "postgres",
@@ -4348,6 +4418,13 @@
     "annotation": "authn-resolution",
     "hash": "6d9ddf5a71405ca0230c9e26125844eaaeb6dc92ee15d4a73abbebc5361f3158",
     "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+  },
+  {
+    "engine": "postgres",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "1615108edff8ec1c54115f9696e4d22a5169a5198595709fdf8019995d925e6e",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
   },
   {
     "engine": "postgres",
@@ -4442,6 +4519,13 @@
     "annotation": "instance-scoped",
     "hash": "76baa8ac40d10daa01f759b73de2b84402fec409a02777041670f2e5ccc8142e",
     "reason": "Closed adapter effect preparation extends only the leased job identified by its globally unique id and current running owner after obtaining the scoped target provider fence in this transaction; a zero-row match rolls back preparation."
+  },
+  {
+    "engine": "sqlite",
+    "name": "AdapterWorkerRaiseWebhookProtocolFloor",
+    "annotation": "instance-scoped",
+    "hash": "566ee1e3cf7af3f5ea7f146b5af35029ce20a71da0b17f8df87545b714a65891",
+    "reason": "The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant."
   },
   {
     "engine": "sqlite",
@@ -5393,6 +5477,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "DeleteRestoredAdapterRouteClaims",
+    "annotation": "authn-resolution",
+    "hash": "ce3e7a5e41262c87a755a2d44d493e91874eee222a4c3de2be2edc0386716003",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and gives back the names that canceled moves had claimed."
+  },
+  {
+    "engine": "sqlite",
     "name": "DeleteRestoredRemotes",
     "annotation": "authn-resolution",
     "hash": "9de916aa030b49d85f876861eaba67c674359d197d7f30d8e2a504dcfc7180ef",
@@ -6199,6 +6290,13 @@
     "name": "HoldRestoredRotations",
     "annotation": "authn-resolution",
     "hash": "a1f65352d1b9dac758f35f0a33b32d4005f761f4605b73b18905a2aa23d79975"
+  },
+  {
+    "engine": "sqlite",
+    "name": "IncidentItemsForObject",
+    "annotation": "authn-resolution",
+    "hash": "80606310c6d4b1e20f785e7da745ebf3967b3451b481e1fc794b66af5a60e970",
+    "reason": "Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -7261,6 +7359,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "OpenIncidentsCovering",
+    "annotation": "authn-resolution",
+    "hash": "beb56a75fd0b11b97a83613d652d19196feb4531060620a6d07446e417248fa9",
+    "reason": "The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there."
+  },
+  {
+    "engine": "sqlite",
     "name": "OrgEmailInvitationExistsInInstance",
     "annotation": "authn-resolution",
     "hash": "0746cece69b2a07118160eb9455145c835b8d3f6156183a1de53ea582e48388a",
@@ -7973,6 +8078,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapterTargets",
+    "annotation": "authn-resolution",
+    "hash": "23f62c8c4c362cbc4e3cb10efa58f26e5ac4a6db679101a9f108fab7d20ab2db",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the targets of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ReleaseRestoredMovingAdapters",
+    "annotation": "authn-resolution",
+    "hash": "9e38617bbc510a6e9ce2dd54d44e468be119923c5278039443d0aedc1473a1f7",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and returns the adapters of canceled moves to their old route."
+  },
+  {
+    "engine": "sqlite",
     "name": "RemotePairedConnectionByID",
     "annotation": "authn-resolution",
     "hash": "135b52f02809647894499d127d87fcb7860e955ac7b1b194d1cbff3337aecdc8",
@@ -8041,6 +8160,13 @@
     "name": "ResolveProjectChain",
     "annotation": "authn-resolution",
     "hash": "d50ebc48ca5cc932cb252816dc45e15e55619315c99e1593a06e1c07eb216de7"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ResponderGrantsAt",
+    "annotation": "authn-resolution",
+    "hash": "6f5c1ae2f49b10ff9f419cf515bf6a2c686ab901593b210848d6612ea0c1d63d",
+    "reason": "Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned."
   },
   {
     "engine": "sqlite",
@@ -8500,6 +8626,20 @@
   },
   {
     "engine": "sqlite",
+    "name": "SupersedeRestoredAdapterMoveJobs",
+    "annotation": "authn-resolution",
+    "hash": "511b8d59dc172c5283431f16d9e84edf0d94494c35a7ece1fcf9a1faac2941f6",
+    "reason": "Local-host restore reconciliation runs before any principal can be authorized and settles the jobs of the moves that it cancels."
+  },
+  {
+    "engine": "sqlite",
+    "name": "SuspicionsSince",
+    "annotation": "authn-resolution",
+    "hash": "e9acedbf42573b1578223f3e36707aa001b1b4e2ee2d271dd28f45b489e4154c",
+    "reason": "Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count."
+  },
+  {
+    "engine": "sqlite",
     "name": "TouchInstanceConnection",
     "annotation": "authn-resolution",
     "hash": "43b3e2bc12ad632d2172d7f0909aa2184aeedcdc70ce98b0ef42c9d0b7532bc0"
@@ -8563,6 +8703,13 @@
     "annotation": "authn-resolution",
     "hash": "9eceb928a758b268439aee00923b56d099e3a337c65c8f0d17378a5c65d0080d",
     "reason": "A recorded outcome compare-and-sets one item of an open incident from an open outcome after the operation authorized credential-reset at the incident scope; a stale version or a terminal item changes nothing."
+  },
+  {
+    "engine": "sqlite",
+    "name": "UnbindOrgEmailInvitationsForPrincipal",
+    "annotation": "authn-resolution",
+    "hash": "7fabcb17633468ed91c1104ca470087f4c8a15909ff977cabe7a7e650ee7efd1",
+    "reason": "SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate."
   },
   {
     "engine": "sqlite",
@@ -8638,6 +8785,13 @@
     "annotation": "authn-resolution",
     "hash": "7b6d92e9eb77d9610d1a35969e8f114629abac226ec957e7962acbfaf6a19ce3",
     "reason": "The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform."
+  },
+  {
+    "engine": "sqlite",
+    "name": "WebhookProtocolFloors",
+    "annotation": "instance-scoped",
+    "hash": "9397ee65dc44e97d753fbd6beed119967a3fd8a2872a3658212a6536a7358fde",
+    "reason": "Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant."
   },
   {
     "engine": "sqlite",

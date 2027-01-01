@@ -52,6 +52,9 @@ func (s *Identities) SetAllowedNetworks(ctx context.Context, actor Actor, scope 
 		}
 		widened := !domain.NetworksNarrow(sa.AllowedNetworks, next)
 		if widened {
+			if err := refuseUnderIncident(ctx, az, caller, sa.PrincipalID, scope); err != nil {
+				return err
+			}
 			if err := s.requireWideningAuthority(ctx, az, caller, scope, sa, now); err != nil {
 				return err
 			}

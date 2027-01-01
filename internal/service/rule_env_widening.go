@@ -166,39 +166,12 @@ func (c envChange) gains() []WideningGain { return gainsOf(c.scope.Project, c.ga
 func (c envChange) gainAtoms() map[gainAtom]bool {
 	after := c.after()
 	// A deleted environment has no reach left to gain.
-	gone := !slices.ContainsFunc(after, func(e domain.EnvRef) bool { return e.ID == c.env })
-	reach := func(bound func(domain.Where) domain.Where) map[gainAtom]bool {
-		out := map[gainAtom]bool{}
-		for _, cr := range c.census {
-			rule := cr.Rule
-			rule.Where = bound(rule.Where)
-			for _, cap := range envWideningCaps {
-				evaluated, capability := rule, cap
-				if cap == domain.CapManageMembers && rule.Capability == cap {
-					evaluated.Capability, capability = domain.CapEdit, domain.CapEdit
-				}
-				keys := ""
-				if capability != domain.CapRead && evaluated.Where.KeyNarrowedIn(c.scope.Project) {
-					items := evaluated.Where.KeysIn(c.scope.Project)
-					if evaluated.Where.KeyMode == domain.AxisOnly && len(items) == 0 {
-						continue
-					}
-					keys = keySelector(evaluated.Where.KeyMode, items)
-					evaluated.Where.KeyMode, evaluated.Where.Keys = domain.AxisAll, nil
-				}
-				if evaluated.Reaches(capability, domain.LevelProject, c.scope, nil) {
-					out[gainAtom{rule.Principal, cap, "", keys}] = true
-				}
-				s := domain.Scope{Org: c.scope.Org, Project: c.scope.Project, Env: c.env}
-				if !gone && evaluated.Reaches(capability, domain.LevelEnv, s, nil) {
-					out[gainAtom{rule.Principal, cap, c.env, keys}] = true
-				}
-			}
-		}
-		return out
+	env := c.env
+	if !slices.ContainsFunc(after, func(e domain.EnvRef) bool { return e.ID == c.env }) {
+		env = ""
 	}
-	before := reach(func(w domain.Where) domain.Where { return w })
-	now := reach(func(w domain.Where) domain.Where { return w.BindEnvs(after) })
+	before := c.reach(env, func(w domain.Where) domain.Where { return w })
+	now := c.reach(env, func(w domain.Where) domain.Where { return w.BindEnvs(after) })
 	gained := map[gainAtom]bool{}
 	for a := range now {
 		every := a
@@ -211,13 +184,82 @@ func (c envChange) gainAtoms() map[gainAtom]bool {
 	return gained
 }
 
+// reach is what the census reaches at the project and, unless env is empty, at env,
+// with every rule's environments bound by bound.
+func (c envChange) reach(env domain.EnvID, bound func(domain.Where) domain.Where) map[gainAtom]bool {
+	out := map[gainAtom]bool{}
+	for _, cr := range c.census {
+		rule := cr.Rule
+		rule.Where = bound(rule.Where)
+		for _, cap := range envWideningCaps {
+			evaluated, capability := rule, cap
+			if cap == domain.CapManageMembers && rule.Capability == cap {
+				evaluated.Capability, capability = domain.CapEdit, domain.CapEdit
+			}
+			keys := ""
+			if capability != domain.CapRead && evaluated.Where.KeyNarrowedIn(c.scope.Project) {
+				items := evaluated.Where.KeysIn(c.scope.Project)
+				if evaluated.Where.KeyMode == domain.AxisOnly && len(items) == 0 {
+					continue
+				}
+				keys = keySelector(evaluated.Where.KeyMode, items)
+				evaluated.Where.KeyMode, evaluated.Where.Keys = domain.AxisAll, nil
+			}
+			if evaluated.Reaches(capability, domain.LevelProject, c.scope, nil) {
+				out[gainAtom{rule.Principal, cap, "", keys}] = true
+			}
+			s := domain.Scope{Org: c.scope.Org, Project: c.scope.Project, Env: env}
+			if env != "" && evaluated.Reaches(capability, domain.LevelEnv, s, nil) {
+				out[gainAtom{rule.Principal, cap, env, keys}] = true
+			}
+		}
+	}
+	return out
+}
+
+// cloneGains is who reaches the created environment through a rule and does not
+// reach source, whose values it is born with, by a rule or a grant.
+func (c envChange) cloneGains(ctx context.Context, az *authz.TxAuthorizer, source domain.EnvID) ([]domain.PrincipalID, error) {
+	after := c.after()
+	bound := func(w domain.Where) domain.Where { return w.BindEnvs(after) }
+	held, granted := c.reach(source, bound), map[domain.PrincipalID][]domain.Grant{}
+	from := domain.Scope{Org: c.scope.Org, Project: c.scope.Project, Env: source}
+	var out []domain.PrincipalID
+	for a := range c.reach(c.env, bound) {
+		if a.env != c.env || slices.Contains(out, a.principal) {
+			continue
+		}
+		a.env = source
+		every := a
+		every.keys = ""
+		if held[a] || held[every] {
+			continue
+		}
+		grants, read := granted[a.principal]
+		if !read {
+			var err error
+			if grants, err = az.GrantsOf(ctx, a.principal); err != nil {
+				return nil, err
+			}
+			granted[a.principal] = grants
+		}
+		if !slices.ContainsFunc(grants, func(g domain.Grant) bool { return g.Capability == a.capability && scopeCovers(g.Scope, from) }) {
+			out = append(out, a.principal)
+		}
+	}
+	return out, nil
+}
+
 // confirm refuses a widening change unless confirmed names exactly the
-// gaining set and the caller may confirm, then records the confirmed set and
-// sends every gaining machine through the machine widening gate.
+// gaining set and the caller may confirm, then records the confirmed set, asks the
+// incident hold and sends every gaining machine through the machine widening gate.
 func (c envChange) confirm(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, auth *Auth,
 	caller authz.Identity, confirmed []domain.PrincipalID, now time.Time) error {
 	gained, err := c.record(ctx, r, az, p, caller, confirmed)
 	if err != nil || len(gained) == 0 {
+		return err
+	}
+	if err := refuseGainsUnderIncident(ctx, az, caller, gained, c.scope); err != nil {
 		return err
 	}
 	return c.gateMachines(ctx, r, az, p, auth, caller, gained, now)

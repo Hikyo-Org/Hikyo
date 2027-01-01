@@ -521,6 +521,7 @@ describe('allowed networks', () => {
     expect(allowedNetworksFailureText(new ApiError(400, 'refused', 'network "a": not a network in CIDR form'))).toContain(
       'not a network in CIDR form',
     );
+    expect(allowedNetworksFailureText(new ApiError(409, 'conflict', 'an incident is open'))).toBe('an incident is open. Nothing changed.');
     expect(allowedNetworksFailureText(new WideningReauthFailure('env_a', new Error('cancelled')))).toContain(
       'The list is unchanged',
     );

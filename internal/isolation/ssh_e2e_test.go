@@ -151,6 +151,13 @@ func runSSHLifecycle(t *testing.T, db *store.DB, full bool) {
 		t.Fatalf("unknown requester accepted: %v", err)
 	}
 
+	// An open incident holds new certificates (#1835).
+	openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+	if _, err := nodeA.svc.Issue(ctx, workload, env, service.IssueSSHCertificateRequest{ProfileID: profile.ID, Principals: []string{"deploy"}}); !errors.Is(err, service.ErrIncidentHold) {
+		t.Fatalf("issue under an open incident = %v, want ErrIncidentHold", err)
+	}
+	closeIncidentRows(t, db)
+
 	// Machine issuance with a supplied public key.
 	userKey, _ := sshca.GenerateKey(sshca.AlgorithmEd25519)
 	userPub, _ := sshca.PublicKeyOf(userKey)

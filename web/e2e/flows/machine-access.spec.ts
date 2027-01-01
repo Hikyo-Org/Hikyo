@@ -1630,7 +1630,7 @@ test.describe('deployment adapters', () => {
     const move = page.getByRole('complementary', { name: 'Route move' });
     await expect(move).toBeVisible();
     await expect(move.locator('.adapters__move-state')).toHaveText(/attention required/, { timeout: 30_000 });
-    await expect(move).toContainText('Resume with a working credential, or cancel');
+    await expect(move).toContainText('Cancel the move to reconverge the old route.');
     await page.reload();
     await expect(move.locator('.adapters__move-state')).toHaveText(/attention required/);
     const cancellation = page.waitForResponse((response) =>
