@@ -138,7 +138,7 @@ While v1.x is supported, each stable release therefore needs:
 3. Build the recovery-signed metadata path (since 2026-12-22 not the keyed
    signing path, see the note under "v1.2.0 ceremony requirements"), meet the other
    "Conditions before the tag" in the
-   [signing ADR](../adr/stable-workflow-signing.md#recovery-bridges-1422), then publish
+   [signing ADR](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives), then publish
    the next stable release soon: until then `install.sh` refuses fresh stable
    installs with `metadata: trust rollback refused`.
 4. Plan the Rekor v2 migration separately. It needs a TSA in the policy and
