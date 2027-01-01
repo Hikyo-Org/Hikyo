@@ -6,8 +6,15 @@ force only when the owner merges the pull request that adds it.
 
 ## Result
 
-Each new release upgrades every older authenticated installation whose migrations it extends, in
-one step. The source does not need to be named in the release.
+An older installation can go to a new release in one step, also when the release does not name it.
+All of these must be true:
+
+- Both releases are authenticated, and the new one has a higher sequence, at least 1751.
+- The step goes to a nightly, or from a nightly to a stable release with a higher major, minor or
+  patch. From stable to stable, only an edge that the release declares counts.
+- The migrations of the new release start with exactly those of the installed release.
+- The installed release is not older than the oldest source that the new release declares (the
+  floor). If it is, the upgrade first goes to a release with the older floor.
 
 | From | To | Result |
 | --- | --- | --- |
