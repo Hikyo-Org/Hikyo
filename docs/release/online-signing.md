@@ -516,12 +516,19 @@ For a compromised GitHub account or workflow, first stop release authority and
 revoke affected GitHub credentials. Audit source, workflow changes, tags and
 published subjects; do not assume keyless signing makes malicious releases safe.
 Withdraw an affected stable release with recovery-signed metadata that no longer
-lists it. Do not add it to `revoked_manifests` in the stable policy: that changes
+lists it, and a recovery-signed catalog that binds the digest of that metadata.
+`hikyo update` refuses one without the other. Do not lower `highest_release_sequence`, even
+if you withdraw the newest release: a verifier that has seen the higher number refuses
+the update. The release workflow refuses the next release while the withdrawn one is
+still public on GitHub, or while `highest_release` names a release that is not public
+(`scripts/release/require-synced-trust.sh`). The owner decides how to resolve that
+before the next release. Do not add the release to `revoked_manifests` in the stable policy: that changes
 the policy digest, and v1.0.0 and v1.1.0 depend on it
 ([signing decision](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
 Newer verifiers also accept workflow-signed metadata, so stop the workflow from
-signing first, and give the recovery-signed metadata a higher `sequence` than any it
-signed. A copy it signed with a higher `sequence` would still be accepted. Nightlies have
+signing first, and give the recovery-signed metadata and catalog each a higher
+`sequence` than any published or workflow-signed copy. A workflow-signed copy with a
+higher `sequence` would still be accepted. Nightlies have
 their own policy, where `revoked_manifests`
 [still applies](../operations/signed-nightlies.md). Both changes require an explicitly
 reviewed recovery-signed update, not another ordinary release signature. A root change remains an out-of-band
