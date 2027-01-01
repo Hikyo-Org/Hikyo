@@ -839,6 +839,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H51 | Anyone who copies a service account token can use it until it expires, at most 90 days, or until you revoke it. It works from any network, unless you limit the networks for that service account. That limit does not stop someone inside an allowed network. | DU6, [allowed networks](../adr/machine-identities.md#amendment-allowed-networks) |
 | H53 | If someone who may respond to incidents in your org has no password, authenticator or passkey here, whoever controls their OpenID Connect identity provider, or can sign in there as them, can open an incident as them and carry it out. As far as that person's permissions reach, that can block members, end sessions and machine credentials, and pause deliveries, and carrying it out cannot be undone. Nobody else has to approve. | [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590), [incident containment](../adr/incident-containment.md) |
 | H54 | If you sign in with `hikyo login --local`, you type your password, and your authenticator code if you have one, into a terminal. Whoever controls that machine can capture both, and use the session you get. | [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783), [human authentication](../adr/human-auth.md) |
+| H55 | One of our administrators who may change the public address of the instance your org is on, or someone who has that person's signed-in session, can change its hostname while the instance runs, with a fresh authenticator code. Passkeys then stop working until the old address is set back, and links in our emails go to the new hostname, with their one-time tokens. To change only the port, or `https` to `http`, a passkey is enough instead of the code, and passkeys and links follow that address too. | [#2290](https://github.com/Hikyo-Org/Hikyo/issues/2290), [human authentication](../adr/human-auth.md) |
 
 ### 8.4 What Hikyo can do to your org
 
@@ -899,7 +900,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 - H17 and H19 claimed slightly more than the protocol draft gives. The owner accepted one addition to H17 and two to H19 on 2026-12-22.
 - An early draft of the routing ticket said Hikyo's clients withstand a domain takeover. They protect only what is in the envelope, so H21 says what a relay still sees.
 
-H1 to H54 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
+H1 to H55 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
 
 ## 9. Undecided, and not verified
 
