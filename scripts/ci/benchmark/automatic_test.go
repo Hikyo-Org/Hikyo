@@ -1,6 +1,7 @@
 package benchmark
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,56 +53,116 @@ func TestAutomaticRequestRejectsMismatchedProviderIdentity(t *testing.T) {
 	}
 }
 
-func TestAutomaticSkipPreservesNewHeadsAndMaintainerEdits(t *testing.T) {
-	for _, changedHead := range []bool{false, true} {
-		t.Run(fmt.Sprintf("changedHead=%t", changedHead), func(t *testing.T) {
-			head := strings.Repeat("a", 40)
-			pr := pull{Number: 7, State: "open"}
-			pr.Head.SHA = head
-			latest := pr
-			if changedHead {
-				latest.Head.SHA = strings.Repeat("b", 40)
-			}
-			c := testComment(t, head, request{head: head})
-			edited := c
-			edited.Body = strings.Replace(c.Body, "- [ ] Run benchmark", checkbox, 1)
-			log := fakeGH(t, map[string]string{
-				"repos/o/r/pulls/7":                        encode(t, latest),
-				"repos/o/r/issues/7/comments?per_page=100": encode(t, [][]comment{{edited}}),
-			})
-			if err := skipAutomatic("o/r", pr, c, "budget exhausted"); err != nil {
-				t.Fatal(err)
-			}
-			calls, err := os.ReadFile(log)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(calls), "--method PATCH") {
-				t.Fatal("skip must preserve a newer head or maintainer request")
-			}
-		})
+const earlierSummary = "An earlier step.\n"
+
+// jobSummary points the job summary at a scratch file and returns a reader for
+// what the code under test added, so CI's own summary stays clean.
+func jobSummary(t *testing.T) func() string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "summary")
+	if err := os.WriteFile(path, []byte(earlierSummary), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_STEP_SUMMARY", path)
+	return func() string {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, kept := strings.CutPrefix(string(raw), earlierSummary)
+		if !kept {
+			t.Fatalf("the summary of an earlier step was lost: %s", raw)
+		}
+		return added
 	}
 }
 
-func TestAutomaticSkipPreservesAlreadyPendingManualClaim(t *testing.T) {
-	head := strings.Repeat("a", 40)
-	pr := pull{Number: 7, State: "open"}
-	pr.Head.SHA = head
-	c := testComment(t, head, request{head: head})
-	c.Body = strings.Replace(c.Body, "- [ ] Run benchmark", checkbox, 1)
-	log := fakeGH(t, map[string]string{
-		"repos/o/r/pulls/7":                        encode(t, pr),
-		"repos/o/r/issues/7/comments?per_page=100": encode(t, [][]comment{{c}}),
-	})
-	if err := skipAutomatic("o/r", pr, c, "budget exhausted"); err != nil {
-		t.Fatal(err)
-	}
-	calls, err := os.ReadFile(log)
+func TestAutomaticSkipReportsOnTheJobOnly(t *testing.T) {
+	summary := jobSummary(t)
+	stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(calls), "--method PATCH") {
-		t.Fatal("a matching pending manual claim must survive automatic skip")
+	t.Cleanup(func() { _ = stdout.Close() })
+	original := os.Stdout
+	os.Stdout = stdout
+	t.Cleanup(func() { os.Stdout = original })
+	pr := pull{Number: 7, State: "open"}
+	pr.Head.SHA = strings.Repeat("a", 40)
+	if err := skipAutomatic(pr, "budget exhausted"); err != nil {
+		t.Fatal(err)
+	}
+	printed, err := os.ReadFile(stdout.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"not run for PR #7", pr.Head.SHA, "budget exhausted"} {
+		if added := summary(); !strings.Contains(added, want) || !strings.Contains(string(printed), want) {
+			t.Fatalf("summary or log lacks %q: %q, %q", want, added, printed)
+		}
+	}
+}
+
+func TestAutomaticSkipNeedsNoSummaryButReportsAFailedOne(t *testing.T) {
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	if err := skipAutomatic(pull{Number: 7}, "budget exhausted"); err != nil {
+		t.Fatalf("a skip outside Actions must succeed: %v", err)
+	}
+	t.Setenv("GITHUB_STEP_SUMMARY", filepath.Join(t.TempDir(), "missing", "summary"))
+	if err := skipAutomatic(pull{Number: 7}, "budget exhausted"); err == nil {
+		t.Fatal("a skip whose reason could not be recorded must fail")
+	}
+}
+
+func TestFailedManualRerunReleasesOnlyItsOwnClaim(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for name, test := range map[string]struct {
+		since string // jq edit of the comment after the rerun was refused.
+		want  string
+	}{
+		"unchanged":              {`.`, "run=0 attempt=0"},
+		"ticked since":           {`.[0][0].body |= sub("- \\[ \\] Run benchmark"; "- [x] Run benchmark")`, "run=10 attempt=2"},
+		"claimed by another run": {`.[0][0].body |= sub("run=10 "; "run=11 ")`, "run=10 attempt=2"},
+		"unreadable since":       {`error("unreadable")`, "run=10 attempt=2"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := testComment(t, head, request{head: head})
+			before := c.Body
+			c.Body = strings.Replace(c.Body, "- [ ] Run benchmark", checkbox, 1)
+			r := benchmarkRun{ID: 10, Head: head, Title: "pr-benchmark #7", Event: "pull_request", Status: "completed", Conclusion: "success", Attempt: 1}
+			responses := map[string]string{
+				"repos/o/r/collaborators/maintainer/permission": `{"permission":"write"}`,
+				"repos/o/r/pulls/7":                             `{"number":7,"state":"open","changed_files":1,"head":{"sha":"` + head + `"}}`,
+				"repos/o/r/pulls/7/files?per_page=100":          `[[{"filename":"web/src/routes/Matrix.tsx"}]]`,
+				"repos/o/r/issues/7/comments?per_page=100":      encode(t, [][]comment{{c}}),
+				"repos/o/r/issues/comments/20":                  `{}`,
+				"repos/o/r/actions/workflows/pr-benchmark.yml/runs?event=pull_request&head_sha=" + head + "&per_page=100": encode(t, []map[string][]benchmarkRun{{"workflow_runs": {r}}}),
+			}
+			for _, workflow := range []string{"pr-benchmark.yml", "matrix-performance.yml"} {
+				for _, ref := range []string{"main", head} {
+					responses["repos/o/r/contents/.github/workflows/"+workflow+"?ref="+ref] = `{"sha":"trusted"}`
+				}
+			}
+			log := fakeGH(t, responses)
+			gh, latest := filepath.Join(filepath.Dir(log), "gh"), filepath.Join(filepath.Dir(log), "latest-body")
+			script := recorded(t, gh)
+			after := fmt.Sprintf("respond() {\n if [ \"$method\" = GET ] && [ \"$endpoint\" = 'repos/o/r/issues/7/comments?per_page=100' ] && grep -q 'runs/10/rerun' '%s'; then jq --rawfile body '%s' '.[0][0].body=$body | %s' \"$1\"; return; fi\n", log, latest, test.since)
+			if err := os.WriteFile(gh, []byte(strings.Replace(script, "respond() {\n", after, 1)), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var e controlEvent
+			event := fmt.Sprintf(`{"action":"edited","issue":{"number":7,"pull_request":{}},"comment":%s,"changes":{"body":{"from":%s}},"sender":{"login":"maintainer"}}`, encode(t, c), encode(t, before))
+			if err := json.Unmarshal([]byte(event), &e); err != nil {
+				t.Fatal(err)
+			}
+			if err := requestBenchmark("o/r", e); err == nil || !strings.Contains(recorded(t, log), "runs/10/rerun") {
+				t.Fatalf("the refused rerun must fail the request: %v", err)
+			}
+			if body := recorded(t, latest); !strings.Contains(body, test.want) || (test.want == "run=0 attempt=0") != strings.Contains(body, declined) {
+				t.Fatalf("the last write must hold %q:\n%s", test.want, body)
+			}
+		})
 	}
 }
 
@@ -161,25 +222,26 @@ func TestForecastCountsFailedAttemptsAndExcludesOldRequestedPace(t *testing.T) {
 
 func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 	for _, test := range []struct {
-		name, file                                                        string
-		draft, stale, claimed, budgetExceeded                             bool
-		pendingManual, lateManual, fork, missingRepository                bool
-		absentComment, staleComment, lostUpdate                           bool
-		lookupFailure, lookupFailureMoved, lookupPullFails                bool
-		lookupFailureClosed, movedAfterClaim, closedAfterClaim            bool
-		closedMovedAfterClaim, lookupFailureClosedMoved                   bool
-		lowerSurvivor, garbledSurvivor, claimedPullFails, movedResetFails bool
-		superseded                                                        string
-		wantRun                                                           bool
+		name, file                                                                string
+		draft, stale, claimed, budgetExceeded                                     bool
+		pendingManual, lateManual, fork, missingRepository                        bool
+		absentComment, staleComment, unusedOldComment, lostUpdate, lateIrrelevant bool
+		lookupFailure, lookupFailureMoved, lookupPullFails                        bool
+		lookupFailureClosed, movedAfterClaim, closedAfterClaim                    bool
+		closedMovedAfterClaim, lookupFailureClosedMoved                           bool
+		lowerSurvivor, garbledSurvivor, claimedPullFails, movedResetFails         bool
+		superseded, rerunFails, wantSkip                                          string
+		wantRun                                                                   bool
 	}{
 		{name: "runtime change", file: "internal/service/values.go", wantRun: true},
 		{name: "web change", file: "web/src/routes/Matrix.tsx", wantRun: true},
 		{name: "browser does not consume exhausted Macro allowance", file: "web/src/routes/Matrix.tsx", budgetExceeded: true, wantRun: true},
-		{name: "docs only", file: "README.md"},
+		{name: "docs only", file: "README.md", wantSkip: "no performance-relevant changes"},
 		{name: "draft", file: "go.mod", draft: true},
 		{name: "superseded head", file: "go.mod", stale: true},
 		{name: "already requested", file: "go.mod", claimed: true},
-		{name: "projected usage exceeded", file: "go.mod", budgetExceeded: true},
+		{name: "changes stop being relevant during admission", file: "go.mod", lateIrrelevant: true, wantSkip: "no performance-relevant changes"},
+		{name: "projected usage exceeded", file: "go.mod", budgetExceeded: true, wantSkip: "projected 32-day usage is"},
 		{name: "pending manual claim", file: "go.mod", pendingManual: true},
 		{name: "manual claim during budget collection", file: "go.mod", lateManual: true},
 		{name: "fork requires manual maintainer admission", file: "go.mod", fork: true},
@@ -201,6 +263,15 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 		{name: "re-read returning an unparseable survivor does not rerun", file: "go.mod", garbledSurvivor: true},
 		{name: "failed post-claim lookup with a failed PR read still releases", file: "go.mod", lookupFailure: true, lookupPullFails: true},
 		{name: "automatic refreshes stale comment", file: "go.mod", staleComment: true, wantRun: true},
+		{name: "automatic claims an unused comment left on an older head", file: "go.mod", unusedOldComment: true, wantRun: true},
+		{name: "failed rerun releases the automatic claim", file: "go.mod", rerunFails: "unchanged", wantRun: true},
+		{name: "failed rerun leaves the comment alone when it cannot be read", file: "go.mod", rerunFails: "comment unreadable", wantRun: true},
+		{name: "failed rerun releases the claim when the PR cannot be read", file: "go.mod", rerunFails: "PR unreadable", wantRun: true},
+		{name: "failed rerun releases the claim of a PR closed meanwhile", file: "go.mod", rerunFails: "closed", wantRun: true},
+		{name: "failed rerun resets a moved PR to the live head", file: "go.mod", rerunFails: "moved", wantRun: true},
+		{name: "failed rerun keeps a tick made since the claim", file: "go.mod", rerunFails: "ticked", wantRun: true},
+		{name: "failed rerun keeps a tick made since the claim when the PR cannot be read", file: "go.mod", rerunFails: "PR unreadable, ticked", wantRun: true},
+		{name: "failed rerun keeps another claim made since", file: "go.mod", rerunFails: "claimed by another run", wantRun: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			head := strings.Repeat("a", 40)
@@ -228,6 +299,10 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 				oldHead := strings.Repeat("b", 40)
 				c = testComment(t, oldHead, request{head: oldHead, run: 8, attempt: 2})
 			}
+			if test.unusedOldComment {
+				oldHead := strings.Repeat("b", 40)
+				c = testComment(t, oldHead, request{head: oldHead})
+			}
 			r := benchmarkRun{ID: 10, Head: head, Title: "pr-benchmark #7", Event: "pull_request", Status: "completed", Conclusion: "success", Attempt: 1}
 			now := time.Now().UTC()
 			start := now.Add(-time.Minute)
@@ -247,6 +322,9 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 				"repos/o/r/actions/workflows/pr-benchmark.yml/runs?per_page=100":                                          fmt.Sprintf(`[{"workflow_runs":[{"id":10,"run_attempt":1,"event":"pull_request","status":"completed","updated_at":%q}]}]`, now.Format(time.RFC3339)),
 				"repos/o/r/actions/runs/10/rerun":                                                                         `{}`,
 				"repos/o/r/actions/runs/10/attempts/2/jobs?per_page=100":                                                  encode(t, []map[string][]job{{"jobs": {measured, {ID: 13, Name: "Requested PR browser performance / Large matrix browser performance", Status: "completed", Conclusion: "success", RunnerName: "hosted"}}}}),
+			}
+			if test.rerunFails != "" {
+				delete(responses, "repos/o/r/actions/runs/10/rerun")
 			}
 			if test.budgetExceeded {
 				responses["repos/o/r/actions/workflows/pr-benchmark.yml/runs?per_page=100"] = fmt.Sprintf(`[{"workflow_runs":[{"id":2,"run_attempt":2,"event":"pull_request","status":"completed","updated_at":%q}]}]`, now.Format(time.RFC3339))
@@ -309,6 +387,31 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 			if test.closedMovedAfterClaim || test.lookupFailureClosedMoved {
 				transition += " if [ \"$endpoint\" = 'repos/o/r/pulls/7' ] && " + claimedGate + "; then jq '.state=\"closed\" | .head.sha=\"" + strings.Repeat("c", 40) + "\"' \"$1\"; return; fi\n"
 			}
+			// What the provider answers once the rerun was refused.
+			refused := fmt.Sprintf("grep -q 'runs/10/rerun' '%s'", log)
+			listing := " if [ \"$method\" = GET ] && [ \"$endpoint\" = 'repos/o/r/issues/7/comments?per_page=100' ] && " + refused
+			pullRead := " if [ \"$endpoint\" = 'repos/o/r/pulls/7' ] && " + refused
+			written := "--arg body \"$(cat '" + filepath.Join(filepath.Dir(log), "latest-body") + "')\""
+			switch test.rerunFails {
+			case "comment unreadable":
+				transition += listing + "; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
+			case "PR unreadable":
+				transition += pullRead + "; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
+			case "closed":
+				transition += pullRead + "; then jq '.state=\"closed\"' \"$1\"; return; fi\n"
+			case "moved":
+				transition += pullRead + "; then jq '.head.sha=\"" + strings.Repeat("c", 40) + "\"' \"$1\"; return; fi\n"
+			case "ticked", "PR unreadable, ticked":
+				if test.rerunFails != "ticked" {
+					transition += pullRead + "; then echo 'gh: Server Error (HTTP 502)' >&2; exit 1; fi\n"
+				}
+				transition += listing + "; then jq " + written + " '.[0][0].body=($body | sub(\"- \\\\[ \\\\] Run benchmark\"; \"- [x] Run benchmark\"))' \"$1\"; return; fi\n"
+			case "claimed by another run":
+				transition += listing + "; then jq " + written + " '.[0][0].body=($body | sub(\"run=10 \"; \"run=11 \"))' \"$1\"; return; fi\n"
+			}
+			if test.lateIrrelevant {
+				transition += fmt.Sprintf(" if [ \"$endpoint\" = 'repos/o/r/pulls/7/files?per_page=100' ] && grep -q 'contents/.github/workflows' '%s'; then echo '[[{\"filename\":\"README.md\"}]]'; return; fi\n", log)
+			}
 			if test.closedAfterClaim {
 				transition += " if [ \"$endpoint\" = 'repos/o/r/pulls/7' ] && " + claimedGate + "; then jq '.state=\"closed\"' \"$1\"; return; fi\n"
 			}
@@ -326,9 +429,14 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 			if err := os.WriteFile(gh, []byte(strings.Replace(string(script), "respond() {\n", transition, 1)), 0700); err != nil {
 				t.Fatal(err)
 			}
+			summary := jobSummary(t)
 			err = runBenchmark("o/r", controlEvent{WorkflowRun: r}, true)
-			if (err != nil) != (test.lookupFailure || test.lookupFailureClosedMoved || test.claimedPullFails || test.movedResetFails) {
-				t.Fatalf("err=%v want error=%t", err, test.lookupFailure)
+			wantError := test.lookupFailure || test.lookupFailureClosedMoved || test.claimedPullFails || test.movedResetFails || test.rerunFails != ""
+			if (err != nil) != wantError {
+				t.Fatalf("err=%v want error=%t", err, wantError)
+			}
+			if added := summary(); (added != "") != (test.wantSkip != "") || !strings.Contains(added, test.wantSkip) {
+				t.Fatalf("job summary=%q, want the skip reason %q", added, test.wantSkip)
 			}
 			if test.lookupPullFails && (!strings.Contains(err.Error(), "read GitHub usage") || !strings.Contains(err.Error(), "GitHub read repos/o/r/pulls/7")) {
 				t.Fatalf("the error must carry both failed reads: %v", err)
@@ -345,6 +453,9 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 				if err != nil || !strings.Contains(string(latest), want) {
 					t.Fatalf("a failed post-claim lookup must leave an unclaimed comment, got %q (%v)", latest, err)
 				}
+				if want == "run=0 attempt=0" && !strings.Contains(string(latest), declined) {
+					t.Fatalf("a claim released at its own head must read as a refusal, got %q", latest)
+				}
 			}
 			if test.movedResetFails && !strings.Contains(err.Error(), "reset benchmark comment after the PR moved off "+head[:12]) {
 				t.Fatalf("the reset error must be wrapped: %v", err)
@@ -357,8 +468,23 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 			}
 			if test.claimedPullFails || test.closedAfterClaim {
 				latest, err := os.ReadFile(filepath.Join(filepath.Dir(log), "latest-body"))
-				if err != nil || !strings.Contains(string(latest), "run=0 attempt=0") {
-					t.Fatalf("the claim must be released, got %q (%v)", latest, err)
+				if err != nil || !strings.Contains(string(latest), "run=0 attempt=0") || !strings.Contains(string(latest), declined) {
+					t.Fatalf("the claim must be released as a refusal, got %q (%v)", latest, err)
+				}
+			}
+			if test.rerunFails != "" {
+				wants := []string{"head=" + head + " run=0 attempt=0", declined, "runs/10/rerun"}
+				switch test.rerunFails {
+				case "moved":
+					wants = []string{"head=" + strings.Repeat("c", 40) + " run=0 attempt=0"}
+				case "comment unreadable", "ticked", "PR unreadable, ticked", "claimed by another run":
+					wants = []string{"run=10 attempt=2"} // Our claim stays the last write.
+				}
+				latest, err := os.ReadFile(filepath.Join(filepath.Dir(log), "latest-body"))
+				for _, want := range wants {
+					if err != nil || !strings.Contains(string(latest), want) {
+						t.Fatalf("after a failed rerun the comment lacks %q, got %q (%v)", want, latest, err)
+					}
 				}
 			}
 			if test.movedAfterClaim {
@@ -375,7 +501,7 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 			if gotRun != test.wantRun {
 				t.Fatalf("ran=%t want=%t\n%s", gotRun, test.wantRun, calls)
 			}
-			if gotRun && !strings.Contains(string(calls), "Benchmark **success**") {
+			if gotRun && test.rerunFails == "" && !strings.Contains(string(calls), "Benchmark **success**") {
 				t.Fatal("missing completed measurement report")
 			}
 			if gotRun && test.file == "web/src/routes/Matrix.tsx" {
@@ -389,8 +515,8 @@ func TestAutomaticRequestRunsOnlyRelevantCurrentHeads(t *testing.T) {
 			if !test.wantRun && strings.Contains(string(calls), "--method POST") {
 				t.Fatal("ineligible PR must not trigger a run")
 			}
-			if (test.pendingManual || test.lateManual || test.superseded != "") && strings.Contains(string(calls), "--method PATCH") {
-				t.Fatal("pending manual claims and superseded discovery must not change status")
+			if (test.pendingManual || test.lateManual || test.superseded != "" || test.wantSkip != "") && strings.Contains(string(calls), "--method PATCH") {
+				t.Fatal("pending manual claims, superseded discovery and skips must not change the comment")
 			}
 			if test.absentComment && strings.Count(string(calls), "--method POST repos/o/r/issues/7/comments ") != 1 {
 				t.Fatal("automatic preparation and its recheck must create exactly one comment")
