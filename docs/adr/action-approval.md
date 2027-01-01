@@ -1472,12 +1472,11 @@ record proposes. Each needs the owner's confirmation.
     returns the same `apr_` id, and a session holds a bounded number of
     pending records.
 14. **Governance.** The permission-model (#15) and audit-model (#24)
-    amendments need their tickets reopened, the independent review run or
-    waived by the owner for this decision only, and banners recorded. Do the
-    banners land with this record or with the implementation? And since
-    declared amendment 3 promoted only multi-person change approval (the
-    mvp-boundary ADR § 4.1, "Approval workflows"), is this record a post-MVP
-    addition beside that ADR, or a declared amendment to it
+    amendments need their tickets reopened, the independent review run, and
+    banners recorded. Do the banners land with this record or with the
+    implementation? And since declared amendment 3 promoted only multi-person
+    change approval (the mvp-boundary ADR § 4.1, "Approval workflows"), is this
+    record a post-MVP addition beside that ADR, or a declared amendment to it
     (*Reconciliation with upstream ADRs*)?
 15. **One code for both halves.** A TOTP code is spent once per step. In a
     combined flow where both reauthentication and approval accept a code, may

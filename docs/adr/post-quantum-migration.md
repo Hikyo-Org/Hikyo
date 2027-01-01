@@ -66,12 +66,13 @@ reopen the originating ticket, (3) independent adversarial review, with
 cross-provider review waived as above, (4) banner and body update inside that
 ADR, (5) operative when the implementing PR merges, matching the banner
 convention. Step 2 applies to the existing ADRs below; this proposed ADR itself
-locks under #1124, which is still open. Whether adversarial review by models of one provider satisfied "the
-same cross-model review" after the waiver was not settled by GOVERNANCE; under
-DEC-18 the owner accepted it for this program. Since that amendment the procedure asks for an
-independent adversarial review, which may be by a model of the same provider. Marc Went is owner and sole maintainer, so
-owner approval and maintainer security approval come from one person and are not
-independent human review; adversarial review compensates (see
+locks under #1124, which is still open. Whether adversarial review by models of
+one provider satisfied "the same cross-model review" after the waiver was not
+settled by GOVERNANCE; under DEC-18 the owner accepted it for this program. Since
+that amendment the procedure asks for an independent adversarial review, by a
+fresh reviewer, which may be the same model as the author. Marc Went is owner and
+sole maintainer, so owner approval and maintainer security approval come from one
+person and are not independent human review; adversarial review compensates (see
 [CONTRIBUTING](../../CONTRIBUTING.md#security-sensitive-contributions)).
 
 Neither GOVERNANCE nor #1123 states that a reopened ticket covers only its
