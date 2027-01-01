@@ -64,13 +64,11 @@ for a stranded release. None is automatic, and each needs an owner decision:
   against what the stranded release published, run step 3 below with the version
   that came right after it, for example 1.1.0 for the v1.0.0 edge.
 
-**For v1.0.0 the extra edge is prepared (2026-12-22).** `sources.json` names v1.0.0 and
-v1.1.0, so a next stable release that the release workflow signs is reachable from
-both in one hop. The edges have no effect on a release signed with the primary key,
-which the [stable signing ADR](../adr/stable-workflow-signing.md) still requires. The
-pending amendment in [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) changes
-that and replaces the recovery bridge chosen for v1.0.0 on 2026-11-23. If it does not
-come into force, v1.0.0 still needs that bridge.
+**v1.0.0 has such an extra edge (2026-12-22).** `sources.json` names v1.0.0 and
+v1.1.0, so a stable release that the release workflow signs is reachable from
+both in one hop. The [stable signing ADR](../adr/stable-workflow-signing.md) has 1.2.0
+and its patch releases signed that way, which replaces the recovery bridge chosen for
+v1.0.0 on 2026-11-23. The edges have no effect on a release signed with the primary key.
 
 Every stable release after v1.0.0 must carry, per engine, one edge from the
 highest earlier stable release (the baseline). Author it by hand, in

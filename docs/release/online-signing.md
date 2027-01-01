@@ -14,9 +14,10 @@ rotation it also signs the metadata and catalog of every stable release
 > cannot be repaired.
 >
 > 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
->    workflow-signed release for that version. The amendment for this is
->    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
->    requires the primary key, and no current tool signs a stable release with it.
+>    workflow-signed release for that version. Since
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) it does so for 1.2.0 and
+>    its patch releases. For a later release the ADR requires the primary key until a
+>    new decision, and no current tool signs a stable release with it.
 > 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
 >    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
