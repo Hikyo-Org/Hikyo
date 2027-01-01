@@ -624,7 +624,9 @@ proof credential cannot resume and must hand the incident over.
   repository on 2026-10-29. An independent adversarial review stays required, and it
   ran, with the same provider. No review by another provider ran. The
   [honest statement](./hosted-service.md#the-honest-statement-documentation-requirement)
-  gains one entry about it.
+  gains one entry about it. `claude-opus-5-6` added the later sentences on 2026-12-31,
+  among them that entry. A fresh session of `claude-sonnet-5-6`, same provider, reviewed
+  those on 2027-01-01 and left the classification as it is.
 
 ### Slice 5: release and restore (O4 A)
 
