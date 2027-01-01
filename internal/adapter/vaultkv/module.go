@@ -55,13 +55,13 @@ var mountSegment = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 // the path prefix under which every key becomes one secret.
 func ValidateDestination(destination adapter.Destination) error {
 	if destination.Kind != adapter.Repository || destination.Environment != "" || destination.RepositoryID != 0 || destination.Visibility != "" || len(destination.SelectedRepositoryIDs) != 0 {
-		return errors.New("vault-kv: destination must be kind repository with the KV mount as owner and the path prefix as name")
+		return adapter.InputError("vault-kv: destination must be kind repository with the KV mount as owner and the path prefix as name")
 	}
 	if err := validatePath("mount", destination.Owner); err != nil {
 		return err
 	}
 	if strings.HasPrefix(destination.Owner, "sys") && (destination.Owner == "sys" || strings.HasPrefix(destination.Owner, "sys/")) || destination.Owner == "auth" || strings.HasPrefix(destination.Owner, "auth/") || destination.Owner == "cubbyhole" || destination.Owner == "identity" {
-		return errors.New("vault-kv: mount names a reserved system path")
+		return adapter.InputError("vault-kv: mount names a reserved system path")
 	}
 	return validatePath("path prefix", destination.Name)
 }
@@ -71,11 +71,11 @@ func ValidateDestination(destination adapter.Destination) error {
 // in validation errors.
 func validatePath(label, path string) error {
 	if path == "" || len(path) > 255 {
-		return fmt.Errorf("vault-kv: %s must be 1..255 bytes", label)
+		return adapter.InputError("vault-kv: " + label + " must be 1..255 bytes")
 	}
 	for _, segment := range strings.Split(path, "/") {
 		if !mountSegment.MatchString(segment) || segment == "." || segment == ".." {
-			return fmt.Errorf("vault-kv: %s %q must be '/'-separated segments of letters, digits, '.', '-' or '_'", label, path)
+			return adapter.InputError("vault-kv: " + label + " must be '/'-separated segments of letters, digits, '.', '-' or '_'")
 		}
 	}
 	return nil
@@ -135,6 +135,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	id, err := m.resolve(ctx, req.Destination)
 	if err != nil {
 		if errors.Is(err, adapter.ErrDestinationID) {
+			if req.Destination.NumericID == 0 {
+				return adapter.Connection{}, unboundMountError(err)
+			}
 			return adapter.Connection{}, errors.Join(adapter.ErrOperatorReview, err)
 		}
 		return adapter.Connection{}, err
@@ -152,6 +155,21 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	return adapter.Connection{Version: health.Version, DestinationID: id, CredentialExpiresAt: info.ExpireTime}, nil
 }
 
+// unboundMountError drops the identity mismatch from a mount that fails on a
+// target with no bound identity yet: there is nothing to differ from. A missing
+// mount keeps the provider's answer.
+func unboundMountError(err error) error {
+	// A login that answers 404 is a refused credential, not a missing mount.
+	if errors.Is(err, adapter.ErrProviderAuth) {
+		return fmt.Errorf("%w: %w: %s", adapter.ErrOperatorReview, adapter.ErrProviderAuth, err.Error())
+	}
+	var response *ResponseError
+	if errors.As(err, &response) {
+		return fmt.Errorf("%w: %s: %w", adapter.ErrOperatorReview, err.Error(), response)
+	}
+	return fmt.Errorf("%w: %s", adapter.ErrOperatorReview, err.Error())
+}
+
 // resolve requires a KV v2 mount and returns its destination ID. A missing
 // mount becomes adapter.ErrDestinationID; other provider and identity errors
 // propagate, and incompatible engine types or versions are rejected.
@@ -159,7 +177,7 @@ func (m *Module) resolve(ctx context.Context, destination adapter.Destination) (
 	mount, err := m.API.MountInfo(ctx, destination.Owner)
 	if err != nil {
 		if IsNotFound(err) {
-			return 0, fmt.Errorf("%w: KV mount %q is not present", adapter.ErrDestinationID, destination.Owner)
+			return 0, fmt.Errorf("%w: KV mount %q is not present: %w", adapter.ErrDestinationID, destination.Owner, err)
 		}
 		return 0, err
 	}

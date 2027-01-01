@@ -24,7 +24,7 @@ import (
 func TestActualCLIMigrateBootRestart(t *testing.T) {
 	t.Parallel()
 	binary := filepath.Join(t.TempDir(), "hikyo")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/hikyo")
+	build := exec.CommandContext(t.Context(), "go", "build", "-ldflags=-w", "-o", binary, "../../cmd/hikyo")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, output)
 	}

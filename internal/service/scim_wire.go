@@ -116,7 +116,7 @@ func (s *SCIM) wireTxOnce(
 		if err != nil {
 			return err
 		}
-		c.actor = caller.Principal
+		c.actor, c.caller = caller.Principal, caller
 		// Contact is recorded HERE, before the body, and that placement is the
 		// serialization (§9) rather than a detail of when the clock is stamped.
 		// It is an UPDATE on the binding row, so it takes the row's write lock
@@ -264,11 +264,7 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
-			events, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
-			if err != nil {
-				return nil, err
-			}
-			out, err = s.renderUser(ctx, r, c, row)
+			events, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 			if err != nil {
 				return nil, err
 			}
@@ -276,14 +272,29 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err // No unkeyed/plaintext fallback; roll back the mutation.
 			}
-			return append(events, grantEventInput{
+			events = append(events, grantEventInput{
 				typ:    audit.EventSCIMUserProvisioned,
 				object: audit.Object{Type: "scim-user", ID: id},
 				payload: audit.Payload{
 					"binding": bindingID, "resource_id": id, "account_id": accountID,
 					"disposition": disposition, "subject_digest": digest,
 				},
-			}), nil
+			})
+			// A provider may push an existing member as already disabled. That is
+			// a deactivation: without this, their developer credentials would
+			// survive every later `active:false` push.
+			if !in.Active && disposition == "attach" {
+				ended, err := s.deprovision(ctx, r, az, c, row, domain.CauseDeprovision, now)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, ended...)
+			}
+			out, err = s.renderUser(ctx, r, c, row)
+			if err != nil {
+				return nil, err
+			}
+			return events, nil
 		})
 	return out, err
 }
@@ -336,7 +347,7 @@ func (s *SCIM) attachOrCreateAccount(
 	}
 	if err := az.CreateAccount(ctx, authz.Account{
 		ID: newAccountID, PrincipalID: domain.PrincipalID(principalID),
-		Username: handle, DisplayName: in.UserName, CreatedAt: now,
+		Username: handle, DisplayName: accountDisplayName(in), CreatedAt: now,
 	}); err != nil {
 		return "", "", err
 	}
@@ -367,6 +378,23 @@ func (s *SCIM) attachOrCreateAccount(
 		return "", "", err
 	}
 	return newAccountID, "create", nil
+}
+
+// accountDisplayName is the name a newly created account is shown as: the
+// identity provider's `displayName` when it sends a usable one, else `userName`.
+// It is set once. The account is instance-wide, so a later rename by one org's
+// provider does not follow.
+func accountDisplayName(in DesiredUser) string {
+	for name, value := range in.Attributes {
+		if s, ok := value.(string); ok && strings.EqualFold(name, "displayName") {
+			s = strings.TrimSpace(s)
+			// The rules a self-chosen account name has to pass.
+			if s != "" && validateAccountProfile(ProfileUpdate{Username: "scim", DisplayName: s}) == nil {
+				return s
+			}
+		}
+	}
+	return in.UserName
 }
 
 // isUniquenessRace reports whether an error is a uniqueness violation on the
@@ -552,16 +580,16 @@ func (s *SCIM) mutateUser(
 				if err != nil {
 					return nil, err
 				}
-				evs, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+				evs, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 				if err != nil {
 					return nil, err
 				}
 				events = append(events, evs...)
-				// The manual-remainder warning is about a DEPROVISIONED user's
-				// leftover hand grants. Reactivation ends that condition, so
-				// the state comes down through the audited exit path — a state
-				// that can be entered and never left is a permanent warning
-				// nobody can act on.
+				// The manual-remainder warning is about a user deactivated
+				// before deactivation removed hand grants (#1831). Reactivation
+				// ends that condition, so the state comes down through the
+				// audited exit path: one that can be entered and never left is a
+				// permanent warning nobody can act on.
 				cleared, err := s.clearAttention(ctx, r, c,
 					domain.AttentionManualGrantsRemain, id, domain.CauseReactivation)
 				if err != nil {
@@ -597,11 +625,9 @@ func (s *SCIM) mutateUser(
 // origin this binding holds for the user is released under §2.4. Current grants
 // are rechecked immediately; the binding cannot retire instance-wide sessions.
 //
-// Manual grants in this org SURVIVE — the IdP was not their source — and the
-// binding raises the loud per-user attention flag. Stated honestly, as the ADR
-// insists: those grants remain usable, including after a fresh login through
-// this or any other linked provider. Push-only SCIM cannot prove the IdP will
-// refuse SSO, and this claims nothing it cannot observe.
+// Access people gave the user by hand in this org ends too, unless another
+// active user in this binding belongs to the same account: the provider has
+// then not switched the person off (§5.3).
 func (s *SCIM) deprovision(
 	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext,
 	user store.SCIMUser, cause domain.SCIMCause, now time.Time,
@@ -615,8 +641,11 @@ func (s *SCIM) deprovision(
 	// — two identities the operator linked to one human — and releasing every
 	// origin the binding holds for the PRINCIPAL would take away access the
 	// identity provider is still asserting through the other resource.
-	keep, err := s.originsJustifiedElsewhere(ctx, r, c, user)
+	keep, others, activeElsewhere, err := s.originsJustifiedElsewhere(ctx, r, c, user)
 	if err != nil {
+		return nil, err
+	}
+	if err := lockMembers(ctx, az, c, scimMembers{principals: map[string]domain.PrincipalID{user.AccountID: principal}}); err != nil {
 		return nil, err
 	}
 	outcome, events, err := s.releaseAndSettle(ctx, r, az, c, principal, releaseArgs{
@@ -624,17 +653,36 @@ func (s *SCIM) deprovision(
 		match: func(k domain.SCIMOriginKey) bool {
 			return k.Binding == c.binding.ID && !keep[k.MappingRow]
 		},
-		cause: cause,
+		cause: cause, manual: !activeElsewhere,
 	}, now)
 	if err != nil {
 		return nil, err
 	}
-	if outcome.ManualRemains {
-		ev, err := s.enterAttention(ctx, r, c, domain.AttentionManualGrantsRemain, user.ID, cause, now)
+	// Everything else the person was given or minted in this org ends for good.
+	// Sessions and other orgs' access are not this binding's to end.
+	if !activeElsewhere {
+		if err := s.endGivenAccess(ctx, r, az, c, principal, now); err != nil {
+			return nil, err
+		}
+		if err := revokeDeveloperScope(ctx, az, c.actor, principal,
+			domain.Scope{Org: domain.OrgID(c.binding.OrgID)}, "scim-deprovisioned", now); err != nil {
+			return nil, err
+		}
+	}
+	// A warning raised before deactivation removed hand grants is moot once those
+	// end. One on a deleted user would stay until the binding goes.
+	var moot []string
+	if !activeElsewhere {
+		moot = append(others, user.ID)
+	} else if cause == domain.CauseUserDeleted {
+		moot = []string{user.ID}
+	}
+	for _, id := range moot {
+		cleared, err := s.clearAttention(ctx, r, c, domain.AttentionManualGrantsRemain, id, cause)
 		if err != nil {
 			return nil, err
 		}
-		events = append(events, ev...)
+		events = append(events, cleared...)
 	}
 	typ := audit.EventSCIMUserDeprovisioned
 	payload := audit.Payload{
@@ -650,25 +698,77 @@ func (s *SCIM) deprovision(
 	}), nil
 }
 
-// originsJustifiedElsewhere returns the mapping rows still desired by ANOTHER
-// active resource of the same account in this binding. It is the reconciliation
-// §5.3's release needs: the release key is the binding, but the authority is
-// the account's, and two resources can hold the same account.
-func (s *SCIM) originsJustifiedElsewhere(
-	ctx context.Context, r store.Repos, c scimContext, leaving store.SCIMUser,
-) (map[string]bool, error) {
-	peers, err := r.SCIM().Users(ctx, c.proof, c.binding.ID)
+// endGivenAccess ends what people gave the user in this org outside grant rows:
+// access rules, temporary access, and what would give access back later, which is
+// an open request or a pending email invitation. It ends no session. The
+// invitation stays listed and no event names it: either would show an
+// administrator which account an address belongs to.
+func (s *SCIM) endGivenAccess(
+	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext,
+	principal domain.PrincipalID, now time.Time,
+) error {
+	org := domain.OrgID(c.binding.OrgID)
+	lines, err := az.RuleLinesInOrg(ctx, org)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	keep := map[string]bool{}
-	for _, peer := range peers {
-		if peer.ID == leaving.ID || peer.AccountID != leaving.AccountID || !peer.Active {
+	for _, line := range lines {
+		if line.Principal != principal {
 			continue
 		}
+		stored, _, err := az.GetRule(ctx, line.ID)
+		if err != nil {
+			return err
+		}
+		if err := deleteRule(ctx, r, az, c.proof, c.actor, stored, "revoked"); err != nil {
+			return err
+		}
+	}
+	active, err := r.Access().ActiveRequestsInOrg(ctx, c.proof, string(principal))
+	if err != nil {
+		return err
+	}
+	for _, req := range active {
+		if accessExpired(req, now) {
+			continue // already inert; the expiry sweep records its end
+		}
+		proof, err := az.Authorize(ctx, c.caller, authz.OpSCIMUserEndAccess,
+			domain.Scope{Org: org, Project: domain.ProjectID(req.ProjectID), Env: domain.EnvID(req.EnvironmentID)})
+		if err != nil {
+			return err
+		}
+		if err := endAccessRequest(ctx, r, az, c.actor, principal, removableRequest{req, proof}, now); err != nil {
+			return err
+		}
+	}
+	return az.UnbindOrgEmailInvitationsForPrincipal(ctx, org, principal)
+}
+
+// originsJustifiedElsewhere returns the mapping rows still desired by ANOTHER
+// active resource of the same account in this binding, and every other resource
+// of that account. It is the reconciliation §5.3's release needs: the release
+// key is the binding, but the authority is the account's, and two resources can
+// hold the same account.
+func (s *SCIM) originsJustifiedElsewhere(
+	ctx context.Context, r store.Repos, c scimContext, leaving store.SCIMUser,
+) (keep map[string]bool, others []string, active bool, err error) {
+	peers, err := r.SCIM().Users(ctx, c.proof, c.binding.ID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	keep = map[string]bool{}
+	for _, peer := range peers {
+		if peer.ID == leaving.ID || peer.AccountID != leaving.AccountID {
+			continue
+		}
+		others = append(others, peer.ID)
+		if !peer.Active {
+			continue
+		}
+		active = true
 		mappings, err := s.desiredMappings(ctx, r, c, peer.ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, false, err
 		}
 		for _, m := range mappings {
 			if !m.Inert {
@@ -676,7 +776,7 @@ func (s *SCIM) originsJustifiedElsewhere(
 			}
 		}
 	}
-	return keep, nil
+	return keep, others, active, nil
 }
 
 // DeleteUser is the same release plus removal from the binding's directory,

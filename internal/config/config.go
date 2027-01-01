@@ -25,7 +25,7 @@ import (
 
 // Remote apply is retired at configuration admission as well as runtime. Keep
 // the shared refusal vocabulary here: config is a leaf package.
-const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. Use the manual signed-bundle upgrade procedure at https://hikyo.app/docs/upgrades/."
+const RemoteApplyDisabledReason = "Remote apply is disabled: the legacy updater cannot prove migration-safe rollback. For a nightly on a Linux systemd host with SQLite, run sudo hikyo upgrade. For stable releases and other installs, follow https://hikyo.app/docs/upgrades/."
 
 var ErrRemoteApplyDisabled = errors.New(RemoteApplyDisabledReason)
 
@@ -41,6 +41,7 @@ type Datastore struct {
 	Engine          Engine
 	Path            string // sqlite file path
 	DSN             string // postgres DSN
+	RuntimeDSN      string // HIKYO_DB_RUNTIME: the server's restricted role; empty serves with DSN
 	PostgresStorage PostgresStorage
 	PostgresPoolMax int32 // HIKYO_PG_POOL_MAX override; zero uses DSN/locked default
 }
@@ -109,7 +110,8 @@ type ProxySettings struct{ HTTP, HTTPS, None string }
 type Config struct {
 	// ManagedInputs are unvalidated one-time seed inputs. The owning service
 	// consults them only after the database confirms no managed binding exists.
-	// In particular, stale file paths must never be read after adoption.
+	// In particular, a stale file must never decide or stop anything after
+	// adoption: the boot reads one only to report that it is superseded.
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration
@@ -272,6 +274,10 @@ type Config struct {
 	Argon2Time         uint32
 	Argon2Parallelism  uint8
 	AdmissionBudgetMiB int
+	// ContainerMemoryBytes is the memory limit the server, or `hikyo upgrade` on
+	// a host, detected at startup, never an operator input. Zero means none, or
+	// another command.
+	ContainerMemoryBytes int64
 
 	// Backup export configuration (#76, ops spec section 11). Recipients are
 	// PUBLIC age recipients; the private backup identity never touches this
@@ -401,6 +407,7 @@ var knownEnv = map[string]bool{
 	"HIKYO_RELEASE_APPROVED_SHA256":          true,
 	"HIKYO_UPGRADE_BUNDLE":                   true,
 	"HIKYO_UPGRADE_UNATTENDED":               true,
+	"HIKYO_DB_RUNTIME":                       true,
 	"HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN":     true,
 	"HIKYO_UPGRADE_STATE_DIR":                true,
 	"HIKYO_UPGRADE_EVIDENCE":                 true,
@@ -925,6 +932,16 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		cfg.Store = Datastore{Engine: EngineSQLite, Path: devSQLitePath}
 	default:
 		return nil, nil, fmt.Errorf("no datastore configured: set HIKYO_DB (sqlite:PATH or postgres://...) or pass --dev for zero-config sqlite evaluation")
+	}
+	if raw := getenv("HIKYO_DB_RUNTIME"); raw != "" {
+		runtime, err := parseDatastore(raw)
+		if err != nil {
+			return nil, nil, fmt.Errorf("HIKYO_DB_RUNTIME: %s", strings.TrimPrefix(err.Error(), "HIKYO_DB: "))
+		}
+		if cfg.Store.Engine != EnginePostgres || runtime.Engine != EnginePostgres {
+			return nil, nil, errors.New("HIKYO_DB_RUNTIME requires PostgreSQL DSNs in both HIKYO_DB and HIKYO_DB_RUNTIME")
+		}
+		cfg.Store.RuntimeDSN = runtime.DSN
 	}
 	if raw := strings.TrimSpace(getenv("HIKYO_PG_POOL_MAX")); raw != "" {
 		if cfg.Store.Engine != EnginePostgres {
@@ -1583,4 +1600,17 @@ func requireStrictTLS(profile string, hasCertificate bool) error {
 		return errStrictWithoutCertificate
 	}
 	return nil
+}
+
+// HostAuditRetention is the retention this host's own environment sets, before a
+// managed configuration stored in the database replaces it.
+func (c *Config) HostAuditRetention() (access, security int, err error) {
+	if c.ManagedInputs == nil {
+		return c.AuditAccessRetainDays, c.AuditSecurityRetainDays, nil
+	}
+	host := &Config{}
+	if err := loadAuditRetention(host, func(key string) string { return c.ManagedInputs[key] }); err != nil {
+		return 0, 0, err
+	}
+	return host.AuditAccessRetainDays, host.AuditSecurityRetainDays, nil
 }

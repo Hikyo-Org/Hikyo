@@ -46,7 +46,8 @@ func TestAdapterProviderFenceRetryRechecksSecurityClock(t *testing.T) {
 				}
 			}
 			var calls atomic.Int32
-			svc := &Adapters{DB: db, Auth: &Auth{DB: db, ReauthWindow: time.Minute}, Now: func() time.Time {
+			// Auth stays at now: on the real clock a slow host lets the consent lapse before the first try.
+			svc := &Adapters{DB: db, Auth: &Auth{DB: db, ReauthWindow: time.Minute, Now: func() time.Time { return now }}, Now: func() time.Time {
 				if calls.Add(1) == 1 {
 					return now
 				}
@@ -179,6 +180,17 @@ func TestRoutingPreflightRefusalsConsumeAdapterBudget(t *testing.T) {
 	_, err := svc.ApplyTargetMutation(t.Context(), Bearer(bearer), adapterScope, request, false)
 	if !errors.Is(err, admission.ErrOverloaded) || calls != 2*BudgetAdapterRatePerMin {
 		t.Fatalf("over-budget provider work: err=%v calls=%d", err, calls)
+	}
+}
+
+func TestRoutingPreflightRefusesStoredCredentialByShape(t *testing.T) {
+	svc, request := routingBudgetService(t, nil)
+	svc.ModuleFactory = providerBlindTestModuleFactory(func(string, string) (adapter.Module, func(), error) {
+		return nil, nil, adapter.InputError("fixture: credential is malformed")
+	})
+	err := svc.preflightTargetRouting(t.Context(), LocalPrincipal("usr_adapter"), adapterScope, request, new(bool))
+	if !errors.Is(err, adapter.ErrConnectionRefused) || errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("preflightTargetRouting() = %v, want a refused connection test", err)
 	}
 }
 

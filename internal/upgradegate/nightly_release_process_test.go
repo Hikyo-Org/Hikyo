@@ -309,7 +309,8 @@ func nightlyProcessInputs(t *testing.T) (string, releasetrust.PinnedTrust, []str
 	binaries, claims := []string{}, [][]byte{first, second}
 	for i, claim := range claims {
 		binary := filepath.Join(work, fmt.Sprintf("hikyo-%d", i))
-		flags := "-X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
+		// -w as in .goreleaser.yaml: debug data doubles the cost of the link.
+		flags := "-w -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedRecoveryPublicKey=" + base64.StdEncoding.EncodeToString(f.Pinned.RecoveryPublicKey) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedDeclaration=" + base64.StdEncoding.EncodeToString(claim) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.declarationSHA256=" + string(releaseidentity.Hash(claim))

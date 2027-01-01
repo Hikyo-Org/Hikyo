@@ -159,7 +159,7 @@ func TestServiceAccountMintWithoutABrowserNamesTheMachineAccessPage(t *testing.T
 }
 
 // `access grant add --capability reveal` has no CLI handoff, so where no code
-// can be typed the widening refusal names the Machine access page, not a
+// can be typed the widening refusal names the Members page, not a
 // reveal, with the one remedy that can open a window there. Any other refusal,
 // such as a missing grant's 403, is the server's answer: no ceremony.
 func TestAccessGrantRevealRoutesOnlyTheWideningRefusal(t *testing.T) {
@@ -176,11 +176,11 @@ func TestAccessGrantRevealRoutesOnlyTheWideningRefusal(t *testing.T) {
 		lacks  []string
 	}{
 		{"protected", apigen.RevealWindow{CanReveal: true, Protected: true}, http.StatusConflict, widening, cli.ExitAuth,
-			[]string{"machine reveal grant over env_70", "Machine access page", "no handoff for grants"}, []string{"reauth-window-seconds"}},
+			[]string{"a grant that widens a machine in env_70", "browser's Members page", "no handoff for grants"}, []string{"reauth-window-seconds"}},
 		{"zero_window", apigen.RevealWindow{CanReveal: false}, http.StatusConflict, widening, cli.ExitAuth,
-			[]string{"machine reveal grant over env_70", "--reauth-window-seconds 300"}, nil},
+			[]string{"a grant that widens a machine in env_70", "--reauth-window-seconds 300"}, nil},
 		{"not_permitted", apigen.RevealWindow{CanReveal: true, Protected: true}, http.StatusForbidden, denied, cli.ExitRefused,
-			[]string{"not permitted"}, []string{"machine reveal grant", "reauthentication window"}},
+			[]string{"not permitted"}, []string{"a grant that widens", "reauthentication window"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			windowRead := false
@@ -271,7 +271,7 @@ func TestAccessGrantRevealOpensTheWindowInline(t *testing.T) {
 		if code := cli.Run(t.Context(), ios, args); code != cli.ExitOK {
 			t.Fatalf("live=%v: exit %d, want ok; stderr=%s", live, code, stderr.String())
 		}
-		if posts != 2 || len(prompts) != 1 || !strings.HasPrefix(prompts[0], "Widening machine reveal access over env_70") {
+		if posts != 2 || len(prompts) != 1 || !strings.HasPrefix(prompts[0], "Widening machine access over env_70") {
 			t.Fatalf("live=%v: posts=%d prompts=%q, want 2 posts and one widening prompt", live, posts, prompts)
 		}
 	}

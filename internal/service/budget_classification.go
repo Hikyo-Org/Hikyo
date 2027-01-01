@@ -90,6 +90,8 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 	// ---- DEFAULT-EXPENSIVE (charged budgetDefault at the owning service method) ----
 	add(budgetClassDefaultExpensive, "crypto rewrap proportional to every stored/historical row",
 		authz.OpReencryptProject, authz.OpReencryptInstance)
+	add(budgetClassDefaultExpensive, "draft discard authorizes each of up to 100 ids on its own key (charged after the first)",
+		authz.OpValueDiscard)
 	add(budgetClassDefaultExpensive, "bulk value fan-out across environments/keys",
 		authz.OpValueImport,
 		authz.OpValueCopySource, authz.OpValueCopyDestination, authz.OpValueCopyDestinationConfig)
@@ -171,7 +173,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpDefinitionsSettingsGet, authz.OpDefinitionsSettingsSet,
 		// values (non-export, non-copy, non-import, non-publish): single-cell reads/writes
 		authz.OpValueRead, authz.OpValueList, authz.OpValueSet, authz.OpValueClear,
-		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpRevealWindowRead,
+		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpMCPReadRecordProject, authz.OpMCPReadRecordEnvironment, authz.OpValuePendingList, authz.OpRevealWindowRead, authz.OpRevealWindowReadReveal, authz.OpRevealWindowReadHistory,
 		// personal values: the caller's own names, one own cell, or one key's holder metadata
 		authz.OpPersonalValueList, authz.OpPersonalValueDelete, authz.OpPersonalValueMembers, authz.OpPersonalValueDeleteMember,
 		// personal counts: one environment's per-key counts; offboarding report: one person's retained audit trail in one project
@@ -201,6 +203,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		// machine identities / credentials / bindings / service accounts
 		authz.OpServiceAccountCreate, authz.OpServiceAccountList, authz.OpServiceAccountDelete,
 		authz.OpCredentialMint, authz.OpCredentialList, authz.OpCredentialRevoke,
+		authz.OpServiceAccountNetworksSet,
 		authz.OpCredentialReset, authz.OpCredentialResetInstance,
 		// incident ledger (#1039): one incident row and a bounded page of items
 		// per call; the lease listings are bounded pages
@@ -233,7 +236,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpSCIMCredentialMint, authz.OpSCIMCredentialGet, authz.OpSCIMCredentialList, authz.OpSCIMCredentialRevoke,
 		authz.OpSCIMMappingCreate, authz.OpSCIMMappingList, authz.OpSCIMMappingUpdate, authz.OpSCIMMappingDelete,
 		authz.OpSCIMUserCreate, authz.OpSCIMUserGet, authz.OpSCIMUserList, authz.OpSCIMUserPatch,
-		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete,
+		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete, authz.OpSCIMUserEndAccess,
 		authz.OpSCIMGroupCreate, authz.OpSCIMGroupGet, authz.OpSCIMGroupList, authz.OpSCIMGroupPatch,
 		authz.OpSCIMGroupReplace, authz.OpSCIMGroupDelete,
 		authz.OpSCIMDirectoryUsers, authz.OpSCIMDirectoryGroups, authz.OpSCIMDiscovery, authz.OpSCIMUnsupported,
@@ -252,6 +255,8 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		// authority mint; frequency governed by the §10 authenticated-API budget
 		// exactly as the template and credential-reset operations beside it.
 		authz.OpMemberInviteOrg, authz.OpMemberInviteInstance,
+		// member removal (#1832): bounded by what one person holds in one org.
+		authz.OpMemberRemoveOrg, authz.OpMemberCancelAccessRequest,
 		// email invitation of an existing account (#1207): one pending row per
 		// call. The send is additionally bounded by its own 30/hour per-org
 		// budget and the 200-pending cap, charged at the service method.

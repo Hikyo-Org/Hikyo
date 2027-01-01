@@ -276,7 +276,7 @@ function PersonalSurface({ env }: { env: EnvRef }) {
         <Button
           type="button"
           variant="primary"
-          disabled={protectedEnvironment || !hasFactor || catalogue.data === undefined}
+          disabled={protectedEnvironment || !hasFactor || !catalogue.data}
           onClick={() => { setDone(null); setWarning(null); setEditing({ key: '' }); }}
         >
           Set a value

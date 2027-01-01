@@ -70,6 +70,8 @@ func TestRotationExecutorRealPostgres(t *testing.T) {
 		return dynamicpg.New(dynamicpg.Config{Origin: origin, Password: password, RootCAs: roots, AllowedCIDRs: allowed, Deadline: 5 * time.Second})
 	}
 	target := realPGTarget{origin: origin, password: password, caPath: caPath, factory: factory}
+	// Here because CI gives this test the TLS target.
+	t.Run("primary store TLS group", func(t *testing.T) { runPrimaryStoreTLSGroup(t, target) })
 	forEngines(t, func(t *testing.T, db *store.DB) { runRotationRealPostgres(t, db, target, grantRole) })
 }
 

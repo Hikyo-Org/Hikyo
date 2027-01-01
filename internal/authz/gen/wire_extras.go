@@ -23,12 +23,21 @@ var reviewedWireExtras = wireExtras{
 		"http:DELETE /api/v1/auth/developer-credentials":              {Events: []string{"EventDeveloperCredentialRevoked"}},
 		"http:DELETE /api/v1/auth/developer-credentials/{credential}": {Events: []string{"EventDeveloperCredentialRevoked"}},
 		// Replacement prepares independent create and revoke proofs in one transaction.
-		"http:POST /api/v1/orgs/{org}/rules/replace":         {Ops: []string{"OpRuleRevoke"}},
-		"http:POST /api/v1/auth/signup":                      {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
-		"http:POST /api/v1/auth/signup/verify":               {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
-		"http:DELETE /api/v1/auth/identities/{id}":           {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
-		"http:DELETE /api/v1/auth/totp":                      {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
-		"http:DELETE /api/v1/auth/webauthn/credentials/{id}": {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:POST /api/v1/orgs/{org}/rules/replace": {Ops: []string{"OpRuleRevoke"}},
+		// Removal revokes each part under that part's own operation (#1832).
+		"http:DELETE /api/v1/orgs/{org}/members/{principal}": {Ops: []string{
+			"OpGrantRevokeProject", "OpGrantRevokeEnv", "OpRuleRevoke", "OpAccessRevoke", "OpMemberCancelAccessRequest", "OpPersonalValueMembers",
+		}},
+		// Deactivation ends temporary access and open requests per environment (#1831).
+		"http:POST /api/v1/orgs/{org}/scim/v2/{binding}/Users":        {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:PUT /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}":    {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:PATCH /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}":  {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:DELETE /api/v1/orgs/{org}/scim/v2/{binding}/Users/{id}": {Ops: []string{"OpSCIMUserEndAccess"}},
+		"http:POST /api/v1/auth/signup":                               {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
+		"http:POST /api/v1/auth/signup/verify":                        {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
+		"http:DELETE /api/v1/auth/identities/{id}":                    {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/totp":                               {Events: []string{"EventPersonalValueDeleted", "EventAuthFactorRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		"http:DELETE /api/v1/auth/webauthn/credentials/{id}":          {Events: []string{"EventPersonalValueDeleted", "EventAuthPasskeyRemoved", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// The self-scoped revoke. A workspace session's death is a #71 event; an
 		// ordinary session's is a logout, already the trail's own vocabulary.
 		"http:DELETE /api/v1/me/sessions/{session}":                                                             {Events: []string{"EventAuthLogout", "EventRemoteWorkspaceSessionRevoked"}},
@@ -74,6 +83,8 @@ var reviewedWireExtras = wireExtras{
 		// surface's pre-authentication audit writer because no operation proof
 		// exists yet; completeness therefore unions the operation and event links.
 		"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery": {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		// A holder of reveal or reveal-history without read reads the window too.
+		"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/reveal-window": {Ops: []string{"OpRevealWindowReadReveal", "OpRevealWindowReadHistory"}},
 		// The stream authorizes twice: once at connect over the project, and once
 		// per event over the environment the event names.
 		"http:GET /api/v1/orgs/{org}/projects/{project}/events":       {Ops: []string{"OpAdvisoryEvent"}},
@@ -107,6 +118,7 @@ var reviewedWireExtras = wireExtras{
 		// The incident ledger (#1039). Each route dispatches at runtime between the
 		// org-scoped and instance-scoped incident operations by the incident's owning
 		// org, resolved inside the handler's transaction, so no single operation is named.
+		"http:GET /api/v1/incidents":                                 {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident list selects OpIncidentOrg with an org and OpIncidentInstance without one; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents":                                {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:GET /api/v1/incidents/{incident}":                      {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:GET /api/v1/incidents/{incident}/items":                {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
@@ -114,12 +126,14 @@ var reviewedWireExtras = wireExtras{
 		"http:POST /api/v1/incidents/{incident}/items/{item}/attest": {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents/{incident}/close":               {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
 		"http:POST /api/v1/incidents/{incident}/release":             {Ops: []string{"OpIncidentOrg", "OpIncidentInstance"}, NoPrimary: "The incident ledger selects OpIncidentOrg or OpIncidentInstance by the incident's owning org; OpenAPI has no single x-hikyo-operation."},
-		"http:POST /api/v1/auth/cli-reauth/approve":                  {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/cli-reauth/redeem":                   {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/cli-reauth/start":                    {Events: []string{"EventAuthCLIReauthHandoff"}},
-		"http:POST /api/v1/auth/credential/establish":                {Events: []string{"EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventPersonalValueDeleted"}},
-		"http:POST /api/v1/auth/identities/link":                     {Events: []string{"EventAuthThrottleCrossed"}},
-		"http:POST /api/v1/auth/local/login":                         {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
+		// The image read admits the org listing's audience, or else reads org.get.
+		"http:GET /api/v1/orgs/{org}/identity/image":  {Ops: []string{"OpOrgGet"}, NoPrimary: "A member listed the organisation reads its image without org.get; OpenAPI has no single x-hikyo-operation."},
+		"http:POST /api/v1/auth/cli-reauth/approve":   {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/cli-reauth/redeem":    {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/cli-reauth/start":     {Events: []string{"EventAuthCLIReauthHandoff"}},
+		"http:POST /api/v1/auth/credential/establish": {Events: []string{"EventAuthCredentialEstablished", "EventAuthAuthorityRefused", "EventPersonalValueDeleted"}},
+		"http:POST /api/v1/auth/identities/link":      {Events: []string{"EventAuthThrottleCrossed"}},
+		"http:POST /api/v1/auth/local/login":          {Events: []string{"EventAuthLogin", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
 		// Login-challenge finish endpoints (#760). A browser password login on an
 		// account with an enrolled factor mints no session; these present the factor
 		// against the single-use challenge and mint. Unauthenticated-class like the

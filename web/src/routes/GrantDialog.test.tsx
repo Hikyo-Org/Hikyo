@@ -34,6 +34,7 @@ describe('GrantDialog with nothing to widen', () => {
         project={{ org: 'org_acme', project: 'prj_payments' }}
         account={ACCOUNT}
         scope={[]}
+        ruleReads={[]} rulesUnread={false}
         machineReveal={false}
         mayGrantReporting={false}
         liveCredentials={1}
@@ -83,6 +84,7 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   const { container, unmount } = await renderForm(<GrantDialog
     project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
     scope={[{ id: environment, name: 'production', read: false, reveal: current, revealHistory: true, report: false, origins: [] }]}
+    ruleReads={[]} rulesUnread={false}
     machineReveal mayGrantReporting={false} liveCredentials={1} onClose={vi.fn()} onGranted={vi.fn()}
   />);
   await settleTask();
@@ -94,6 +96,97 @@ it.each([false, true])('reauthenticates once for a read grant that newly reaches
   await settleTask();
   expect(passkey).toHaveBeenCalledExactlyOnceWith({ operation: 'mint', environmentId: environment, keyIds: [] });
   expect(order).toEqual(['reauth', 'grant']);
+  await unmount();
+});
+
+// The warning describes the chosen grant, so the choice stands still until that grant is done.
+it('keeps the choice fixed while the grant is reauthenticated and sent', async () => {
+  let confirm: () => void = () => {};
+  let answer: (response: Response) => void = () => {};
+  passkey.mockImplementation(() => new Promise<void>((resolve) => { confirm = resolve; }));
+  vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => {
+    const request = input instanceof Request ? input : new Request(input);
+    if (request.method === 'POST') return new Promise<Response>((resolve) => { answer = resolve; });
+    return Promise.resolve(jsonResponse(new URL(request.url, 'http://localhost').pathname === '/api/v1/meta'
+      ? { server_version: '1.4.0', api_revision: 5, protocol_capabilities: ['delivery-target-report/1'] }
+      : { items: [], count: 0, schema_revision: 1 }));
+  }));
+  document.cookie = '__Host-hikyo-csrf=token';
+  const env = { read: false, reveal: false, revealHistory: false, report: false, origins: [] };
+  const { container, unmount } = await renderForm(<GrantDialog
+    project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
+    scope={[{ ...env, id: 'env_123e4567-e89b-12d3-a456-426614174010', name: 'production' }, { ...env, id: 'env_123e4567-e89b-12d3-a456-426614174011', name: 'staging' }]}
+    ruleReads={[]} rulesUnread={false}
+    machineReveal mayGrantReporting liveCredentials={1} onClose={vi.fn()} onGranted={vi.fn()}
+  />);
+  await settleTask();
+  const choices = () => [...container.querySelectorAll<HTMLInputElement | HTMLSelectElement>('dialog[open] select, dialog[open] input')].map((field) => field.disabled);
+  expect(choices()).toEqual([false, false, false]);
+  const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Grant read');
+  if (button === undefined) throw new Error('no submit button');
+  await act(async () => button.click());
+  await settleTask();
+  expect(passkey).toHaveBeenCalledOnce();
+  expect(choices()).toEqual([true, true, true]);
+  await act(async () => confirm());
+  await settleTask();
+  expect(choices()).toEqual([true, true, true]);
+  await act(async () => answer(jsonResponse({ error: { code: 'conflict', message: 'conflict' } }, 409)));
+  await settleTask();
+  expect(choices()).toEqual([false, false, false]);
+  await unmount();
+});
+
+const KEY = {
+  id: 'key_123e4567-e89b-12d3-a456-426614174050', org_id: 'org_123e4567-e89b-12d3-a456-426614174000', project_id: 'prj_123e4567-e89b-12d3-a456-426614174001',
+  name: 'LOG_LEVEL', folder_path: '', classification: 'config', description: '', deprecated: false, deprecation_note: '',
+  declaration: { rule: { type: 'string' } }, presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } }, group_id: '', created_at: '2026-08-01T00:00:00Z',
+};
+
+// `read` through an access rule: known, not read yet, and gone since the page read it.
+it.each([
+  { name: 'refused twice', ruleReads: true, rulesUnread: false, refuse: 2, order: ['grant', 'reauth', 'grant'], failure: 'reauthenticate over the environments', text: 'asks for no manage-identities' },
+  { name: 'refused after the first confirmation', ruleReads: false, rulesUnread: false, refuse: 1, order: ['reauth', 'grant'], failure: 'reauthenticate over the environments', text: 'It newly reaches' },
+  { name: 'dismissed', ruleReads: true, rulesUnread: false, refuse: 1, dismiss: true, order: ['grant', 'reauth'], failure: 'dismissed or timed out. This grant was not made.', text: 'asks for no manage-identities' },
+  { name: 'known', ruleReads: true, rulesUnread: false, refuse: 0, order: ['grant'], text: 'An access rule already gives this read' },
+  { name: 'unread and there', ruleReads: false, rulesUnread: true, refuse: 0, order: ['grant'], text: 'The access rules have not been read' },
+  { name: 'unread and missing', ruleReads: false, rulesUnread: true, refuse: 1, order: ['grant', 'reauth', 'grant'], text: 'The access rules have not been read' },
+  { name: 'gone', ruleReads: true, rulesUnread: false, refuse: 1, order: ['grant', 'reauth', 'grant'], text: 'asks for no manage-identities' },
+])('lets the server decide on a read that a rule may give ($name)', async ({ ruleReads, rulesUnread, refuse, dismiss, order: want, failure, text }) => {
+  const environment = 'env_123e4567-e89b-12d3-a456-426614174010';
+  const order: string[] = [];
+  let refusals = refuse;
+  passkey.mockImplementation(async () => {
+    order.push('reauth');
+    if (dismiss) throw new DOMException('dismissed', 'NotAllowedError');
+  });
+  vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => {
+    const request = input instanceof Request ? input : new Request(input);
+    if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/grants')) {
+      order.push('grant');
+      if (refusals-- > 0) return Promise.resolve(jsonResponse({ error: { code: 'conflict', message: 'conflict', detail: `reauthenticate over the environments this operation makes reachable, then retry (${environment})` } }, 409));
+      return Promise.resolve(jsonResponse({ grant_id: 'grt_123e4567-e89b-12d3-a456-426614174030', capability: 'read', outcome: 'created' }));
+    }
+    return Promise.resolve(jsonResponse({ items: [KEY], count: 1, schema_revision: 1 }));
+  }));
+  document.cookie = '__Host-hikyo-csrf=token';
+  const onGranted = vi.fn();
+  const { container, unmount } = await renderForm(<GrantDialog
+    project={{ org: 'org_acme', project: 'prj_payments' }} account={ACCOUNT}
+    scope={[{ id: environment, name: 'production', read: false, reveal: false, revealHistory: false, report: false, origins: [] }]}
+    ruleReads={ruleReads ? [environment] : []} rulesUnread={rulesUnread}
+    machineReveal={false} mayGrantReporting={false} liveCredentials={1} onClose={vi.fn()} onGranted={onGranted}
+  />);
+  await settleTask();
+  expect(container.textContent).toContain(text);
+  const button = [...container.querySelectorAll('button')].find((candidate) => candidate.textContent === 'Grant read');
+  if (button === undefined) throw new Error('no submit button');
+  await act(async () => button.click());
+  await settleTask();
+  await settleTask();
+  expect(order).toEqual(want);
+  expect(onGranted).toHaveBeenCalledTimes(failure === undefined ? 1 : 0);
+  if (failure !== undefined) expect(container.textContent).toContain(failure);
   await unmount();
 });
 
@@ -152,6 +245,7 @@ describe('GrantDialog while a grant is in flight', () => {
           project={{ org: 'org_acme', project: 'prj_payments' }}
           account={ACCOUNT}
           scope={scope}
+          ruleReads={[]} rulesUnread={false}
           machineReveal={false}
           mayGrantReporting
           liveCredentials={1}

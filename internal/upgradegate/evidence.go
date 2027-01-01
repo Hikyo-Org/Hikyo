@@ -11,6 +11,9 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 )
 
+// errEvidenceMissing is what an operator meets on the first start after a restore.
+var errEvidenceMissing = errors.New("an upgrade or a restored datastore needs fresh backup evidence: run hikyo backup upgrade-export and hikyo backup upgrade-drill, then set HIKYO_UPGRADE_EVIDENCE and HIKYO_UPGRADE_BACKUP")
+
 func verifyNewEvidence(ctx context.Context, request Request, observed upgrade.InstalledSource, plan upgradecompat.Plan, floor releaseidentity.SnapshotFloor, root releaseidentity.Digest) (upgrade.Acceptance, upgrade.Incarnation, string, error) {
 	acceptance := upgrade.Acceptance{Floor: floor, ReleaseRootDigest: root}
 	if observed.Source.Genesis == releaseidentity.FreshGenesisV1 {
@@ -21,6 +24,9 @@ func verifyNewEvidence(ctx context.Context, request Request, observed upgrade.In
 	if observed.Ledger == nil {
 		if !request.LegacyWritersStopped {
 			return acceptance, incarnation, "", errors.New("legacy adoption requires all previous writers stopped")
+		}
+		if len(request.Evidence.Receipt) == 0 {
+			return acceptance, incarnation, "", errEvidenceMissing
 		}
 		receipt, err := backupreceipt.ParseReceipt(request.Evidence.Receipt)
 		if err != nil {
@@ -39,6 +45,9 @@ func verifyNewEvidence(ctx context.Context, request Request, observed upgrade.In
 		state := observed.Ledger
 		if state.Pending != nil && !state.Pending.Invalidated && state.Pending.Acceptance.Attestation != nil && state.Pending.Acceptance.Attestation.OperatorKeyID != request.Operator.KeyID() {
 			return acceptance, incarnation, "", errors.New("operator key differs from installed pin; explicit rotation required")
+		}
+		if len(request.Evidence.Receipt) == 0 {
+			return acceptance, incarnation, "", errEvidenceMissing
 		}
 		encoded, err := state.RecoveryIncarnation.MarshalText()
 		if err != nil {

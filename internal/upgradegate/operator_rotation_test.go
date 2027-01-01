@@ -138,6 +138,158 @@ func TestOperatorRotationPriorKeyAndLocalEscrow(t *testing.T) {
 		})
 	}
 }
+
+// The draft holds what the rotation compares, so the prior key only has to sign it.
+func TestDraftOperatorRotation(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			req, _, restart, before, prior, next := operatorRotationFixture(t, engine)
+			custody := func() []byte {
+				raw, err := os.ReadFile(filepath.Join(req.StateDirectory, operatorCustodyName))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return raw
+			}
+			pinned := custody()
+			// The strongest known credential decides the next epoch, not the restore epoch.
+			db, err := sql.Open(map[releaseidentity.Engine]string{releaseidentity.SQLite: "sqlite", releaseidentity.Postgres: "pgx"}[engine], req.Store.Path+req.Store.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			credentials := func(epoch int64) {
+				t.Helper()
+				if _, err := db.ExecContext(t.Context(), `UPDATE auth_instance_state SET credential_epoch=$1 WHERE id=1`, epoch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			credentials(9)
+			draft := func(public []byte, mode backupreceipt.RotationMode) ([]byte, error) {
+				return DraftOperatorRotation(t.Context(), req.Store, req.StateDirectory, public, mode)
+			}
+			if _, err := draft(prior.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "already uses this operator key") {
+				t.Fatalf("draft for the same key: %v", err)
+			}
+			// refused asks for a draft over the given custody, which it then puts back.
+			refused := func(custody []byte, want string) {
+				t.Helper()
+				path := filepath.Join(req.StateDirectory, operatorCustodyName)
+				kept, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, custody, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("draft over other custody: %v, want %q", err, want)
+				}
+				if err := os.WriteFile(path, kept, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			refused(bytes.ReplaceAll(pinned, []byte(before.InstanceID), []byte("ins_"+strings.Repeat("0", 32))), "installation authority mismatch")
+			first, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := upgrade.InspectControl(t.Context(), req.Store)
+			if err != nil || !sameOperatorState(before, after) || !bytes.Equal(pinned, custody()) {
+				t.Fatalf("the draft changed the installation: %v", err)
+			}
+			if err := restart(); err != nil {
+				t.Fatalf("the installation does not start after a draft: %v", err)
+			}
+			var result upgrade.State
+			rotate := func(statement []byte, boundary string) error {
+				interrupted := errors.New("simulated process loss after durable boundary")
+				var err error
+				result, err = RotateOperator(t.Context(), OperatorRotationRequest{Store: req.Store, StateDirectory: req.StateDirectory, NewPublicKey: next.PrimaryPublic, Statement: statement, Signature: trustfixture.Sign(t, prior.PrimarySigner, statement),
+					afterBoundary: func(reached string) error {
+						if reached == boundary {
+							return interrupted
+						}
+						return nil
+					}})
+				if boundary != "" && errors.Is(err, interrupted) {
+					return nil
+				}
+				return err
+			}
+			// A rotation that stopped before it changed the database may start over with
+			// a new statement. After that only the statement it has can finish it.
+			if err := rotate(first, "journal-durable"); err != nil {
+				t.Fatal(err)
+			}
+			refused(bytes.ReplaceAll(custody(), []byte(before.SchemaDigest), bytes.Repeat([]byte("a"), 64)), "journal differs from database")
+			credentials(12)
+			second, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Equal(first, second) {
+				t.Fatal("the second statement is the first one again")
+			}
+			if err := rotate(second, "database-committed"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := draft(next.PrimaryPublic, backupreceipt.PriorKeyRotation); err == nil || !strings.Contains(err.Error(), "run the same rotate command again") {
+				t.Fatalf("draft during an unfinished rotation: %v", err)
+			}
+			if err := rotate(second, ""); err != nil || result.RestoreEpoch != 13 {
+				t.Fatalf("epoch after the rotation: %d %v", result.RestoreEpoch, err)
+			}
+		})
+	}
+}
+
+// No statement can rotate the key before the first healthy start, so none is written.
+func TestDraftOperatorRotationNeedsAHealthyRelease(t *testing.T) {
+	t.Parallel()
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			req, claim, verify := signedFreshGate(t, engine)
+			prior, next := trustfixture.New(t), trustfixture.New(t)
+			req.StateDirectory, req.InitialOperatorPublicKey = t.TempDir(), prior.PrimaryPublic
+			if err := os.Chmod(req.StateDirectory, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := run(t.Context(), req, claim, upgrade.Production, verify); err != nil {
+				t.Fatal(err)
+			}
+			state, err := upgrade.InspectControl(t.Context(), req.Store)
+			if err != nil || state.Applied.IsRelease() {
+				t.Fatalf("the installation is already healthy: %v", err)
+			}
+			_, draft := DraftOperatorRotation(t.Context(), req.Store, req.StateDirectory, next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+			_, rotate := RotateOperator(t.Context(), rotationRequest(t, req, state, prior, next, backupreceipt.PriorKeyRotation))
+			for name, err := range map[string]error{"draft": draft, "rotation": rotate} {
+				if err == nil || !strings.Contains(err.Error(), "started healthy once") {
+					t.Errorf("%s before the first healthy start: %v", name, err)
+				}
+			}
+		})
+	}
+}
+
+// A wrong path stays empty, because a restore refuses a target that exists.
+func TestOperatorRotationCreatesNoDatabase(t *testing.T) {
+	t.Parallel()
+	req, _, _, state, prior, next := operatorRotationFixture(t, releaseidentity.SQLite)
+	request := rotationRequest(t, req, state, prior, next, backupreceipt.PriorKeyRotation)
+	request.Store.Path = filepath.Join(t.TempDir(), "missing.db")
+	_, draft := DraftOperatorRotation(t.Context(), request.Store, request.StateDirectory, next.PrimaryPublic, backupreceipt.PriorKeyRotation)
+	_, rotate := RotateOperator(t.Context(), request)
+	if !errors.Is(draft, upgrade.ErrAbsent) || !errors.Is(rotate, upgrade.ErrAbsent) {
+		t.Fatalf("without a database: draft %v, rotation %v", draft, rotate)
+	}
+	if left, err := os.ReadDir(filepath.Dir(request.Store.Path)); err != nil || len(left) != 0 {
+		t.Fatalf("the refused commands left files: %v %v", left, err)
+	}
+}
+
 func TestOperatorRotationJournalCrashResume(t *testing.T) {
 	t.Parallel()
 	for _, boundary := range []string{"journal-durable", "database-committed"} {
@@ -398,5 +550,16 @@ func TestInstalledOperatorOwnedByReadsAnotherOwnersCustody(t *testing.T) {
 	err = WithInstalledOperatorOwnedBy(t.Context(), dir, os.Geteuid(), prior.PrimaryPublic, func(OperatorCustody) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "requires owned") {
 		t.Fatalf("custody owned by the service account accepted for root: %v", err)
+	}
+	// A copy put back without its lock file is read, and no root-owned lock is left behind.
+	lock := filepath.Join(dir, ".operator-custody.lock")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	if err := WithInstalledOperatorOwnedBy(t.Context(), dir, service, prior.PrimaryPublic, func(OperatorCustody) error { return nil }); err != nil {
+		t.Fatalf("custody without its lock file was refused: %v", err)
+	}
+	if _, err := os.Lstat(lock); !os.IsNotExist(err) {
+		t.Fatal("root created the service account's lock file", err)
 	}
 }

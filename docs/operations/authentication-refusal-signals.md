@@ -19,8 +19,14 @@ field is not an individual request id.
 Windows use datastore time and last 60 seconds. An active window is durable
 staging state and is normally published after its end by the one-second sealer.
 Startup recovers pending staging; quiet windows do not require another attack
-request to appear. Across all nodes sharing the database, each window retains
+request to appear. If datastore time steps back before a pending window's start,
+the window keeps its counts and moves to the current minute, so its summary can
+hold refusals from before the step, under times earlier than the clock showed
+when they happened. Across all nodes sharing the database, each window retains
 at most 32 source/request/operation samples and emits at most five stage events.
+After a step back, a minute that was already published can be published again
+with later refusals; use the event id, not the window start, to tell summaries
+apart.
 Each stage carries `count` and `unsampled_count`; the latter explicitly accounts
 for requests beyond the shared sampling bound. Under a flood, a particular
 request need not have a sample. These are attempt counts, not distinct people,
@@ -43,7 +49,7 @@ Collect these fixed, label-free series from the existing protected operational
 
 | Metric | Meaning |
 | --- | --- |
-| `hikyo_auth_refusal_accounting_healthy` | 1 after the latest successful accounting attempt; 0 before the first success or after a failure |
+| `hikyo_auth_refusal_accounting_healthy` | 1 after the latest successful accounting attempt; 0 before the first success or after a failure, and while the summaries of [allowed-networks](../adr/machine-identities.md#amendment-allowed-networks) refusals cannot be written |
 | `hikyo_auth_refusal_accounting_failures_total` | Record/seal calls without a confirmed durable result, including queue, deadline and sink failures |
 | `hikyo_auth_refusal_pending_window_timestamp_seconds` | Last observed pending datastore window start, or 0 when empty |
 | `hikyo_auth_refusal_writers_in_flight` | At most eight signal writers per process, shared across configuration generations |

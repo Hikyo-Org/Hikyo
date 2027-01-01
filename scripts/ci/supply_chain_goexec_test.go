@@ -62,11 +62,10 @@ type goNode struct {
 	// reads: the node calls a file-reading primitive itself. helperLits: the literals it passes
 	// to each package-level function it calls by name, which reads them when that function reads.
 	reads bool
-	// readLits and readRefs: the literals and identifiers inside the arguments of the read
-	// primitives themselves, the ones whose failure to name a tracked path is checked.
-	readLits   []string // an argument that is a whole path: a literal, a Join of literals
-	partLits   []string // literals inside a compound argument (a Join with a variable, a concatenation)
-	readRefs   []string
+	// readArgs: the arguments of the read primitives themselves, the ones whose failure to name a
+	// tracked path is checked. helperArgs: those of each called function, checked when it reads.
+	readArgs   []goReadArg
+	helperArgs map[string][]goReadArg
 	rebinds    bool // assigns a .Path or .Args field
 	helperLits map[string][]string
 	// helperRefs: the identifiers passed to each called function (a const path). value: a
@@ -78,6 +77,14 @@ type goNode struct {
 	// (gateCommand), so a script name among its literals may be run.
 	execer bool
 	method bool
+}
+
+// goReadArg is what one argument of a call names. Its parts are one path, so a part that names
+// nothing by itself is judged with the others of its argument and with no other argument.
+type goReadArg struct {
+	whole []string // an argument that is a whole path: a literal, a Join of literals
+	part  []string // literals inside a compound argument (a Join with a variable, a concatenation)
+	refs  []string // identifiers, which may be a const path
 }
 
 type goExec struct {
@@ -193,7 +200,16 @@ var goReadPackages = []string{"os", "filepath", "fs", "ioutil", "template"}
 var goStrictImports = map[string]bool{"os": true, "os/exec": true, "syscall": true, "path/filepath": true, "io/fs": true, "io/ioutil": true, "text/template": true, "html/template": true}
 
 func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *goNode {
-	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n), helperLits: map[string][]string{}, helperRefs: map[string][]string{}}
+	g := &goNode{name: name, seed: seed, file: file, refs: map[string]bool{}, lits: goLiterals(n), helperArgs: map[string][]goReadArg{}, helperLits: map[string][]string{}, helperRefs: map[string][]string{}}
+	idents := func(a ast.Expr) (out []string) {
+		ast.Inspect(a, func(y ast.Node) bool {
+			if id, ok := y.(*ast.Ident); ok {
+				out = append(out, id.Name)
+			}
+			return true
+		})
+		return out
+	}
 	ast.Inspect(n, func(x ast.Node) bool {
 		switch x := x.(type) {
 		case *ast.CompositeLit:
@@ -231,29 +247,22 @@ func newGoNode(fset *token.FileSet, file, name string, seed bool, n ast.Node) *g
 			}
 			if callee != "" {
 				for _, a := range x.Args {
-					g.helperLits[callee] = append(g.helperLits[callee], goLiteralsIn(a, true)...)
-					ast.Inspect(a, func(y ast.Node) bool {
-						if id, ok := y.(*ast.Ident); ok {
-							g.helperRefs[callee] = append(g.helperRefs[callee], id.Name)
-						}
-						return true
-					})
+					arg := goReadArg{whole: goLiteralsIn(a, true), refs: idents(a)}
+					g.helperArgs[callee] = append(g.helperArgs[callee], arg)
+					g.helperLits[callee] = append(g.helperLits[callee], arg.whole...)
+					g.helperRefs[callee] = append(g.helperRefs[callee], arg.refs...)
 				}
 			}
 			if name, ok := goSelector(x.Fun, goReadPackages...); ok && goReadPrimitives[name] {
 				g.reads = true
 				for _, a := range x.Args {
+					arg := goReadArg{refs: idents(a)}
 					if goWholePath(a) {
-						g.readLits = append(g.readLits, goLiteralsIn(a, true)...)
+						arg.whole = goLiteralsIn(a, true)
 					} else {
-						g.partLits = append(g.partLits, goLiteralsIn(a, true)...)
+						arg.part = goLiteralsIn(a, true)
 					}
-					ast.Inspect(a, func(y ast.Node) bool {
-						if id, ok := y.(*ast.Ident); ok {
-							g.readRefs = append(g.readRefs, id.Name)
-						}
-						return true
-					})
+					g.readArgs = append(g.readArgs, arg)
 				}
 			}
 			if name, ok := goSelector(x.Fun, "os", "syscall"); ok && (name == "StartProcess" || name == "Exec" || name == "ForkExec") {
@@ -539,28 +548,24 @@ func (n *goNode) dataLits(pkg *goPackage) []string {
 	return out
 }
 
-// checkedLits are the literals that must name something tracked: whole paths inside the arguments
-// of a read primitive and those passed to a package-level reader, with the consts they mention,
-// and apart from them the literals inside compound arguments. A literal a node merely holds (an
-// expected-text list, an action reference) is not checked.
-func (n *goNode) checkedLits(pkg *goPackage) (whole, part []string) {
-	whole = append([]string(nil), n.readLits...)
-	part = n.partLits
-	for _, ref := range n.readRefs {
-		whole = append(whole, pkg.valueLits(ref, map[string]bool{})...)
-	}
-	for name, lits := range n.helperLits {
-		for _, h := range pkg.callees(name) {
-			if h.reader {
-				whole = append(whole, lits...)
-				for _, ref := range n.helperRefs[name] {
-					whole = append(whole, pkg.valueLits(ref, map[string]bool{})...)
-				}
-				break
-			}
+// checkedArgs are the arguments whose literals must name something tracked: those of a read
+// primitive and those passed to a package-level reader, each with the consts it mentions among its
+// whole paths. A literal a node merely holds (an expected-text list, an action reference) is not
+// checked.
+func (n *goNode) checkedArgs(pkg *goPackage) []goReadArg {
+	args := slices.Clone(n.readArgs)
+	for name, helper := range n.helperArgs {
+		if slices.ContainsFunc(pkg.callees(name), func(h *goNode) bool { return h.reader }) {
+			args = append(args, helper...)
 		}
 	}
-	return whole, part
+	for i, arg := range args {
+		args[i].whole = slices.Clone(arg.whole)
+		for _, ref := range arg.refs {
+			args[i].whole = append(args[i].whole, pkg.valueLits(ref, map[string]bool{})...)
+		}
+	}
+	return args
 }
 
 // valueLits returns the literals of the package-level const or var name and of the ones it mentions.
@@ -618,10 +623,15 @@ func (r supplyChainRepo) goDataFiles(lit, from string, mode goReadMode) (out, di
 	if mode != goWholeArg {
 		lit = strings.TrimPrefix(lit, "/")
 	}
-	// os.ReadDir("fixtures"): a bare word that is a whole path argument and names a tracked
-	// directory beside the test reads it, as "./fixtures" does.
-	bareDir := mode == goWholeArg && lit != "." && lit != ".." && !strings.Contains(lit, "/") && r.isDir(path.Join(path.Dir(from), lit))
-	if !bareDir && !goPathShaped(lit, mode) {
+	// os.ReadDir("fixtures"), os.ReadFile("NOTICE"): a bare word that is a whole path argument and
+	// names a tracked directory or file beside the test reads it, as "./fixtures" does.
+	bare := mode == goWholeArg && lit != "." && lit != ".." && !strings.Contains(lit, "/")
+	if bare {
+		sibling := path.Join(path.Dir(from), lit)
+		_, tracked := r.files[sibling]
+		bare = tracked || r.isDir(sibling)
+	}
+	if !bare && !goPathShaped(lit, mode) {
 		return nil, nil, false
 	}
 	pat := goFormatVerb.ReplaceAllString(strings.TrimPrefix(lit, "./"), "*")
@@ -700,54 +710,55 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 		}
 	}
 	for _, n := range pkg.closure(filter) {
-		whole, part := n.checkedLits(pkg)
 		note := func(p string) {
 			if _, dup := res.data[p]; !dup {
 				res.data[p] = fmt.Sprintf("go test ./%s reads it via %s in %s", dir, n.name, path.Base(n.file))
 			}
 		}
-		var partDirs, pending, resolved []string
-		for _, set := range []struct {
-			lits []string
-			mode goReadMode
-		}{{whole, goWholeArg}, {part, goPartArg}} {
-			for _, lit := range set.lits {
-				files, dirs, unresolved := r.goDataFiles(lit, n.file, set.mode)
-				for _, p := range files {
-					note(p)
-				}
-				resolved = append(resolved, files...)
-				partDirs = append(partDirs, dirs...)
-				if unresolved {
-					pending = append(pending, lit)
-				}
-			}
-		}
-		// A word joined to a directory in a compound argument (Join(root, "scripts/ci", name)): the
-		// read is under that directory, so every literal of the node that names a file there is read.
-		for _, d := range partDirs {
-			for _, lit := range n.lits {
-				if q := path.Join(d, lit); path.Ext(q) != ".go" {
-					if _, ok := r.files[q]; ok {
-						note(q)
+		for _, arg := range n.checkedArgs(pkg) {
+			var partDirs, pending, resolved []string
+			for _, set := range []struct {
+				lits []string
+				mode goReadMode
+			}{{arg.whole, goWholeArg}, {arg.part, goPartArg}} {
+				for _, lit := range set.lits {
+					files, dirs, unresolved := r.goDataFiles(lit, n.file, set.mode)
+					for _, p := range files {
+						note(p)
+					}
+					resolved = append(resolved, files...)
+					partDirs = append(partDirs, dirs...)
+					if unresolved {
+						pending = append(pending, lit)
 					}
 				}
 			}
-		}
-		for _, lit := range pending {
-			found := false
-			// A component of a Join that resolved as a whole (".github", "workflows", "ci.yml") is no read of its own.
-			for _, f := range resolved {
-				found = found || strings.HasSuffix(f, "/"+lit)
-			}
+			// A word joined to a directory in a compound argument (Join(root, "scripts/ci", name)): the
+			// read is under that directory, so every literal of the node that names a file there is read.
 			for _, d := range partDirs {
-				if _, ok := r.files[path.Join(d, lit)]; ok {
-					found = true
-					break
+				for _, lit := range n.lits {
+					if q := path.Join(d, lit); path.Ext(q) != ".go" {
+						if _, ok := r.files[q]; ok {
+							note(q)
+						}
+					}
 				}
 			}
-			if !found {
-				res.unresolved[goUnresolvedKey(n.file+":"+n.name, lit)] = true
+			for _, lit := range pending {
+				found := false
+				// A component of a Join that resolved as a whole (".github", "workflows", "ci.yml") is no read of its own.
+				for _, f := range resolved {
+					found = found || strings.HasSuffix(f, "/"+lit)
+				}
+				for _, d := range partDirs {
+					if _, ok := r.files[path.Join(d, lit)]; ok {
+						found = true
+						break
+					}
+				}
+				if !found {
+					res.unresolved[goUnresolvedKey(n.file+":"+n.name, lit)] = true
+				}
 			}
 		}
 		for _, lit := range n.dataLits(pkg) {
@@ -784,7 +795,7 @@ func (r supplyChainRepo) goExecs(dir string, filter *regexp.Regexp) (goExecResul
 	return res, nil
 }
 
-var supplyChainRunFlag = regexp.MustCompile(`-run[= ]\s*(?:'([^']*)'|"([^"]*)"|(\S+))`)
+var supplyChainRunFlag = regexp.MustCompile(`-run[= ]\s*(?:'([^']*)'|"([^"]*)"|([^\s;&|()]+))`)
 
 // supplyChainShellExpansion is a `$` or backtick the shell expands, including ANSI-C and locale
 // quoting (`$'...'`, `$"..."`), or a backslash the shell removes (`"^X\$"`); the `$` that anchors a
@@ -822,7 +833,8 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 					return nil, fmt.Errorf("step %q: go test -run %q is not a plain test-name filter", step, filter)
 				}
 			}
-			for _, tok := range strings.Fields(line) {
+			// Quotes, and punctuation glued to a word (`./internal/app;`), are not part of the package.
+			for _, tok := range strings.FieldsFunc(line, func(c rune) bool { return strings.ContainsRune(" \t;&|()'\"", c) }) {
 				if !strings.HasPrefix(tok, "./") {
 					continue
 				}
@@ -858,6 +870,7 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 var supplyChainGoExecs = map[string][]string{
 	"scripts/ci/pr-gate/command.go:gateCommand":                                                                                  nil,
 	"scripts/ci/pr-gate/queue_dco_reuse_test.go:newAdmissionDCOFixture":                                                          nil,
+	"scripts/ci/pr-gate/dev_route_test.go:TestDevMainRoutesACallbackBeforeTheReserveCheck":                                       nil,
 	"scripts/ci/pr-gate/main_test.go:TestVouchPRMainRejectsEveryOtherRoleFlag":                                                   nil,
 	"scripts/ci/pr-gate/queue_dco_test.go:TestQueueDCOIsolatesEveryGitSubprocessFromAmbientConfiguration":                        nil,
 	"scripts/ci/pr-gate/queue_merge_test.go:TestQueueDCOCleanMergeHydratesFilteredObjectsWithoutCheckout":                        nil,
@@ -899,20 +912,22 @@ var supplyChainGoUnresolved = map[string]string{
 	"internal/app/security_native_driver.go:NoFinalGate \"operation.json\"":                                                                                       "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_driver.go:Prepare \"operation.json\"":                                                                                           "state a test writes into its own temporary directory, then reads back",
 	"internal/app/security_native_enrollment.go:requireNoUnfinishedUpgrade \"operation.json\"":                                                                    "state a test writes into its own temporary directory, then reads back",
+	"internal/app/unattended_upgrade.go:readUnattendedImage \"image.json\"":                                                                                       "state a test writes into its own temporary directory, then reads back",
 	"internal/releasetrust/cosign_interop_test.go:TestCosignLegacyBundleInProcessInterop \".pub\"":                                                                "state a test writes into its own temporary directory, then reads back",
 	"scripts/ci/consolidated_workflow_test.go:readConsolidatedWorkflow \".yml\"":                                                                                  "the extension of a workflow file named by a Join under .github/workflows, which the same node names and the list holds whole",
 	"scripts/ci/pr-gate/dev_stack_test.go:TestMalformedStackDoesNotStallMainQueue \"live-pull-1245.json\"":                                                        "a file of the package's testdata directory, an input of every package the job runs",
 	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-pull-1245.json\"":                                                                                 "a file of the package's testdata directory, an input of every package the job runs",
 	"scripts/ci/pr-gate/dev_stack_test.go:stackedFixture \"live-run-42402392631-pull_requests.json\"":                                                             "a file of the package's testdata directory, an input of every package the job runs",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"README.md\"":                                                "state a test writes into its own temporary directory, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"SUPPORT.md\"":                                               "state a test writes into its own temporary directory, then reads back",
 	"scripts/ci/queue_plan_test.go:TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization \"bin/gh\"":                                                   "state a test writes into its own temporary directory, then reads back",
-	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate \"README.md\"":                                                           "a path the test writes into its own temporary repository, then reads back",
+	"scripts/ci/queue_plan_test.go:TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate \"SUPPORT.md\"":                                                          "a path the test writes into its own temporary repository, then reads back",
 	"scripts/ci/source_security_gate_workflow_test.go:TestMainValidationWorkflowPolicySourceArtifactCampaignUsesPrebuiltHarness \"source-artifact-attacks.json\"": "state a test writes into its own temporary directory, then reads back",
 	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \".github/workflows/release-publish.yml\"":                                    "release-publish.yml is asserted absent",
 	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \"release-publish.yml\"":                                                      "release-publish.yml is asserted absent",
 }
 
-// ci.yml's changes and ci-required steps run these three tools from the base commit.
+// ci.yml's changes and ci-required steps run these tools from the base commit. A narrowed race also
+// runs go-affected-packages.sh, whose fixture is in the shared input list.
 var supplyChainRequiredJobsStep = []string{"scripts/ci/check-required-jobs.sh", "scripts/ci/classify-changed-paths.sh", "scripts/ci/plan-merge-group.sh"}
 
 func goExecFixture(extra map[string]string) supplyChainRepo {
@@ -1018,7 +1033,7 @@ func TestSupplyChainGoExecOpaqueSitesAndFuzzSeeds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			repo := goExecFixture(map[string]string{"internal/app/o_test.go": "package app\nimport (\"os\"; \"os/exec\"; \"syscall\"; \"testing\")\nvar _, _ = os.Args, syscall.Getpid\nfunc TestSelectedProc(t *testing.T) { " + tc.body + " }\n"})
 			_, err := supplyChainInputs(repo, goExecFixtureRuns)
-			if got := err != nil && strings.Contains(err.Error(), "o_test.go:TestSelectedProc"); got != tc.opaque {
+			if got := err != nil && strings.Contains(err.Error(), "o_test.go:TestSelectedProc"); got != tc.opaque || (err != nil && !tc.opaque) {
 				t.Fatalf("opaque=%t, want %t (err %v)", got, tc.opaque, err)
 			}
 		})
@@ -1109,6 +1124,16 @@ func TestSupplyChainGoExecsAreDeclared(t *testing.T) {
 	}
 }
 
+// goListDirs splits the output of go list -f {{.Dir}}, one directory per line.
+func goListDirs(out string) []string { return strings.Split(strings.TrimSpace(out), "\n") }
+
+func TestSupplyChainGoListDirsKeepSpaces(t *testing.T) {
+	want := []string{"/tmp/my checkout/internal/app", "/tmp/my checkout/scripts/ci"}
+	if got := goListDirs(strings.Join(want, "\n") + "\n"); !slices.Equal(got, want) {
+		t.Errorf("goListDirs = %q, want %q", got, want)
+	}
+}
+
 // A repository package that the job's packages import is outside the closure.
 // None names a script today; fail when one starts to.
 func TestSupplyChainImportedPackagesNameNoScripts(t *testing.T) {
@@ -1124,7 +1149,7 @@ func TestSupplyChainImportedPackagesNameNoScripts(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	for _, abs := range strings.Fields(string(out)) {
+	for _, abs := range goListDirs(string(out)) {
 		rel, err := filepath.Rel(root, abs)
 		if err != nil || strings.HasPrefix(rel, "..") || supplyChainGoPackages[rel] || seen[rel] {
 			continue

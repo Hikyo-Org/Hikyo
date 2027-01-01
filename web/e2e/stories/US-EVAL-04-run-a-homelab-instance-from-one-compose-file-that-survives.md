@@ -9,8 +9,7 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "A homelab Compose path lists every required input in one place. `install/compose/server.yaml` (marked \"Manual deployment only\") also requires upgrade-bundle directories and an upgrade operator key: either a homelab file needs only image, origin, datastore and root key, or the docs explain each extra input and where it comes from."
-    mode: known-gap
-    issue: 1812
+    mode: auto
   - id: AC2
     text: "A missing input fails at `docker compose config`, naming it."
     mode: auto
@@ -22,16 +21,14 @@ criteria:
     mode: auto
   - id: AC5
     text: "Setup states how to create the root key, that it must be backed up separately, and what is lost without it; starting without it fails with a named error."
-    mode: known-gap
-    issue: 1812
+    mode: auto
   - id: AC6
     text: "Works on a Raspberry Pi 4 (arm64, 4 GB, SQLite); optional hardware lane."
     mode: manual
     reason: "needs Raspberry Pi 4 hardware; the suite runs on CI and developer hosts"
   - id: AC7
     text: "First-boot memory and egress requirements are stated."
-    mode: known-gap
-    issue: 1789
+    mode: auto
   - id: AC8
     text: "Documented commands use the real service and container name."
     mode: auto
@@ -87,4 +84,9 @@ origin `http://localhost:<port>`, which production accepts, so a browser can sig
 - AC10: `restore run` through the same path, into an empty SQLite target beside the live one, is refused:
   `unattended installation has no readable database: upgrade: control state absent` (gap: #1633).
 - AC5: a start without the root key fails naming the missing file; the runbook does not say what is lost without the key (gap: #1812).
-- AC7: the runbook states first-boot egress, not memory (gap: #1789).
+- AC7: the runbook states first-boot egress and memory.
+
+## Documentation update (2026-12-26)
+
+"Run Hikyo at home with Docker Compose" (`homelab-compose.mdx`) names every input with a Caddy sidecar (AC1), and both
+it and the runbook say what is lost without the root key (AC5). AC8: the page uses `docker compose exec server`.

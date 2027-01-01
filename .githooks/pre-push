@@ -33,6 +33,13 @@ case "${HIKYO_PREPUSH_GOTEST:-}" in
 		exit 1
 		;;
 esac
+case "${HIKYO_PREPUSH_REVIEW:-}" in
+	'' | skip) ;;
+	*)
+		printf 'pre-push: HIKYO_PREPUSH_REVIEW must be unset or "skip", got "%s"\n' "$HIKYO_PREPUSH_REVIEW" >&2
+		exit 1
+		;;
+esac
 # How long a push waits for another push to release the Go test tree. The
 # default outlasts a cold run of a widely depended-on change (about 25 minutes).
 gotest_wait=${HIKYO_PREPUSH_GOTEST_WAIT:-3600}
@@ -68,6 +75,73 @@ worktree_has_key() {
 	[ -z "$env_files" ] || return 1
 }
 
+# A pass file holds one line per recorded pass, the newest 50, shared by every
+# worktree of the clone.
+has_pass() { # FILE KEY
+	[ -f "$1" ] && grep -Fx -- "$2" "$1" >/dev/null
+}
+record_pass() { # FILE KEY
+	[ ! -d "$1" ] || return 1 # mv would move the new file into it
+	if {
+		grep -Fvx -- "$2" "$1" 2>/dev/null || :
+		printf '%s\n' "$2"
+	} | tail -n 50 >"$1.$$" && mv "$1.$$" "$1"; then return 0; fi
+	rm -f "$1.$$"
+	return 1
+}
+
+# One hash of the local state a Go check's result depends on besides the commit:
+# every go setting, CI and the HIKYO_* variables (they enable tests that otherwise
+# skip, or require them) except the hook's own HIKYO_PREPUSH_* switches, and the
+# running hook. A hash, so that no DSN is stored.
+# shortcut: other variables a test may read (AWS_*, DOCKER_HOST) are not in it; add
+# them here when a skipped test depends on one.
+go_state() {
+	settings=$(cd / && go env) || return 1
+	# LC_ALL=C: macOS sed stops at bytes that are not UTF-8.
+	names=$(env | LC_ALL=C sed -nE 's/^(HIKYO_[A-Z0-9_]*|CI)=.*/\1/p') || return 1
+	hook=$(git hash-object --stdin <"$0") || return 1
+	{
+		# GOGCCFLAGS holds a new temporary directory on every call.
+		printf '%s\n' "$settings" | LC_ALL=C sed '/^GOGCCFLAGS=/d'
+		for name in $(printf '%s\n' "$names" | LC_ALL=C sort -u); do
+			case "$name" in HIKYO_PREPUSH_*) continue ;; esac
+			eval "printf '%s=%s\n' \"\$name\" \"\${$name-}\""
+		done
+		printf '%s\n' "$hook"
+	} | git hash-object --stdin
+}
+
+# Run a Go check unless it has passed for exactly this commit, merge base and
+# local state. A state that cannot be read never reuses or records a pass.
+# Git opens the connection before this hook, so a remote can drop it during a
+# long run; the next push of the same commit then goes straight through.
+once_per_commit() { # NAME SCRIPT COMMIT MERGE_BASE COMMAND...
+	pass_key="$1 $3 $4"
+	# A commit that predates the check's SCRIPT runs this checkout's copy, with its pins
+	# and configs. The key does not hold those, so such a commit is always checked.
+	if ! git cat-file -e "$3:$2" 2>/dev/null; then
+		shift 4
+		"$@"
+		return
+	fi
+	state=$(go_state) || {
+		state=
+		printf 'pre-push: WARNING: go env, the environment or the hook could not be read, so earlier passes are not used\n' >&2
+	}
+	pass_key="$pass_key $state"
+	pass_file=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
+	pass_file=$pass_file/hikyo-go-passes
+	if [ -n "$state" ] && has_pass "$pass_file" "$pass_key"; then
+		printf 'pre-push: %s already passed for %s\n' "$1" "$3" >&2
+		return 0
+	fi
+	shift 4
+	"$@" || return 1
+	{ [ -n "$state" ] && record_pass "$pass_file" "$pass_key"; } ||
+		printf 'pre-push: WARNING: %s passed but could not be recorded; the next push repeats it\n' "$pass_key" >&2
+}
+
 # Require the Storybook suite to have passed for exactly the pushed frontend bytes.
 require_storybook() {
 	# CI executes the committed suite, and a core.fileMode=false clone would run
@@ -83,7 +157,7 @@ require_storybook() {
 	key=$(storybook_key "$1") || return 1
 	stamps=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
 	stamps=$stamps/hikyo-storybook-passes
-	if [ -f "$stamps" ] && grep -Fx -- "$key" "$stamps" >/dev/null; then
+	if has_pass "$stamps" "$key"; then
 		return 0
 	fi
 	worktree_has_key "$key" || {
@@ -92,14 +166,15 @@ require_storybook() {
 		return 1
 	}
 	printf 'pre-push: running the Storybook suite (about 4 minutes; HIKYO_PREPUSH_STORYBOOK=skip skips it for WIP pushes)\n' >&2
-	# Run the suite in its own process group so an interrupt stops the whole
-	# tree. Playwright's demo vite preview servers survive the hook when only
-	# the wrapper and runner die (GH #1752).
+	# Run the suite in its own process group, so an interrupt can stop all of it
+	# (GH #1752).
 	suite_pid=
-	# Without its own group (dash cannot enable monitor mode without a
-	# terminal), the stop signals the wrapper's descendants, deepest first. It
-	# lists them before TERM, because one that outlives its parent is
-	# reparented and a later walk from the wrapper would miss it. Each line is
+	# The group alone is not enough: Playwright starts every web server detached,
+	# in a session of its own, and dies on TERM without stopping it. So the stop
+	# signals the wrapper's descendants, deepest first. It lists them before
+	# TERM, because one that outlives its parent is reparented and a later walk
+	# from the wrapper would miss it. Each process is frozen before its children
+	# are read, so it cannot start one the list misses. Each line is
 	# "pid start-time", so the KILL skips a pid that was reused meanwhile.
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	pid_start() {
@@ -107,6 +182,7 @@ require_storybook() {
 	}
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	list_tree() {
+		kill -STOP "$1" 2>/dev/null || :
 		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
 			list_tree "$tree_child"
 		done
@@ -127,38 +203,37 @@ require_storybook() {
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		stop_tree='' suite_start='' fresh_tree=''
-		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
-			ps_lstart=$(pid_start "$$")
-			suite_start=$(pid_start "$suite_pid")
-			stop_tree=$(list_tree "$suite_pid")
-			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
-				kill -TERM "$term_pid" 2>/dev/null || :
-			done
-		fi
+		# A second signal must not restart the stop (dash) and lose the list.
+		trap '' HUP INT TERM
+		fresh_tree=''
+		ps_lstart=$(pid_start "$$")
+		suite_start=$(pid_start "$suite_pid")
+		stop_tree=$(list_tree "$suite_pid")
+		printf '%s\n' "$stop_tree" | while read -r term_pid _; do
+			kill -TERM "$term_pid" 2>/dev/null || :
+			kill -CONT "$term_pid" 2>/dev/null || :
+		done
 		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
-		# left of its group or tree. Exited but unreaped (a zombie) counts as
-		# exited, so a prompt exit is followed by the KILL at once.
+		# left of its group and tree. A prompt exit is followed by the KILL at
+		# once.
 		stop_tries=0
-		while kill -0 "$suite_pid" 2>/dev/null && ! ps -o stat= -p "$suite_pid" 2>/dev/null | grep -q '^Z' &&
-			[ "$stop_tries" -lt 100 ]; do
+		while kill -0 "$suite_pid" 2>/dev/null && [ "$stop_tries" -lt 100 ]; do
 			sleep 0.1
 			stop_tries=$((stop_tries + 1))
 		done
-		if [ -n "$stop_tree" ]; then
-			# While the wrapper is still the same process, a fresh walk catches
-			# children it spawned while handling TERM. It completes before any
-			# KILL, so no child is reparented out of it mid-walk. Without lstart
-			# the wrapper's liveness stands in: it is this shell's unreaped
-			# child, so its pid cannot be reused before the wait below.
-			if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
-				{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
-				fresh_tree=$(list_tree "$suite_pid")
-			fi
-			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
-		else
-			kill -KILL "-$suite_pid" 2>/dev/null || :
+		# While the wrapper is still the same process, a fresh walk catches
+		# children it spawned while handling TERM. It completes before any
+		# KILL, so no child is reparented out of it mid-walk. Without lstart
+		# the wrapper's liveness stands in.
+		if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
+			{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
+			fresh_tree=$(list_tree "$suite_pid")
 		fi
+		# The group also holds processes reparented before the first walk. There
+		# is none to KILL when dash could not start one: it cannot enable
+		# monitor mode without a terminal.
+		kill -KILL "-$suite_pid" 2>/dev/null || :
+		printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}
@@ -196,11 +271,7 @@ require_storybook() {
 		printf 'pre-push: the frontend files changed while the Storybook suite ran; push again once they are stable\n' >&2
 		return 1
 	}
-	{
-		grep -Fvx -- "$key" "$stamps" 2>/dev/null || :
-		printf '%s\n' "$key"
-	} | tail -n 50 >"$stamps.$$" || return 1
-	mv "$stamps.$$" "$stamps" || return 1
+	record_pass "$stamps" "$key"
 }
 
 # Check import grouping of the Go files changed between merge base $2 and pushed
@@ -426,6 +497,22 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 	fi
 
 	merge_base=$(git merge-base "$range_base" "$local_oid")
+	# Text rules from recurring review findings, on added lines only. The rules
+	# come from this checkout; the lines come from the pushed commit.
+	"$repo_root/scripts/ci/review-lint.sh" "$merge_base" "$local_oid" || {
+		printf 'pre-push: review-lint refused %s; see the output above\n' "$local_ref" >&2
+		exit 1
+	}
+	# Before the slow suites: a missing review means the branch is not ready.
+	if [ "${HIKYO_PREPUSH_REVIEW:-}" = skip ]; then
+		printf 'pre-push: WARNING: skipping the review score for %s; CodeRabbit still reviews the pull request\n' "$local_ref" >&2
+	else
+		"$repo_root/scripts/git/review-score.sh" check "$merge_base" "$local_oid" || {
+			printf 'pre-push: review %s with the coderabbit-preflight skill and record the score, then push again (HIKYO_PREPUSH_REVIEW=skip skips it for WIP pushes)\n' "$local_ref" >&2
+			exit 1
+		}
+	fi
+
 	go_changed=$(git diff --no-renames --name-only --diff-filter=d "$merge_base" "$local_oid" -- '*.go') || exit 1
 	if [ -n "$go_changed" ]; then
 		require_goimports "$local_oid" "$merge_base" || exit 1
@@ -436,7 +523,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOLANGCI:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the golangci-lint ratchet for %s; the advisory PR check still runs it\n' "$local_ref" >&2
 		else
-			require_golangci "$local_oid" "$range_base" || exit 1
+			once_per_commit golangci-lint scripts/ci/golangci-lint-new.sh "$local_oid" "$merge_base" require_golangci "$local_oid" "$range_base" || exit 1
 		fi
 	fi
 
@@ -447,7 +534,7 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		if [ "${HIKYO_PREPUSH_GOTEST:-}" = skip ]; then
 			printf 'pre-push: WARNING: skipping the affected Go tests for %s; CI still runs the full suites\n' "$local_ref" >&2
 		else
-			require_gotest "$local_oid" "$merge_base" || exit 1
+			once_per_commit "affected Go tests" scripts/ci/go-affected-test.sh "$local_oid" "$merge_base" require_gotest "$local_oid" "$merge_base" || exit 1
 		fi
 	fi
 

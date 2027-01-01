@@ -58,14 +58,15 @@ func TestAdapterProductionAuthorityTimeoutRetriesButRevocationTerminates(t *test
 		// infrastructure retry disguised as authorization success.
 		execRaw(t, db, `DELETE FROM grants WHERE id='deadline_manage_a'`)
 		execRaw(t, db, `UPDATE adapter_outbox SET next_attempt_at='2000-01-01T00:00:00.000000Z' WHERE id='deadline_a'`)
+		// The other tenant had no turn yet, so it goes before the older retry.
+		if worked, err := worker.RunOnce(t.Context()); !worked || err != nil || module.calls != 1 {
+			t.Fatalf("fresh authorized tenant = %v, %v; calls=%d", worked, err, module.calls)
+		}
 		if worked, err := worker.RunOnce(t.Context()); !worked || err != nil {
 			t.Fatalf("revoked authority = %v, %v", worked, err)
 		}
-		if got := queryInt(t, db, `SELECT COUNT(*) FROM adapter_outbox WHERE id='deadline_a' AND state='failed' AND attempt_count=2`); got != 1 || module.calls != 0 {
+		if got := queryInt(t, db, `SELECT COUNT(*) FROM adapter_outbox WHERE id='deadline_a' AND state='failed' AND attempt_count=2`); got != 1 || module.calls != 1 {
 			t.Fatalf("revocation was not terminal: failed=%d calls=%d", got, module.calls)
-		}
-		if worked, err := worker.RunOnce(t.Context()); !worked || err != nil || module.calls != 1 {
-			t.Fatalf("fresh authorized tenant = %v, %v; calls=%d", worked, err, module.calls)
 		}
 	})
 }

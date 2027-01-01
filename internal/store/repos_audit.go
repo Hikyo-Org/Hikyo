@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
+	"github.com/Hikyo-Org/hikyo/internal/store/pgbatch"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
@@ -49,15 +51,21 @@ type AuditFilter struct {
 	AfterSeq          int64
 	ToSeq             int64 // session ceiling: interactive pages never return seq above this
 	Limit             int
-	Actor             string         // actor_id (the acting principal), exact
-	ActorName         string         // actor display name/username, glob; service-resolved (see below)
-	Type              string         // event type (the operation), glob
-	Outcomes          []string       // outcomes; empty = any, else set membership
-	ObjectType        string         // object type (a supported resource identifier), glob
-	ObjectID          string         // object id (a supported resource identifier), glob
-	CorrelationID     string         // links INTENT and OUTCOME of one act, exact
-	Order             AuditPageOrder // service-controlled page mode; excluded from Normalized
-	AfterCommitSeq    AuditCommitSeq // service-controlled export cursor; excluded from Normalized
+	Actor             string   // actor_id (the acting principal), exact
+	ActorName         string   // actor display name/username, glob; service-resolved (see below)
+	Type              string   // event type (the operation), glob
+	Outcomes          []string // outcomes; empty = any, else set membership
+	ObjectType        string   // object type (a supported resource identifier), glob
+	ObjectID          string   // object id (a supported resource identifier), glob
+	CorrelationID     string   // links INTENT and OUTCOME of one act, exact
+	// Key matches one configuration key, by id or by name, across the event
+	// shapes that record it (see eventNamesKey). Exact.
+	Key string
+	// Newest reads interactive pages newest first. AfterSeq is then the
+	// exclusive upper cursor: the page holds rows with seq < AfterSeq.
+	Newest         bool
+	Order          AuditPageOrder // service-controlled page mode; excluded from Normalized
+	AfterCommitSeq AuditCommitSeq // service-controlled export cursor; excluded from Normalized
 }
 
 // matchGlob reports whether s satisfies a `*`-wildcard pattern. A pattern with
@@ -105,6 +113,7 @@ func (g auditGlob) matches(s string) bool {
 // Cursor, normalization and actor-name resolution remain owned by the caller.
 // It is safe to reuse across chunks even when the source filter is later edited.
 type AuditMatcher struct {
+	key                       string
 	actor, correlationID      string
 	typ, objectType, objectID auditGlob
 	outcomes                  []string
@@ -123,7 +132,7 @@ func (f AuditFilter) rowMatcher() AuditMatcher {
 	return AuditMatcher{
 		actor: f.Actor, correlationID: f.CorrelationID,
 		typ: compileAuditGlob(f.Type), objectType: compileAuditGlob(f.ObjectType),
-		objectID: compileAuditGlob(f.ObjectID), outcomes: f.Outcomes,
+		objectID: compileAuditGlob(f.ObjectID), outcomes: f.Outcomes, key: f.Key,
 	}
 }
 
@@ -157,9 +166,36 @@ func (m AuditMatcher) Matches(e AuditEvent) bool {
 		return false
 	case m.correlationID != "" && e.CorrelationID != m.correlationID:
 		return false
+	case m.key != "" && !eventNamesKey(e, m.key):
+		return false
 	default:
 		return true
 	}
+}
+
+// eventNamesKey reports whether a row is about the key: its object is that key,
+// or its payload records the key's id ("key_id", "username_key_id", a rule's
+// "key:<id>" selector) or, on
+// delivery events, its name ("key"). A payload "name" or "previous_name" counts
+// only on a key object, because other events use those members for unrelated
+// names. Not every row records a name, so the id is the fuller search.
+func eventNamesKey(e AuditEvent, key string) bool {
+	if e.Object.Type == "key" && e.Object.ID == key {
+		return true
+	}
+	var payload map[string]any
+	if json.Unmarshal([]byte(e.RawPayload), &payload) != nil {
+		return false
+	}
+	if payload["key_id"] == key || payload["username_key_id"] == key || payload["key"] == key {
+		return true
+	}
+	// A rule's selector lists its keys as "key:<id>".
+	if e.Object.Type == "rule" {
+		selected, _ := payload["keys"].([]any)
+		return slices.Contains(selected, any("key:"+key))
+	}
+	return e.Object.Type == "key" && (payload["name"] == key || payload["previous_name"] == key)
 }
 
 // MatchesActorName reports whether a resolved actor display name satisfies the
@@ -178,7 +214,7 @@ func (f AuditFilter) MatchesActorName(name string) bool {
 // caller's page is filled. Kept beside Matches so the field list stays in sync.
 func (f AuditFilter) Selective() bool {
 	return f.Actor != "" || f.ActorName != "" || f.Type != "" || len(f.Outcomes) > 0 ||
-		f.ObjectType != "" || f.ObjectID != "" || f.CorrelationID != ""
+		f.ObjectType != "" || f.ObjectID != "" || f.CorrelationID != "" || f.Key != ""
 }
 
 // AuditPageOrder names the storage order for an audit page.
@@ -266,6 +302,12 @@ func (f AuditFilter) Normalized() audit.Payload {
 	if f.CorrelationID != "" {
 		p["filter_correlation_id"] = f.CorrelationID
 	}
+	if f.Key != "" {
+		p["filter_key"] = f.Key
+	}
+	if f.Newest {
+		p["filter_newest_first"] = true
+	}
 	return p
 }
 
@@ -307,10 +349,11 @@ type AuditReader interface {
 // complete).
 type AuditRepo interface {
 	AuditReader
-	// InsertTenant writes one tenant-trail event. The event's chain is the
-	// proof's resolved chain; the engine assigns recorded_at at its durable
-	// insert boundary.
-	InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error
+	// InsertTenant writes tenant-trail events in argument order. Their chain is
+	// the proof's resolved chain; the engine assigns recorded_at at its durable
+	// insert boundary. Collect a loop's events and pass them together:
+	// PostgreSQL then writes them in batches, not one round trip per event.
+	InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error
 	// InsertInstance writes one instance-trail event.
 	InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error
 	// ClaimOfflineRecord atomically claims the principal-scoped client record id.
@@ -340,20 +383,30 @@ func (r sqliteRepos) Audit() AuditRepo {
 	return a
 }
 
-func (a sqliteAudit) InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error {
-	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, a.tok, e.Type)
-	if err != nil {
-		return err
+func (a sqliteAudit) InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error {
+	for _, e := range events {
+		row, err := tenantAuditRow(ctx, p, a.tok, a.kindOf, e, time.Now())
+		if err != nil {
+			return err
+		}
+		if err := a.inserts.InsertTenantAuditEvent(ctx, auditrow.SQLiteTenant(row)); err != nil {
+			return err
+		}
 	}
-	e.Actor, err = auditrow.ResolveActorClass(ctx, a.kindOf, e.Actor, authz.IsSystemProof(p))
+	return nil
+}
+
+// tenantAuditRow verifies one event against the proof and builds its row.
+func tenantAuditRow(ctx context.Context, p authz.Proof, tok *authz.TxToken, kindOf auditrow.KindLookup, e audit.Event, recordedAt time.Time) (audit.Row, error) {
+	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, tok, e.Type)
 	if err != nil {
-		return err
+		return audit.Row{}, err
 	}
-	row, err := audit.BuildRow(e, audit.TrailTenant, chain, time.Now())
+	e.Actor, err = auditrow.ResolveActorClass(ctx, kindOf, e.Actor, authz.IsSystemProof(p))
 	if err != nil {
-		return err
+		return audit.Row{}, err
 	}
-	return a.inserts.InsertTenantAuditEvent(ctx, auditrow.SQLiteTenant(row))
+	return audit.BuildRow(e, audit.TrailTenant, chain, recordedAt)
 }
 
 func (a sqliteAudit) InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error {
@@ -403,6 +456,9 @@ func (a sqliteAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilte
 		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageTenantNewest(ctx, chain, level, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageTenantExport(ctx, chain, level, f, from, to)
@@ -458,6 +514,9 @@ func (a sqliteAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFil
 		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageInstanceNewest(ctx, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageInstanceExport(ctx, f, from, to)
@@ -582,11 +641,17 @@ type pgAudit struct {
 	kindOf  auditrow.KindLookup
 	q       *pggen.Queries
 	tok     *authz.TxToken
+	// planForValues precedes every paged read: see PostgresTransaction.planForValues.
+	planForValues func(context.Context) error
 }
 
 func (r pgRepos) Audit() AuditRepo {
 	q := pggen.New(r.db)
-	a := pgAudit{q: q, inserts: q, kindOf: q.GetPrincipalKind, tok: r.tok}
+	a := pgAudit{q: q, inserts: q, kindOf: q.GetPrincipalKind, tok: r.tok,
+		planForValues: func(context.Context) error { return nil }}
+	if owner, ok := r.db.(interface{ planForValues(context.Context) error }); ok {
+		a.planForValues = owner.planForValues
+	}
 	if owner, ok := r.db.(interface {
 		auditPGInserts() (*pggen.Queries, auditrow.KindLookup)
 	}); ok {
@@ -597,20 +662,16 @@ func (r pgRepos) Audit() AuditRepo {
 	return a
 }
 
-func (a pgAudit) InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error {
-	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, a.tok, e.Type)
-	if err != nil {
-		return err
+func (a pgAudit) InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error {
+	rows := make([]pggen.InsertTenantAuditEventParams, 0, len(events))
+	for _, e := range events {
+		row, err := tenantAuditRow(ctx, p, a.tok, a.kindOf, e, time.Time{})
+		if err != nil {
+			return err
+		}
+		rows = append(rows, auditrow.PGTenant(row))
 	}
-	e.Actor, err = auditrow.ResolveActorClass(ctx, a.kindOf, e.Actor, authz.IsSystemProof(p))
-	if err != nil {
-		return err
-	}
-	row, err := audit.BuildRow(e, audit.TrailTenant, chain, time.Time{})
-	if err != nil {
-		return err
-	}
-	return a.inserts.InsertTenantAuditEvent(ctx, auditrow.PGTenant(row))
+	return pgbatch.Exec(ctx, a.inserts.InsertTenantAuditEvent, rows)
 }
 
 func (a pgAudit) InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error {
@@ -661,6 +722,12 @@ func (a pgAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilter) (
 		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if err := a.planForValues(ctx); err != nil {
+		return nil, err
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageTenantNewest(ctx, chain, level, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageTenantExport(ctx, chain, level, f, from, to)
@@ -716,6 +783,12 @@ func (a pgAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFilter)
 		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
+	}
+	if err := a.planForValues(ctx); err != nil {
+		return nil, err
+	}
+	if f.Newest && f.Order == AuditPageBySeq {
+		return a.pageInstanceNewest(ctx, f, from, to)
 	}
 	if f.Order == AuditPageByCommit {
 		return a.pageInstanceExport(ctx, f, from, to)

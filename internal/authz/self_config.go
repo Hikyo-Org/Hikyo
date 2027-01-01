@@ -16,8 +16,8 @@ var selfConfigOperations = map[Operation]bool{
 	OpOrgIdentitySet: true, OpOrgIdentityImageSet: true, OpOrgIdentityImageClear: true, OpProjectIdentitySet: true, OpProjectIdentityImageSet: true, OpProjectIdentityImageClear: true, OpProjectIdentityImageGet: true,
 	OpEnvRead: true, OpEnvList: true, OpEnvRename: true, OpEnvReorder: true, OpEnvUpdateNote: true,
 	OpKeyGet: true, OpKeyList: true, OpKeyGroupGet: true, OpKeyGroupList: true, OpFolderGet: true, OpFolderList: true,
-	OpValueRead: true, OpValueList: true, OpValueReveal: true, OpRevealWindowRead: true,
-	OpValueStage: true, OpValuePendingList: true, OpValuePublish: true,
+	OpValueRead: true, OpValueList: true, OpValueReveal: true, OpRevealWindowRead: true, OpRevealWindowReadReveal: true, OpRevealWindowReadHistory: true,
+	OpValueStage: true, OpValueDiscard: true, OpValuePendingList: true, OpValuePublish: true,
 	OpValueExport: true, OpValueExportReveal: true, OpValueExportRevealHistory: true,
 	OpRevisionList: true, OpRevisionShow: true, OpRevisionSignals: true, OpRevisionRestore: true, OpRevisionRestoreHistory: true, OpRevisionRestoreCurrent: true,
 	OpPinSet: true, OpPinSetHistory: true, OpPinList: true, OpPinRelease: true,
@@ -26,7 +26,7 @@ var selfConfigOperations = map[Operation]bool{
 	OpEnvSettingsRead: true, OpOrgRetentionRead: true, OpOrgRetentionUpdate: true, OpProjectRetentionRead: true, OpProjectRetentionUpdate: true,
 	OpAuditQueryOrg: true, OpAuditQueryProject: true, OpAuditQueryEnv: true, OpAuditExportOrg: true, OpAuditExportProject: true, OpAuditExportEnv: true,
 	OpGrantCreateOrg: true, OpGrantCreateProject: true, OpGrantCreateEnv: true, OpGrantRevokeOrg: true, OpGrantRevokeProject: true, OpGrantRevokeEnv: true,
-	OpGrantListOrg: true, OpGrantListProject: true, OpTemplateApplyOrg: true, OpTemplateApplyProject: true, OpTemplateApplyEnv: true, OpMemberInviteOrg: true,
+	OpGrantListOrg: true, OpGrantListProject: true, OpTemplateApplyOrg: true, OpTemplateApplyProject: true, OpTemplateApplyEnv: true, OpMemberInviteOrg: true, OpMemberRemoveOrg: true,
 	OpEmailInvitationSend: true, OpEmailInvitationList: true, OpEmailInvitationRevoke: true, OpEmailInvitationAccept: true,
 	OpSelfConfigApply: true, OpSelfConfigTest: true, OpReencryptProject: true,
 }
@@ -49,7 +49,7 @@ func (a *TxAuthorizer) selfConfigProfile(ctx context.Context, caller Identity, o
 	}
 	f := Formula{{Cap: domain.CapInstanceConfig, At: domain.LevelNone}}
 	switch op {
-	case OpGrantCreateOrg, OpGrantCreateProject, OpGrantCreateEnv, OpGrantRevokeOrg, OpGrantRevokeProject, OpGrantRevokeEnv, OpGrantListOrg, OpGrantListProject, OpTemplateApplyOrg, OpTemplateApplyProject, OpTemplateApplyEnv, OpMemberInviteOrg,
+	case OpGrantCreateOrg, OpGrantCreateProject, OpGrantCreateEnv, OpGrantRevokeOrg, OpGrantRevokeProject, OpGrantRevokeEnv, OpGrantListOrg, OpGrantListProject, OpTemplateApplyOrg, OpTemplateApplyProject, OpTemplateApplyEnv, OpMemberInviteOrg, OpMemberRemoveOrg,
 		OpEmailInvitationSend, OpEmailInvitationList, OpEmailInvitationRevoke, OpEmailInvitationAccept:
 		f = append(f, Atom{Cap: domain.CapManageMembers, At: domain.LevelNone})
 	}

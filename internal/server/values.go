@@ -36,6 +36,7 @@ type ValueService interface {
 	Diff(ctx context.Context, actor service.Actor, scope domain.Scope, left, right string, reveal bool) ([]service.DiffRow, error)
 	Occurrences(ctx context.Context, actor service.Actor, scope domain.Scope, candidates []service.ImportCandidate) (service.ImportPresence, error)
 	Import(ctx context.Context, actor service.Actor, scope domain.Scope, req service.ImportRequest) (service.ImportResult, error)
+	Discard(ctx context.Context, actor service.Actor, scope domain.Scope, versionIDs []string) ([]string, error)
 }
 
 // The import pair (#68). Same discipline as the rest: this file TRANSLATES.
@@ -168,6 +169,12 @@ func wireStagedChange(c service.StagedChange) apigen.PendingChange {
 	if fs := wireScanFindings(c.Findings); len(fs) > 0 {
 		out.Findings = &fs
 	}
+	if v := c.Advisory; v != nil {
+		out.Advisory = &apigen.DraftVerdict{Valid: v.Valid, ValidationDeferred: &v.ValidationDeferred}
+		if v.Problem != "" {
+			out.Advisory.Problem = &v.Problem
+		}
+	}
 	return out
 }
 
@@ -212,6 +219,10 @@ func (a *API) CopyValues(ctx context.Context, req apigen.CopyValuesRequestObject
 	if err != nil {
 		return nil, err
 	}
+	return apigen.CopyValues200JSONResponse(wireCopyResult(result)), nil
+}
+
+func wireCopyResult(result service.CopyResult) apigen.CopyValuesResult {
 	var out apigen.CopyValuesResult
 	for _, c := range result.Copied {
 		out.Copied = append(out.Copied, struct {
@@ -222,7 +233,7 @@ func (a *API) CopyValues(ctx context.Context, req apigen.CopyValuesRequestObject
 	if fs := wireScanFindings(result.Findings); len(fs) > 0 {
 		out.Findings = &fs
 	}
-	return apigen.CopyValues200JSONResponse(out), nil
+	return out
 }
 
 func (a *API) DiffValues(ctx context.Context, req apigen.DiffValuesRequestObject) (apigen.DiffValuesResponseObject, error) {
@@ -318,6 +329,12 @@ func wireValueCell(c service.ValueCell) apigen.ValueCell {
 		Classification: apigen.KeyClassification(c.Classification),
 		Set:            c.Set,
 		Revealed:       c.Revealed,
+	}
+	if c.Deprecated {
+		out.Deprecated = &c.Deprecated
+	}
+	if c.Affordances {
+		out.CanEdit, out.CanEditDeclaration = &c.CanEdit, &c.CanEditDeclaration
 	}
 	if c.Revealed {
 		value := c.Value

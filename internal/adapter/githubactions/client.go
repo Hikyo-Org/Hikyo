@@ -212,22 +212,28 @@ func acquireCredentialState(credential string, now func() time.Time) (*credentia
 	}
 }
 
+// Wait returns when the caller may send its change. It waits outside the lock, so that a
+// caller behind others still ends with its own context.
 func (p *serialPacer) Wait(ctx context.Context) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	now := p.now()
-	if wait := p.next.Sub(now); wait > 0 {
+	for {
+		p.mu.Lock()
+		now := p.now()
+		wait := p.next.Sub(now)
+		if wait <= 0 {
+			p.next = now.Add(time.Second)
+		}
+		p.mu.Unlock()
+		if wait <= 0 {
+			return nil
+		}
 		timer := time.NewTimer(wait)
-		defer timer.Stop()
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
 		}
-		now = p.now()
 	}
-	p.next = now.Add(time.Second)
-	return nil
 }
 
 type Client struct {
@@ -282,11 +288,11 @@ func validateCredential(token string) error {
 	case strings.HasPrefix(token, "github_pat_"):
 		return nil
 	case strings.HasPrefix(token, "ghp_"):
-		return errors.New("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
+		return adapter.InputError("github-actions: classic PAT refused; use a least-privilege fine-grained PAT")
 	case token == "":
-		return errors.New("github-actions: a fine-grained PAT is required")
+		return adapter.InputError("github-actions: a fine-grained PAT is required")
 	default:
-		return errors.New("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
+		return adapter.InputError("github-actions: credential is not a fine-grained PAT (expected github_pat_ prefix)")
 	}
 }
 
@@ -397,7 +403,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 	c.captureCredentialExpiry(resp.Header)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return resp.StatusCode, errors.New("github-actions: provider response could not be read")
+		return resp.StatusCode, fmt.Errorf("github-actions: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return resp.StatusCode, errors.New("github-actions: provider response exceeded 1 MiB")
@@ -423,7 +429,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 
 func repositoryPath(d adapter.Destination) (string, error) {
 	if d.Owner == "" || d.Name == "" {
-		return "", errors.New("github-actions: repository destination requires owner and repository")
+		return "", adapter.InputError("github-actions: repository destination requires owner and repository")
 	}
 	return "/repos/" + url.PathEscape(d.Owner) + "/" + url.PathEscape(d.Name), nil
 }
@@ -434,7 +440,7 @@ func destinationPath(d adapter.Destination) (string, error) {
 		return repositoryPath(d)
 	case adapter.Organization:
 		if d.Owner == "" || d.Name != "" || d.Environment != "" {
-			return "", errors.New("github-actions: organization destination requires only organization")
+			return "", adapter.InputError("github-actions: organization destination requires only organization")
 		}
 		return "/orgs/" + url.PathEscape(d.Owner), nil
 	case adapter.Environment:
@@ -443,11 +449,11 @@ func destinationPath(d adapter.Destination) (string, error) {
 			return "", err
 		}
 		if d.Environment == "" {
-			return "", errors.New("github-actions: environment destination requires environment name")
+			return "", adapter.InputError("github-actions: environment destination requires environment name")
 		}
 		return base + "/environments/" + url.PathEscape(d.Environment), nil
 	default:
-		return "", errors.New("github-actions: unknown destination kind")
+		return "", adapter.InputError("github-actions: unknown destination kind")
 	}
 }
 
@@ -630,3 +636,6 @@ func IsStatus(err error, status int) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status == status
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

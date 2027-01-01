@@ -3,10 +3,12 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
@@ -17,9 +19,9 @@ import (
 
 // PruneNightlyCache removes verified release directories, assembled bundles,
 // extracted executables and abandoned staging directories that no kept
-// identity references. Every full release is several hundred MiB, and a route
-// with intermediate hops multiplies that, so the cache is trimmed after each
-// completed upgrade. The trust state and lock files are never touched: the
+// identity references, except retained bundles. Every full release is several
+// hundred MiB, and a route with intermediate hops multiplies that, so the cache
+// is trimmed after each completed upgrade. The trust state and lock files are never touched: the
 // state carries the rollback floor and the highest observed release.
 func (i *Installer) PruneNightlyCache(ctx context.Context, keep ...releaseidentity.Identity) error {
 	return i.pruneNightlyCache(ctx, false, keep...)
@@ -27,7 +29,7 @@ func (i *Installer) PruneNightlyCache(ctx context.Context, keep ...releaseidenti
 
 // PruneNightlyScratch keeps all verified releases and executables while an
 // unfinished journal may still require their exact bytes to resume.
-// Derived private bundles can be rebuilt from those retained releases.
+// Other derived private bundles can be rebuilt from those retained releases.
 func (i *Installer) PruneNightlyScratch(ctx context.Context) error {
 	return i.pruneNightlyCache(ctx, true)
 }
@@ -81,7 +83,7 @@ func (i *Installer) pruneNightlyCache(ctx context.Context, scratchOnly bool, kee
 		if scratchOnly && (strings.HasPrefix(name, "nightly-") || strings.HasPrefix(name, "stable-") || strings.HasPrefix(name, "executable-")) {
 			return false
 		}
-		return generatedNightlyEntry(name) && !retained[name] && !retainedExecutable(retained, name)
+		return generatedNightlyEntry(name) && !retained[name] && !retainedExecutable(retained, name) && !slices.Contains(i.retainedBundles, name)
 	})
 }
 
@@ -97,6 +99,32 @@ func generatedNightlyEntry(name string) bool {
 		}
 	}
 	return false
+}
+
+// Exactly what os.MkdirTemp and os.CreateTemp generate for this cache's own
+// staging directories and unfinished executables.
+var (
+	interruptedScratchName    = regexp.MustCompile(`^\.(stable-download|nightly-download|nightly-bundle-inputs|hikyo-upgrade-assembly)-[0-9]+$`)
+	interruptedExecutableName = regexp.MustCompile(`^\.nightly-executable-[0-9]+$`)
+)
+
+// pruneInterruptedScratch removes staging a killed process could not clean up.
+// Every writer of these names holds the trust lock for as long as they exist, so
+// under that lock none is in use. The caller holds it. Without this, a process
+// killed during preparation leaves a full archive behind on every restart. A
+// leftover that cannot be removed costs disk space, not the preparation.
+func (i *Installer) pruneInterruptedScratch(ctx context.Context) {
+	err := i.pruneNightlyEntries(ctx, func(name string) bool {
+		directory := interruptedScratchName.MatchString(name)
+		if !directory && !interruptedExecutableName.MatchString(name) {
+			return false
+		}
+		info, err := os.Lstat(filepath.Join(i.config.StateDir, name))
+		return err == nil && (directory && info.IsDir() || !directory && info.Mode().IsRegular())
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "could not remove an interrupted release download", "err", err)
+	}
 }
 
 // Called while the nightly trust lock is held. Root-relative removal never
@@ -137,7 +165,7 @@ func (i *Installer) pruneOtherBundles(ctx context.Context, keep string) error {
 		return nil
 	}
 	return i.pruneNightlyEntries(ctx, func(name string) bool {
-		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep)
+		return strings.HasPrefix(name, "bundle-") && nightlyCacheName.MatchString(name) && name != filepath.Base(keep) && !slices.Contains(i.retainedBundles, name)
 	})
 }
 

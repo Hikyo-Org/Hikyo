@@ -232,8 +232,8 @@ func accessPolicyTable(policies []apigen.AccessPolicy, environmentLabel func(str
 			strconv.FormatBool(p.Enabled), strconv.Itoa(len(p.Approvers)), strconv.Itoa(len(p.Bypassers))})
 	}
 	return Table{
-		Columns: []string{"ID", "ENVIRONMENT", "CAPABILITIES", "MAX", "MIN", "ENABLED", "APPROVERS", "BYPASSERS"},
-		Rows:    rows, JSON: apigen.AccessPolicyList{Items: policies},
+		Columns: []string{"ID", "ENVIRONMENT", "CAPABILITIES", "MAX", "MIN", "ENABLED", "APPROVERS", "BYPASSERS"}, KeepBackslashes: []string{"ENVIRONMENT"},
+		Rows: rows, JSON: apigen.AccessPolicyList{Items: policies},
 	}
 }
 
@@ -310,6 +310,10 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 		var queue apigen.AccessQueue
 		if err := client.Do(ctx, http.MethodGet, base+"/access-requests", nil, &queue); err != nil {
 			return err
+		}
+		noteHistoryTruncated(ios, queue.HistoryTruncated, "finished requests")
+		if queue.LiveTotal != nil {
+			_, _ = fmt.Fprintf(ios.Stderr, "only the oldest 1000 of %d open requests and unexpired grants are listed, plus your own\n", *queue.LiveTotal)
 		}
 		return Render(ios.Stdout, f, accessRequestTable(queue.Items, &queue))
 	case "create":
@@ -392,7 +396,7 @@ func accessRequestTable(requests []apigen.AccessRequest, queue *apigen.AccessQue
 		json = *queue
 	}
 	return Table{
-		Columns: []string{"ID", "REQUESTER", "CAPABILITIES", "STATE", "APPROVALS", "EXPIRES"},
-		Rows:    rows, JSON: json,
+		Columns: []string{"ID", "REQUESTER", "CAPABILITIES", "STATE", "APPROVALS", "EXPIRES"}, KeepBackslashes: []string{"REQUESTER"},
+		Rows: rows, JSON: json,
 	}
 }

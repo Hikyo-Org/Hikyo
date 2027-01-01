@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from './client.ts';
 import { commonRefusalText } from './statusText.ts';
-import { IncidentListTooLong, incidentFailureText, isOpenItem, itemStateLabel, notYetRun, resumeBody, type IncidentItem } from './incidents.ts';
+import { IncidentListTooLong, OpenIncidentsTooLong, incidentFailureText, isOpenItem, itemStateLabel, notYetRun, resumeBody, type IncidentItem } from './incidents.ts';
 
 function item(over: Partial<IncidentItem>): IncidentItem {
   return {
@@ -22,6 +22,9 @@ describe('incident item state', () => {
   it('tells a refused item from one that has not run yet', () => {
     expect(itemStateLabel(item({ refused: true, reason: 'owner_failed' }))).toBe('Refused by its owner');
     expect(itemStateLabel(item({}))).toBe('Not yet run');
+    expect(itemStateLabel(item({ outcome: 'unknown' }))).toBe('Unconfirmed');
+    expect(itemStateLabel(item({ outcome: 'unknown', owner_function: 'consumer.adopt' }))).toBe('Made by a responder, to be confirmed');
+    expect(itemStateLabel(item({ outcome: 'done', owner_function: 'consumer.adopt' }))).toBe('Done');
   });
 
   it('treats pending, unknown and blocked as open, and the rest as settled', () => {
@@ -35,6 +38,7 @@ describe('incident item state', () => {
 describe('incident failure text', () => {
   it('names the CLI command for this incident when the item list outgrows the page cap, never showing a half list', () => {
     expect(incidentFailureText(new IncidentListTooLong('inc_1'))).toContain('hikyo incident items inc_1 --open');
+    expect(incidentFailureText(new OpenIncidentsTooLong('org_1'))).toContain('GET /api/v1/incidents?org=org_1');
   });
 
   it('reads a wrong proof as a refused proof, not as a lost session', () => {

@@ -26,6 +26,58 @@ operator access to the protected instance project.
 
 ## Install the operator
 
+From the release after 1.2.0, the chart does not install the operator unless you
+set `operator.enabled: true`, and `server.enabled: false` installs it alone.
+
+### What the operator may do
+
+In each namespace it watches, which is every namespace when
+`operator.namespaces` is empty, the operator's service account can:
+
+- `get`, `create`, `update` and `patch` **any Secret**, and `delete` with
+  `operator.nativeSecretTypes`. It cannot `list` or `watch` Secrets.
+- `get`, `list`, `watch` and `patch` Deployments, StatefulSets and DaemonSets,
+  unless `operator.triggerRollouts` is false.
+- `get` ServiceAccounts, create events, and manage `HikyoSecret` finalizers and
+  status.
+
+Cluster-wide it also reads `HikyoInstance` objects, the two Hikyo CRDs and, with
+`operator.statusReporting`, the `kube-system` Namespace. `serviceaccounts/token`
+is granted only per namespace, for the names in
+`operator.designatedServiceAccounts`. In the release namespace it holds a lease
+for leader election and its stamp-root Secret; to create that Secret it can
+`create` any Secret there. List the namespaces in `operator.namespaces` to keep
+the other Secret and workload rights out of the namespaces you did not list.
+
+Secret rights reach further than they read: in Kubernetes, whoever can `create`
+and `get` Secrets in a namespace can obtain a token for any ServiceAccount there,
+through a `kubernetes.io/service-account-token` Secret. The
+`serviceaccounts/token` restriction does not prevent that. Keep privileged
+ServiceAccounts out of watched namespaces and of the release namespace. The
+default empty `operator.namespaces` watches every namespace, `kube-system`
+included, so the operator can reach tokens as powerful as cluster-admin: list the
+namespaces.
+
+### Install the operator without a server
+
+To deliver Secrets from a Hikyo that runs elsewhere, install the operator alone:
+
+```yaml
+server:
+  enabled: false
+operator:
+  enabled: true
+  namespaces:
+    - payments
+```
+
+Set `image.digest` as for any install from a source checkout; a packaged release
+chart already pins it. No database, root key, origin or upgrade claim is needed,
+and the chart refuses server settings such as `ha.enabled` or `mcp.enabled`.
+Each `HikyoInstance` then points at your server.
+
+### Install the server and the operator
+
 For a **fresh server installation from a signed nightly chart**, start with the
 [singleton PostgreSQL runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/kubernetes-singleton.md)
 and [artifact/topology matrix](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/deployment-support.md).
@@ -418,6 +470,7 @@ nothing and drop that grant.
 Only cluster admins should create instances. The complete `spec` is immutable.
 `url` must use HTTPS, `caBundle` is an optional base64-encoded PEM bundle, and
 `audience` is required when any `HikyoSecret` uses ServiceAccount federation.
+`tlsProfile` is optional; set it to `strict` on every new instance.
 
 ```yaml
 apiVersion: hikyo.dev/v1alpha1
@@ -428,19 +481,71 @@ spec:
   url: https://hikyo.example.com
   caBundle: <base64-encoded-PEM-bundle>
   audience: https://hikyo.example.com/kubernetes/primary
+  tlsProfile: strict
 ```
 
 There is no credential field and no insecure TLS option. Create a new
-`HikyoInstance` to change its endpoint, CA bundle, or audience.
+`HikyoInstance` to change its endpoint, CA bundle, audience, or TLS profile.
+
+### TLS profile of the connection
+
+| `spec.tlsProfile` | Key exchange |
+| --- | --- |
+| `strict` | TLS 1.3 with the hybrid `X25519MLKEM768` group only. The operator refuses any other server before it sends a credential. |
+| `compat` or absent | Also allows TLS 1.2 and classical groups. After each start, the operator logs one warning per instance that a `HikyoSecret` uses. |
+
+An instance without the field keeps working as before, also after an operator
+upgrade. `strict` protects the key exchange only. `caBundle` decides how the
+server is authenticated.
+
+Use `compat` only when the server, or the proxy in front of it, cannot negotiate
+`X25519MLKEM768`. With `strict` such a server gives `Synced=False` with reason
+`FetchFailed` and a `tls:` error in the condition message. The Secret that was
+already delivered stays in place.
+
+Upgrade both the operator and its CRDs before you use the field. Helm does not
+upgrade CRDs, and a cluster with the older CRD drops the field or refuses the
+manifest. An older operator ignores the field and connects as `compat`. Check
+that the API server stored it:
+
+```sh
+kubectl get hikyoinstance primary -o jsonpath='{.spec.tlsProfile}{"\n"}'
+```
+
+To move an existing instance to `strict`, delete the `HikyoInstance` and create
+it again under the same name with `tlsProfile: strict`. Its resources keep their
+Secrets and fail to sync until the new instance exists.
+The new object has a new UID, which changes the rollout stamp, so workloads that
+opted into rollouts restart once. With status reporting on, each resource also
+gets a new row in Hikyo, and its old row turns stale and disappears after 30 days.
+
+### Post-quantum authentication of the server
 
 If `caBundle` contains only ML-DSA-65 root certificates, the operator requires
 the whole server chain to be ML-DSA-65 and refuses a classical one. Point `url`
 at a name the server's
 [ML-DSA-65 chain](/docs/configuration/#post-quantum-server-authentication)
-covers. A purely classical bundle, or no bundle, keeps classical authentication,
-and the operator logs a `degraded` message once per `HikyoInstance`, and again if
-that name was post-quantum in between. This is a log line, not a status
-condition.
+covers. A purely classical bundle, or no bundle, keeps classical authentication.
+Delivery works, but trust is degraded: each `HikyoSecret` of that instance
+carries `TrustDegraded=True` with reason `ClassicalTrust`, and the operator logs
+a `degraded` message once per `HikyoInstance`, and again if that name was
+post-quantum in between. The condition does not change `Ready`. To clear it,
+delete the `HikyoInstance` and create it again under the same name with a
+`caBundle` of ML-DSA-65 roots only (`spec` and `instanceRef.name` are
+immutable). The condition is removed at the next reconcile.
+
+```sh
+kubectl get hikyosecrets -A \
+  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason,LASTFETCH:.status.lastFetch'
+```
+
+`TRUST` lists resources known to use classical trust. `<none>` is not proof of
+post-quantum trust: it also shows for an unresolved instance, a rejected
+`caBundle`, a resource this release has not reconciled, and after the condition
+was removed by hand following an operator rollback. Read it as post-quantum only while the operator runs this
+release or later, the resource is `Ready`, and `LASTFETCH` is later than both
+the last operator upgrade and the creation of its `HikyoInstance`
+(`kubectl get hikyoinstance <name> -o jsonpath='{.metadata.creationTimestamp}'`).
 
 The operator refuses a bundle that holds a damaged PEM block, a PEM block other
 than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
@@ -449,6 +554,9 @@ roots. Check existing bundles for private keys or other blocks before upgrading.
 ## Credentials and designation
 
 ### Bootstrap Secret
+
+Granting a machine `read` needs a reauthentication, and on a production instance usually
+the browser: see [Create and grant](/docs/machine-identities/#create-and-grant).
 
 Create a workload service account in Hikyo, grant its required scope, then mint
 the bearer credential with the shipped CLI verb:
@@ -622,7 +730,8 @@ intentionally trusts.
 ## The five-step journey
 
 1. Mint a workload service-account credential or configure federation.
-2. Grant that principal `read` on the target environment.
+2. Grant that principal `read` on the target environment. This needs a
+   [reauthentication](/docs/machine-identities/#create-and-grant).
 3. Create the `HikyoSecret`. A fresh workload principal receives config values
    and secret presence only, so an all-or-nothing sync refuses with
    `Delivery=False`, reason `UndeliveredSecrets`, naming the secret keys.
@@ -632,7 +741,7 @@ intentionally trusts.
    required). The Machine access page offers the same toggle.
 5. Grant `reveal` to the workload principal on the environment:
    `hikyo access grant add --principal <mch_...> --capability reveal --env <env-id>`,
-   or Members → *New grant* in the browser with the service account's
+   or Members → *Add access* in the browser with the service account's
    principal id. The grant runs the widening ceremony over the environments it
    reaches.
 
@@ -758,7 +867,7 @@ The operator uses this closed reason set:
 | `Ready=False` | `Blocked` | A refusal or failure is active. |
 | `Synced=True` | `Delivered` | Full delivery was written. |
 | `Synced=True` | `Current` | The conditional cursor was current; nothing was written. |
-| `Synced=False` | `FetchFailed` | Network error, 5xx, 429, TokenRequest, or federation failure; retain and retry. |
+| `Synced=False` | `FetchFailed` | Network error, a server that cannot meet the [`strict` TLS profile](#tls-profile-of-the-connection), 5xx, 429, TokenRequest, or federation failure; retain and retry. |
 | `Synced=False` | `Unauthenticated` | The server answered 401: the credential was rejected. The condition message names the remedy for the credential mode (mint a new credential and update the bootstrap Secret, or check the federation issuer); retain and retry. |
 | `Synced=False` | `TrustFailed` | The server certificate failed TLS verification. Check the `HikyoInstance` `spec.caBundle`; retain and retry. |
 | `Synced=False` | `NotMaterialized` | No published revision exists; retain or remain empty and retry. |
@@ -780,6 +889,7 @@ The operator uses this closed reason set:
 | `CredentialExpiry=True` | `Expired` | The finite credential expiry has passed. |
 | `PinExpired=True` | `PinExpired` | The revision pin has expired. Delivery continues while the revision remains available, but retention may collect it. Renew the pin, re-pin, or unpin. |
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
+| `TrustDegraded=True` | `ClassicalTrust` | The instance is authenticated by classical certificates, not an ML-DSA-65 chain. Delivery continues. See [Create a HikyoInstance](#create-a-hikyoinstance). |
 
 `Unauthenticated` and `TrustFailed` are operator-local: this release's status
 reporter sends them to the server as `FetchFailed`, which vocabulary 1 admits.
@@ -808,6 +918,12 @@ that leaves the Secret unchanged, refreshes the warning. A successful response
 with a fresh pin or no pin clears it. Fetch failures retain the last known pin
 condition.
 
+The operator keeps no offline snapshot, so it fetches with
+`omit_snapshot_receipts=true` and the server leaves out the offline receipt it
+otherwise signs for every value. Access, the cursor and the audit records stay
+the same. A server older than API revision 23 ignores the parameter and still
+delivers.
+
 The managed Secret has three distinct lifecycle outcomes:
 
 1. Deleting the CR with `creationPolicy: Owner` lets Kubernetes garbage-collect
@@ -826,6 +942,24 @@ If the cluster must converge, remove grants while the credential still
 authenticates, or replace it and let the replacement identity reconcile. A
 scrub cannot remove values already copied into a running process environment;
 restart those pods.
+
+### Upgrade the server before the operator
+
+A server accepts `TrustDegraded` only if it advertises
+`delivery-target-report/2`. An operator never sends the condition to an older
+server, and never sends a report with a condition left out. So with an older
+server, **the status of secrets on an instance with classical trust stops
+updating in Hikyo until the server is upgraded**: the target reads `stale`.
+Delivery, conditions in the cluster and secrets on post-quantum instances are
+not affected. The operator emits a `StatusReportSkipped` Event, at most once an
+hour, and resumes reporting without a restart, at the first reconcile after its
+ten-minute capability cache expires (at the latest after `resyncInterval` more). A server rolled back while the operator still holds its
+answer refuses one report with 422; the operator then asks it again. A newer server keeps accepting reports from older operators.
+
+After rolling the operator back to a release without `TrustDegraded`, the
+condition stays on the CR, the older reporter does not know it, and that CR stops
+reporting. Remove the condition from the CR status. That restores reporting, not
+evidence: the older release never evaluates trust.
 
 ## Loader-control keys
 

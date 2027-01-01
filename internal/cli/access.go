@@ -219,33 +219,9 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 				return err
 			}
 		}
-		// A grant that makes machine plaintext reachable (reveal on a machine
-		// principal) consumes the grantor's reauthentication window over the
-		// environments it reaches. For an environment-scoped grant that is
-		// exactly the addressed environment, so the inline TOTP ceremony can
-		// open it here; a wider scope is answered by the server's refusal,
-		// which names the environments to reauthenticate over.
 		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path, body, &res) }
-		var err error
-		env, envErr := resolved.Optional(DimEnv)
-		if envErr != nil {
-			return envErr
-		}
-		if env != "" && !instanceScope && capability == "reveal" {
-			base, perr := projectBase(resolved)
-			if perr != nil {
-				return perr
-			}
-			// Only the widening refusal opens a ceremony; any other refusal,
-			// such as a missing grant, is the server's answer. No browser
-			// handoff for a widening: a 0-window environment's grant is made
-			// in the browser's Machine access page, which runs the
-			// mint-purpose passkey ceremony itself.
-			err = withWideningCeremony(ctx, client, st, ios, artifact, base, disclosure{purpose: "grant", authorized: true}, attempt)
-		} else {
-			err = attempt()
-		}
-		if err != nil {
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the capability on the browser's Members page", attempt); err != nil {
 			return err
 		}
 		row, err := grantResultRow(res)
@@ -268,7 +244,10 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 		body := apigen.ApplyTemplateRequest{
 			Principal: principal, Template: templateWire(template),
 		}
-		if err := client.Do(ctx, http.MethodPost, scope.path+"/template", body, &res); err != nil {
+		attempt := func() error { return client.Do(ctx, http.MethodPost, scope.path+"/template", body, &res) }
+		// The browser applies no template with a ceremony, only single capabilities.
+		if err := grantWithCeremony(ctx, client, st, ios, artifact, resolved, instanceScope,
+			"grant the template's capabilities one at a time on the browser's Members page, which is not all or nothing", attempt); err != nil {
 			return err
 		}
 		rows := make([][]string, 0, len(res.Items))
@@ -285,16 +264,12 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 
 // runAccessMember is the same grant data read and written by PRINCIPAL rather
 // than by capability line: `member list` collapses the lines into one row per
-// principal, `member remove` revokes every capability that principal holds at
-// the scope.
+// principal, `member remove` takes away what that principal holds at the scope.
 //
-// `member remove` is deliberately a client-side loop over the same
-// per-capability revoke the ADR requires each capability to have, NOT a bulk
-// server verb. Each revocation is its own audited event, which is what the
-// audit-model ADR asks for; the honest cost is that it is not atomic, so a failure
-// part-way leaves the earlier capabilities revoked. That is the safe direction
-// to fail in — authority removed, not authority retained — and the command
-// reports how far it got.
+// At org scope removal is one server-side operation, all or nothing (#1832).
+// Membership is an org fact, so a project and the instance have no such
+// operation: there the command revokes the listed capabilities one by one, and a
+// failure part-way leaves the earlier ones revoked. It reports how far it got.
 func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	sub, rest, err := subverb("access member", args, "list", "invite", "remove")
 	if err != nil {
@@ -350,6 +325,9 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage,
 			"hikyo access member %s lists at org or project scope: an environment-only membership view would omit the org- and project-scoped grants that reach it", sub)
 	}
+	if sub == "remove" && !instanceScope && !strings.Contains(scope.path, "/projects/") {
+		return removeOrgMember(ctx, ios, client, scope, principal, f)
+	}
 
 	var list apigen.GrantList
 	if err := client.Do(ctx, http.MethodGet, scope.path, nil, &list); err != nil {
@@ -376,7 +354,40 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	if revoked == 0 {
 		return failf(ExitNotFound, "no grants for %s at %s", principal, scope.label)
 	}
+	if !instanceScope && flags.Project == "" {
+		_, _ = fmt.Fprintf(ios.Stderr, "Revoked the grants at %s only: the project comes from HIKYO_PROJECT, a pin file or a context. To remove the member from the whole organisation, run this again with no project selected.\n", scope.label)
+	}
 	return nil
+}
+
+// removeOrgMember removes a member from an org and lists the personal values
+// they leave behind, by name and place.
+func removeOrgMember(ctx context.Context, ios IO, client *Client, scope accessScope, principal string, f Format) error {
+	var res apigen.MemberRemoval
+	path := strings.TrimSuffix(scope.path, "/grants") + "/members/" + url.PathEscape(principal)
+	if err := client.Do(ctx, http.MethodDelete, path, nil, &res); err != nil {
+		return err
+	}
+	if f == FormatJSON {
+		return Render(ios.Stdout, f, Table{JSON: res})
+	}
+	if res.Grants+res.Rules+res.TemporaryAccess == 0 {
+		_, _ = fmt.Fprintf(ios.Stdout, "Cancelled the open access requests of %s in %s. They held no other access given here, so their sessions and developer credentials stay.\n", principal, scope.label)
+	} else {
+		_, _ = fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay, and an instance-wide grant can still give access here.\n",
+			principal, scope.label, res.Grants, res.Rules, res.TemporaryAccess, res.DeveloperCredentials)
+	}
+	_, _ = fmt.Fprintf(ios.Stdout, "Rotate the shared secrets they could read. For each project, list them with: hikyo personal offboarding-report %s --org %s --project PROJECT_ID\n", principal, scope.label)
+	if len(res.PersonalValues) == 0 {
+		return nil
+	}
+	_, _ = fmt.Fprintf(ios.Stdout, "\nThey still have %d personal values here. Hikyo stops delivering them when the person's access ends and deletes them 14 days later unless they regain access.\n"+
+		"To delete one now: hikyo personal set KEY --org %s --project PROJECT_ID --env ENVIRONMENT_ID --clear --member %s\n\n", len(res.PersonalValues), scope.label, principal)
+	rows := make([][]string, len(res.PersonalValues))
+	for i, v := range res.PersonalValues {
+		rows[i] = []string{v.KeyName, v.ProjectName, v.EnvironmentName, v.ProjectId, v.EnvironmentId, v.UpdatedAt.UTC().Format(time.RFC3339)}
+	}
+	return Render(ios.Stdout, f, Table{Columns: []string{"KEY", "PROJECT", "ENVIRONMENT", "PROJECT ID", "ENVIRONMENT ID", "UPDATED"}, Rows: rows})
 }
 
 // runAccessMemberInvite is `hikyo access member invite <username>` (#568): the
@@ -678,13 +689,21 @@ func renderGrantScope(s apigen.GrantScope) string {
 	return strings.Join(parts, "/")
 }
 
+var quoteEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
 // renderOrigins is the origin chip row: the kind, with the subject for a
 // manual grant so "who granted this" is answerable without a second lookup.
-func renderOrigins(origins []apigen.GrantOrigin) string {
+// names holds only principals the same listing already names.
+func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) string {
 	chips := make([]string, 0, len(origins))
 	for _, o := range origins {
 		if o.Kind == "manual" {
-			chips = append(chips, "manual("+o.Subject+")")
+			chip := o.Subject
+			// Quoted: a display name may hold ")" and ",", which would read as more origins.
+			if name := names[o.Subject]; name != nil && *name != "" {
+				chip += ` "` + cleanText(shortControls.Replace(quoteEscaper.Replace(*name))) + `"`
+			}
+			chips = append(chips, "manual("+chip+")")
 			continue
 		}
 		chips = append(chips, string(o.Kind))
@@ -694,12 +713,16 @@ func renderOrigins(origins []apigen.GrantOrigin) string {
 
 func grantTable(list apigen.GrantList) Table {
 	rows := make([][]string, 0, len(list.Items))
+	names := make(map[string]*string, len(list.Items))
+	for _, g := range list.Items {
+		names[g.PrincipalId] = g.PrincipalName
+	}
 	for _, g := range list.Items {
 		rows = append(rows, []string{
-			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins),
+			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins, names),
 		})
 	}
-	return Table{Columns: grantColumns, Rows: rows, JSON: list}
+	return Table{Columns: grantColumns, KeepBackslashes: []string{"PRINCIPAL", "ORIGINS"}, Rows: rows, JSON: list}
 }
 
 func grantResultRow(r apigen.GrantResult) ([]string, error) {
@@ -737,7 +760,7 @@ func memberTable(list apigen.GrantList) Table {
 		slices.Sort(caps)
 		rows = append(rows, []string{idWithName(p, names[p]), strings.Join(caps, ",")})
 	}
-	return Table{Columns: memberColumns, Rows: rows, JSON: list}
+	return Table{Columns: memberColumns, KeepBackslashes: []string{"PRINCIPAL"}, Rows: rows, JSON: list}
 }
 
 func settingsTable(s apigen.EnvironmentSettings) Table {
@@ -752,4 +775,23 @@ func settingsTable(s apigen.EnvironmentSettings) Table {
 		Rows:    [][]string{{strconv.FormatBool(s.Protected), window}},
 		JSON:    s,
 	}
+}
+
+// grantWithCeremony sends a grant. One that makes plaintext newly reachable to
+// a machine principal is refused until the grantor has reauthenticated over
+// each environment it reaches. The server names them one at a time and writes
+// nothing until all are covered, one added meanwhile included, so this opens a
+// window per named environment and sends the same grant again. Only that
+// refusal opens a ceremony; any other is the server's answer. No browser
+// handoff: an environment the CLI cannot open a window on is granted in the
+// browser, which runs the mint-purpose passkey ceremony itself.
+func grantWithCeremony(ctx context.Context, client *Client, st *State, ios IO, artifact AuthArtifact,
+	resolved Resolved, instanceScope bool, page string, attempt func() error) error {
+	// A machine grant has a project; anything wider is refused outright.
+	base, err := projectBase(resolved)
+	if instanceScope || err != nil {
+		return attempt()
+	}
+	return withWideningCeremony(ctx, client, st, ios, artifact, base,
+		disclosure{purpose: "grant", authorized: true, browser: page}, attempt)
 }

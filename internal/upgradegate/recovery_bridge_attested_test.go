@@ -51,6 +51,8 @@ type bridgedFixture struct {
 	installedRoot *trustfixture.Fixture
 	// installedReleases are a and b as that trust signed them.
 	installedReleases []trustfixture.SignedRelease
+	// installedBundle is the bundle that installed a, under installedRoot.
+	installedBundle string
 }
 
 func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time) bridgedFixture {
@@ -102,6 +104,7 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 		t.Fatal(err)
 	}
 	request := upgradegate.Request{StateDirectory: stateDirectory, Store: cfg, BundleDirectory: upgradegate.WriteBridgeBundleForTest(t, f, []trustfixture.SignedRelease{a}, nil), Pinned: f.Pinned, Migrations: store.MigrationsFS, MigrationDirectory: "migrations/" + string(engine), Mode: upgradegate.Boot, AllowMigrations: true, RootKey: root, Target: a.Identity, InitialOperatorPublicKey: f.PrimaryPublic}
+	installedBundle := request.BundleDirectory
 	booted, err := upgradegate.RunSignedGateProcessFixture(t, request, a.Material.Compatibility)
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +201,7 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 
 	request.Target, request.Operator, request.Ciphertext = target.Identity, operator, pinned
 	request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
-	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, c: c, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema, installedRoot: installedRoot, installedReleases: installedReleases}
+	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, c: c, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema, installedRoot: installedRoot, installedReleases: installedReleases, installedBundle: installedBundle}
 }
 
 // TestRecoveryBridgeNeedsAttestationAndThenSucceeds is the positive control for

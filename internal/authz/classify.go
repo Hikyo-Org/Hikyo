@@ -129,7 +129,7 @@ var caches = map[string]Cache{
 		// Every read reauthenticates the bundle and native archive against the
 		// running build and the database's durable trust floor; descriptor
 		// paths and hashes never independently authorize executable bytes.
-		KeyConstructor: "internal/app.cachedUnattendedImage: installation StateDirectory/unattended/image.json; exact embedded release claim",
+		KeyConstructor: "internal/app.cachedUnattendedImage: installation StateDirectory/unattended/image.json, or the target of its unfinished operation.json; exact embedded release claim",
 		ProofGatedAt:   "not tenant proof-gated: public signed release assets; RunUnattendedUpgrade holds installation exclusion, VerifyCachedRelease reauthenticates archives, and the database gate controls migration/admission",
 	},
 	"crypto.dek-lru": {
@@ -175,6 +175,14 @@ var caches = map[string]Cache{
 		// decisions; reuse cannot disclose another environment's contract.
 		KeyConstructor: "internal/parameters.compiledPattern: byte-exact pattern string",
 		ProofGatedAt:   "stored declarations require service authorization; caller-supplied syntax may compile before authorization; pure compiled programs contain no tenant results and are bounded to 128 entries",
+	},
+	"store.sqlite-statements": {
+		// Prepared SQLite statements, held per connection and bounded to 256.
+		// The SQL is generated text with placeholders. Text and blob arguments
+		// are unbound and result rows released when a run ends; numeric
+		// arguments are overwritten by the next run before it reads anything.
+		KeyConstructor: "internal/store.sqliteStatementConn.take: byte-exact SQL text, per connection",
+		ProofGatedAt:   "not proof-gated: compiled statements hold no tenant results; every run binds its own arguments inside the caller's admitted transaction, after the repository's proof check",
 	},
 	"selfupdate.nightly-downloads": {
 		// On-disk directories of a selfupdate.Installer state directory: the

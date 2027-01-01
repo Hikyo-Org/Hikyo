@@ -29,7 +29,7 @@ WHERE g.principal_id = sqlc.arg(principal_id) AND g.capability = sqlc.arg(capabi
 
 -- The dedup read: one exact principal, capability and scope. The two org_id
 -- arms mirror PostgreSQL, which cannot seek through IS NOT DISTINCT FROM.
--- hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; it writes nothing.
+-- hikyo:reason Grant creation deduplicates under the principal-row lock by reading the rows of one principal, capability and exact scope, a subset of what ListGrantRowsForPrincipal already returns to the same writers; the preview of an email invitation reads them without the lock for the signed-in person's own grants. It writes nothing.
 -- hikyo:authn-resolution
 -- name: FindGrantRows :many
 SELECT g.id, g.capability, g.org_id, g.project_id, g.env_id FROM grants g
@@ -141,14 +141,14 @@ SELECT DISTINCT principal_id FROM grants
 WHERE capability = 'manage-members'
   AND project_id IS NULL
   AND (org_id = ? OR org_id IS NULL)
-AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+AND EXISTS (SELECT 1 FROM principals WHERE principals.id = grants.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 ORDER BY principal_id;
 
 -- hikyo:authn-resolution
 -- name: ListManageMembersHoldersAtInstance :many
 SELECT DISTINCT principal_id FROM grants
 WHERE capability = 'manage-members' AND org_id IS NULL
-AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+AND EXISTS (SELECT 1 FROM principals WHERE principals.id = grants.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 ORDER BY principal_id;
 
 -- The reveal guard reads the environment's own protection state and window.

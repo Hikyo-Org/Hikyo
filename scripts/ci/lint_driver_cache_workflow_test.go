@@ -12,7 +12,7 @@ import (
 
 const (
 	// ci-lint-cache.yml writes one seed per ISO week for the module set and
-	// runner ABI. test_core_serial and the advisory invariants job read the
+	// runner ABI. test_core_serial and the advisory lint-driver job read the
 	// newest seed by prefix, then fall back to any seed for the runner ABI.
 	lintDriverModulePrefix  = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}-"
 	lintDriverRunnerPrefix  = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
@@ -108,9 +108,14 @@ func TestLintDriverSeedWorkflowTrustAndBounds(t *testing.T) {
 			steps := w["jobs"].(map[string]any)["headroom"].(map[string]any)["steps"].([]any)
 			delete(steps[len(steps)-1].(map[string]any)["env"].(map[string]any), "HEADROOM_SKIP_KEY")
 		},
+		"headroom reserves nothing for unsized saves": func(w map[string]any) {
+			steps := w["jobs"].(map[string]any)["headroom"].(map[string]any)["steps"].([]any)
+			env := steps[len(steps)-1].(map[string]any)["env"].(map[string]any)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), unsizedSaves, "", 1)
+		},
 		"lint lane names the runner image": func(w map[string]any) {
 			steps := w["jobs"].(map[string]any)["headroom"].(map[string]any)["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
+			steps[len(steps)-1].(map[string]any)["env"].(map[string]any)["HEADROOM_PREFIXES"] = "go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-" + unsizedSaves
 		},
 		"second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["extra"] = map[string]any{"runs-on": "ubuntu-latest"}
@@ -240,7 +245,7 @@ func requireLintDriverReader(steps []any) error {
 
 func TestLintDriverReadersShareTheSeedKey(t *testing.T) {
 	for _, reader := range []struct{ workflow, job string }{
-		{"ci.yml", "test_core_serial"}, {"ci-invariants.yml", "invariants"},
+		{"ci.yml", "test_core_serial"}, {"ci-invariants.yml", "lint-driver"},
 	} {
 		t.Run(reader.workflow, func(t *testing.T) {
 			workflow, raw := readWorkflowFile(t, reader.workflow)

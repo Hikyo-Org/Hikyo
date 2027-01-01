@@ -35,6 +35,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 const (
@@ -49,7 +50,8 @@ var testClock = time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 const (
 	testClusterID       = "0b3c1f6e-2d4a-4e8b-9c7d-5a6b7c8d9e0f"
 	testReporterVersion = "0.0.0-test"
-	advertisingMeta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1"]}`
+	advertisingMeta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1","delivery-target-report/2"]}`
+	vocabulary1Meta     = `{"server_version":"0.0.0-test","api_revision":5,"protocol_capabilities":["local-password","delivery-target-report/1"]}`
 	oldServerMeta       = `{"server_version":"0.0.0-test","api_revision":4,"protocol_capabilities":["local-password"]}`
 )
 
@@ -269,7 +271,7 @@ func newHarness(t *testing.T, interceptors interceptor.Funcs, objs ...client.Obj
 		Recorder: rec,
 		Config:   Config{OwnNamespace: testOwnNS, TriggerRollouts: true, NativeSecretTypes: true},
 		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
-		NewClientForURL: func(rawURL string, _ []byte) (deliveryClient, error) {
+		NewClientForURL: func(rawURL string, _ []byte, _ tlspolicy.Profile) (deliveryClient, error) {
 			return opclient.NewClient(srv.URL, ca, "hikyo-operator/test")
 		},
 		TokenMinter: minter,

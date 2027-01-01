@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -243,7 +244,7 @@ func (r supplyChainRepo) scriptDirs(file, content string) (dirAt func(name strin
 	// widens the trigger), and the strict error stays for uses placed by position.
 	selfDirs = func(name string) (dirs []string) {
 		for _, e := range events[name] {
-			if e.dir != "" {
+			if e.dir != "" && !slices.Contains(dirs, e.dir) {
 				dirs = append(dirs, e.dir)
 			}
 		}
@@ -252,23 +253,32 @@ func (r supplyChainRepo) scriptDirs(file, content string) (dirAt func(name strin
 	for _, loc := range supplyChainAssign.FindAllStringSubmatchIndex(content, -1) {
 		name, rhs := content[loc[2]:loc[3]], content[loc[4]:loc[5]]+" "
 		dir := ""
+		// A variable derived from another may hold a path under each directory that one may hold. The
+		// one placed by position goes last, where lookup finds it.
+		var others []string
+		derive := func(from, rest string) {
+			for _, base := range selfDirs(from) {
+				others = append(others, path.Join(base, rest))
+			}
+			if base, ok := lookup(from, loc[0]); ok {
+				dir = path.Join(base, rest)
+			}
+		}
 		if g := supplyChainSelfDir.FindStringSubmatch(rhs); g != nil {
 			dir = path.Join(path.Dir(file), g[1]+g[2])
 		} else if strings.Contains(rhs, "git rev-parse --show-toplevel") {
 			dir = "."
 		} else if g := supplyChainVarJoin.FindStringSubmatch(rhs); g != nil {
-			if base, ok := lookup(g[1], loc[0]); ok {
-				dir = path.Join(base, g[2])
-			}
+			derive(g[1], g[2])
 		} else if g := supplyChainVarDir.FindStringSubmatch(rhs); g != nil && strings.Contains(rhs, "pwd") {
-			if base, ok := lookup(g[1], loc[0]); ok {
-				dir = path.Join(base, g[2])
+			derive(g[1], g[2])
+		}
+		for _, dir := range append(others, dir) {
+			if _, isFile := r.files[dir]; isFile {
+				dir = "" // a trailing file path (x=$(dirname "$0")/x.sh) is not a directory
 			}
+			events[name] = append(events[name], event{loc[0], dir})
 		}
-		if _, isFile := r.files[dir]; isFile {
-			dir = "" // a trailing file path (x=$(dirname "$0")/x.sh) is not a directory
-		}
-		events[name] = append(events[name], event{loc[0], dir})
 	}
 	return lookup, selfDirs
 }
@@ -313,25 +323,22 @@ func (r supplyChainRepo) varRefsAt(file, content string) ([]supplyChainRef, erro
 	var refs []supplyChainRef
 	for _, loc := range supplyChainVarRef.FindAllStringSubmatchIndex(content, -1) {
 		m := []string{content[loc[0]:loc[1]], content[loc[2]:loc[3]], content[loc[4]:loc[5]]}
-		base, ok := dirOf(m[1], loc[0])
-		if !ok {
-			// Cleared at this position, so not certain: count a tracked file or directory under
-			// any directory the name was ever assigned (never an error, which
-			// would refuse fixture copies the script rebuilds under that name).
-			for _, dir := range selfDirs(m[1]) {
-				q := path.Join(dir, strings.TrimRight(m[2], ".,:;"))
-				if _, tracked := r.files[q]; tracked || r.isDir(q) {
-					refs = append(refs, supplyChainRef{q, loc[0]})
-				}
-			}
-			continue
-		}
 		rest := strings.TrimRight(m[2], ".,:;")
-		p := path.Join(base, rest)
-		if _, ok := r.files[p]; ok || r.isDir(p) {
-			refs = append(refs, supplyChainRef{p, loc[0]})
-		} else if isCode(p) {
-			return nil, fmt.Errorf("%s names %s, which resolves to no tracked file (%s)", file, m[0], p)
+		// The last assignment may be conditional, so count a tracked file or directory under any
+		// directory the name was ever assigned. Only the one placed by position must exist: a name
+		// cleared at this position is no error, which would refuse fixture copies the script
+		// rebuilds under that name.
+		for _, dir := range selfDirs(m[1]) {
+			q := path.Join(dir, rest)
+			if _, tracked := r.files[q]; tracked || r.isDir(q) {
+				refs = append(refs, supplyChainRef{q, loc[0]})
+			}
+		}
+		if base, ok := dirOf(m[1], loc[0]); ok {
+			p := path.Join(base, rest)
+			if _, tracked := r.files[p]; !tracked && !r.isDir(p) && isCode(p) {
+				return nil, fmt.Errorf("%s names %s, which resolves to no tracked file (%s)", file, m[0], p)
+			}
 		}
 	}
 	return refs, nil
@@ -423,10 +430,31 @@ var supplyChainConsumedData = map[string]string{
 	"install/gitops":   "install/gitops/argo-cd.yaml",
 	"install/testdata": "install/testdata/stable-workflow-v1.1.0/metadata.json",
 	"install/testdata/stable-workflow-v1.1.0": "install/testdata/stable-workflow-v1.1.0/metadata.json",
-	"release/trust":                       "release/trust/root.json",
-	"scripts/ci/managed-config-upgrade":   "scripts/ci/managed-config-upgrade/requirements.txt",
-	"scripts/ops/audit-collector":         "scripts/ops/audit-collector/rehearsal.Dockerfile",
-	"scripts/ops/audit-collector/systemd": "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
+	"internal/releasetrust/testdata":          "internal/releasetrust/testdata/stable-v1.1.0/release-manifest.json",
+	"release/trust":                           "release/trust/root.json",
+	"scripts/ci/managed-config-upgrade":       "scripts/ci/managed-config-upgrade/requirements.txt",
+	"scripts/ops/audit-collector":             "scripts/ops/audit-collector/rehearsal.Dockerfile",
+	"scripts/ops/audit-collector/systemd":     "scripts/ops/audit-collector/systemd/hikyo-evidence-monitor.timer",
+}
+
+// supplyChainWithAllData returns d with every data file under each directory input as consumed, not
+// only the sample: a classifier rule may narrow away any one of them. Each file costs a classifier
+// run, so only the guard over the real tree uses it.
+func supplyChainWithAllData(r supplyChainRepo, d supplyChainDerivation) supplyChainDerivation {
+	consumed := map[string][]string{}
+	for p := range d.inputs {
+		consumed[p] = slices.Clone(d.consumed[p])
+		if !r.isDir(p) || supplyChainGoPackages[p] {
+			continue
+		}
+		for _, f := range supplyChainFilesOf(r, p) {
+			if supplyChainIsData(f) && !slices.Contains(consumed[p], f) {
+				consumed[p] = append(consumed[p], f)
+			}
+		}
+	}
+	d.consumed = consumed
+	return d
 }
 
 // supplyChainDerivation is the result of reading the job: every input with the
@@ -759,6 +787,7 @@ func supplyChainUncoveredGoDirs(t *testing.T, classifier, registry string, d sup
 }
 
 func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
+	t.Parallel()
 	root, repo, _, derived := supplyChainDerived(t)
 	inputs := derived.inputs
 	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {
@@ -768,7 +797,7 @@ func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
 	}
 	classifier := filepath.Join(root, "scripts/ci/classify-changed-paths.sh")
 	registry := filepath.Join(root, "scripts/ci/ci-job-registry.json")
-	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, derived) {
+	for _, bad := range supplyChainUncovered(t, classifier, registry, repo, supplyChainWithAllData(repo, derived)) {
 		t.Error(bad)
 	}
 	for _, bad := range supplyChainUncoveredImportedEmbeds(t, classifier, registry, derived) {

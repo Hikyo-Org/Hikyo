@@ -383,6 +383,18 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 	return client, artifact, resolveTargetNames(ctx, client, resolved), nil
 }
 
+// listTargeting is what `hikyo <dim> list` needs: the dimensions above dim.
+func listTargeting(r Resolved, dim Dimension) string {
+	flags := Flags{Instance: r.raw(DimInstance)}
+	if dim != DimOrg {
+		flags.Org = r.raw(DimOrg)
+	}
+	if dim == DimEnv {
+		flags.Project = r.raw(DimProject)
+	}
+	return flags.Targeting()
+}
+
 // requireIDs refuses a name in the machine-credential verbs (compose, file-sync,
 // run with a workload credential). A workload credential may not list the
 // hierarchy, and the local stamp, state directory and developer-credential
@@ -390,8 +402,9 @@ func authenticatedNamedTarget(ctx context.Context, st *State, ios IO, flags comm
 func requireIDs(r Resolved, verb string) error {
 	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
 		if v := r.raw(d); v != "" && !serverIDShape(idPrefixes[d], v) {
-			return failf(ExitUsage, "hikyo %s needs the %s ID (%s...), not the name %q: a workload credential cannot list names, and its local state and custody are keyed by the immutable ID. Find it with `hikyo %s list`",
-				verb, d, idPrefixes[d], v, map[Dimension]string{DimOrg: "org", DimProject: "project", DimEnv: "env"}[d])
+			return failf(ExitUsage, "hikyo %s needs the %s ID (%s...), not the name %q: a workload credential cannot list names, and its local state and custody are keyed by the immutable ID. Find it with `hikyo %s list%s`",
+				verb, d, idPrefixes[d], v, map[Dimension]string{DimOrg: "org", DimProject: "project", DimEnv: "env"}[d],
+				listTargeting(r, d))
 		}
 	}
 	return nil

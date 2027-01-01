@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -55,20 +55,19 @@ func (r adapterQueries) List(ctx context.Context, p authz.Proof) ([]AdapterRecor
 	return r.db.adapterStoreQueries().adapterList(ctx, chain)
 }
 
-func (r adapterQueries) ListTargets(ctx context.Context, p authz.Proof, adapterID string) ([]AdapterTarget, error) {
+func (r adapterQueries) ListTargets(ctx context.Context, p authz.Proof, adapterIDs []string) ([]AdapterTarget, error) {
 	chain, err := authz.Verify(p, authz.StoreAdaptersListTargets, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	targets, err := r.db.adapterStoreQueries().adapterListTargets(ctx, chain, adapterID)
+	targets, err := inBatches(adapterIDs, func(batch []string) ([]AdapterTarget, error) {
+		return r.db.adapterStoreQueries().adapterListTargets(ctx, chain, batch)
+	})
 	if err != nil {
 		return nil, err
 	}
-	for i := range targets {
-		targets[i].Findings, err = r.targetFindings(ctx, chain, targets[i])
-		if err != nil {
-			return nil, err
-		}
+	if err := r.attachFindings(ctx, chain, targets); err != nil {
+		return nil, err
 	}
 	return targets, nil
 }
@@ -81,15 +80,23 @@ func (r adapterQueries) TargetKeyIDs(ctx context.Context, p authz.Proof, targetI
 	return r.db.adapterStoreQueries().adapterTargetKeyIDs(ctx, chain, targetID)
 }
 
-// TargetKeys is the target's explicit subset by name and classification. It
-// reads the catalogue, not the published snapshot, so a member key that has
-// no published value yet is still echoed as a member.
-func (r adapterQueries) TargetKeys(ctx context.Context, p authz.Proof, targetID string) ([]AdapterTargetKey, error) {
+// TargetKeys is each target's explicit subset by name and classification, by
+// target id. It reads the catalogue, not the published snapshot, so a member key
+// that has no published value yet is still echoed as a member.
+func (r adapterQueries) TargetKeys(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterTargetKey, error) {
 	chain, err := authz.Verify(p, authz.StoreAdaptersTargetKeys, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	return r.db.adapterStoreQueries().adapterTargetKeys(ctx, chain, targetID)
+	out := make(map[string][]AdapterTargetKey, len(targetIDs))
+	for batch := range slices.Chunk(targetIDs, secretOccurrenceBatchSize) {
+		keys, err := r.db.adapterStoreQueries().adapterTargetKeys(ctx, chain, batch)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, keys)
+	}
+	return out, nil
 }
 
 func validateTargetMutation(m AdapterTargetMutation) error {
@@ -378,7 +385,7 @@ func (r adapterQueries) AddTarget(ctx context.Context, p authz.Proof, m AdapterT
 		return AdapterTargetAddResult{}, err
 	}
 	if rows, err := r.db.adapterStoreQueries().updateAuthorityExpiry(ctx, chain, m.Target.AdapterID, m.AuthorityPrincipalID, m.CredentialExpiresAt); err != nil || rows != 1 {
-		return AdapterTargetAddResult{}, errors.Join(err, ErrNotFound)
+		return AdapterTargetAddResult{}, refusal(err, ErrNotFound)
 	}
 	record.AuthorityPrincipalID = m.AuthorityPrincipalID
 	if !m.CredentialExpiresAt.IsZero() {
@@ -397,7 +404,7 @@ func (r adapterQueries) RecordCredentialExpiry(ctx context.Context, p authz.Proo
 	}
 	rows, err := r.db.adapterStoreQueries().recordCredentialExpiry(ctx, chain, adapterID, expiresAt)
 	if err != nil || rows != 1 {
-		return errors.Join(err, ErrNotFound)
+		return refusal(err, ErrNotFound)
 	}
 	return nil
 }
@@ -515,7 +522,7 @@ func updateTargetConfig(ctx context.Context, db adapterDB, chain domain.Scope, m
 		return AdapterTargetUpdateResult{}, err
 	}
 	if n, err = db.adapterStoreQueries().updateActiveAuthority(ctx, chain, m.Target.AdapterID, m.AuthorityPrincipalID); err != nil || n != 1 {
-		return AdapterTargetUpdateResult{}, errors.Join(err, ErrNotFound)
+		return AdapterTargetUpdateResult{}, refusal(err, ErrNotFound)
 	}
 	current.NamePrefix = m.Target.NamePrefix
 	current.VariableProtected, current.VariableHidden, current.VariableExpand = m.Target.VariableProtected, m.Target.VariableHidden, m.Target.VariableExpand
@@ -529,9 +536,23 @@ func updateTargetConfig(ctx context.Context, db adapterDB, chain domain.Scope, m
 	return AdapterTargetUpdateResult{Target: current, Enqueue: enqueued[0], PreviousAuthorityPrincipalID: previousAuthority, AuthorityPrincipalID: m.AuthorityPrincipalID}, nil
 }
 
-// targetFindings projects the latest completed effect per name in the current
-// generation. A later successful effect clears its finding; older generations
+// attachFindings projects each target's latest completed effect per name in its
+// current generation. A later successful effect clears its finding; older generations
 // cannot describe a reconfigured destination. Values and audit payloads are never read.
-func (r adapterQueries) targetFindings(ctx context.Context, chain domain.Scope, target AdapterTarget) ([]AdapterFinding, error) {
-	return r.db.adapterConfigQueries().findings(ctx, chain, target)
+func (r adapterQueries) attachFindings(ctx context.Context, chain domain.Scope, targets []AdapterTarget) error {
+	for batch := range slices.Chunk(targets, secretOccurrenceBatchSize) {
+		ids := make([]string, 0, len(batch))
+		for _, target := range batch {
+			ids = append(ids, target.ID)
+		}
+		findings, err := r.db.adapterConfigQueries().findings(ctx, chain, ids)
+		if err != nil {
+			return err
+		}
+		for i := range batch {
+			// Never nil: no finding is an answer, not a missing read.
+			batch[i].Findings = append([]AdapterFinding{}, findings[batch[i].ID]...)
+		}
+	}
+	return nil
 }

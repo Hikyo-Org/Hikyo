@@ -52,12 +52,13 @@ import {
 
 import { PolicyStrip } from './machineAccess/MachineRevealPolicy.tsx';
 import { AccountRow, AccountDetail } from './machineAccess/AccountRows.tsx';
+import { AllowedNetworksDialog } from './machineAccess/AllowedNetworksDialog.tsx';
 import { MintDialog } from './machineAccess/Credentials.tsx';
 import { useTabParam } from './Sections.tsx';
 import { BindingDialog, BindingCard } from './machineAccess/FederationBindings.tsx';
 import { GrantDialog } from './machineAccess/EnvironmentGrants.tsx';
 import { MachineRules } from './machineAccess/MachineRules.tsx';
-import { rulesFromServer, type World } from './accessRules/model.ts';
+import { reach, rulesFromServer, type World } from './accessRules/model.ts';
 import { CreateAccountDialog, DeleteAccountDialog } from './machineAccess/AccountDialogs.tsx';
 import {
   CreateProviderDialog,
@@ -117,6 +118,7 @@ type DialogState =
   | { kind: 'grant'; account: ServiceAccount }
   | { kind: 'create' }
   | { kind: 'delete'; account: ServiceAccount }
+  | { kind: 'networks'; account: ServiceAccount }
   | { kind: 'create-provider' }
   | { kind: 'set-credential'; provider: DynamicProvider }
   | { kind: 'revoke-credential'; provider: DynamicProvider }
@@ -348,7 +350,7 @@ export function MachineAccessPage() {
 
   // SSH objects and rotations are read per environment inside their tabs; a
   // project-wide count would need a fan-out of new reads, so those tabs carry none.
-  const tabCount: Record<Exclude<Tab, 'ssh' | 'rotations'>, number | 'unknown'> = {
+  const tabCount: Record<Exclude<Tab, 'ssh' | 'rotations'>, number | 'unknown' | `${number}+`> = {
     accounts: accountsQuery.isSuccess ? accounts.length : 'unknown',
     // Unknown is rendered as unknown: "Federation (0)" on a failed listing
     // reads as "there are none", which is the one thing it does not know.
@@ -359,7 +361,12 @@ export function MachineAccessPage() {
       ? deliveryTargets.reports.reduce((sum, r) => sum + r.list.targets.length, 0)
       : 'unknown',
     providers: providersQuery.isSuccess ? providers.length : 'unknown',
-    leases: leases.isPending || leases.isError ? 'unknown' : leases.rows.length,
+    leases:
+      leases.isPending || leases.isError
+        ? 'unknown'
+        : leases.historyTruncated
+          ? `${leases.rows.length}+`
+          : leases.rows.length,
     certificates: certificateCount(certificates),
   };
   const unknownLeases = leases.rows.filter((row) => row.lease.state === 'unknown').length;
@@ -399,13 +406,21 @@ export function MachineAccessPage() {
       ),
     ),
   };
+  // The environments an access rule (#838) lets an account read.
+  const ruleReadsFor = (sa: ServiceAccount): string[] =>
+    environments.filter((environment) => ruleWorld.rules.some((rule) => {
+      if (rule.member !== sa.principal_id) return false;
+      const result = reach(ruleWorld, rule, 'read', project.project, environment.id, undefined);
+      // A hit that is not ok is an environment the rule excepts.
+      return result.hit && result.ok;
+    })).map((environment) => environment.id);
   const rulesUnavailable = rulesQuery.isError
     ? rulesListingText(rulesQuery.error)
     : rulesQuery.isSuccess
       ? null
       : 'Reading access rules…';
   const rulesReady =
-    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && environmentsKnown;
+    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && (environmentsKnown || environmentsUnavailable);
 
   const activeMintLifecycle = mint.active;
   // The account whose detail the side panel shows; gone from the listing (a
@@ -524,6 +539,7 @@ export function MachineAccessPage() {
                       scopeKnown={grantsQuery.isSuccess && environmentsKnown}
                       machineReveal={machineReveal}
                       lastUsed={newest === undefined ? 'never' : isoDay(newest)}
+                      granterName={(id) => grants.find((grant) => grant.principal_id === id)?.principal_name}
                       onOpen={() => setPanelAccountId(sa.id)}
                     />
                   );
@@ -859,6 +875,12 @@ export function MachineAccessPage() {
                 {`${String(unknownLeases)} lease${unknownLeases === 1 ? '' : 's'} awaiting reconcile`}
               </p>
             )}
+            {leases.historyTruncated ? (
+              <p role="status" className="machine__hint">
+                Older finished leases are not shown.
+                {leases.isPending || leases.isError ? null : ' Every lease that is still live is listed.'}
+              </p>
+            ) : null}
             {leases.isPending ? <p role="status">Loading leases…</p> : null}
             {leases.isError ? (
               <p role="status">The leases could not be read for one or more environments.</p>
@@ -927,6 +949,7 @@ export function MachineAccessPage() {
               setDialog({ kind: 'binding', account: panelAccount, replaces: credential })
             }
             onDelete={() => setDialog({ kind: 'delete', account: panelAccount })}
+            onNetworks={() => setDialog({ kind: 'networks', account: panelAccount })}
             onLeave={() => setPanelAccountId(null)}
           />
           <MachineRules
@@ -936,6 +959,7 @@ export function MachineAccessPage() {
             world={ruleWorld}
             unavailable={rulesUnavailable}
             ready={rulesReady}
+            topologyOnly={environmentsUnavailable}
           />
         </SidePanel>
       )}
@@ -958,6 +982,14 @@ export function MachineAccessPage() {
             const sa = accounts.find((candidate) => candidate.id === accountId);
             return sa === undefined ? [] : postStateReach(scopeFor(sa));
           }}
+          readableFor={(accountId) => {
+            const sa = accounts.find((candidate) => candidate.id === accountId);
+            if (sa === undefined) return [];
+            // A grant or an access rule can each give the read.
+            const ruleReads = ruleReadsFor(sa);
+            return scopeFor(sa).filter((environment) => environment.read || ruleReads.includes(environment.id));
+          }}
+          rulesUnread={rulesUnavailable !== null}
           onClose={() => setDialog(null)}
           onCreated={(message) => {
             setDialog(null);
@@ -971,6 +1003,8 @@ export function MachineAccessPage() {
           project={project}
           account={currentAccount(dialog.account)}
           scope={scopeFor(dialog.account)}
+          ruleReads={ruleReadsFor(dialog.account)}
+          rulesUnread={rulesUnavailable !== null}
           machineReveal={machineReveal}
           mayGrantReporting={
             reportGrant !== undefined &&
@@ -1003,6 +1037,19 @@ export function MachineAccessPage() {
             setNotice(
               `Created ${name} (${kind}). It is ready to mint credentials and take federated bindings; its kind is immutable from here.`,
             );
+          }}
+        />
+      ) : null}
+
+      {dialog?.kind === 'networks' ? (
+        <AllowedNetworksDialog
+          project={project}
+          account={currentAccount(dialog.account)}
+          callerAddress={accountsQuery.data?.caller_address}
+          onClose={() => setDialog(null)}
+          onSaved={(message) => {
+            setDialog(null);
+            setNotice(message);
           }}
         />
       ) : null}

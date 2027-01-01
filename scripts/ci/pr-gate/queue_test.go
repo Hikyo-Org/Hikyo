@@ -319,6 +319,10 @@ func TestQueueFinalMembershipAndPolicyMovementCannotPublishSuccess(t *testing.T)
 	}
 }
 
+// queueDefinitionPaths are the queue base's tools that a group may reuse only while
+// main still has the same ones.
+var queueDefinitionPaths = []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/go-affected-packages.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"}
+
 // advanceMain moves main past the group's original base, with the same validation
 // definition at both, and returns the original base.
 func (f *queueFixture) advanceMain(definition string) string {
@@ -326,7 +330,7 @@ func (f *queueFixture) advanceMain(definition string) string {
 	f.pr.Base.SHA = strings.Repeat("e", 40)
 	f.refresh()
 	f.groupRefresh()
-	for _, path := range []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"} {
+	for _, path := range queueDefinitionPaths {
 		for _, sha := range []string{old, f.pr.Base.SHA} {
 			f.api.responses[f.c.endpoint("contents/"+path+"?ref="+sha)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(definition))}
 		}
@@ -348,19 +352,18 @@ func TestQueueLegitimatePrefixAdvanceKeepsFullProof(t *testing.T) {
 	if err != nil || b.Base != f.pr.Base.SHA {
 		t.Fatalf("not bound to advanced main: %+v %v", b, err)
 	}
-	for _, name := range []string{"unrelated main", "changed registry", "missing current required step"} {
+	for _, name := range append([]string{"unrelated main", "missing current required step"}, queueDefinitionPaths...) {
 		t.Run(name, func(t *testing.T) {
 			g := newQueueFixture(t)
 			old := g.advanceMain("same full definition")
 			switch name {
 			case "unrelated main":
 				g.api.responses[g.c.endpoint("compare/"+g.pr.Base.SHA+"..."+g.groupRun.HeadSHA)] = map[string]any{"status": "diverged", "base_commit": map[string]string{"sha": g.pr.Base.SHA}, "merge_base_commit": map[string]string{"sha": old}}
-			case "changed registry":
-				path := "scripts/ci/ci-job-registry.json"
-				g.api.responses[g.c.endpoint("contents/"+path+"?ref="+g.pr.Base.SHA)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("new mandatory domain"))}
 			case "missing current required step":
 				path := ".github/workflows/ci.yml"
 				g.api.responses[g.c.endpoint("contents/"+path+"?ref="+g.pr.Base.SHA)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("new mandatory full step"))}
+			default:
+				g.api.responses[g.c.endpoint("contents/"+name+"?ref="+g.pr.Base.SHA)] = map[string]string{"type": "file", "path": name, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("new definition"))}
 			}
 			if err := g.group(); err == nil && name != "unrelated main" {
 				t.Fatal("invalid old-base reuse accepted")
@@ -898,7 +901,7 @@ func TestQueuePaginationLimitNeverPublishesTruncatedMembership(t *testing.T) {
 	}
 	reads := 0
 	for path, count := range f.api.reads {
-		if strings.HasPrefix(path, "graphql:") && (!strings.Contains(path, "checkSuites{totalCount}") || strings.Contains(path, "checkSuites(")) {
+		if strings.Contains(path, "mergeQueue(") {
 			reads += count
 		}
 	}
@@ -1451,7 +1454,7 @@ func TestQueueGroupPendingAuthorityRevokesGreenWithoutRepeatedGrowth(t *testing.
 
 // vouchByLabel admits the PR author the way a maintainer usually does: the
 // author is unlisted, so each current vouch check reads the list, the label
-// history page and the labeler's permission (3 reads).
+// history and the collaborators' permissions, in one query.
 func (f *queueFixture) vouchByLabel() {
 	f.pr.Labels = append(f.pr.Labels, struct {
 		Name string `json:"name"`

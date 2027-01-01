@@ -111,7 +111,46 @@ var SpecYAML []byte
 // malformed one.
 // Revision 22 also adds the incident ledger routes: open, show, list items,
 // resume, attest and close (#1039).
-const Revision = 22
+// Revision 23 bounds the finished rows of the lease, approval-request and
+// developer-credential listings and adds their optional `history_truncated`.
+// Revision 23 adds the delivery `omit_snapshot_receipts` parameter. Revision 22
+// had already shipped in nightlies without it. Older servers ignore it.
+// Revision 23 also adds the environment signals `sparse` parameter, which older
+// servers ignore too.
+// Revision 24 adds a service account's allowed networks: the list replacement,
+// the list on the account, the caller's own address on the account listing and
+// the last working and last refused address of a credential.
+// Revision 25 adds the atomic removal of an organisation member (#1832). Revision
+// 24 had already shipped in a nightly without it.
+// Revision 26 adds the caller's own affordances: `can_edit` and
+// `can_edit_declaration` on a listed value cell and `can_reset_credential` on a
+// grant listing (#1803). Revision 25 had already shipped in a nightly without
+// them. Older servers omit them. Revision 26 also adds discarding the caller's
+// own pending drafts. Revision 26 also adds the cancel of a preparing instance
+// configuration apply (#1786).
+// Revision 26 also adds the advisory verdict on a staged draft (#1799).
+// Revision 26 also declares the conflict an adapter connection test answers,
+// for an unreachable receiver and the refusals that already could (#1820).
+// Revision 26 also adds a remote's `connection_kind`.
+// Revision 26 also adds `partial_copy` on a copy that fails part-way (#1846).
+// Revision 26 also adds `abandon_cleanup` to the adapter and dynamic provider
+// credential revocations, which now refuse while cleanup still needs the
+// credential (#1039).
+// Revision 26 also flags deprecated keys on delivered, exported and listed
+// values (#1805).
+// Revision 26 also adds `delivery-target-report/2`, which admits the
+// `TrustDegraded` condition (#1676).
+// Revision 27 bounds the access-request queue by liveness instead of age and
+// adds its optional `history_truncated` and `live_total`.
+// Revision 28 pages the certificate and SSH certificate lists: optional
+// `limit` and `after`, `next_after` and `history_truncated`.
+// Revision 28 adds `lookup_only` to an instance configuration apply (#2320),
+// the list of open incidents and an incident item's `object_name` (#1835).
+// Revision 28 also adds the audit `key` filter and, on a query, the
+// newest-first `order` (#1828). Older servers ignore both.
+// Revision 28 adds `self_approval_refused` on a listed change-approval
+// request.
+const Revision = 28
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

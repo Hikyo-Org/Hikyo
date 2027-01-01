@@ -20,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/remotefetch"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
@@ -65,10 +66,32 @@ func RunMigrate(ctx context.Context, cfg *config.Config, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	if err := grantRuntimeRole(ctx, cfg); err != nil {
+		return err
+	}
 	diagnostics.Printf(ctx, 1, "Schema migration finished")
 	diagnostics.Printf(ctx, 2, "Migration result: maintenance=%t schema_only=%t", result.State.Maintenance, result.SchemaOnly)
 	log.Info("verified schema application complete", "phase", result.State.Pending.Phase, "maintenance", result.State.Maintenance)
 	return nil
+}
+
+// grantRuntimeRole prepares the restricted role in HIKYO_DB_RUNTIME, if set. The
+// minimum audit ages come from the host environment: SQL cannot change them.
+func grantRuntimeRole(ctx context.Context, cfg *config.Config) error {
+	if cfg.Store.RuntimeDSN == "" {
+		return nil
+	}
+	diagnostics.Printf(ctx, 1, "Granting rights to the server's database role")
+	access, security, err := cfg.HostAuditRetention()
+	if err != nil {
+		return err
+	}
+	types, err := store.AuditAccessTypes()
+	if err != nil {
+		return err
+	}
+	return upgrade.GrantRuntimeRole(ctx, upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), DSN: cfg.Store.DSN},
+		upgrade.RuntimeRole{DSN: cfg.Store.RuntimeDSN, AccessDays: access, SecurityDays: security, AccessTypes: string(types)})
 }
 
 // Server is a booted, listening server that has not started serving yet.
@@ -262,6 +285,13 @@ func openKeyed(ctx context.Context, cfg *config.Config, log *slog.Logger, sc sto
 		crypto.Zero(root)
 		return nil, nil, err
 	}
+	if err := grantRuntimeRole(ctx, cfg); err != nil {
+		crypto.Zero(root)
+		return nil, nil, err
+	}
+	if cfg.Store.RuntimeDSN != "" {
+		sc.DSN = cfg.Store.RuntimeDSN
+	}
 	diagnostics.Printf(ctx, 1, "Opening admitted datastore")
 	opened := diagnostics.Time(ctx, "open admitted datastore")
 	db, err := resources.openDatabase(ctx, sc, admitted.Admission)
@@ -362,7 +392,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if cfg.UpdaterSocket != "" {
 		return nil, fmt.Errorf("boot: HIKYO_UPDATER_SOCKET: %w", updater.ErrRemoteApplyDisabled)
 	}
-	applyMemoryLimit(cfg, log)
 	sc := storeConfig(cfg)
 
 	// Every resource acquired below has one temporary owner — this guard —
@@ -398,6 +427,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	db, kr, err := openKeyed(ctx, cfg, log, sc, resources, guard)
 	if err != nil {
 		if errors.Is(err, upgradegate.ErrRestoreRequired) || errors.Is(err, upgradegate.ErrNextBinary) {
+			log.Warn("upgrade refused; serving maintenance only", "err", err)
 			diagnostics.Printf(ctx, 1, "Preparing maintenance-only server for upgrade recovery")
 			// Maintenance binds its own operational address, which may be this one.
 			guard.cleanup()
@@ -448,6 +478,13 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	// ignored, so say so without echoing it (it may be invalid).
 	if env := schema.Normalize(bootstrap.ManagedInputs[config.TLSProfileKey]); env != "" && env != effective.TLSProfile {
 		log.Warn("HIKYO_TLS_PROFILE in the environment is ignored; the adopted managed value decides", "adopted_profile", effective.TLSProfile)
+	}
+	// Before adoption the environment does decide, so there is nothing to report.
+	// The report is advice: a failed read skips it and does not stop the boot.
+	if generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx); err != nil {
+		log.Warn("could not check for superseded startup inputs", "error", err)
+	} else if generation.Managed {
+		warnSupersededInputs(log, bootstrap.SupersededInputs(effective, ownerValues, nodeValues, configurationBundle.DeliveryValues()))
 	}
 	diagnostics.Printf(ctx, 2, "Validating HTTP API contract")
 	if err := resources.warmOpenAPI(); err != nil {
@@ -537,11 +574,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	srv.publicHandler = owner.handler(false)
 	srv.operationalHandler = owner.handler(true)
 	selfConfig.Installer = owner
-	if missingNode || sourcesPending {
-		if err := selfConfig.RecordRepairOrigin(ctx, cfg.ExternalOrigin); err != nil {
-			return nil, err
-		}
-	}
 	diagnostics.Printf(ctx, 1, "Activating managed runtime configuration")
 	if err := selfConfig.LoadRuntime(ctx); err != nil && !(missingNode && errors.Is(err, runtimeconfig.ErrNodeNotConfigured)) {
 		if !sourcesPending {
@@ -561,6 +593,16 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	guard.disarm()
 	diagnostics.Printf(ctx, 1, "Server boot finished; listeners prepared")
 	return srv, nil
+}
+
+func warnSupersededInputs(log *slog.Logger, inputs []config.SupersededInput) {
+	for _, input := range inputs {
+		if input.Unreadable {
+			log.Warn("this startup file cannot be read and is ignored; managed configuration decides this setting", "input", input.Name)
+			continue
+		}
+		log.Warn("this startup input differs from the managed configuration and is ignored; change the setting in Hikyo configuration and apply it", "input", input.Name)
+	}
 }
 
 // serviceBudget keeps production policy fail-closed even when a caller builds
@@ -595,8 +637,12 @@ func AuthComponents(cfg *config.Config) (crypto.PasswordParams, *admission.Limit
 	if err := kdf.CheckFloor(); err != nil {
 		return crypto.PasswordParams{}, nil, err
 	}
+	budget, err := admissionBudget(cfg)
+	if err != nil {
+		return crypto.PasswordParams{}, nil, err
+	}
 	limiter, err := admission.New(admission.Config{
-		BudgetMiB:      cfg.AdmissionBudgetMiB,
+		BudgetMiB:      budget,
 		ArgonMemoryKiB: kdf.MemoryKiB,
 		PerIPPerMinute: cfg.DevAdmissionPerIPPerMinute,
 	})

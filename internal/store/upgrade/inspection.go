@@ -179,6 +179,10 @@ func checkInstanceEpoch(state State, row func(string) scanner) error {
 	if err := row(`SELECT credential_epoch,restore_epoch FROM auth_instance_state WHERE id=1`).Scan(&credential, &restored); err != nil {
 		return err
 	}
+	return matchInstanceEpoch(state, instance, credential, restored)
+}
+
+func matchInstanceEpoch(state State, instance string, credential, restored int64) error {
 	if instance != state.InstanceID || credential < state.RestoreEpoch || restored < 0 || restored > state.RestoreEpoch {
 		return ErrConflict
 	}

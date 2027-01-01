@@ -59,6 +59,8 @@ describe('auditExportUrl', () => {
       objectType: 'ke*',
       objectId: 'key_*',
       correlationId: 'cor_1',
+      key: 'DB_PASSWORD',
+      newestFirst: true,
     });
     const params = new URL(url, 'https://x').searchParams;
     expect(params.get('actor')).toBe('usr_1');
@@ -67,6 +69,9 @@ describe('auditExportUrl', () => {
     expect(params.get('object_type')).toBe('ke*');
     expect(params.get('object_id')).toBe('key_*');
     expect(params.get('correlation_id')).toBe('cor_1');
+    expect(params.get('key')).toBe('DB_PASSWORD');
+    // The export is always in trail order and takes no order parameter.
+    expect(params.has('order')).toBe(false);
   });
 
   it('scopes the export path to the project and environment when set', () => {

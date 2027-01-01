@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -33,6 +32,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/updater"
@@ -574,6 +574,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// expired and bypassed — driven through the real publish gate, vote
 		// path, expiry sweep and a reauthenticated bypass.
 		runApprovalLifecycle(t, db)
+		runDiscardDraft(t, db)
 		// Temporary access (#152): the ten access.* types get a real emitter -
 		// policy change/read, requested, voted, granted, cancelled,
 		// invalidated, revoked, expired and bypassed - through the real
@@ -662,6 +663,12 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// The boot-time compatibility rollout authority record.
 		if err := service.RecordCompatRolloutAuthority(tctx(t), db, service.DeploymentIdentity{EnrollmentID: "enrollment", OwnerInstanceID: "instance"}); err != nil {
 			t.Fatal(err)
+		}
+		// A window read admitted by reveal-history alone, without `read` (#1540).
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_history_only', 'human', `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_history_only', 'usr_history_only', 'reveal-history', 'org_a', NULL, NULL, `+ts+`)`)
+		if _, err := (&service.Reveal{DB: db, Auth: authService(t, db)}).Window(tctx(t), service.LocalPrincipal("usr_history_only"), scopeEnv(orgA, prjA1, envA1)); err != nil {
+			t.Fatalf("window read by a history-only principal: %v", err)
 		}
 		// Host-only instance-wide sign-out. Last on this datastore: it ends
 		// every session the lifecycles above still hold.
@@ -798,7 +805,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 }
 
 func TestAuditCore(t *testing.T) {
-	forEngines(t, runAuditSuite)
+	forEnginesSequential(t, runAuditSuite)
 }
 
 // TestPostgresAuditExportCommitOrder is #84's regression: sequence allocation
@@ -1029,46 +1036,17 @@ type exportLineForTest struct {
 // boot. (The fsync leg needs a server restart and is unit-tested through
 // the querier seam in internal/store.)
 func TestPostgresDurabilityBootRefusal(t *testing.T) {
-	dsn := postgresTestDSN(t)
-	derived := derivedDatabase(t, dsn, "_durability")
-	u, err := url.Parse(derived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := strings.TrimPrefix(u.Path, "/")
-
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(t.Context())
-	if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" RESET synchronous_commit"); err != nil {
-		t.Fatal(err)
-	}
-	reset, err := pgx.Connect(t.Context(), derived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reset.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		t.Fatal(err)
-	}
-	_ = reset.Close(t.Context())
-	admitted, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: derived})
-	if err != nil {
-		t.Fatal(err)
-	}
+	admitted := openPostgres(t)
 	authority := isolationAdmission(t, admitted)
-	_ = admitted.Close()
-	if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" SET synchronous_commit = off"); err != nil {
+	own := admitted.PG().Config().ConnConfig
+	// The setting outlives the pool and binds every later session; the database
+	// is this test's own and is dropped with it.
+	if _, err := admitted.PG().Exec(t.Context(), "ALTER DATABASE "+pq(own.Database)+" SET synchronous_commit = off"); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" RESET synchronous_commit"); err != nil {
-			t.Errorf("reset synchronous_commit: %v", err)
-		}
-	}()
+	_ = admitted.Close()
 
-	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: derived}, authority)
+	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: own.ConnString()}, authority)
 	if err == nil {
 		db.Close()
 		t.Fatal("boot accepted a database with synchronous_commit = off")
@@ -1224,6 +1202,10 @@ func runValueLifecycle(t *testing.T, db *store.DB, actor service.Actor, who doma
 	// value.change_validated (mcp-write ADR): the audited non-mutating
 	// evaluation of a proposed change needs its real emitter behind it too.
 	if _, err := values.ValidateSet(ctx, actor, sourceScope, key.Name, "audited-material"); err != nil {
+		t.Fatal(err)
+	}
+	// mcp.read (#1825): one successful MCP read page.
+	if err := (&service.MCPAdmission{DB: db}).RecordRead(ctx, actor, sourceScope, "hikyo_inspect_configuration", 1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := revisions.PublishPlanned(ctx, actor, sourceScope, service.PublishRequest{VersionIDs: []string{staged.VersionID}}); err != nil {
@@ -1469,32 +1451,6 @@ func runCatalogueLifecycle(t *testing.T, db *store.DB, actor service.Actor, scop
 	}
 }
 
-// openSelfConfigAuditDB owns a separate engine-matched instance, named by
-// suffix. Its reset cannot erase the main audit corpus or the backup
-// lifecycle's restored trail.
-func openSelfConfigAuditDB(t *testing.T, engine store.Engine, suffix string) *store.DB {
-	t.Helper()
-	if engine == store.EngineSQLite {
-		return openSQLite(t)
-	}
-	dsn := derivedDatabase(t, postgresTestDSN(t), suffix)
-	reset, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reset.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		_ = reset.Close(t.Context())
-		t.Fatal(err)
-	}
-	_ = reset.Close(t.Context())
-	db, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
 // runDeveloperAuditLifecycle proves every registered developer event has a real
 // service emitter, using a fresh invited human and its own materialized scope.
 func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
@@ -1563,7 +1519,7 @@ func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
+	if _, _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := credentials.Policy(ctx, actor); err != nil {
@@ -1627,6 +1583,11 @@ type auditActorFixture struct {
 // transaction owners come from real, signed-admitted fixture databases.
 func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 	t.Helper()
+	return newAuditActorFixtureOn(t, engine, openIsolationFixture)
+}
+
+func newAuditActorFixtureOn(t *testing.T, engine string, open func(*testing.T, store.Config) (*store.DB, error)) auditActorFixture {
+	t.Helper()
 	ctx := t.Context()
 	tok := authz.NewTxToken()
 	t.Cleanup(tok.Invalidate)
@@ -1634,7 +1595,7 @@ func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 	stamp, boolean := "TEXT", "INTEGER"
 	if engine == "sqlite" {
 		cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "actor.db"), SQLiteDriver: "hikyo-audit-kind-count"}
-		db, err := openIsolationFixture(t, cfg)
+		db, err := open(t, cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1654,24 +1615,7 @@ func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 		baseline := auditCounter.reads.Load()
 		f.count = func() int64 { return auditCounter.reads.Load() - baseline }
 	} else {
-		baseDSN := postgresTestDSN(t)
-		dsn := derivedDatabase(t, baseDSN, fmt.Sprintf("_audit_actor_%d", time.Now().UnixNano()))
-		target, err := url.Parse(dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			conn, err := pgx.Connect(context.Background(), baseDSN)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			defer conn.Close(context.Background())
-			if _, err := conn.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{strings.TrimPrefix(target.Path, "/")}.Sanitize()); err != nil {
-				t.Error(err)
-			}
-		})
-		db, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
+		db, err := open(t, store.Config{Engine: store.EnginePostgres, DSN: postgresTestDSN(t)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1694,9 +1638,10 @@ func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 		}
 		f.repos = store.PGTxRepos(owner, tok)
 		f.az = authz.NewTxAuthorizer(authn.NewPG(owner), tok)
-		f.exec = func(q string) error { _, err := owner.Exec(ctx, backing(q)); return err }
+		inOrg := rowsec.InOrg(ctx, "org") // the org of auditBulkEvent
+		f.exec = func(q string) error { _, err := owner.Exec(inOrg, backing(q)); return err }
 		f.queryRow = func(q string, args ...any) interface{ Scan(...any) error } {
-			return owner.QueryRow(ctx, backing(q), args...)
+			return owner.QueryRow(inOrg, backing(q), args...)
 		}
 		f.count = func() int64 {
 			var n int64
@@ -1922,7 +1867,7 @@ func TestAuditActorTransactionOwnersAreIndependent(t *testing.T) {
 	for _, engine := range []string{"sqlite", "postgres"} {
 		t.Run(engine, func(t *testing.T) {
 			first := newAuditActorFixture(t, engine)
-			next := newAuditActorFixture(t, engine)
+			next := newAuditActorFixtureOn(t, engine, openDistinctIsolationFixture)
 			auditActorInsertInstance(t, first, "first-before")
 			if err := next.exec("UPDATE principals SET kind='machine' WHERE id='actor'"); err != nil {
 				t.Fatal(err)

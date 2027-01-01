@@ -13,7 +13,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/parameters"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -205,7 +204,7 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 		return RevisionDetail{}, errors.New("service: revision detail requires a keyring")
 	}
 	var out RevisionDetail
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = RevisionDetail{}
 		_, p, err := authorize(ctx, az, actor, authz.OpRevisionShow, scope, s.now())
 		if err != nil {
@@ -223,7 +222,7 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
-		sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -389,14 +388,14 @@ func (s *Revisions) Signals(ctx context.Context, actor Actor, scope domain.Scope
 // Secret bytes are evaluated only for the owner-only advisory, never returned.
 // Only config previews carry plaintext on this endpoint.
 func (s *Revisions) PendingDrafts(ctx context.Context, actor Actor, scope domain.Scope) ([]PendingDraft, error) {
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValuePendingList, scope)
-	if err != nil {
-		return nil, err
-	}
 	var out []PendingDraft
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = nil
 		caller, p, err := authorize(ctx, az, actor, authz.OpValuePendingList, scope, s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -451,6 +450,8 @@ type ExportedValue struct {
 	// write-presence with an empty value rather than being dropped -- a missing
 	// row and an unreadable row are different facts.
 	Revealed bool
+	// Deprecated is the live catalogue flag, for a client to warn on.
+	Deprecated bool
 }
 
 type revisionExportResult struct {
@@ -472,29 +473,18 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 		return nil, 0, errors.New("service: value export requires a keyring")
 	}
 	// § 179 export concurrency: 2 per org, 6 per instance — shared with audit
-	// export. Held for the duration; acquired at entry, before the sealer
-	// preflight, so the tx retry loop cannot multiply it. (The per-principal
+	// export. Held for the duration; acquired at entry, before the
+	// transaction, so the tx retry loop cannot multiply it. (The per-principal
 	// 5/min rate on this path is deferred; see budget.go.)
 	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
 	if err != nil {
 		return nil, 0, err
 	}
 	defer release()
-	// The sealer is resolved under the READ half of the formula; the
-	// disclosure half is authorized in-transaction below, once the snapshot is
-	// in hand and "current or historical" is a fact rather than a guess. The
-	// reveal op cannot be chosen here: which one applies depends on whether
-	// the named revision IS the latest, and the two are independently
-	// strippable grants (permission-model ADR) -- demanding current `reveal` for a
-	// historical export would refuse a caller the formula admits.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueExport, scope)
-	if err != nil {
-		return nil, 0, err
-	}
 	var rateCharged bool
 	// A disclosing export runs in a WRITE transaction: its disclosure records
 	// must be durable BEFORE the plaintext leaves the server.
-	result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (revisionExportResult, error) {
+	result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (revisionExportResult, error) {
 		var result revisionExportResult
 		caller, err := actor.resolve(ctx, az, s.now())
 		if err != nil {
@@ -508,6 +498,17 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 		// audit export), charged once here now the principal is known. The
 		// per-org/instance concurrency was taken at entry.
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return revisionExportResult{}, err
+		}
+		// The sealer is resolved under the READ half of the formula; the
+		// disclosure half is authorized below, once the snapshot is in hand and
+		// "current or historical" is a fact rather than a guess. The reveal op
+		// cannot be chosen here: which one applies depends on whether the named
+		// revision IS the latest, and the two are independently strippable
+		// grants (permission-model ADR) -- demanding current `reveal` for a
+		// historical export would refuse a caller the formula admits.
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return revisionExportResult{}, err
 		}
 		snapshot, err := readSnapshot(ctx, r.Snapshots(), p, revision)
@@ -547,7 +548,9 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			return revisionExportResult{}, err
 		}
 		currentSecrets := make(map[string]bool, len(keys))
+		deprecated := make(map[string]bool, len(keys))
 		for _, key := range keys {
+			deprecated[key.ID] = key.Deprecated
 			currentSecrets[key.ID] = key.Classification == string(schema.Secret)
 		}
 		valueEntryIDs := make(map[string]struct{}, len(entries))
@@ -575,13 +578,14 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			}
 		}
 		renderBytes := 0
+		var events []audit.Event
 		for _, entry := range entries {
 			sensitive := entry.Classification == string(schema.Secret) || currentSecrets[entry.KeyID] || stickySecrets[entry.ValueEntryID]
 			classification := entry.Classification
 			if sensitive {
 				classification = string(schema.Secret)
 			}
-			value := ExportedValue{Name: entry.KeyName, Classification: classification}
+			value := ExportedValue{Name: entry.KeyName, Classification: classification, Deprecated: deprecated[entry.KeyID]}
 			if !sensitive || reveal {
 				plain, err := sealer.OpenField(snapshotAAD(
 					entry.OrgID, entry.ProjectID, entry.EnvironmentID, entry.KeyID, entry.SnapshotID, entry.ID), entry.Ciphertext)
@@ -612,9 +616,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
 		}
 		if len(supplied) > 0 {
 			ev, err := domainEvent(ctx, audit.EventValuesExported, caller.Principal,
@@ -624,9 +626,10 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
+		}
+		if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+			return revisionExportResult{}, err
 		}
 		slices.SortFunc(result.values, func(a, b ExportedValue) int {
 			switch {
@@ -804,30 +807,27 @@ func pendingDraftView(change store.PendingChange, key store.CatalogueKey, presen
 		Classification: key.Classification, Operation: string(change.Operation),
 		StagedFromRevision: change.StagedFromRevision, CreatedAt: change.CreatedAt,
 	}
-	rules := presenceOfKey(key, presence)
-	draft.Valid = (change.Operation != store.PendingUnset || !rules.Required.Covers(change.EnvironmentID)) && (change.Operation != store.PendingSet || !rules.Forbidden.Covers(change.EnvironmentID))
-	// Only the owner-selected rows are evaluated. The validity bit is a
-	// predicate on secret material and must never reach another reader.
+	value := ""
 	if change.Operation == store.PendingSet {
 		plain, err := sealer.OpenField(pendingAAD(change.OrgID, change.ProjectID, change.EnvironmentID, change.KeyID, change.ID), change.Ciphertext)
 		if err != nil {
 			return PendingDraft{}, fmt.Errorf("service: pending change %s: %w", change.ID, err)
 		}
 		// Publish normalizes the draft when it opens it; validate and show that.
-		value := schema.Normalize(string(plain))
+		value = schema.Normalize(string(plain))
 		crypto.Zero(plain)
-		// Template drafts report structural validity; final config schemas run
-		// after caller parameters are supplied, matching publication semantics.
-		draft.Valid = validateValueWithParameters(key, value, declarations) == nil && draft.Valid
-		if draft.Valid && key.Classification == string(schema.Config) && len(declarations) > 0 {
-			refs, err := parameters.References(value)
-			draft.ValidationDeferred = err == nil && len(refs) > 0
-		}
-		// Sticky historical secrecy also applies when a key is now config.
-		if key.Classification == string(schema.Config) && !change.MaterialSecret {
-			draft.Revealed = true
-			draft.Value = value
-		}
+	}
+	// Only the owner-selected rows are evaluated. The validity bit is a
+	// predicate on secret material and must never reach another reader.
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), change.EnvironmentID, change.Operation, value, declarations)
+	if err != nil {
+		return PendingDraft{}, err
+	}
+	draft.Valid, draft.ValidationDeferred = verdict.Valid, verdict.ValidationDeferred
+	// Sticky historical secrecy also applies when a key is now config.
+	if change.Operation == store.PendingSet && key.Classification == string(schema.Config) && !change.MaterialSecret {
+		draft.Revealed = true
+		draft.Value = value
 	}
 
 	return draft, nil

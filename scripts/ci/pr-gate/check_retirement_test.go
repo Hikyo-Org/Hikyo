@@ -249,7 +249,7 @@ func TestGroupCallbackAfterMainAdvanceSkipsRetiredDCO(t *testing.T) {
 	prior := append([]check(nil), f.api.checks...)
 	writes := len(f.api.writes)
 	path := f.c.endpoint("pulls/7")
-	next := f.api.reads[path] + 1
+	next := f.api.fileReads[path] + 1
 	f.api.readHook = func(got string, n int) {
 		if got == path && n == next {
 			// The PR metadata still says open while the independently resolved
@@ -600,7 +600,7 @@ func TestGroupCallbackMainAdvanceWithStaleQueueDoesNotReviveGreen(t *testing.T) 
 	prior := append([]check(nil), f.api.checks...)
 	writes := len(f.api.writes)
 	path := f.c.endpoint("pulls/7")
-	next := f.api.reads[path] + 1
+	next := f.api.fileReads[path] + 1
 	f.api.readHook = func(got string, n int) {
 		if got == path && n == next {
 			// Keep both the old materialized queue entry and stale open member

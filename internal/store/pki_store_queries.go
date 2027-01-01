@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -19,6 +20,7 @@ type pkiStoreQueries interface {
 	pkiSigningIssuer(ctx context.Context, id string) (PKIIssuer, error)
 	pkiGetProfile(ctx context.Context, name string) (PKIProfile, error)
 	pkiListBindings(ctx context.Context, profileID string) ([]PKIProfileBinding, error)
+	pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error)
 	pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error)
 	pkiCreateIssuer(ctx context.Context, m PKIIssuerCreate) error
 	pkiInstallIssuer(ctx context.Context, m PKIIssuerInstall) (int64, error)
@@ -44,7 +46,10 @@ type pkiStoreQueries interface {
 	pkiBoundProfile(ctx context.Context, chain domain.Scope, name string) (PKIProfile, error)
 	pkiBoundProfiles(ctx context.Context, chain domain.Scope) ([]PKIProfile, error)
 	pkiGetCertificate(ctx context.Context, chain domain.Scope, id string) (PKICertificate, error)
-	pkiListCertificates(ctx context.Context, chain domain.Scope) ([]PKICertificate, error)
+	pkiListCertificates(ctx context.Context, chain domain.Scope, now, before time.Time, limit int) ([]PKICertificate, error)
+	pkiListCertificateTies(ctx context.Context, chain domain.Scope, now, at time.Time, beforeID string, limit int) ([]PKICertificate, error)
+	pkiListEndedCertificates(ctx context.Context, chain domain.Scope, limit int) ([]PKICertificate, error)
+	pkiListLapsedCertificates(ctx context.Context, chain domain.Scope, now time.Time, limit int) ([]PKICertificate, error)
 	pkiFenceIssuance(ctx context.Context, id string) (int64, error)
 	pkiCreateCertificate(ctx context.Context, chain domain.Scope, m PKICertificateCreate) error
 	pkiFinishCertificate(ctx context.Context, chain domain.Scope, id string, der []byte, at time.Time) (int64, error)
@@ -168,6 +173,16 @@ func (q sqlitePKIStoreQueries) pkiListBindings(ctx context.Context, profileID st
 		return nil, err
 	}
 	return mapRows(c, sqlitePKIBinding)
+}
+
+func (q sqlitePKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c sqlitegen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return sqlitePKIBinding(sqlitegen.PKIListBindingsRow(c))
+	})
 }
 
 func (q sqlitePKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {
@@ -301,12 +316,42 @@ func (q sqlitePKIStoreQueries) pkiGetCertificate(ctx context.Context, chain doma
 	return item, err
 }
 
-func (q sqlitePKIStoreQueries) pkiListCertificates(ctx context.Context, chain domain.Scope) ([]PKICertificate, error) {
-	c, err := q.queries.PKIListCertificates(ctx, sqlitegen.PKIListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
+func (q sqlitePKIStoreQueries) pkiListCertificates(ctx context.Context, chain domain.Scope, now, before time.Time, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListCertificates(ctx, sqlitegen.PKIListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), BeforeAt: fixedStamp(before), PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
-	return mapRows(c, func(c sqlitegen.PKIListCertificatesRow) (PKICertificate, error) {
+	return mapRows(rows, func(c sqlitegen.PKIListCertificatesRow) (PKICertificate, error) {
+		return sqlitePKICertificate(sqlitegen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q sqlitePKIStoreQueries) pkiListCertificateTies(ctx context.Context, chain domain.Scope, now, at time.Time, beforeID string, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListCertificateTies(ctx, sqlitegen.PKIListCertificateTiesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), At: fixedStamp(at), BeforeID: beforeID, PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.PKIListCertificateTiesRow) (PKICertificate, error) {
+		return sqlitePKICertificate(sqlitegen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q sqlitePKIStoreQueries) pkiListEndedCertificates(ctx context.Context, chain domain.Scope, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListEndedCertificates(ctx, sqlitegen.PKIListEndedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.PKIListEndedCertificatesRow) (PKICertificate, error) {
+		return sqlitePKICertificate(sqlitegen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q sqlitePKIStoreQueries) pkiListLapsedCertificates(ctx context.Context, chain domain.Scope, now time.Time, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListLapsedCertificates(ctx, sqlitegen.PKIListLapsedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: fixedStamp(now), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c sqlitegen.PKIListLapsedCertificatesRow) (PKICertificate, error) {
 		return sqlitePKICertificate(sqlitegen.PKIGetCertificateRow(c))
 	})
 }
@@ -473,6 +518,16 @@ func (q pgPKIStoreQueries) pkiListBindings(ctx context.Context, profileID string
 	return mapRows(c, pgPKIBinding)
 }
 
+func (q pgPKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c pggen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return pgPKIBinding(pggen.PKIListBindingsRow(c))
+	})
+}
+
 func (q pgPKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {
 	c, err := q.queries.PKIIssuerKey(ctx, id)
 	if isNoRows(err) {
@@ -614,12 +669,42 @@ func (q pgPKIStoreQueries) pkiGetCertificate(ctx context.Context, chain domain.S
 	return item, err
 }
 
-func (q pgPKIStoreQueries) pkiListCertificates(ctx context.Context, chain domain.Scope) ([]PKICertificate, error) {
-	c, err := q.queries.PKIListCertificates(ctx, pggen.PKIListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
+func (q pgPKIStoreQueries) pkiListCertificates(ctx context.Context, chain domain.Scope, now, before time.Time, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListCertificates(ctx, pggen.PKIListCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), BeforeAt: pgStamp(before), PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
-	return mapRows(c, func(c pggen.PKIListCertificatesRow) (PKICertificate, error) {
+	return mapRows(rows, func(c pggen.PKIListCertificatesRow) (PKICertificate, error) {
+		return pgPKICertificate(pggen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q pgPKIStoreQueries) pkiListCertificateTies(ctx context.Context, chain domain.Scope, now, at time.Time, beforeID string, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListCertificateTies(ctx, pggen.PKIListCertificateTiesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), At: pgStamp(at), BeforeID: beforeID, PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.PKIListCertificateTiesRow) (PKICertificate, error) {
+		return pgPKICertificate(pggen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q pgPKIStoreQueries) pkiListEndedCertificates(ctx context.Context, chain domain.Scope, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListEndedCertificates(ctx, pggen.PKIListEndedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.PKIListEndedCertificatesRow) (PKICertificate, error) {
+		return pgPKICertificate(pggen.PKIGetCertificateRow(c))
+	})
+}
+
+func (q pgPKIStoreQueries) pkiListLapsedCertificates(ctx context.Context, chain domain.Scope, now time.Time, limit int) ([]PKICertificate, error) {
+	rows, err := q.queries.PKIListLapsedCertificates(ctx, pggen.PKIListLapsedCertificatesParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), Now: pgStamp(now), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.PKIListLapsedCertificatesRow) (PKICertificate, error) {
 		return pgPKICertificate(pggen.PKIGetCertificateRow(c))
 	})
 }
@@ -687,6 +772,7 @@ func (q pgPKIStoreQueries) runtimePKIReleaseRenewal(ctx context.Context, row pki
 }
 
 func (q pgPKIStoreQueries) runtimePKITransitionAudit(ctx context.Context, row pkiSweptRow, id, outcome, payload string, at time.Time) error {
+	ctx = rowsec.InOrg(ctx, row.org)
 	return q.pkiWriteError(q.queries.RuntimePKITransitionAudit(ctx, pggen.RuntimePKITransitionAuditParams{ID: id, At: pgRequiredTime(at), AuthorityID: pgtype.Text{String: row.principal, Valid: true}, OrgID: row.org, ProjectID: pgtype.Text{String: row.project, Valid: true}, EnvID: pgtype.Text{String: row.env, Valid: true}, CertificateID: pgtype.Text{String: row.id, Valid: true}, Outcome: outcome, Payload: payload}))
 }
 

@@ -622,6 +622,7 @@ func (m machineRace) failedClosed(t *testing.T, created, renamed error) {
 // retry meets its gate. No lock orders them. SQLite admits one writer at a
 // time, so neither can be held mid-transaction while the other runs there.
 func TestMachineRuleCreateRacingEnvironmentRenameFailsClosed(t *testing.T) {
+	t.Parallel()
 	postgresTestDSN(t) // PostgreSQL only: it skips when no server is configured
 	// The same create and rename, one after the other: the create alone
 	// commits with no window, so a gate always asking for one fails here.
@@ -849,10 +850,9 @@ func TestEnvironmentNameWideningRefusesHistoricalPlaintextOnCreate(t *testing.T)
 	})
 }
 
-// A create or clone giving machines `read` without any disclosure capability,
-// or `edit`, through an only name reaches no secret plaintext (#1447): it
-// needs the confirmation and no reauthentication window, and audits no
-// machine widening. Config plaintext through `read` alone is #1630.
+// A create or clone giving machines `edit` through an only name reaches no
+// plaintext (#1447): it needs the confirmation and no reauthentication window,
+// and audits no machine widening. One giving `read` is refused (#1630).
 func TestEnvironmentNameWideningMachinesWithoutSecretPlaintext(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
@@ -863,24 +863,16 @@ func TestEnvironmentNameWideningMachinesWithoutSecretPlaintext(t *testing.T) {
 		// The rule creator delegates edit, so it holds it.
 		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_ida_edit_prj', 'usr_ident', 'edit', 'org_a', 'prj_a1', NULL, "+ts+")")
 		identities := identitySvc(db)
-		var reader domain.PrincipalID
 		var confirm []domain.PrincipalID
-		for _, m := range []struct {
-			name       string
-			capability domain.Capability
-		}{{"plain-reader", domain.CapRead}, {"plain-editor", domain.CapEdit}} {
-			name, capability := m.name, m.capability
+		for _, name := range []string{"plain-editor", "clone-editor"} {
 			sa, err := identities.CreateServiceAccount(ctx, service.LocalPrincipal(identAdmin), prjScope(), name, domain.ClassAutomation)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := (&service.Rules{DB: db, Auth: authWithWindow(db)}).Create(ctx, service.LocalPrincipal(identAdmin), service.RuleSpec{
-				Target: sa.Principal, Capability: capability, Org: orgA,
+				Target: sa.Principal, Capability: domain.CapEdit, Org: orgA,
 				Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisOnly, EnvNames: []string{"uat", "uat-clone"}, KeyMode: domain.AxisAll}}); err != nil {
-				t.Fatalf("%s rule: %v", capability, err)
-			}
-			if capability == domain.CapRead {
-				reader = sa.Principal
+				t.Fatalf("%s rule: %v", name, err)
 			}
 			confirm = append(confirm, sa.Principal)
 		}
@@ -904,15 +896,41 @@ func TestEnvironmentNameWideningMachinesWithoutSecretPlaintext(t *testing.T) {
 			t.Fatalf("confirmed clone without a window: %v", err)
 		}
 		for _, env := range []string{created.ID, cloned.ID} {
-			if !reachesEnv(t, db, reader, envScope(domain.EnvID(env))) {
-				t.Fatalf("the reading machine does not reach %s", env)
-			}
 			if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'rule.env_widening_confirmed' AND object_id = '"+env+"'"); n != 1 {
 				t.Fatalf("confirmations for %s = %d, want 1", env, n)
 			}
 		}
 		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.grant_widened' AND object_id IN ('"+string(confirm[0])+"', '"+string(confirm[1])+"')"); n != 0 {
 			t.Fatalf("identity.grant_widened rows = %d, want 0", n)
+		}
+		// A machine that would gain `read` in the new environment does pass the
+		// gate (#1630), which no window can cover before the environment exists.
+		reader, err := identities.CreateServiceAccount(ctx, service.LocalPrincipal(identAdmin), prjScope(), "plain-reader", domain.ClassAutomation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := (&service.Rules{DB: db, Auth: authWithWindow(db)}).Create(ctx, windowedActor(t, db), service.RuleSpec{
+			Target: reader.Principal, Capability: domain.CapRead, Org: orgA,
+			Where: domain.Where{Projects: []domain.ProjectID{prjA1}, EnvMode: domain.AxisOnly, EnvNames: []string{"qa-read"}, KeyMode: domain.AxisAll}}); err != nil {
+			t.Fatalf("read rule: %v", err)
+		}
+		// The caller has a window over every environment there is.
+		var windowed []domain.EnvID
+		for _, id := range strings.Fields(queryStrings(t, db, "SELECT id || ' ' FROM environments WHERE project_id = 'prj_a1' ORDER BY id")) {
+			windowed = append(windowed, domain.EnvID(id))
+		}
+		windows := service.Bearer(sessionWithWindows(t, db, identRevatr, windowed...))
+		var detail interface{ SafeDetail() string }
+		if _, err := envs.CreateConfirming(ctx, windows, prjScope(), "qa-read", nil, []domain.PrincipalID{reader.Principal}); !errors.Is(err, service.ErrReauthRequired) ||
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "qa-read") {
+			t.Fatalf("create giving a machine read = %v, want ErrReauthRequired saying to rename", err)
+		}
+		if _, _, err := envs.CloneConfirming(ctx, windows, prjScope(), "qa-read", string(envA1), nil, []domain.PrincipalID{reader.Principal}); !errors.Is(err, service.ErrReauthRequired) ||
+			!errors.As(err, &detail) || !newEnvGuidance(detail.SafeDetail(), "qa-read") {
+			t.Fatalf("clone giving a machine read = %v, want ErrReauthRequired saying to rename", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE project_id = 'prj_a1' AND name = 'qa-read'"); n != 0 {
+			t.Fatalf("a refused create or clone wrote %d environments", n)
 		}
 	})
 }
@@ -1668,7 +1686,6 @@ func TestDefinitionsApplyGatesEachMachineOnce(t *testing.T) {
 		// session's reusable one over dev: a second validation over either
 		// would be refused with ErrReauthWindowSpent, so the plan gates once,
 		// and an unconsumed window shows an environment the gate skipped.
-		execRaw(t, db, "DELETE FROM reauth_windows WHERE id = 'raw_"+string(identRevatr)+"_"+string(envA1)+"'")
 		openSingleDecisionWindow(t, db, identRevatr, "rw_plan_dev", envA1)
 		openSingleDecisionWindow(t, db, identRevatr, "rw_plan_prod", "env_prod")
 		if _, err := svc.Apply(ctx, windows, f.scope(), plan.ID, service.ApplyOptions{ConfirmWidening: []domain.PrincipalID{sa.Principal}}); err != nil {
@@ -1792,8 +1809,12 @@ func TestDefinitionsApplyAttributionKeepsKeySelectors(t *testing.T) {
 // one decision spends it, and a second is refused with ErrReauthWindowSpent.
 func openSingleDecisionWindow(t *testing.T, db *store.DB, p domain.PrincipalID, id string, env domain.EnvID) {
 	t.Helper()
+	openSingleDecisionWindowOn(t, db, "ses_"+string(p), id, env)
+}
+
+func openSingleDecisionWindowOn(t *testing.T, db *store.DB, session, id string, env domain.EnvID) {
+	t.Helper()
 	now := time.Now().UTC()
-	session := "ses_" + string(p)
 	if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		epoch, err := az.CredentialEpoch(ctx)
 		if err != nil {
@@ -1812,7 +1833,7 @@ func openSingleDecisionWindow(t *testing.T, db *store.DB, p domain.PrincipalID, 
 			AuthenticatedAt: now, WindowExpiresAt: now.Add(5 * time.Minute), HardExpiresAt: now.Add(10 * time.Minute), CredentialEpoch: epoch, CreatedAt: now,
 		})
 	}); err != nil {
-		t.Fatalf("open a single-decision window over %s for %s: %v", env, p, err)
+		t.Fatalf("open a single-decision window over %s on %s: %v", env, session, err)
 	}
 }
 

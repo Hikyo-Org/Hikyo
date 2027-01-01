@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -31,7 +32,9 @@ func verifyTrustOnly(t publicTrust, state string, output io.Writer) error {
 	return err
 }
 
-func verifyDirectory(t publicTrust, directory, version, commit, state string, latest, published, historical bool, output io.Writer) error {
+// verifyDirectory authenticates a downloaded release. A non-empty only limits the
+// download and the checks to that binary archive: see verifyInventory.
+func verifyDirectory(t publicTrust, directory, version, commit, state, only string, latest, published, historical bool, output io.Writer) error {
 	if directory == "" || version == "" || commit == "" {
 		return errors.New("directory, expected version and expected commit are required")
 	}
@@ -98,6 +101,18 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 			}
 			material.NightlyPolicy = nil
 		}
+		if !historical {
+			// A release workflow may sign its own metadata as far as verifiers are
+			// concerned. A new release may not: v1.0.0 and v1.1.0 refuse it, and
+			// the recovery signature must come from the maintainer.
+			var metadata releasetrust.Metadata
+			if err := definitions.DecodeStrict(material.Metadata, &metadata); err != nil {
+				return err
+			}
+			if metadata.Event.SignedBy != metadata.Recovery.ID {
+				return errors.New("release metadata must be signed by the recovery key, not by the release workflow")
+			}
+		}
 		embedded, err := releasetrust.VerifySnapshot(t.pinned, material, minimum)
 		if err != nil {
 			return err
@@ -123,7 +138,7 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 			return err
 		}
 	}
-	if err := verifyInventory(snapshot, release, directory, keyless); err != nil {
+	if err := verifyInventory(snapshot, release, directory, keyless, only); err != nil {
 		return err
 	}
 	if published {
@@ -140,7 +155,11 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 	}{release.Identity(), published})
 }
 
-func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.VerifiedRelease, directory string, keyless bool) error {
+// verifyInventory requires directory to hold exactly the expected files and
+// checks the digest and signature of every artifact in it. With only set, that is
+// the selected archive, the documents the release authorization reads and their
+// envelopes; the checks that read other artifacts need the complete release.
+func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.VerifiedRelease, directory string, keyless bool, only string) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
@@ -149,18 +168,23 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 	allowed := map[string]bool{
 		"release-manifest.json": true, "release-manifest.sigstore.json": true,
 	}
-	if keyless {
-		for _, name := range []string{"metadata.json", "metadata.sigstore.json", "catalog.json", "catalog.sigstore.json"} {
+	if keyless && !release.Draft() {
+		for _, name := range trustDocuments {
 			allowed[name] = true
 		}
 	}
 	artifacts := release.Artifacts()
+	if only != "" {
+		if artifacts, err = selectArtifacts(artifacts, only, keyless); err != nil {
+			return err
+		}
+	}
 	for _, artifact := range artifacts {
-		if allowed[artifact.Name] {
+		if allowed[artifact.Name] || keyless && slices.Contains(trustDocuments, artifact.Name) {
 			return errors.New("recursive or duplicated release envelope")
 		}
 		allowed[artifact.Name] = true
-		if !keyless || (artifact.Name != "stable-policy.sigstore.json" && artifact.Name != "stable-policy.json") {
+		if !keyless || !policyArtifact(artifact.Name) {
 			allowed[artifact.Name+".sigstore.json"] = true
 		}
 	}
@@ -201,7 +225,7 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 			file.Close()
 			return fmt.Errorf("%s: %w", artifact.Name, err)
 		}
-		if !keyless || (artifact.Name != "stable-policy.sigstore.json" && artifact.Name != "stable-policy.json") {
+		if !keyless || !policyArtifact(artifact.Name) {
 			signature, err := readDocument(directory, artifact.Name+".sigstore.json")
 			if err != nil {
 				file.Close()
@@ -234,7 +258,33 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 			return err
 		}
 	}
-	return verifyReleaseLayout(directory, release, keyless)
+	if err := verifyReleaseInventory(release, keyless); err != nil {
+		return err
+	}
+	if only != "" {
+		return nil
+	}
+	return verifyReleaseContents(directory, release)
+}
+
+func selectArtifacts(all []releasetrust.Artifact, only string, keyless bool) ([]releasetrust.Artifact, error) {
+	wanted := map[string]bool{only: true, "release-candidate.json": true, releasetrust.CompatibilityArtifact: true}
+	if keyless {
+		wanted["build-provenance.json"] = true
+	}
+	var selected []releasetrust.Artifact
+	archive := false
+	for _, artifact := range all {
+		if !wanted[artifact.Name] {
+			continue
+		}
+		selected = append(selected, artifact)
+		archive = archive || artifact.Name == only && artifact.Kind == "binary"
+	}
+	if !archive || len(selected) != len(wanted) {
+		return nil, fmt.Errorf("release holds no binary archive %q with its authorization documents", only)
+	}
+	return selected, nil
 }
 
 func lockFloor(path string, current releasetrust.SnapshotFloor) (releasetrust.SnapshotFloor, func(), error) {

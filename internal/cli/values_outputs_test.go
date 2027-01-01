@@ -19,6 +19,9 @@ type valuesOutputServer struct {
 	pending   string // body of GET .../pending; "" answers 403
 	cellClass string
 	findings  string // JSON for the declare response's "findings" member, when set
+	copyFails int    // status of a copy that fails after its first destination committed
+
+	signalsQuery string // the raw query of the last signals read
 }
 
 func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +41,8 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.WriteString(w, s.pending)
 	case r.Method == http.MethodGet && r.URL.Path == env+"/signals":
+		// Answers every cell either way, as a server without `sparse` does.
+		s.signalsQuery = r.URL.RawQuery
 		_, _ = io.WriteString(w, `{"environment_id":"`+nameDevID+`","revision":3,"cells":[`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"config","pending_version_id":"`+draftVersion+`","pending_operation":"set","pending_by_others":false},`+
 			`{"key_id":"key_01989abc-def0-7123-8123-0000000000d2","name":"IDLE","classification":"config","pending_by_others":false}]}`)
@@ -46,7 +51,15 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false},`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]`+s.findings+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/copy"):
-		_, _ = io.WriteString(w, `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"`+nameStageID+`"}]}`)
+		done := `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"` + nameStageID + `"}]`
+		if s.copyFails != 0 {
+			code := map[int]string{http.StatusConflict: "conflict", http.StatusNotFound: "not_found"}[s.copyFails]
+			w.WriteHeader(s.copyFails)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+code+`","message":"refused","partial_copy":`+done+
+				`,"findings":[{"rule_id":"aws-access-token","surface":"value_write","locator":"LOG_LEVEL"}]}}}`)
+			return
+		}
+		_, _ = io.WriteString(w, done+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments/clone"):
 		_, _ = io.WriteString(w, `{"environment":{"id":"`+nameStageID+`","name":"staging","display_order":2,"created_at":"2026-01-01T00:00:00Z"},`+
 			`"copied":["API_HOST","DB_URL"],"uncopied_secrets":["TOKEN"]}`)
@@ -88,6 +101,15 @@ func TestValuesGetShowsThePendingDraft(t *testing.T) {
 	out, _ = runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development", "-o", "json")
 	if !strings.Contains(out, `"pending_draft"`) || !strings.Contains(out, draftVersion) || !strings.Contains(out, `"value": "debug"`) {
 		t.Fatalf("json does not carry the draft:\n%s", out)
+	}
+}
+
+// A draft is a stored value: Render does not clean it, so its line break stays.
+func TestValuesGetKeepsAMultiLineDraftExact(t *testing.T) {
+	srv := &valuesOutputServer{cellClass: "config", pending: draftBody("set", true, `one\n\ttwo`)}
+	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")
+	if !strings.Contains(out, "set one\n") || !strings.Contains(out, "two [staged "+draftVersion) {
+		t.Fatalf("the draft was altered:\n%q", out)
 	}
 }
 
@@ -140,14 +162,23 @@ func TestValuesPendingListsOnlyDrafts(t *testing.T) {
 	if !strings.Contains(out, "LOG_LEVEL") || strings.Contains(out, "IDLE") {
 		t.Fatalf("pending must list only drafted keys:\n%s", out)
 	}
+	if srv.signalsQuery != "sparse=true" {
+		t.Fatalf("the draft-only table asked for %q, want the sparse form", srv.signalsQuery)
+	}
 	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "--all")
 	if !strings.Contains(out, "LOG_LEVEL") || !strings.Contains(out, "IDLE") {
 		t.Fatalf("--all must list every key:\n%s", out)
+	}
+	if srv.signalsQuery != "" {
+		t.Fatalf("--all asked for %q, want every cell", srv.signalsQuery)
 	}
 	// Pollers read the full signal set from json; it must not be thinned.
 	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "-o", "json")
 	if !strings.Contains(out, "IDLE") || !strings.Contains(out, "LOG_LEVEL") {
 		t.Fatalf("json must carry every cell's signals:\n%s", out)
+	}
+	if srv.signalsQuery != "" {
+		t.Fatalf("-o json asked for %q, want every cell", srv.signalsQuery)
 	}
 }
 
@@ -191,6 +222,27 @@ func TestValuesCopyNamesDestinationsAndSaysLive(t *testing.T) {
 	}
 	if !strings.Contains(errText, "live now") || !strings.Contains(errText, "(development)") {
 		t.Fatalf("copy must say it is live and name the source: %s", errText)
+	}
+}
+
+func TestValuesCopyPartFailureSaysWhatIsLive(t *testing.T) {
+	for _, tc := range []struct{ status, exit int }{
+		{http.StatusConflict, cli.ExitRefused},
+		{http.StatusNotFound, cli.ExitNotFound},
+	} {
+		srv := &valuesOutputServer{cellClass: "config", copyFails: tc.status}
+		srv.names = newNameServer(t)
+		ios, out, errBuf := definitionsTestIO(t, srv)
+		code := cli.Run(t.Context(), ios, []string{"values", "copy", "--from", "development", "--to", "staging", "--keys", "LOG_LEVEL",
+			"--org", "acme", "--project", "shop", "--instance", "local"})
+		if code != tc.exit || out.Len() != 0 {
+			t.Fatalf("code=%d stdout=%q stderr=%s", code, out, errBuf)
+		}
+		for _, want := range []string{"1 value(s) were already copied and are live", "LOG_LEVEL in ", "(staging)", "aws-access-token"} {
+			if !strings.Contains(errBuf.String(), want) {
+				t.Errorf("status %d: stderr lacks %q:\n%s", tc.status, want, errBuf)
+			}
+		}
 	}
 }
 

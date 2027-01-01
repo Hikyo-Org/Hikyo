@@ -37,7 +37,7 @@ import (
 // the non-TTY refusals assert elsewhere.
 
 func TestDemoFlow(t *testing.T) {
-	forEngines(t, runDemoFlow)
+	forEnginesSequential(t, runDemoFlow)
 }
 
 func runDemoFlow(t *testing.T, db *store.DB) {
@@ -769,9 +769,13 @@ func runHierarchyDemo(t *testing.T, db *store.DB, ios func() cli.IO, takeRequest
 
 	// Empty it through the CLI — successful deletes at every level, which nothing
 	// else in this suite exercises end to end — then the project delete succeeds.
+	// Read again: the list above predates the rename, and --confirm needs the
+	// current name.
+	decode(run("env", "list", "--org", org.Id, "--project", project.Id, "-o", "json"), &envList)
+	takeRequests()
 	for _, e := range envList.Items {
 		if code := cli.Run(t.Context(), delIO(ios), []string{
-			"env", "delete", "--org", org.Id, "--project", project.Id, e.Id,
+			"env", "delete", "--org", org.Id, "--project", project.Id, e.Id, "--confirm", e.Name,
 		}); code != cli.ExitOK {
 			t.Fatalf("env delete %s exited %d", e.Id, code)
 		}

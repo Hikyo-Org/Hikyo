@@ -11,6 +11,7 @@ import {
   inviteOrgMemberOp,
   listInstanceGrantsOp,
   listOrgGrantsOp,
+  removeOrgMemberOp,
   revokeEnvGrantOp,
   revokeInstanceGrantOp,
   revokeOrgGrantOp,
@@ -405,12 +406,17 @@ export function grantScopeLabel(grant: Pick<Grant, 'scope'>, names: Names): stri
   }
 }
 
-export function revokeOutcomeText(grant: Grant, survivor: Grant | undefined, names: Names): string {
+export function revokeOutcomeText(
+  grant: Grant,
+  survivor: Grant | undefined,
+  names: Names,
+  person: (id: string) => string,
+): string {
   if (survivor === undefined) {
-    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${grant.principal_id}. The grant row is gone, and sessions carrying that authority are gone.`;
+    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and sessions carrying that authority are gone.`;
   }
   const origins = survivor.origins
-    .map((origin) => `${origin.kind}: ${origin.subject}`)
+    .map((origin) => `${origin.kind}: ${origin.kind === 'manual' ? person(origin.subject) : origin.subject}`)
     .join(', ');
   return `Released the revocable origin for ${grant.capability} on ${grantScopeLabel(grant, names)}. The grant remains effective through ${origins}; those origins still authorise it.`;
 }
@@ -634,7 +640,7 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * target principal's session generation inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
- * shape #55 gave `access member remove`.
+ * shape `access member remove` has at project and instance scope.
  */
 export function useCreateGrants() {
   const auth = useAuth();
@@ -723,6 +729,23 @@ export function useRevokeGrant() {
   });
 }
 
+// A refusal changed nothing; a 401, a 404 or a lost answer may hide a change.
+const removalRefused = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 404;
+
+/**
+ * Removes a member from an organisation, all or nothing (#1832). The refresh
+ * refetches the page; a refusal skips it, so focus can return to the button
+ * that opened the dialog.
+ */
+export function useRemoveMember(org: string) {
+  const auth = useAuth();
+  return useMutation({
+    mutationFn: (principal: string) => parsed(removeOrgMemberOp, { path: { org, principal } }),
+    onSettled: (_data, error) => removalRefused(error) ? undefined : auth.refreshSession(),
+  });
+}
+
 // --- invitation and credential reset (#568) ---------------------------------
 
 /** Where an invitation lands: an organisation, or the instance itself. */
@@ -774,8 +797,8 @@ export async function resetCredential(principal: string): Promise<IssuedAuthorit
 }
 
 /**
- * inviteFailureText: a 409 is the one refusal with a useful cause (the
- * username is taken). 403 and 404 are the uniform tenant refusal and are
+ * inviteFailureText: a 409 has a useful cause (the username is taken, or the
+ * server names another one). 403 and 404 are the uniform tenant refusal and are
  * voiced as one sentence, so the page never tells "no such org" from "not
  * yours".
  */
@@ -788,7 +811,7 @@ export function inviteFailureText(error: unknown): string {
       401: 'Your session ended. Sign in again to invite members.',
       403: 'Inviting members needs a second factor. Sign in again and present your passkey or a code, then retry.',
       404: 'This scope is not available to you, or it does not exist. The two are deliberately the same answer.',
-      409: 'That username is already taken.',
+      409: (error) => error.detail ?? 'That username is already taken.',
     },
     transportRefusalText(error) ??
     'The invitation could not be sent, or the answer did not match the contract. Nothing was issued.',

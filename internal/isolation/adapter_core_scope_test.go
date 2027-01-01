@@ -48,14 +48,14 @@ func TestAdapterCoreGeneratedQueriesBindOwningChain(t *testing.T) {
 				return adapterCoreOne(q.AdapterGetTarget(ctx, sqlitegen.AdapterGetTargetParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"}))
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterListTargets", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterListTargets(ctx, sqlitegen.AdapterListTargetsParams{ChainOrg: scope.org, ChainProject: scope.project, AdapterID: "adp_dialect"})
+				rows, err := q.AdapterListTargets(ctx, sqlitegen.AdapterListTargetsParams{ChainOrg: scope.org, ChainProject: scope.project, AdapterIds: []string{"adp_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterGetActiveTargetForUpdate", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
 				return adapterCoreOne(q.AdapterGetActiveTargetForUpdate(ctx, sqlitegen.AdapterGetActiveTargetForUpdateParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"}))
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterTargetKeys", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterTargetKeys(ctx, sqlitegen.AdapterTargetKeysParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"})
+				rows, err := q.AdapterTargetKeys(ctx, sqlitegen.AdapterTargetKeysParams{ChainOrg: scope.org, ChainProject: scope.project, TargetIds: []string{"tgt_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterTargetEnvironments", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
@@ -63,7 +63,7 @@ func TestAdapterCoreGeneratedQueriesBindOwningChain(t *testing.T) {
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterConflicts", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterConflicts(ctx, sqlitegen.AdapterConflictsParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"})
+				rows, err := q.AdapterConflicts(ctx, sqlitegen.AdapterConflictsParams{ChainOrg: scope.org, ChainProject: scope.project, TargetIds: []string{"tgt_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterAdoptionTarget", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
@@ -104,14 +104,14 @@ func TestAdapterCoreGeneratedQueriesBindOwningChain(t *testing.T) {
 				return adapterCoreOne(q.AdapterGetTarget(ctx, pggen.AdapterGetTargetParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"}))
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterListTargets", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterListTargets(ctx, pggen.AdapterListTargetsParams{ChainOrg: scope.org, ChainProject: scope.project, AdapterID: "adp_dialect"})
+				rows, err := q.AdapterListTargets(ctx, pggen.AdapterListTargetsParams{ChainOrg: scope.org, ChainProject: scope.project, AdapterIds: []string{"adp_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterGetActiveTargetForUpdate", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
 				return adapterCoreOne(q.AdapterGetActiveTargetForUpdate(ctx, pggen.AdapterGetActiveTargetForUpdateParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"}))
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterTargetKeys", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterTargetKeys(ctx, pggen.AdapterTargetKeysParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"})
+				rows, err := q.AdapterTargetKeys(ctx, pggen.AdapterTargetKeysParams{ChainOrg: scope.org, ChainProject: scope.project, TargetIds: []string{"tgt_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterTargetEnvironments", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
@@ -119,7 +119,7 @@ func TestAdapterCoreGeneratedQueriesBindOwningChain(t *testing.T) {
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterConflicts", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterConflicts(ctx, pggen.AdapterConflictsParams{ChainOrg: scope.org, ChainProject: scope.project, TargetID: "tgt_dialect"})
+				rows, err := q.AdapterConflicts(ctx, pggen.AdapterConflictsParams{ChainOrg: scope.org, ChainProject: scope.project, TargetIds: []string{"tgt_dialect"}})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterAdoptionTarget", environment: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {

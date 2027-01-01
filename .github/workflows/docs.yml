@@ -20,6 +20,10 @@ on:
       - "scripts/ci/install-corepack.sh"
       - "scripts/ci/verify-docs.sh"
       - "release/repository/fallback-channel-test.json"
+      # Also read by scripts/ci/check-oss-policy.sh, which verify-docs.sh runs.
+      - "release/repository/main-ci-gate.json"
+      - ".github/ISSUE_TEMPLATE/config.yml"
+      - ".github/workflows/reliability.yml"
       - "CONTRIBUTING.md"
       - "GOVERNANCE.md"
       - "LICENSE"

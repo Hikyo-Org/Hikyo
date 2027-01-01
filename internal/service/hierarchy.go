@@ -684,7 +684,7 @@ func (s *Projects) Delete(ctx context.Context, actor Actor, scope domain.Scope) 
 // list no project (owner decision 2026-11-25, #1446).
 var ErrLastProjectUnderAllProjectsRules = fmt.Errorf("%w: service: the organisation's last project cannot be deleted while rules over all projects exist", domain.ErrConflict)
 
-// refuseLastProjectUnderAllProjectsRules locks the org's projects FOR UPDATE,
+// refuseLastProjectUnderAllProjectsRules locks the org's projects FOR NO KEY UPDATE,
 // so a concurrent rule create (FOR SHARE) or a second delete cannot slip past
 // the count. Rule ids are membership information (rule.list-org), so only a
 // caller who also manages the org's members, and can revoke them, is told
@@ -726,7 +726,7 @@ func refuseLastProjectUnderAllProjectsRules(ctx context.Context, az *authz.TxAut
 var ErrProjectAboveAllProjectsRules = fmt.Errorf("%w: service: another project would list a rule over all projects past its bound", domain.ErrConflict)
 
 // refuseProjectAboveAllProjectsRules runs before a project insert. It locks
-// the org's projects FOR UPDATE, as a deletion does, so it serializes with an
+// the org's projects FOR NO KEY UPDATE, as a deletion does, so it serializes with an
 // all-projects rule create (FOR SHARE) and other project writes; postgres
 // write transactions are also SERIALIZABLE, which covers the inserted row.
 // Project creations in one org therefore serialize, an accepted cost for a
@@ -874,29 +874,20 @@ func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Sco
 	if err != nil {
 		return Environment{}, CloneResult{}, err
 	}
-	// The sealer is resolved before the transaction opens: the keyring's store
-	// adapter runs transactions of its own, and sqlite serves writes on a
-	// single connection, so resolving it inside would wait on the connection
-	// this transaction holds. A plain create needs none.
-	//
-	// After authorization, never before: resolving a sealer MINTS the project
-	// data key on first use, and an unauthorized caller must not leave a
-	// wrapped-key row behind (see service.sealerFor). The scan pre-flight above
-	// runs before this for the same no-orphan-row reason, one layer earlier.
-	// Every create needs one now, clone or not: an environment is VALIDATED AND
-	// MATERIALIZED against the current schema revision before it becomes
-	// fetchable, and a materialization seals what it publishes.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpEnvCreate, scope)
-	if err != nil {
-		return Environment{}, CloneResult{}, err
-	}
 	var created store.NewEnvironment
 	var clone CloneResult
 	var published PublishedEnvironment
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		clone = CloneResult{}
 		caller, p, err := authorize(ctx, az, actor, authz.OpEnvCreate, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		// Every create seals, clone or not: an environment is VALIDATED AND
+		// MATERIALIZED against the current schema revision before it becomes
+		// fetchable, and a materialization seals what it publishes.
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -984,6 +975,17 @@ func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Sco
 			return err
 		}
 		if sourceEnvID != "" {
+			if open, err := incidentOpenFor(ctx, az, scope.Org); err != nil {
+				return err
+			} else if open {
+				gained, err := change.cloneGains(ctx, az, domain.EnvID(sourceEnvID))
+				if err != nil {
+					return err
+				}
+				if err := refuseGainsUnderIncident(ctx, az, caller, gained, scope); err != nil {
+					return err
+				}
+			}
 			// The row exists now, so the destination half of the copy formula
 			// can be evaluated against the environment being created — which
 			// is what the ADR requires it to be evaluated against.

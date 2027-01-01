@@ -8,6 +8,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -22,10 +23,10 @@ type adapterStoreQueries interface {
 	adapterList(ctx context.Context, chain domain.Scope) ([]AdapterRecord, error)
 	adapterTarget(ctx context.Context, chain domain.Scope, targetID string) (AdapterTarget, error)
 	adapterTargetExistsInInstance(ctx context.Context, targetID string) (bool, error)
-	adapterListTargets(ctx context.Context, chain domain.Scope, adapterID string) ([]AdapterTarget, error)
+	adapterListTargets(ctx context.Context, chain domain.Scope, adapterIDs []string) ([]AdapterTarget, error)
 	adapterActiveTargetForUpdate(ctx context.Context, chain domain.Scope, targetID string) (AdapterTarget, error)
 	adapterTargetKeyIDs(ctx context.Context, chain domain.Scope, targetID string) ([]string, error)
-	adapterTargetKeys(ctx context.Context, chain domain.Scope, targetID string) ([]AdapterTargetKey, error)
+	adapterTargetKeys(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterTargetKey, error)
 	adapterProvider(ctx context.Context, chain domain.Scope, adapterID string) (string, error)
 	adapterActiveForUpdate(context.Context, domain.Scope, string) (AdapterRecord, error)
 	recordCredentialExpiry(context.Context, domain.Scope, string, time.Time) (int64, error)
@@ -47,7 +48,7 @@ type adapterStoreQueries interface {
 	planLedger(context.Context, domain.Scope, string, string, int64) ([]adapter.LedgerEntry, error)
 	targetEnvironments(context.Context, domain.Scope, string) ([]string, error)
 	environments(context.Context, domain.Scope, string) ([]string, error)
-	conflicts(context.Context, domain.Scope, string) ([]AdapterConflictArtifact, error)
+	conflicts(context.Context, domain.Scope, []string) ([]AdapterConflictArtifact, error)
 	planTarget(context.Context, domain.Scope, string) (adapterPlanTarget, error)
 	insertConflict(context.Context, domain.Scope, string, string, string, string, int64, int64, int64, AdapterConflictEntry, time.Time) (int64, error)
 	adoptionTarget(context.Context, domain.Scope, AdapterAdoption) (adapterAdoptionTarget, error)
@@ -102,6 +103,7 @@ func (q sqliteAdapterStoreQueries) manifestKeys(ctx context.Context, chain domai
 }
 
 func (q pgAdapterStoreQueries) manifestKeys(ctx context.Context, chain domain.Scope, keyIDs []string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.ListAdapterManifestKeys(ctx, pggen.ListAdapterManifestKeysParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), KeyIds: keyIDs})
 	if err != nil {
 		return nil, err
@@ -225,8 +227,8 @@ func (q sqliteAdapterStoreQueries) adapterTarget(ctx context.Context, chain doma
 	return adapterTargetSQLite(sqlitegen.AdapterGetTargetRow(c))
 }
 
-func (q sqliteAdapterStoreQueries) adapterListTargets(ctx context.Context, chain domain.Scope, adapterID string) ([]AdapterTarget, error) {
-	rows, err := q.queries.AdapterListTargets(ctx, sqlitegen.AdapterListTargetsParams{AdapterID: adapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q sqliteAdapterStoreQueries) adapterListTargets(ctx context.Context, chain domain.Scope, adapterIDs []string) ([]AdapterTarget, error) {
+	rows, err := q.queries.AdapterListTargets(ctx, sqlitegen.AdapterListTargetsParams{AdapterIds: adapterIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
@@ -250,14 +252,17 @@ func (q sqliteAdapterStoreQueries) adapterTargetKeyIDs(ctx context.Context, chai
 	return q.queries.AdapterTargetKeyIDs(ctx, sqlitegen.AdapterTargetKeyIDsParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 }
 
-func (q sqliteAdapterStoreQueries) adapterTargetKeys(ctx context.Context, chain domain.Scope, targetID string) ([]AdapterTargetKey, error) {
-	rows, err := q.queries.AdapterTargetKeys(ctx, sqlitegen.AdapterTargetKeysParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q sqliteAdapterStoreQueries) adapterTargetKeys(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterTargetKey, error) {
+	rows, err := q.queries.AdapterTargetKeys(ctx, sqlitegen.AdapterTargetKeysParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	out := []AdapterTargetKey{}
+	out := make(map[string][]AdapterTargetKey, len(targetIDs))
+	for _, id := range targetIDs {
+		out[id] = []AdapterTargetKey{}
+	}
 	for _, c := range rows {
-		out = append(out, AdapterTargetKey{ID: c.ID, Name: c.Name, Classification: c.Classification})
+		out[c.TargetID] = append(out[c.TargetID], AdapterTargetKey{ID: c.ID, Name: c.Name, Classification: c.Classification})
 	}
 	return out, nil
 }
@@ -320,8 +325,8 @@ func (q pgAdapterStoreQueries) adapterTarget(ctx context.Context, chain domain.S
 	return adapterTargetPG(pggen.AdapterGetTargetRow(c))
 }
 
-func (q pgAdapterStoreQueries) adapterListTargets(ctx context.Context, chain domain.Scope, adapterID string) ([]AdapterTarget, error) {
-	rows, err := q.queries.AdapterListTargets(ctx, pggen.AdapterListTargetsParams{AdapterID: adapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q pgAdapterStoreQueries) adapterListTargets(ctx context.Context, chain domain.Scope, adapterIDs []string) ([]AdapterTarget, error) {
+	rows, err := q.queries.AdapterListTargets(ctx, pggen.AdapterListTargetsParams{AdapterIds: adapterIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
@@ -345,14 +350,18 @@ func (q pgAdapterStoreQueries) adapterTargetKeyIDs(ctx context.Context, chain do
 	return q.queries.AdapterTargetKeyIDs(ctx, pggen.AdapterTargetKeyIDsParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 }
 
-func (q pgAdapterStoreQueries) adapterTargetKeys(ctx context.Context, chain domain.Scope, targetID string) ([]AdapterTargetKey, error) {
-	rows, err := q.queries.AdapterTargetKeys(ctx, pggen.AdapterTargetKeysParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q pgAdapterStoreQueries) adapterTargetKeys(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterTargetKey, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
+	rows, err := q.queries.AdapterTargetKeys(ctx, pggen.AdapterTargetKeysParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	out := []AdapterTargetKey{}
+	out := make(map[string][]AdapterTargetKey, len(targetIDs))
+	for _, id := range targetIDs {
+		out[id] = []AdapterTargetKey{}
+	}
 	for _, c := range rows {
-		out = append(out, AdapterTargetKey{ID: c.ID, Name: c.Name, Classification: c.Classification})
+		out[c.TargetID] = append(out[c.TargetID], AdapterTargetKey{ID: c.ID, Name: c.Name, Classification: c.Classification})
 	}
 	return out, nil
 }
@@ -505,12 +514,12 @@ func (q sqliteAdapterStoreQueries) targetEnvironments(ctx context.Context, chain
 func (q sqliteAdapterStoreQueries) environments(ctx context.Context, chain domain.Scope, adapterID string) ([]string, error) {
 	return q.queries.AdapterEnvironments(ctx, sqlitegen.AdapterEnvironmentsParams{AdapterID: adapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 }
-func (q sqliteAdapterStoreQueries) conflicts(ctx context.Context, chain domain.Scope, targetID string) ([]AdapterConflictArtifact, error) {
-	rows, err := q.queries.AdapterConflicts(ctx, sqlitegen.AdapterConflictsParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q sqliteAdapterStoreQueries) conflicts(ctx context.Context, chain domain.Scope, targetIDs []string) ([]AdapterConflictArtifact, error) {
+	rows, err := q.queries.AdapterConflicts(ctx, sqlitegen.AdapterConflictsParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]int)
+	byID := make(map[[2]string]int)
 	var out []AdapterConflictArtifact
 	for _, c := range rows {
 		created, err := parseTime("adapter conflict", c.ArtifactID, c.CreatedAt)
@@ -518,10 +527,11 @@ func (q sqliteAdapterStoreQueries) conflicts(ctx context.Context, chain domain.S
 			return nil, err
 		}
 		entry := AdapterConflictEntry{Surface: c.Surface, EffectiveName: c.EffectiveName}
-		if index, ok := byID[c.ArtifactID]; ok {
+		id := [2]string{c.TargetID, c.ArtifactID}
+		if index, ok := byID[id]; ok {
 			out[index].Entries = append(out[index].Entries, entry)
 		} else {
-			byID[c.ArtifactID] = len(out)
+			byID[id] = len(out)
 			out = append(out, AdapterConflictArtifact{ID: c.ArtifactID, TargetID: c.TargetID, JobID: c.JobID.String, DestinationID: c.DestinationID, RepositoryID: c.RepositoryID, TargetGeneration: c.TargetGeneration, CreatedAt: created, Entries: []AdapterConflictEntry{entry}})
 		}
 	}
@@ -536,6 +546,7 @@ func (q sqliteAdapterStoreQueries) insertConflict(ctx context.Context, chain dom
 }
 
 func (q pgAdapterStoreQueries) mapping(ctx context.Context, chain domain.Scope, targetID string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterMapping(ctx, pggen.AdapterMappingParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
@@ -546,6 +557,7 @@ func (q pgAdapterStoreQueries) mapping(ctx context.Context, chain domain.Scope, 
 }
 
 func (q pgAdapterStoreQueries) planManifest(ctx context.Context, chain domain.Scope, targetID string, envID string) ([]adapter.ManifestEntry, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterPlanManifest(ctx, pggen.AdapterPlanManifestParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), EnvironmentID: envID})
 	if err != nil {
 		return nil, err
@@ -574,12 +586,12 @@ func (q pgAdapterStoreQueries) targetEnvironments(ctx context.Context, chain dom
 func (q pgAdapterStoreQueries) environments(ctx context.Context, chain domain.Scope, adapterID string) ([]string, error) {
 	return q.queries.AdapterEnvironments(ctx, pggen.AdapterEnvironmentsParams{AdapterID: adapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 }
-func (q pgAdapterStoreQueries) conflicts(ctx context.Context, chain domain.Scope, targetID string) ([]AdapterConflictArtifact, error) {
-	rows, err := q.queries.AdapterConflicts(ctx, pggen.AdapterConflictsParams{TargetID: targetID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
+func (q pgAdapterStoreQueries) conflicts(ctx context.Context, chain domain.Scope, targetIDs []string) ([]AdapterConflictArtifact, error) {
+	rows, err := q.queries.AdapterConflicts(ctx, pggen.AdapterConflictsParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[string]int)
+	byID := make(map[[2]string]int)
 	var out []AdapterConflictArtifact
 	for _, c := range rows {
 		created, err := c.CreatedAt.Time.UTC(), error(nil)
@@ -587,10 +599,11 @@ func (q pgAdapterStoreQueries) conflicts(ctx context.Context, chain domain.Scope
 			return nil, err
 		}
 		entry := AdapterConflictEntry{Surface: c.Surface, EffectiveName: c.EffectiveName}
-		if index, ok := byID[c.ArtifactID]; ok {
+		id := [2]string{c.TargetID, c.ArtifactID}
+		if index, ok := byID[id]; ok {
 			out[index].Entries = append(out[index].Entries, entry)
 		} else {
-			byID[c.ArtifactID] = len(out)
+			byID[id] = len(out)
 			out = append(out, AdapterConflictArtifact{ID: c.ArtifactID, TargetID: c.TargetID, JobID: c.JobID.String, DestinationID: c.DestinationID, RepositoryID: c.RepositoryID, TargetGeneration: c.TargetGeneration, CreatedAt: created, Entries: []AdapterConflictEntry{entry}})
 		}
 	}

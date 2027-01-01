@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
 import { isDemo, demoPreviewable, demoRole, demoCanEdit } from '../demo/config.ts';
+import { ApiError } from '../api/client.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { historyHref } from '../api/history.ts';
 import type { MatrixKeyList, MatrixSignalCell } from '../api/matrix.ts';
@@ -32,6 +33,7 @@ import {
   copyRequiresProtectedConfirmation,
   describeMatrixRule,
   draftValueForMatrixCell,
+  templateReferenceHint,
   matrixDraftChanges,
   validateMatrixDeclaration,
   type MatrixDraftChange,
@@ -82,6 +84,7 @@ export function MatrixRowEditor({
   onClose,
   onApply,
   onCopy,
+  onDiscard,
 }: {
   refData: MatrixRef;
   keyRecord: MatrixKey;
@@ -94,6 +97,8 @@ export function MatrixRowEditor({
   onClose: () => void;
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
+  /** Drops the caller's own staged draft in one environment. */
+  onDiscard: (environmentId: string, versionId: string) => Promise<void>;
 }) {
   const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
@@ -123,6 +128,11 @@ export function MatrixRowEditor({
   const [showTyping, setShowTyping] = useState(false);
   const [destinations, setDestinations] = useState<readonly string[]>([]);
   const [protectedCopyConfirmed, setProtectedCopyConfirmed] = useState(false);
+  const referenceHint = templateReferenceHint(
+    keyRecord.classification,
+    rows.some((row) => isSecret(row.cell, keyRecord)),
+    [fillAll, ...[...edits.values()].map((edit) => (edit.op === 'set' ? edit.value : ''))],
+  );
   const protectedEnvironmentIds = rows.flatMap((row) =>
     row.protected ? [row.environmentId] : [],
   );
@@ -142,7 +152,11 @@ export function MatrixRowEditor({
   const disclosure = useCellDisclosure(refData, keyRecord, sourceRow);
   // Degraded columns (#451) are never editable here: bulk edit and fill-all
   // target only the columns whose reads succeeded.
-  const canEdit = (id: string) => !demo || demoCanEdit(demoRole(), id);
+  // The server says which cells this caller may edit; an older one says nothing.
+  const canEdit = (id: string) =>
+    (!demo || demoCanEdit(demoRole(), id)) && rows.find((row) => row.environmentId === id)?.cell?.can_edit !== false;
+  const canEditEverywhere = !demo && rows.every((row) => canEdit(row.environmentId));
+  const canDeclare = !demo && sourceRow.cell?.can_edit_declaration !== false;
   const editableRows = rows.filter((row) => !row.degraded && canEdit(row.environmentId));
   const visibleRows = editAll ? editableRows : [sourceRow];
   // A copy destination or bulk edit for a since-degraded column (#451) is dropped
@@ -233,7 +247,7 @@ export function MatrixRowEditor({
         </Button>
       ) : null}
       <Link className="btn" to={declarationHref} onClick={onClose}>
-        {demo ? 'View declaration' : 'Edit declaration'}
+        {canDeclare ? 'Edit declaration' : 'View declaration'}
       </Link>
       {/*
         The per-key history entry point. Per-key history is a FILTER over
@@ -249,14 +263,16 @@ export function MatrixRowEditor({
       >
         {`History for ${keyRecord.name}`}
       </Link>
-      <Button
-        type="submit"
-        form={formId}
-        variant="primary"
-        disabled={(demo && demoRole() === 'viewer') || changes.length === 0 || busy || applying}
-      >
-        {busy || applying ? 'Saving drafts…' : `Save ${String(changes.length)} draft${changes.length === 1 ? '' : 's'}`}
-      </Button>
+      {!demo && !editAll && !canEdit(environmentId) ? null : (
+        <Button
+          type="submit"
+          form={formId}
+          variant="primary"
+          disabled={(demo && demoRole() === 'viewer') || changes.length === 0 || busy || applying}
+        >
+          {busy || applying ? 'Saving drafts…' : `Save ${String(changes.length)} draft${changes.length === 1 ? '' : 's'}`}
+        </Button>
+      )}
     </>
   );
 
@@ -284,7 +300,14 @@ export function MatrixRowEditor({
             setApplying(true);
             setApplyError(null);
             void onApply(changes)
-              .catch(() => setApplyError('The draft update failed. Re-enter the value in the named row and retry.'))
+              .catch((error: unknown) =>
+                setApplyError(
+                  // The server answers 404 for both a refusal and a missing key.
+                  error instanceof ApiError && error.status === 404
+                    ? 'The draft update failed: you cannot edit here, or the key is gone. Reload the matrix.'
+                    : 'The draft update failed. Re-enter the value in the named row and retry.',
+                ),
+              )
               .finally(() => {
                 setEdits(new Map());
                 setFillAll('');
@@ -320,7 +343,7 @@ export function MatrixRowEditor({
               disclosure, and the LABEL carries the mode ("Edit all environments"
               becomes "Back to <env> only"), which an `aria-pressed` toggle may not
               do: a flipping label plus a flipping state says the same thing twice. */}
-          {rows.length > 1 && (!demo || editableRows.length > 1) ? (
+          {rows.length > 1 && (editableRows.length > 1 || canEditEverywhere) ? (
             <Button
               className="matrix-row-editor__toggle"
               type="button"
@@ -340,7 +363,13 @@ export function MatrixRowEditor({
               {editAll ? `Back to ${environment.name} only` : 'Edit all environments'}
             </Button>
           ) : null}
-          {canEdit(environmentId) ? null : <p className="hint-wrap">Read-only for this account. Use the demo account switcher to try editing with different permissions.</p>}
+          {canEdit(environmentId) ? null : (
+            <p className="hint-wrap">
+              {demo
+                ? 'Read-only for this account. Use the demo account switcher to try editing with different permissions.'
+                : 'You cannot edit this value here.'}
+            </p>
+          )}
           <div className="matrix-row-editor__panel">
             {editAll ? (
               <Field
@@ -379,6 +408,10 @@ export function MatrixRowEditor({
                 )}
               </Field>
             ) : null}
+
+            {referenceHint === null ? null : (
+              <p className="matrix-editor__hint" role="status">{referenceHint}</p>
+            )}
 
             <div className="matrix-row-editor__rows">
               {visibleRows.map((row) => {
@@ -453,7 +486,7 @@ export function MatrixRowEditor({
                           {...control}
                           className={valueClassFor(editAll ? anySecret : isSecret(row.cell, keyRecord))}
                           rows={2}
-                          readOnly={!canEdit(rowEnvironmentId)}
+                          readOnly={!canEdit(rowEnvironmentId) || busy}
                           autoComplete="off"
                           value={
                             edit?.op === 'set'
@@ -504,10 +537,34 @@ export function MatrixRowEditor({
                     {demo && rowEnvironmentId === environmentId && disclosure.revealed !== null ? (
                       <p className="hint-wrap">The real product asks you to reauthenticate before it reveals a secret.</p>
                     ) : null}
-                    {editAll ? null : (
+                    {row.signal?.pending === undefined || !canEdit(rowEnvironmentId) ? null : (
+                      <Button
+                        type="button"
+                        disabled={busy || applying}
+                        onClick={() => {
+                          const versionId = row.signal?.pending?.versionId;
+                          if (versionId === undefined) return;
+                          // This button goes with the draft: keep keyboard focus on the row's field.
+                          document.getElementById(`matrix-edit-${rowEnvironmentId}`)?.focus();
+                          // What was typed over the draft goes with it, only once the server dropped it.
+                          void onDiscard(rowEnvironmentId, versionId).then(
+                            () => setEdits((current) => {
+                              const kept = new Map(current);
+                              kept.delete(rowEnvironmentId);
+                              return kept;
+                            }),
+                            // Refused: the parent shows why and the typed value stays.
+                            () => undefined,
+                          );
+                        }}
+                      >
+                        {`Discard ${row.environment.name} draft`}
+                      </Button>
+                    )}
+                                        {editAll || !canEdit(rowEnvironmentId) ? null : (
                     <Button
                       type="button"
-                      disabled={!canEdit(rowEnvironmentId) || busy || applying || (!clearing && !canClearMatrixCell(publishedSet, row.signal?.pending?.operation))}
+                      disabled={busy || applying || (!clearing && !canClearMatrixCell(publishedSet, row.signal?.pending?.operation))}
                       onClick={() => {
                         setEdits((current) => {
                           if (clearing) {

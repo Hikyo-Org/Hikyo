@@ -9,13 +9,15 @@ import { removeSecretFiles, secretFile, type Project, setupValue, zCliResult, zP
 
 
 const PEM = 'JWT_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n';
-const zBundle = z.object({ keys: z.array(z.object({ name: z.string(), classification: z.string() })) });
+const zBundle = z.looseObject({
+  keys: z.array(z.looseObject({ name: z.string(), classification: z.string(), description: z.string().optional() })),
+});
 const zPlan = /(dpl_[0-9a-f-]+)/;
 
 let seed: StorySeed;
 let home: CliHome;
 let developer: Cookie[] = [];
-// Setup for the known-gap criteria, computed in beforeAll so each runs alone.
+// Setup for the CLI criteria, computed in beforeAll so each runs alone.
 let pem: CliResult;
 /** What `values export` holds for the PEM key after declaring and importing it; the refusal text while the scaffold is refused (AC1). */
 let pemExported = '';
@@ -42,7 +44,14 @@ const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.bo
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
   const scaffold = await hikyoOk(home, ['definitions', 'scaffold', '--from', file]);
-  const bundle = secretFile(scaffold.stdout);
+  // Test shortcut for the review `plan` demands: every key becomes config, as the
+  // story's later steps read the values, and the unreviewed marker is dropped.
+  const scaffolded = zBundle.parse(JSON.parse(scaffold.stdout));
+  for (const key of scaffolded.keys) {
+    key.classification = 'config';
+    delete key.description;
+  }
+  const bundle = secretFile(JSON.stringify(scaffolded));
   const plan = await hikyoOk(home, ['definitions', 'plan', '--file', bundle, ...scope(project)]);
   const planId = zPlan.exec(plan.stdout)?.[1];
   if (planId === undefined) throw new Error(`no plan id in:\n${plan.stdout}`);
@@ -172,7 +181,7 @@ async function reviewInStaging(modal: Locator): Promise<void> {
 
 /** Walk the web wizard twice, as a person would, and keep what it showed: the review, then the result of an import. */
 async function walkWizard(browser: Browser): Promise<void> {
-  const review = await readDotenv(browser, 'SMTP_HOST =  smtp.example.test  \n');
+  const review = await readDotenv(browser, 'SMTP_HOST =  "  smtp.example.test  "\n');
   try {
     wizardTargets = await review.modal.getByRole('group', { name: 'Target environments' }).getByRole('checkbox', { checked: true }).count();
     await reviewInStaging(review.modal);
@@ -236,38 +245,39 @@ criterion('US-DEV-01/AC16', async () => {
 
 criterion('US-DEV-01/AC1', async () => {
   // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
-  expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
+  expect(pemExported, 'the PEM value keeps its newlines').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
 });
 
 criterion('US-DEV-01/AC2', async () => {
   const review = reviewText.toLowerCase();
-  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'known gap #1796: the review shows the key but not its value or target folder').toEqual([]);
+  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'the review shows the value and the target folder').toEqual([]);
 });
 
 criterion('US-DEV-01/AC4', async () => {
-  expect(said(changedImport), 'known gap #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
+  expect(said(changedImport), 'the changed value is named as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
 });
 
 criterion('US-DEV-01/AC5', async () => {
-  expect(said(undeclaredImport), 'known gap #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
+  expect(said(undeclaredImport), 'the refusal names the way to declare keys').toMatch(/definitions scaffold/);
 });
 
 criterion('US-DEV-01/AC6', async () => {
-  expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
+  expect(stripeClassification, 'scaffold classifies a credential as secret, as the web wizard does').toBe('secret');
 });
 
 criterion('US-DEV-01/AC10', async () => {
-  expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
+  expect(emptyImport.code, said(emptyImport)).toBe(0);
+  expect(emptyImport.stdout).toMatch(/EMPTY_VALUE\s+imported/);
 });
 
 criterion('US-DEV-01/AC12', async () => {
-  expect(said(noteImport), 'known gap #1795: `# note` is kept in the value and nobody is told').toMatch(/quote it|remove the comment|inline comment/i);
+  expect(said(noteImport), 'the import says `# note` stayed in the value').toMatch(/quote it|remove the comment|inline comment/i);
 });
 
 criterion('US-DEV-01/AC13', async () => {
-  expect(`${importHelpLine}\n${said(noteImport)}`, 'known gap #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
+  expect(`${importHelpLine}\n${said(noteImport)}`, 'the CLI says the import publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
 });
 
 criterion('US-DEV-01/AC17', async () => {
-  expect(reviewText, 'known gap #1796: the review does not say that the value was trimmed (`SMTP_HOST =  smtp.example.test  `)').toMatch(/trim/i);
+  expect(reviewText, 'the review says that the value was trimmed').toMatch(/trim/i);
 });

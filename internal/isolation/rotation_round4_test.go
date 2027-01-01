@@ -66,6 +66,7 @@ func runRotationExecutorRunsAKeyNarrowedAuthority(t *testing.T, db *store.DB) {
 // loaded before the hold, so the failure planning still sees an active rotation;
 // the settle statements themselves must refuse a held row.
 func TestRotationHoldDuringAClaimedRunLeavesTheRotationAlone(t *testing.T) {
+	t.Parallel()
 	for _, exhausted := range []bool{false, true} {
 		name := "retry"
 		if exhausted {

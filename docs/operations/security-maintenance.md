@@ -79,7 +79,9 @@ image's. If the coordinator is older, it fetches that exact release through the 
 build-stamped release root and rollback floors as an update, and atomically replaces
 its own file with that release's signed binary for this platform. Nothing restarts;
 the next timer run is the new binary. A coordinator that is equal or newer, including
-across the stable and nightly channels, is left alone, and so is one waiting on an
+across the stable and nightly channels, is left alone, and so is a nightly coordinator
+beside a stable image with the same version number, because the nightly can hold later
+code. So is one waiting on an
 operation or an unhealthy journal. Native hosts update their own binary, and the
 chart's in-cluster coordinator follows through its CronJob image.
 
@@ -199,7 +201,11 @@ preparation fails without that egress even under an offline feed. An admitted
 replacement itself made no such request in rehearsal.
 
 A failed or refused update leaves the running source able to restart: staging uses
-its own cache, per target, under the upgrade directory.
+its own cache, per target, under the upgrade directory. While the source still serves,
+staging also refuses what the target would refuse at its start: a hybrid backup policy
+with classical upgrade custody, a sign-in memory budget that the container cannot hold,
+and a configuration revision that awaits Apply. `detail` has the reason; exit status 137
+means that the container was killed, usually because its memory limit is too low.
 
 If the coordinator dies after stopping the source, finish by selecting the staged
 target:
@@ -318,8 +324,8 @@ An installation whose operator key is held elsewhere stays refused, and `enroll`
 changes nothing on it: it stops with the explanation and its remedy. That is the
 answer for a host installed from 1.0.0 on the [manual procedure](manual-upgrades.md),
 which pins a key kept outside the host: it is not adopted and stays on that
-procedure. Without this refusal its first update would stop the service and then
-fail on the differing pin. An installation whose pin and vault came from `sudo hikyo upgrade` can enroll,
+procedure. Without this refusal every update would be refused on the differing
+pin. An installation whose pin and vault came from `sudo hikyo upgrade` can enroll,
 once its signed bundle is set as `HIKYO_UPGRADE_BUNDLE` under `public_directory`
 and its archive is cached by the exact `sudo hikyo upgrade --release-identity
 '<json>'` command the refusal prints. Its route is empty, so it only verifies and
@@ -392,7 +398,13 @@ so keep journal access limited to administrators.
 The coordinator applies [release trust](manual-upgrades.md#release-trust-gate) to
 every release it prepares. Where it reads the settings depends on the kind:
 
-- Native: the managed server's environment file.
+- Native: the managed server's environment file. With a pinned root and an evidence
+  directory, preparing a release raises the release trust list that the coordinator
+  accepts. Until that release is installed, a check of the installed release can
+  therefore read the current list, with its policies and bridge statements, from
+  `raw.githubusercontent.com`. No request names the installed release. The evidence
+  directory must cover the current list, and still cover the lists that the installed
+  release and an unfinished update were prepared under.
 - Compose: the configured `environment_file`, `/etc/hikyo/install.env` here. The
   shipped `compose.yaml` forwards the same values to the server container. With a
   pinned root, mount its directory and the evidence directory into the container
@@ -408,6 +420,20 @@ every release it prepares. Where it reads the settings depends on the kind:
   pinned; `compat` must be stated. Set the server's settings separately. When you
   run `enroll`, `run` or the install script by hand, pass the same variables
   through `sudo`.
+
+  Before each preparation the coordinator reads what the server's ECS task
+  definition or Deployment pod template declares for the same variables, and
+  refuses when it is weaker: compat under a strict server, no pin or another pin
+  under a pinned server, or an approved digest the server does not list. What
+  applies is compared, so a server that declares nothing runs as `compat`.
+  Root and evidence paths are each side's own and are not compared. A server
+  value from a secret, a ConfigMap, another reference, `envFrom` or containing `$`
+  cannot be compared and is refused; declare it literally on the server container.
+  Only the declaration is read: a setting that an admission webhook adds to
+  Pods, or one built into an image as `ENV`, counts as unset, so declare it too.
+  Every `run` logs the refusal; when there is an update to prepare, it also
+  appears in `status` and the published status, naming both sides and the change.
+  After you correct a setting, the next attempt can be up to 6 hours away.
 - In the cluster from the chart: the pod environment, set from the chart's
   `releaseTrust` values for the coordinator and the server alike. With `mode` unset,
   the posture is `compat` only when no `pqRoot` is pinned; a pinned root makes it
@@ -532,8 +558,8 @@ the root-owned-file rules relax for this mode only, and only as far as needed:
 After a proven healthy `run`, and only then, the coordinator patches its own CronJob to
 the image the deployment owner observed, once that image is bound to its release's
 signed inventory and the release is not withdrawn (see
-[The coordinator's own binary](#the-coordinators-own-binary)), so the next run is the
-release that was just verified. `check`, `enroll` and `reconcile` never write the
+[The coordinator's own binary](#the-coordinators-own-binary), also for the versions it
+leaves alone), so the next run is the release that was just verified. `check`, `enroll` and `reconcile` never write the
 CronJob. The enrollment hook that runs on every `helm upgrade` succeeds for an enrolled
 installation from its stored status, without the cluster or the coordinator lock, unless
 its pin was removed for a re-pin. It still mounts the state volume, so on a read-write-once
@@ -634,6 +660,10 @@ First state the coordinator's
 on a coordinator enrolled before this requirement: add the file and refresh the
 installed unit.
 
+The coordinator also compares that posture with what the server container
+declares and refuses when it is weaker or the pins differ; see
+[release trust for the coordinator](#release-trust-for-the-coordinator).
+
 Keep a separate protected kubeconfig with a fixed context, namespace and Deployment
 and staging Pod name in the configuration. Do not put that
 kubeconfig/token in the server container. This mode has no CronJob to follow and no
@@ -676,7 +706,13 @@ The same applies to the in-cluster Role above.
 
 The target staging Pod copies the admitted workload's required mounts and
 configuration on the source node, without a controller token or published
-service. It prepares every route artifact before the source is replaced.
+service. It prepares every route artifact before the source is replaced, and
+refuses the same configuration as [on Compose](#compose-from-nothing). The Pod is
+removed when it is done, also after a failure. When it ran and failed, `detail` has the
+reason that Kubernetes gives and the end of the log. When it never started, for example
+because its image cannot be pulled, `detail` has only `context deadline exceeded`: look
+at the Pod and its events while the coordinator waits.
+
 Success requires Pod readiness, an independently derived runtime image digest,
 and exact local applied-state/schema evidence. A Deployment update or `/readyz`
 alone does not establish the outcome.
@@ -726,6 +762,10 @@ Before anything else, state the coordinator's
 on a coordinator enrolled before this requirement: add the file and refresh the
 installed unit.
 
+The coordinator also compares that posture with what the server container
+declares and refuses when it is weaker or the pins differ; see
+[release trust for the coordinator](#release-trust-for-the-coordinator).
+
 The [ECS configuration](../../install/security-maintenance/ecs.json.example)
 contains illustrative resource identifiers and a service-creation timestamp.
 Replace every resource identity with the installation's verified values. The
@@ -741,14 +781,18 @@ the fixed `hikyo.dev/security-maintenance-owner` service tag. An existing ALB
 target group must probe the configured operational port's `/readyz` and match
 exactly HTTP 200. Existing service health grace must cover the operation budget.
 Container liveness must use `security-maintenance health --liveness` so
-maintenance does not trigger a health-based task replacement. The adapter
+maintenance does not trigger a health-based task replacement. One case still can:
+a task restarted during the migration of an installation without a saved managed
+configuration has no liveness listener until the upgrade is done. The adapter
 checks these settings and refuses unsupported layouts instead of changing them.
 
 Prepare registers only a task definition whose accepted execution fields are
 unchanged except the independently authenticated image. Owned isolated stage
 and database-inspection tasks use the same persistent installation state. Their
 single structured observation is read from their exact task-scoped CloudWatch
-stream; those customer-owned logs are not a project update registry. The serving
+stream; those customer-owned logs are not a project update registry. The stage task
+refuses the same configuration as [on Compose](#compose-from-nothing), but only that
+stream has the reason. The serving
 task's actual image digest and ALB readiness remain separate evidence.
 
 Application scales the owned service to zero, proves all source service tasks
@@ -929,7 +973,10 @@ delete status to reacquire update authority, restart an older image or restore
 the database automatically. The only older image that is safe to start is the
 journal's own source while the unattended journal is still `preparing` and the
 database has never been written; the source's boot check refuses it in every other
-state. Finish the exact pending target through its owning
+state. One exception: after a failed upgrade, the image that the installation last
+admitted, normally the source, can, if it has `hikyo restore prove`, [restore your own
+backup](https://hikyo.app/docs/cloud-upgrades/#restore-your-own-backup-after-a-failed-unattended-upgrade)
+into an empty database. Finish the exact pending target through its owning
 upgrade/deployment recovery procedure; the checker observes completion of that
 original target and cannot replace uncertain work with a newer advisory target.
 
@@ -953,7 +1000,7 @@ a manual policy. The last three print no `action` unless a rollback failed, whic
 
 | Owner | Case | Your exit |
 | --- | --- | --- |
-| Compose, Kubernetes | The target never reports: its image cannot be pulled or its container cannot be created, it was killed (out of memory, node loss) before it wrote its report, its configuration is invalid so the server exits before preparation, or it has no journal yet. The coordinator cannot tell a dead target from a slow one, so it waits for `timeout_seconds`. After that the next `run` reads the control row, stops the target and restores the fenced backup, and no `sudo` or manual step is needed. It needs you only if that read or the restore is refused (see the next rows) or while the deadline has not passed. | Wait for the deadline and run `run --once`. To end it earlier, look at the container or Pod and its logs; if its journal never left `preparing` (`/srv/hikyo/upgrade/unattended/operation.json`), set the previous image back (`HIKYO_SERVER_IMAGE` in `install.env` and `up`; on Kubernetes the Deployment image, and with the chart a `helm upgrade` that also sets `securityMaintenance.keepLiveImage=false`, otherwise the live image is kept). Then `reconcile --confirm VALUE`. |
+| Compose, Kubernetes | The target never reports: its image cannot be pulled or its container cannot be created, it was killed (out of memory, node loss) before it wrote its report, its configuration is invalid, or after staging a hybrid backup policy was applied while the custody key is classical, or a configuration revision was published that awaits Apply, so the server exits before preparation, or it has no journal yet. The coordinator cannot tell a dead target from a slow one, so it waits for `timeout_seconds`. After that the next `run` reads the control row, stops the target and restores the fenced backup, and no `sudo` or manual step is needed. It needs you only if that read or the restore is refused (see the next rows) or while the deadline has not passed. | Wait for the deadline and run `run --once`. To end it earlier, look at the container or Pod and its logs; if its journal never left `preparing` (`/srv/hikyo/upgrade/unattended/operation.json`), set the previous image back (`HIKYO_SERVER_IMAGE` in `install.env` and `up`; on Kubernetes the Deployment image, and with the chart a `helm upgrade` that also sets `securityMaintenance.keepLiveImage=false`, otherwise the live image is kept). Then `reconcile --confirm VALUE`. |
 | Compose, Kubernetes | The restore keeps failing: another writer changed the Deployment or Compose file, or the source does not come back healthy. | Repair the cause, then as above. |
 | Compose, Kubernetes | The deadline passed, but the rollback is refused: the live database no longer belongs to the journal's instance or incarnation, the control row is `healthy` at another release, the backup does not authenticate against its receipt, or operator custody holds an open journal. The pin stays because the target may have served. | Read the refusal in `detail`, then finish the target by selecting its staged image, or restore by hand from your own backup. Then `reconcile --confirm VALUE`. |
 | Kubernetes (PostgreSQL) | The rollback is refused with `another session is connected to the database`. A session of a target that died with its network (a deleted Pod, a lost host) is still open on the database server, or a connection pooler between Hikyo and the database holds sessions of its own. The pin stays, every scheduled run tries again, and the instance stays down meanwhile. Hikyo's own sessions are dropped within about 90 seconds; with the operating system's TCP defaults the server drops any other dead session after about 15 minutes when it was sending, and after about two hours when it was idle. | Prevent it: in the database server's configuration also set `tcp_user_timeout = 30000`, `tcp_keepalives_idle = 60`, `tcp_keepalives_interval = 10` and `tcp_keepalives_count = 3`, which drop a dead session within about 90 seconds. To end the wait now: confirm no Hikyo server runs, find the session in `pg_stat_activity` (`client_addr` names the dead Pod or host), end it with `SELECT pg_terminate_backend(pid)`, then `run --once`. |
@@ -961,7 +1008,7 @@ a manual policy. The last three print no `action` unless a rollback failed, whic
 | Compose, Kubernetes | No later coordinator run happens (CronJob or timer removed or suspended). | Run `run --once`, or set the image back yourself. |
 | ECS | Every target that reports a stop before writing. ECS has no automatic restore. | Set the previous task definition back, then `reconcile --confirm VALUE`. |
 | Native | The stop itself failed, or the source service does not restart healthy. | Finish with `sudo hikyo upgrade`, which reconciles the host journal, then `reconcile --confirm VALUE`. |
-| Native | The rollback is refused: the live database no longer belongs to the journal's instance or incarnation, the control row is `healthy` at another release, the backup does not authenticate against its receipt, the cached source binary does not match the recorded digest, or the host has no source record for the journal. The pin stays because the target may have served. | Read the refusal in `detail`. At a journal before `rolling-back`, finish the target with `sudo hikyo upgrade`, then `reconcile --confirm VALUE`. A journal at `rolling-back` is finished by a coordinator run, and the service stays stopped and fenced until then; only a service a person already put back by hand, serving and unfenced, is released by `reconcile` instead. If the cached source release is missing or fails verification, run the `sudo hikyo upgrade --release-identity '...'` command that `detail` names: it fetches that release again and changes nothing else. Then run `run --once`. The other refusals at `rolling-back` (an authenticated source binary that differs from the journaled one, a backup that does not authenticate, a database of another instance or incarnation, no source record) do not clear by retrying: as with a `restore-required` journal, this needs explicit operator recovery. Keep the journal, the backup and the state directory, leave the service fenced, and restore the host from your own backup. No command lifts the fence for you. |
+| Native | The rollback is refused: the live database no longer belongs to the journal's instance or incarnation, the control row is `healthy` at another release, the backup does not authenticate against its receipt, the cached source binary does not match the recorded digest, or the host has no source record for the journal. The pin stays because the target may have served. | Read the refusal in `detail`. At a journal before `rolling-back`, finish the target with `sudo hikyo upgrade`, then `reconcile --confirm VALUE`. A journal at `rolling-back` is finished by a coordinator run, and the service stays stopped and fenced until then; only a service a person already put back by hand, serving and unfenced, is released by `reconcile` instead. If the cached source release is missing or fails verification, run the `sudo hikyo upgrade --release-identity '...'` command that `detail` names: it fetches that release again and changes nothing else. Then run `run --once`. The other refusals at `rolling-back` (an authenticated source binary that differs from the journaled one, a backup that does not authenticate, a database of another instance or incarnation, no source record) do not clear by retrying: as with a `restore-required` journal, this needs explicit operator recovery. Keep the journal, the backup and the state directory, leave the service fenced, and restore the database from your own backup. Never put an older state directory back. No command lifts the fence for you. |
 | Native | The coordinator died after stopping the service and before restarting it. The journal is `preparing` and the systemd fence is on. Until `timeout_seconds` has passed the next run refuses to adopt the unfinished host operation and cannot observe the stopped service. | Wait for the deadline and run `run --once`: the service is stopped under the fence with a `preparing` journal, so the run restores the source, restarts it and releases the journal without `sudo hikyo upgrade` (that command would repeat the proof and upgrade rather than restart the source). If the restore is refused, the service stays stopped until its cause is fixed (the error is in `detail` and the `runtime-*.log` files in the state directory); there is no supported way to lift the fence by hand while the journal is unfinished. |
 
 A journal at `write-intent` or later, or a control row that has moved, is not released as
@@ -999,6 +1046,29 @@ database is still the one the fence protected: no tenant write can have committe
 while `maintenance` was set, so nothing is lost. A database that a target already
 served from, or that belongs to another instance, stays pinned for you.
 
+With a pinned PQ root, the earlier release can be refused after the rollback, because the
+target's own PQ-verified release is remembered as the lowest one that may start. The
+instance then stays down. Remove `HIKYO_PQ_ROOT_FILE`, `HIKYO_PQ_ROOT_SHA256` and
+`HIKYO_PQ_EVIDENCE_DIR`, set `HIKYO_RELEASE_TRUST=strict`, and approve the digest of the
+earlier release as in step 1 of
+[Recover from a refused release](manual-upgrades.md#recover-from-a-refused-release). Then
+start the earlier release (not rehearsed):
+
+- Native: wait until `timeout_seconds` (30 minutes by default) has passed since the
+  update began, and then run `run --once`. An earlier run changes nothing, and
+  `reconcile` refuses while the service is down. The fence is on, so `systemctl` does
+  not start the service.
+- Compose and Kubernetes: the coordinator starts the earlier release with the settings
+  from before the update. Stop its timer or suspend its CronJob, and set the previous
+  image back yourself with the changed settings, as in the first row of the
+  [table above](#target-stopped-before-writing-the-database). When it is healthy, run
+  `reconcile --confirm VALUE` and start the timer or CronJob again.
+
+Targets are checked under the changed settings too. So every update is refused until you
+also approve the digest of each release in its route. Put the three settings back only
+when that update is installed: with them, the earlier release is refused again at its next
+start, and on Kubernetes the change itself restarts it.
+
 A rollback counts as a failure that reached the running service (see below).
 `status` then reports that the earlier release is serving and the security fix is
 not applied, in `retry_cause` and, where nothing else owns it, `detail`. ECS is not
@@ -1017,7 +1087,9 @@ timer run does the same once `timeout_seconds` has passed, under a manual policy
 above the longest migration the installation needs. Before the host starts a rollback
 it needs the earlier release's verified archive in `/var/lib/hikyo-upgrader/downloads`,
 which `enroll` and every update keep until the operation finishes. A rollback never
-runs from a feed or network lookup. It writes only over the exact state the update
+runs from a feed, and the signed bundles of the update and of the earlier release prove
+that archive without a network. Only when a pinned root accepts neither does the
+rollback read the current release trust list. It writes only over the exact state the update
 produced: if the live row belongs to another backup or has passed the final gate at
 the target, it is refused and the operation stays pinned. If the target passes the final gate in the
 moment before the stop, nothing is restored: that target is started again, the run still reports an

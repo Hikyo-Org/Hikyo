@@ -42,7 +42,7 @@ func (s *Recovery) ProveValuesReadable(ctx context.Context, kr *crypto.Keyring) 
 // MintAndRevoke exercises the same authorization, policy, aggregate writes and
 // audit events as the runtime identity surface. No credential is returned.
 func (s *Recovery) MintAndRevoke(ctx context.Context, kr *crypto.Keyring, principal domain.PrincipalID, scope domain.Scope) error {
-	ids := &Identities{Auth: &Auth{Keyring: kr}}
+	ids := &Identities{Auth: &Auth{Keyring: kr}, drill: true}
 	actor := LocalPrincipal(principal)
 	write := func(ctx context.Context, fn tx.WriteFn) error { return tx.RecoveryWrite(ctx, s.DB, fn) }
 	sa, err := ids.createServiceAccount(ctx, write, actor, scope, "drill-verification", domain.ClassWorkload)

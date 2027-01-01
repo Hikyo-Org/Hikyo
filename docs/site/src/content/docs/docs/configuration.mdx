@@ -32,6 +32,7 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | Variable | Meaning |
 | --- | --- |
 | `HIKYO_DB` | Required: `sqlite:PATH` or `postgres://...` datastore. |
+| `HIKYO_DB_RUNTIME` | Optional second `postgres://...` login that serves requests without owning the schema. See [separate database role](#separate-database-role). |
 | `HIKYO_PG_POOL_MAX` | Optional positive PostgreSQL connection-pool maximum. |
 | `HIKYO_LISTEN` | Environment form of `--listen`; default `127.0.0.1:8080`. |
 | `HIKYO_EXTERNAL_ORIGIN` | Set explicitly to the canonical public HTTPS origin. |
@@ -114,7 +115,9 @@ The effective limit is the smaller of the saved override (or inherited default)
 and the instance maximum. Lowering the maximum retains a larger saved override
 and caps its effective limit; raising the maximum can restore it. Lowering a
 limit preserves existing keys and delivery, while refusing additional growth
-above the limit. The separate 100,000-cell project budget still applies. See
+above the limit. The refusal names the limit and these settings; a caller whose
+access rule covers only some folders gets the general structural-bound message.
+The separate 100,000-cell project budget still applies. See
 [Change the project key limit](/docs/managed-configuration/#change-the-project-key-limit)
 for the workflow, rationale and behavior when reducing the limit.
 
@@ -276,6 +279,14 @@ fingerprint, a timeout above 10 seconds, or a response bound above 64 KiB
 refuse startup. A private receiver address still needs an entry in
 `HIKYO_ADAPTER_EGRESS_POLICY_FILE`.
 
+A receiver whose certificate comes from a private CA needs `ca_bundle_file` in its
+target: the path (relative to this file) of a PEM file with that CA's
+certificates. This target then trusts only those, no public CA; every other target
+keeps the system roots. The file holds CA certificates only, up to 64 KiB, and an
+unreadable, empty or invalid file refuses startup. It is read at startup, so
+restart after you replace it. During a CA change, put the old and the new CA in
+the file. It does not change the fingerprint.
+
 Protocol 2 (hybrid post-quantum encryption and Ed25519 plus ML-DSA-65
 signatures), shown above, needs `"protocol": 2`, an `age1pq1...`
 `recipient_key`, `ack_key_mldsa65`, and a top-level `signing_key_file_mldsa65`
@@ -302,6 +313,12 @@ Protocol 1 is deprecated. A new installation refuses a protocol 1 target,
 including the default when `protocol` is absent, so set `"protocol": 2` or `3`.
 An existing installation keeps it with a startup warning, and diagnostics report
 it as degraded from 2027-06-02, however late it upgrades.
+From the release after 1.2.0, the first confirmed delivery to an origin with protocol 2 or
+3 closes the way back. One delivered or deleted name is enough, even if the push then
+fails. Hikyo then refuses to start with a lower protocol for that origin. A node that still
+runs with such an entry cannot apply changes to the managed owner settings or to its own
+node settings; changes of only the mail settings or the update channel still work. To
+recover, put the newer entry back and restart every node that had the older one.
 
 Adapter egress is public-address-only by default. To approve a private adapter
 origin (Forgejo or GitHub Enterprise Server), point `HIKYO_ADAPTER_EGRESS_POLICY_FILE` at a JSON object whose keys are
@@ -350,9 +367,83 @@ Remote PostgreSQL must name one host explicitly and use `sslmode=verify-full`
 for certificate and hostname verification. CA-only `sslmode=verify-ca`,
 multi-host DSNs and remote plaintext connections are refused. The connection-pool maximum defaults to 10.
 Set `HIKYO_PG_POOL_MAX` to a positive 32-bit integer for larger hardware, or put
-`pool_max_conns=N` in the PostgreSQL DSN. The environment variable takes
+`pool_max_conns=N` in the DSN that serves requests: `HIKYO_DB_RUNTIME` when it is
+set, otherwise `HIKYO_DB`. The environment variable takes
 precedence when both are present. Hikyo logs the effective pool maximum once at
 startup for either datastore.
+
+### Separate database role
+
+By default the server uses `HIKYO_DB` for everything, and that role owns every
+table. On PostgreSQL you can give the server a second, restricted login. SQL
+injected into the server then cannot change the schema or existing audit events.
+It does not protect against someone who controls the server process, which holds
+both credentials.
+
+1. As a database administrator, create a login with no other rights or
+   memberships:
+
+   ```sql
+   CREATE ROLE hikyo_runtime LOGIN PASSWORD 'REPLACE_ME';
+   ```
+
+2. Keep `HIKYO_DB` as it is. Set `HIKYO_DB_RUNTIME` to the same address and
+   database with the new login, and restart.
+
+Hikyo sets the rights itself at every start and with `hikyo migrate`, and takes
+away the default rights of `PUBLIC` in this database. Use a database that only
+Hikyo uses. The server refuses to start if the login has rights it must not have,
+and names them. If it names `TEMPORARY on the database`, the `HIKYO_DB` role does not
+own the database. An administrator then runs this once, with your database name:
+
+```sql
+REVOKE TEMPORARY ON DATABASE REPLACE_ME FROM PUBLIC;
+```
+
+With this login, PostgreSQL also keeps organizations apart (row-level security) on
+seven sensitive tables: values, drafts, personal values, snapshots and their entries, key
+definitions and audit events. If a bug in Hikyo forgets the organization filter, the
+database returns no rows of another organization. Hikyo sets this up itself. It has
+limits:
+
+- It applies only to a server login that does not own the tables. A server that
+  connects as the owner, which is the default, and SQLite have no such second layer.
+- It does not stop injected SQL or someone who controls the server process. Both can
+  choose which organization to see.
+- It does not separate projects within one organization.
+- A short, reviewed list of instance-wide queries, such as retention and usage
+  totals, still reads every organization.
+- If you query these tables with your own non-owner login, you see no rows and no
+  error. Use the role that owns the tables for reports and for `pg_dump`.
+
+With the second login, audit events are never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
+`HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment (90 and 365 days by
+default). A managed configuration cannot change that minimum. If it sets other
+values, set the environment to the same ones, or injected SQL can delete events that
+are older than the environment's values. Use the same values on every server and
+wherever you run `hikyo migrate` or `hikyo admin`. The server logs a warning when
+they differ.
+
+With the Compose files `install/compose/server.yaml` and `deploy/mcp/compose.yaml`, set
+`HIKYO_DB_RUNTIME` where you set `HIKYO_DB`. A copy of these files from before 1.2.0 does not
+pass it on: add `HIKYO_DB_RUNTIME: ${HIKYO_DB_RUNTIME:-}` under `environment`, or the server
+keeps using `HIKYO_DB` without a warning.
+
+With the Helm chart, put the DSN in a Secret under the key `HIKYO_DB_RUNTIME` and
+name that Secret in `database.runtimeExistingSecret`.
+
+If you already run `HIKYO_DB` as a login that does not own the tables, with rights
+you set yourself, that login now also needs `EXECUTE` on `prune_tenant_audit` and
+`prune_instance_audit`. Give all rights to the login itself, not to a role that the
+DSN switches to. Without them, expired audit events are kept. After
+`HIKYO_DB_RUNTIME` was used once, such a login also needs `EXECUTE` on all functions in the
+`public` schema except those with `SECURITY DEFINER`. To upgrade from 1.0.0 or 1.1.0 with
+such a login, follow
+[Upgrade to 1.2.0](/docs/upgrade-to-1-2/#when-your-database-login-does-not-own-the-tables).
+
+To go back, remove `HIKYO_DB_RUNTIME` and restart. The PostgreSQL connection
+limit must allow for a few extra owner
+connections during startup.
 
 ## Authentication cost controls
 
@@ -362,10 +453,38 @@ startup for either datastore.
 | `HIKYO_ARGON2_TIME` | `3` | Argon2id time cost. |
 | `HIKYO_REAUTH_WINDOW_SECONDS` | `0` (`900` under `--dev`) | Instance-default disclosure reauthentication window. `0` means every reveal takes its own ceremony, which only a passkey can satisfy; a positive value lets an authenticator code open a sliding window. Environments override it in project settings; protected environments are always `0`. |
 | `HIKYO_ARGON2_PARALLELISM` | `2` | Argon2id parallelism. |
-| `HIKYO_ADMISSION_BUDGET_MIB` | `272` | Process-wide memory admission budget. |
+| `HIKYO_ADMISSION_BUDGET_MIB` | `272`, or less in a small container | Memory for concurrent password verifications. Sign-ins beyond it wait briefly, then get `429`. |
 
 Tune these together under representative load. A malformed value is a startup
 error, not a fallback to the default.
+
+### Container memory
+
+Give the server 512 MiB or more. It reads its container memory limit at startup
+and lowers the default budget to what fits: 80% of the limit, minus 120 MiB for
+the rest of the server.
+
+| Container limit | Budget | Password verifications at once |
+| --- | --- | --- |
+| 512 MiB or more | 272 MiB | 4 |
+| 384 MiB | 187 MiB | 2 |
+| 256 MiB | 84 MiB | 1 |
+| Below 250 MiB | none | The server refuses to serve and names the minimum. |
+
+A smaller budget answers more sign-ins with `429` during a burst; it never
+weakens password hashing. Provider sign-in and federated machine tokens share
+these places, so use 512 MiB or more if machines sign in that way. Raising
+`HIKYO_ARGON2_MEMORY_KIB` raises the minimum: at `131072` it is 330 MiB.
+
+A budget you choose always wins. If it does not fit the container, the server
+logs a warning with the budget in effect, and a sign-in burst can get the server
+killed for memory. Creating the first administrator stores the budget in managed
+configuration, and from then on the stored value decides. A stored `272` counts
+as the default, not as your choice. To insist on 272 MiB in a smaller container,
+set the environment variable to `272` as well. Only the
+container's own limit is detected. Under another limit, such as systemd
+`MemoryMax=`, set both `GOMEMLIMIT` (for example `400MiB` of 512 MiB) and
+`HIKYO_ADMISSION_BUDGET_MIB`.
 
 ## Second factor at sign-in
 
@@ -422,10 +541,16 @@ Selecting `compat` on a new install is an explicit downgrade. Use it only for a
 peer or proxy that cannot negotiate hybrid TLS. Applying it through managed
 configuration, or setting it in the environment before adoption, records the
 audit event `transport.tls_profile_downgraded`. So does an Apply that removes the
-key where the install default is `compat`, or that removes a node's certificate
-(or the node configuration that held it) while the key is absent. The event's
-`cause` is `profile_selected`, `certificate_removed` or, where the previous
-certificate or policy cannot be read to prove it, `certificate_unproven`.
+key where `strict` was in effect and the install default is `compat`, or that
+removes a node's certificate (or the node configuration that held it) while the
+key is absent and `strict` is in effect. The event's `cause` is
+`profile_selected`, `certificate_removed` or, where the previous certificate or
+policy cannot be read to prove it, `certificate_unproven`.
+
+[Host recovery](/docs/managed-configuration/#recover-an-invalid-applied-revision-on-the-host)
+follows the same rules and records the event with `source=host_recovery`. If the
+current revision cannot be read, recovery to a revision that results in `compat`
+records `profile_selected`, even if the profile was already `compat`.
 
 Check every client of the native listener before relying on `strict`: a client
 without `X25519MLKEM768` fails the handshake. That includes curl built against
@@ -538,7 +663,7 @@ configured, migrations continue but record a loud skip with no recovery archive.
 | Variable | Purpose |
 | --- | --- |
 | `HIKYO_STATE_DIR` | Override local trust, context, and session storage. |
-| `HIKYO_TRUST_BUNDLE` | Provision trust for non-interactive automation. |
+| `HIKYO_TRUST_BUNDLE` | Path to a [trust bundle](/docs/cli-reference/#server-trust-flags) for non-interactive automation. |
 | `HIKYO_CONTEXT` | Select a named context for one invocation. |
 | `HIKYO_INSTANCE`, `HIKYO_ORG`, `HIKYO_PROJECT`, `HIKYO_ENV` | Supply target dimensions. |
 | `HIKYO_TOKEN` | Supply a machine credential when a token file is unavailable. |

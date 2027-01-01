@@ -185,8 +185,8 @@ func runSCIMBinding(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		fmt.Fprintf(ios.Stderr,
-			"binding created. It has no credential yet: run `hikyo scim credential mint %s`, then point the identity provider at %s/orgs/%s/scim/v2/%s\n",
-			view.Id, api.PathPrefix, createdOrg, view.Id)
+			"binding created. It has no credential yet: run `hikyo scim credential mint %s%s`, then point the identity provider at %s/orgs/%s/scim/v2/%s\n",
+			view.Id, flags.Targeting(), api.PathPrefix, createdOrg, view.Id)
 		return Render(ios.Stdout, f, scimOne(scimBindingTable([]apigen.ScimBinding{view}), view))
 
 	case "list":
@@ -229,7 +229,7 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("scim mapping "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub != "list" {
-			fs.StringVar(&group, "group", "", "the server-minted SCIM group id this row maps")
+			fs.StringVar(&group, "group", "", "the group this row maps: the identity provider's group id, or the SCIM group id")
 			fs.BoolVar(&orgScope, "org-scope", false,
 				"address the whole org rather than a project or environment (the widest a binding can reach)")
 		}
@@ -293,6 +293,16 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 	case !orgScope && project == "":
 		return failf(ExitUsage,
 			"hikyo scim mapping %s: name the scope this row grants at — --project (and optionally --env), or --org-scope for the whole organisation", sub)
+	}
+
+	if !isImmutableID("scg_", group) {
+		var groups apigen.ScimDirectoryGroupList
+		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(binding)+"/directory/groups", nil, &groups); err != nil {
+			return err
+		}
+		if group, err = scimGroupByExternalID(groups.Items, group); err != nil {
+			return err
+		}
 	}
 
 	if sub == "remove" {
@@ -615,15 +625,40 @@ func scimDirectoryUserTable(items []apigen.ScimDirectoryUser) Table {
 	}
 }
 
+// scimGroupByExternalID turns the identity provider's own group id into the
+// server-minted id a mapping row stores. Never by display name, which is not
+// unique and can be renamed at the provider.
+func scimGroupByExternalID(groups []apigen.ScimDirectoryGroup, externalID string) (string, error) {
+	var found []string
+	for _, g := range groups {
+		if g.ExternalId != nil && *g.ExternalId == externalID {
+			found = append(found, string(g.Id))
+		}
+	}
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return "", failf(ExitRefused,
+			"no provisioned group has the identity provider id %q: see `hikyo scim group list`. For a group the provider has deleted, take the SCIM group id from `hikyo scim mapping list`", externalID)
+	}
+	return "", failf(ExitRefused,
+		"the identity provider id %q names %s: use the SCIM group id", externalID, strings.Join(found, " and "))
+}
+
 func scimDirectoryGroupTable(items []apigen.ScimDirectoryGroup) Table {
 	rows := make([][]string, 0, len(items))
 	for _, g := range items {
+		externalID := "-"
+		if g.ExternalId != nil {
+			externalID = *g.ExternalId
+		}
 		rows = append(rows, []string{
-			string(g.Id), g.DisplayName, strconv.Itoa(g.MemberCount),
+			string(g.Id), g.DisplayName, externalID, strconv.Itoa(g.MemberCount),
 		})
 	}
 	return Table{
-		Columns: []string{"ID", "DISPLAY NAME", "MEMBERS"},
+		Columns: []string{"ID", "DISPLAY NAME", "IDP ID", "MEMBERS"},
 		Rows:    rows, JSON: apigen.ScimDirectoryGroupList{Items: items, Count: len(items)},
 	}
 }

@@ -312,6 +312,16 @@ func TestLocalSignupTokenRefusalsAndPolicyDelete(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		// An open incident on the org holds what the landing gives (#1835), with the
+		// uniform refusal and without spending the token.
+		openIncidentRow(t, db, domain.IncidentScopeOrg, string(orgA), string(orgA))
+		if err = auth.VerifySignup(ctx, service.SignupVerification{Token: token, DisplayName: "Org User", Password: password, Landing: fragment.Get("landing")}); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("verification under an open incident = %v, want the uniform refusal", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'registration.signup_refused' AND payload LIKE '%"cause":"incident-hold"%'`); n != 1 {
+			t.Fatalf("recorded refusals = %d, want 1", n)
+		}
+		closeIncidentRows(t, db)
 		if err = auth.VerifySignup(ctx, service.SignupVerification{Token: token, DisplayName: "Org User", Password: password, Landing: fragment.Get("landing")}); err != nil {
 			t.Fatal(err)
 		}
@@ -567,7 +577,7 @@ func TestLocalSignupReissueRefusesDeletedPendingRow(t *testing.T) {
 }
 
 func TestLocalSignupReleasesAdmissionBeforeSlowSMTP(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth, reg, _ := localSignupHarness(t, db)
 		ctx := audit.WithContext(t.Context(), audit.Context{SourceIP: "192.0.2.42", Origin: audit.OriginAPI})
 		limiter, err := admission.New(admission.Config{BudgetMiB: 80, ArgonMemoryKiB: 64 * 1024})

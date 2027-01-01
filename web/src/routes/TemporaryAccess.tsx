@@ -359,6 +359,16 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
               {selectedEnv !== '' && queue.isSuccess && queue.data.items.length === 0 ? (
                 <p role="status">No access requests in this environment.</p>
               ) : null}
+              {selectedEnv !== '' && queue.isSuccess && queue.data.history_truncated === true ? (
+                <p role="status" className="field__hint">
+                  Older finished requests are not shown.
+                </p>
+              ) : null}
+              {selectedEnv !== '' && queue.isSuccess && queue.data.live_total !== undefined ? (
+                <p role="status" className="field__hint">
+                  Only the oldest 1000 of {queue.data.live_total} open requests and unexpired grants are shown, plus your own.
+                </p>
+              ) : null}
               {selectedEnv !== '' && queue.isSuccess && queue.data.items.length > 0 ? (
                 <ul className="temporary-access__requests" aria-label="Access requests">
                   {queue.data.items.map((request) => (
@@ -669,7 +679,7 @@ function AccessRequestRow({
               : request.state === 'granted'
                 ? when(request.expires_at)
                 : request.state === 'expired'
-                  ? when(request.expires_at ?? request.resolved_at)
+                  ? when(request.expires_at ?? request.review_expires_at)
                   : when(request.resolved_at ?? request.expires_at)}
           </dd>
         </div>

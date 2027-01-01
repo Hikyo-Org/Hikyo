@@ -49,7 +49,7 @@ func runMCPCodexNative(t *testing.T, writeEnabled bool) {
 		t.Fatal(err)
 	}
 	t.Log(strings.TrimSpace(string(version)))
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		kr := probeKeyring(t, db)
 		auth := authService(t, db)
 		scan, err := scanning.Load()

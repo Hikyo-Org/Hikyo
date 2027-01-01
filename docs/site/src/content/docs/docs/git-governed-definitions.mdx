@@ -33,7 +33,7 @@ is recorded in the audit trail as `settings.definitions_source_changed`.
 hikyo definitions export --context <ctx> --output-file definitions-bundle.json   # commit this file
 hikyo definitions plan --context <ctx> --file definitions-bundle.json
 hikyo definitions apply --context <ctx> --plan <plan-id> --file definitions-bundle.json \
-  --commit "$(git rev-parse --short=12 HEAD)" --ref "$GIT_REF"
+  --commit "$(git rev-parse HEAD)" --ref "$GIT_REF"
 ```
 
 `plan` shows what a bundle would change and refuses a based bundle whose
@@ -43,11 +43,29 @@ a `base_revision`, such as a scaffold of an existing `.env` (see
 [value workflows](/docs/values-workflows/#import-an-existing-env)), is additive:
 it adds entries and never deletes.
 
+A plan can give a machine access, for example when it renames an environment to a name in
+the machine's access rule. A person has to confirm that with `--confirm-widening`; a CI
+token cannot apply such a plan. When the plan newly gives the machine `read` on an environment,
+that person also needs the permissions listed under
+[Create and grant](/docs/machine-identities/#create-and-grant), and a reauthentication over
+the environment:
+
+- **Window above 0, an authenticator enrolled, and `reauth.method` not set to `browser`:**
+  the CLI asks for its code.
+- **Otherwise the CLI refuses.** Give the machine `read` on that environment first, in the
+  browser under Machine access → *Add environment grant*, which asks for a passkey. Then
+  apply again. Revoke that grant afterwards if the rule is enough.
+- **The plan creates the environment under a name that newly gives the machine `read`:**
+  always refused, because nobody can reauthenticate over it yet. Create it under another name, then rename it: export again in
+  between, because the environment's `id` in the bundle makes the change a rename.
+
 `--commit`, `--ref` and `--actor` are labels shown in the audit trail; they never
 influence a decision. Keep each label short: a value containing a run of 32 or
-more token-like characters, such as a full 40-character commit SHA or a long
-branch name, is currently refused as looking like a credential
-([#1778](https://github.com/Hikyo-Org/Hikyo/issues/1778)).
+more token-like characters, such as a long branch name, is refused as looking
+like a credential. `--commit` alone also accepts a full commit id of exactly 40
+or 64 lowercase hex characters. An old 40-character hex access token has the
+same shape, so passing one as `--commit` stores it in the audit trail: pass only
+a commit id there.
 
 ## Check states
 

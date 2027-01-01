@@ -262,7 +262,7 @@ func TestK8sReportingBrowser(t *testing.T) {
 	w.createInstance(instanceName, "")
 	w.binary = filepath.Join(t.TempDir(), "hikyo")
 	build := exec.CommandContext(ctx, "go", "build", "-trimpath",
-		"-ldflags", "-X main.version="+reportingOperatorVersion, "-o", w.binary, "./cmd/hikyo")
+		"-ldflags", "-w -X main.version="+reportingOperatorVersion, "-o", w.binary, "./cmd/hikyo")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build the operator binary: %v\n%s", err, out)
@@ -518,8 +518,8 @@ func (w *reportingWorld) reporterIn(name string, env domain.Scope) (service.Serv
 	must(w.t, err)
 	minted, err := ident.MintCredential(w.ctx, w.admin, project, sa.ID, service.MintRequest{})
 	must(w.t, err)
-	for _, capability := range []domain.Capability{domain.CapRead, domain.CapReportDeliveryStatus} {
-		if _, err := grantSvcWithAuth(w.db).Create(w.ctx, w.admin, service.GrantSpec{
+	for capability, by := range map[domain.Capability]service.Actor{domain.CapRead: windowedActor(w.t, w.db), domain.CapReportDeliveryStatus: w.admin} {
+		if _, err := grantSvcWithAuth(w.db).Create(w.ctx, by, service.GrantSpec{
 			Target: sa.Principal, Capability: capability, Scope: env,
 		}); err != nil {
 			w.t.Fatalf("grant %s to %s: %v", capability, name, err)

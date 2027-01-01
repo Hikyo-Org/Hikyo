@@ -72,6 +72,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, path, nil, &result); err != nil {
 			return err
 		}
+		noteHistoryTruncated(ios, result.HistoryTruncated, "expired and revoked credentials")
 		// A user-wide list spans projects, so there is no one project to look names up in.
 		return printDeveloperCredentials(ios, result.Items, format, func(id string) string { return id })
 	case "revoke":
@@ -178,7 +179,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == ExitAuth || failure.Code == ExitRefused || failure.Code == ExitNotFound) {
-			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up` and retry; the fresh developer ceremony does not upgrade login assurance", err)}
+			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up%s` and retry; the fresh developer ceremony does not upgrade login assurance", err, client.instanceFlag())}
 		}
 		return err
 	}
@@ -273,9 +274,10 @@ func freshDeveloperReauth(ctx context.Context, client *Client, st *State, ios IO
 	if opened.SessionToken == nil || *opened.SessionToken == "" {
 		return failf(ExitInternal, "developer credential reauthentication returned no rotated CLI session")
 	}
+	previous := client.Bearer
 	session.Token = *opened.SessionToken
 	session.SessionID = string(opened.SessionId)
-	if err := st.PutSession(*session); err != nil {
+	if err := st.RefreshSession(previous, *session); err != nil {
 		return err
 	}
 	client.Bearer = session.Token

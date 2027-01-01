@@ -19,6 +19,7 @@ type (
 	// algorithm (#73 §2.4): the first is one (grant row, origin) pair, the
 	// second is a row a retention origin is holding alive.
 	GrantOriginRow   = authn.GrantOriginRow
+	HeldSCIMOrigin   = authn.HeldSCIMOrigin
 	LockoutRetention = authn.LockoutRetention
 	// The SCIM provisioning credential as AUTHENTICATION sees it (#73 §7).
 	// Its administration lives on the proof-carrying repository instead.

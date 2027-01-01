@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   zAuthMethods,
   zInvitationResult,
@@ -11,6 +11,7 @@ import {
 } from '@hikyo/zod';
 import { z } from 'zod';
 
+import { test } from '../fixtures/passkey.ts';
 import { expectPinnedAssertionSet, expectStatusIsTextAndAria, expectTouchTargets } from '../fixtures/assertions.ts';
 import { browserApi, fixtureApiCall } from '../fixtures/api.ts';
 import {
@@ -115,7 +116,7 @@ async function freshPage(browser: Browser): Promise<{ context: BrowserContext; p
 }
 
 test.describe('members and grants', () => {
-  test.use({ storageState: STORAGE_STATE });
+  test.use({ storageState: STORAGE_STATE, sharedSession: true });
 
   test.beforeEach(async ({ page }) => {
     await page.goto(PATH);
@@ -377,7 +378,7 @@ test.describe('members and grants', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('reports a real later-capability refusal while keeping the earlier grant live', async ({ page }) => {
+  test('reports a real later-capability refusal while keeping the earlier grant live', async ({ passkeyPage: page }) => {
     const principal = await automationPrincipal(page);
     const attempted: string[] = [];
     const grantPath = `/api/v1/orgs/${seed.org}/projects/${seed.project}/environments/${seed.dev}/grants`;
@@ -407,13 +408,14 @@ test.describe('members and grants', () => {
       await expect(row.locator('.member-name')).toHaveText(seed.machine.automation);
       await expect(row).toContainText('read');
       await expect(row).toContainText('edit');
-      expect(attempted).toEqual(['read', 'edit', 'pin']);
+      // The first `read` is refused until the passkey confirms it (#1630).
+      expect(attempted).toEqual(['read', 'read', 'edit', 'pin']);
     } finally {
       await revokeAll(page, principal, ['read', 'edit', 'pin']);
     }
   });
 
-  test('grants each capability as its own line and revokes one back', async ({ page }) => {
+  test('grants each capability as its own line and revokes one back', async ({ passkeyPage: page }) => {
     const principal = await automationPrincipal(page);
     try {
       await page.getByRole('button', { name: 'Add access' }).click();
@@ -531,7 +533,7 @@ test.describe('members and grants', () => {
   // end to end, invite with a template, claim the display-once authority on
   // the public establish page, sign in as the invitee, then reset the
   // invitee's credential from the row action and claim that one too.
-  test('invites a member who establishes a credential and signs in, then resets it', async ({
+  test('invites a member who establishes a credential and signs in, resets it, then removes the member', async ({
     browser,
     page,
   }, testInfo) => {
@@ -568,7 +570,7 @@ test.describe('members and grants', () => {
     const row = page.locator('.access-person').filter({ has: page.locator(`.member-name[title="${principal}"]`) });
     await expect(row.locator('.member-name')).toHaveText(username);
     await expect(row).toContainText('read');
-    await expect(row).toContainText(`manual: ${seed.principal}`);
+    await expect(row).toContainText(`manual: ${ADMIN.displayName} (${seed.principal})`);
 
     const fresh = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     try {
@@ -637,6 +639,20 @@ test.describe('members and grants', () => {
       await invitee.getByLabel('Authenticator code').fill(totpCode(otpauth, new Date(Date.now() + TOTP_PERIOD_MS)));
       await invitee.getByRole('button', { name: 'Present code' }).click();
       await expect(invitee.getByRole('list', { name: 'Breadcrumb' })).toBeVisible();
+
+      // Removal takes everything at once: the row goes, and the invitee's open
+      // session ends at its next request (#1832).
+      await page.getByRole('button', { name: `Remove member ${username}` }).click();
+      const removal = page.getByRole('dialog');
+      await expect(removal.getByRole('heading', { level: 2 })).toContainText(`Remove ${username} from`);
+      await removal.getByRole('button', { name: 'Remove member' }).click();
+      await expect(removal.getByRole('heading', { level: 2 })).toHaveText(`Removed ${username}`);
+      await expect(removal).toContainText('Revoked 1 grant,');
+      await expect(removal).toContainText('They have no personal values here.');
+      await removal.getByRole('button', { name: 'Done' }).click();
+      await expect(row).toHaveCount(0);
+      await invitee.reload();
+      await expect(invitee).toHaveURL(/\/login/);
     } finally {
       await fresh.close();
     }

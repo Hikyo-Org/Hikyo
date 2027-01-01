@@ -27,6 +27,20 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+`logout`, `whoami`, `account establish-credential`, `account recovery begin`,
+`account recovery-codes regenerate`, the `account factor` commands `enrol-totp`,
+`confirm-totp` and `step-up`, and the `context` commands `create`, `list`, `show` and
+`delete` refuse surplus arguments with exit `2`. In 1.1.0 and older they ignored them:
+`context delete NAME --instance REF` deleted only the trust entry.
+
+`lease show`, `renew`, `revoke` and `settle`, `dynamic-provider show` and `delete`, and
+`revision show` take one object and refuse a second one with exit `2`. In 1.1.0 and
+older they acted on the first and ignored the rest, so `lease revoke A B` left `B` live.
+
+A command printed in a hint or a refusal is quoted for a POSIX shell, or on
+Windows for `cmd.exe` and PowerShell. Where those two would read a value
+differently, Windows prints `TYPE-THE-VALUE` instead: type that value yourself.
+
 ## Verbosity
 
 Use the same repeatable global options with any command. Place them before the
@@ -71,7 +85,7 @@ results and errors keep their existing formats.
 | Command family | Purpose |
 | --- | --- |
 | `server`, `migrate` | Serve Hikyo and manage schema state. |
-| `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator rotate` rotates the deployment authority. |
+| `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator statement` writes the unsigned statement for a new operator key, and `upgrade operator rotate` rotates the deployment authority with it. |
 | `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor), instance-wide session revocation (`admin revoke-sessions --confirm`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
 | `backup`, `restore` | Export, reconstruct, inspect, drill, and reconcile an instance. |
 | `escrow` | Prove the separately held root escrow matches this instance. |
@@ -94,6 +108,80 @@ results and errors keep their existing formats.
 Passwords and authorities are read from the controlling terminal. Sessions are
 stored locally and are never printed as a login receipt.
 
+### Server trust flags
+
+`login` and `context create` decide how the CLI verifies a server the first time
+it sees it, and record that choice in the local trust store. The
+[contexts guide](/docs/contexts/) walks through it.
+
+| Flag | Values | Default | Purpose |
+| --- | --- | --- | --- |
+| `--tls-mode` | `pq-ca`, `spki`, `system-ca` | None, under either profile. A new `https` entry without it is refused. | `system-ca` verifies chain, validity and hostname against the system roots. `spki` pins the leaf public key you confirm. `pq-ca` requires an ML-DSA-65 chain to the anchors in `--ca-file`. |
+| `--ca-file` | Path to a PEM file of ML-DSA-65 anchors | None | Required with `--tls-mode pq-ca`, refused with any other mode. It cannot add a classical root to `system-ca`. |
+| `--tls-profile` | `strict`, `compat` | `strict` for a new `https` origin. An origin that is already established keeps its profile. | `strict` requires TLS 1.3 and the hybrid `X25519MLKEM768` group. `compat` allows TLS 1.2 and classical groups; `pq-ca` still requires TLS 1.3. |
+| `--trust-file` | Path to a trust bundle (also `HIKYO_TRUST_BUNDLE`) | None | Establishes trust without a terminal, for automation. The bundle carries `name`, `origin`, `tls_mode`, `spki_pin` or `ca_pem`, `cli_socket` and `tls_profile`. |
+| `--socket` | The path the server was started with (`--cli-socket` or `HIKYO_CLI_SOCKET`) | None | Same-user local socket. Plaintext `http` is accepted only for a loopback origin with a socket. Refused with `https`. |
+
+`login` also takes `--local` (terminal password login, for accounts without a
+second factor; it needs `--as <username-or-email>` and excludes `--device` and
+`--provider`) and `--name` (the local reference, by default the host). `--local`
+changes how you sign in, not how the server is verified.
+
+The flags establish trust. On an entry that exists, or beside a trust bundle,
+they can only confirm it: a different mode, profile, anchor or socket is refused.
+The exception is a bundle without `tls_profile`, where `--tls-profile` chooses it
+for a new entry.
+To change one, run `hikyo context delete --instance <ref>` and establish the
+entry again.
+
+A command that presents a machine credential (`--token-file` or `HIKYO_TOKEN`)
+also reads `HIKYO_TRUST_BUNDLE`, so a fresh runner needs no `context create`
+first. When the command's instance is the bundle's `name` or `origin` and no
+entry exists for it, the bundle is recorded as that entry. An entry that differs
+from the bundle is refused and left unchanged, a command aimed at any other
+instance than the bundle describes is refused too, and a set variable naming a file
+that cannot be read or parsed refuses the command. The path must be absolute:
+keep the file outside the repository, where a checkout cannot supply it. These
+two rules also hold when `login` or `context create` takes the bundle from the
+variable. While a session is stored under the bundle's `name`, or a developer
+credential for its origin, the variable alone does not record the entry; use
+`context create --trust-file`.
+
+`hikyo context export-trust <name>` prints the bundle for a context or trust
+entry you already established. It holds no secret, but whoever can change it
+chooses where your credential goes: store it like the credential.
+
+What each profile does with a classical server certificate:
+
+| Trust | `strict` | `compat` |
+| --- | --- | --- |
+| `system-ca` | Works and prints a `degraded` warning. | Works without a warning. |
+| `spki` on a classical key | Refused, both at establishment and on later connections. | Works and prints a `degraded` warning. |
+| `pq-ca` | A classical chain is refused. | A classical chain is refused. |
+
+Common refusals and what to do:
+
+| Message contains | Do this |
+| --- | --- |
+| `new HTTPS trust requires an explicit verification choice` | Add `--tls-mode`. |
+| `the strict TLS profile refuses a classical SPKI pin` | Use `system-ca` or an ML-DSA-65 certificate (`pq-ca`, or `spki` on its key). `--tls-profile compat`, or `"tls_profile": "compat"` in a bundle, is the explicit downgrade. |
+| `--ca-file requires --tls-mode pq-ca` | For a classical private CA, see below. |
+| `established or provisioned` | Delete the entry and establish it again. |
+| `requires an interactive terminal` | Provision a trust bundle with `--trust-file`. |
+
+#### A private CA at home
+
+`--ca-file` takes only ML-DSA-65 anchors. With one, such as Hikyo's
+[private CA](/docs/private-pki/), use `--tls-mode pq-ca --ca-file anchor.pem`.
+
+With a classical private CA (step-ca, or a reverse proxy's local CA), add its
+root to the operating system trust store of the client machine and use
+`--tls-mode system-ca`. That is the keychain on macOS and the CA bundle on Linux
+(`update-ca-certificates` or `update-ca-trust`); on Linux `SSL_CERT_FILE` also
+works for one shell. Pinning with `--tls-mode spki` needs `--tls-profile compat`
+for a classical key, and the pin fails when the certificate is reissued with a
+new key.
+
 ### Reauthentication method
 
 When a command needs a fresh reauthentication, the CLI asks for an authenticator
@@ -111,7 +199,7 @@ required or no code is possible. Two controls choose the browser regardless:
 
 With the browser chosen, every reauthentication window that has a browser handoff
 uses it, even where a code would have worked, and no code prompt is offered for
-it. A purpose without a handoff, such as a machine reveal grant, is refused with
+it. A purpose without a handoff, such as a grant that lets a machine read or reveal, is refused with
 the reason. So is a chosen browser where an authenticator code would otherwise have
 been offered (the environment's window is above 0) on a host with no graphical
 session: an SSH session (`SSH_CONNECTION` or `SSH_TTY` set) on any platform, or, on any platform
@@ -147,7 +235,7 @@ to be asked for an authenticator code if one is enrolled.
 | `definitions`, `import` | Author and apply the reviewable catalogue, and stage values from other systems. |
 | `scan` | Scan files, staged changes, and Git history for credentials, locally, with the server's ruleset. See [Scan repositories and CI](/docs/repository-scanning/). |
 | `remote`, `remote-credential`, `remote-pairing`, `remote-invite` | Peer instances, the credentials they present, and pairing a new peer by request or invitation. |
-| `incident` | Open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, and close it. See [Incident containment](/docs/incident-containment/). |
+| `incident` | List open incidents, open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, and close it. See [Incident containment](/docs/incident-containment/). |
 | `rotate-*`, `reencrypt` | Key rotation ceremonies and the re-encryption that completes a project or instance rotation. |
 
 The lease, certificate and rotation duration flags (`--ttl`, `--default-ttl`, `--max-ttl`, `--interval`,
@@ -267,7 +355,7 @@ hikyo adapter update ADAPTER --move MOVE --target TARGET --env ENV --kind KIND -
 hikyo adapter update ADAPTER --move MOVE --cancel-move
 hikyo adapter credential set --adapter ADAPTER [--stdin|--value-file FILE] [--aws-auth MODE ...]
 hikyo adapter credential set --adapter ADAPTER --move MOVE [--stdin|--value-file FILE]
-hikyo adapter credential revoke --adapter ADAPTER
+hikyo adapter credential revoke --adapter ADAPTER [--abandon-cleanup]
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] [--secret NAME|PATH/] [--kms-key KEY] [--scope SCOPE] [--protected] [--hidden] [--expand-variables] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --mount MOUNT --path PREFIX --keys ID,ID
@@ -275,7 +363,18 @@ hikyo adapter target list --adapter ADAPTER
 hikyo adapter target show|remove TARGET
 hikyo adapter plan|sync|test --target TARGET
 hikyo adapter adopt --target TARGET [--artifact ARTIFACT] NAME...
+hikyo adapter webhook keygen --dir DIR
+hikyo adapter webhook sender-keygen --dir DIR [--with-ed25519]
+hikyo adapter webhook psk-keygen --dir DIR
+hikyo adapter webhook pubkey --pem FILE
+hikyo adapter webhook fingerprint --protocol 2|3 --origin URL --recipient KEY --ack-key KEY --ack-key-mldsa65 KEY [--generation N]
 ```
+
+The `adapter webhook` commands make the keys of an
+[encrypted webhook receiver](/docs/deployment-adapters/#encrypted-webhook-receivers)
+and of the instance that sends to it. They run locally, without a server or a
+sign-in. Private keys go to new files with mode `0600`, and only public keys, key
+ids and fingerprints are printed.
 
 AWS static authentication uses the complete one-line JSON access descriptor as
 protected credential input, with no `--aws-*` flags. Set `mode` to `static` and
@@ -308,8 +407,9 @@ artifact matches every requested name exactly. See
 prefixing, scopes, and teardown behavior.
 
 An `attention_required` move is always addressed explicitly with `--move`.
-Supplying the new route replaces its pending claims and resumes activation;
-credential set with `--move` replaces only that origin move's pending
+Supplying the new route replaces its pending claims and resumes activation. That is
+refused while the move still owns names on the old route: cancel it then.
+`adapter credential set` with `--move` replaces only that origin move's pending
 credential. `--cancel-move` atomically restores the old route and queues its
 reconverge. These forms cannot mutate the live credential by ambiguity.
 
@@ -326,7 +426,7 @@ never printed, logged, or placed in the browser URL.
 
 | Command family | Purpose |
 | --- | --- |
-| `sa` | Service accounts, credentials, and federation bindings. |
+| `sa` | Service accounts, credentials, federation bindings, and [allowed networks](/docs/machine-identities/#allowed-networks) (`sa set-networks`). |
 | `instance-config` | SAML, federation issuers, credential policy, and instance keys. |
 | `scim` | Provisioning bindings, mappings, credentials, users, and groups. |
 
@@ -367,6 +467,14 @@ not spell out.
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).
+- **Deleting an environment.** `env delete` requires `--confirm <env-name>` when
+  the environment holds a value, an unpublished draft, publication history or a
+  member's personal value, and also when the credential cannot read enough to
+  tell. A machine credential cannot read values, so it always needs `--confirm`.
+  A caller who cannot read the environment confirms with its id instead. For
+  anyone else an empty environment is deleted without it. Personal values are
+  counted only for a caller with `manage-members` on the project, and the check
+  runs just before the delete, not inside it.
 - **Who can.** `access who-can --env E --permission C [--key K]` asks the server
   which people and machines hold one permission in one environment. It needs
   `manage-members` on the project and a human session. See
@@ -378,10 +486,27 @@ not spell out.
   the server host. It ends every browser, CLI and workspace session and every
   developer delegation. It changes no password, factor or grant, and does not
   touch machine, SCIM or remote-instance credentials.
+- **Custody bundle.** `hikyo backup custody-export --out FILE` packs the public
+  part of `HIKYO_UPGRADE_STATE_DIR`, for `hikyo restore run --custody FILE` on a
+  host that replaces a lost one. See
+  [Backup and restore](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
+- **Restore proof.** `hikyo restore prove` lets a container with
+  `HIKYO_UPGRADE_UNATTENDED=true` start on a database that `hikyo restore run` wrote.
+  Stop the server first, and run both commands with the image that was installed. See
+  [Backup and restore](/docs/backup-and-restore/#restore-an-unattended-container).
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See
   [Backup and restore](/docs/backup-and-restore/#migrating-retained-archives-without-deleting-anything).
+- **Without a server.** `hikyo backup keygen` and `hikyo backup rewrap` use only the files
+  that you name. Run them on the machine that keeps the backup identity: they need no
+  server and no `HIKYO_DB`. A release up to and including 1.2.0 asks for `HIKYO_DB`: set it
+  to `sqlite:unused.db`. Neither command creates that file. On a Linux host that uses
+  `sudo hikyo upgrade`, root runs them as the user of the service, so that user needs
+  access to the files.
+- **Upgrade drill.** `hikyo backup upgrade-drill` needs `--principal` and `--project`,
+  except when no organization exists besides the protected instance configuration. See the
+  [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 - **Scanning.** `--config`, `--suppressions` and `--timeout` apply to every scan
   mode, including `--staged`, `--unstaged`, `--history` and `--range`.
 - **Listing.** `ssh-ca`, `ssh-profile` and `ssh-cert` `list` take no positional
@@ -491,6 +616,35 @@ hikyo file-sync render --config FILE [--token-file PATH]
 hikyo file-sync doctor --config FILE [-o table|json]
 ```
 
+## Control characters in output
+
+Tables, server error messages, the `target:` line and the names in sign-in,
+invitation, project, adapter, rename and import messages show control
+characters, invisible formatting characters and line separators as escapes such
+as `\x1b` or `\u200d`; the joiner inside an emoji stays. A line break in a table
+cell shows as a space, or as `\x0a` in an `id (name)` label, a folder name in a
+rule or a quoted `ORIGINS` name.
+
+In names (in tables, on the `target:` line, in `id (name)` labels and in those
+sign-in to import messages) a tab or line break that shows is written `\x09` or
+`\x0a`, and typed backslashes before `x`, `u`, `U` or a shown character are
+doubled, so a typed escape reads differently from a shown one. A message that
+puts a name in quotes writes tabs and line breaks as `\t` and `\n`, doubles every
+backslash and shows the joiner as an escape; in the `ORIGINS` column the quoted
+name doubles every backslash and keeps the joiner inside an emoji. Table columns
+that hold a value you would copy (claim values, subjects, audiences, principals
+of SSH certificates, certificate names, issuer and endpoint URLs, identity
+provider entity IDs), a file location or a server message keep their
+backslashes. A file location with a character that cannot print is shown quoted
+as a whole.
+
+Stored values, parameter patterns and import file paths in tables get these
+escapes only on a terminal; tabs and line breaks in them still act as table
+layout. Where a command has `-o json`, that gives the exact value. Revealed
+values get none of these escapes, also on a terminal: a secret from
+`values get --reveal`, and the values in `values list`, `diff` or `export` with
+`--reveal` (export formats use their own quoting).
+
 ## Exit codes
 
 | Code | Meaning | Typical response |
@@ -527,7 +681,11 @@ with the 60 seconds counted per upload of at most 60 records.
 
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share
-a per-source-IP allowance of **10 attempts per sliding minute**. The discovery
+a per-source-IP allowance of **10 attempts per sliding minute**. Starting a CLI
+login and approving one spend the same allowance. A CLI waiting on
+`login --device` polls on a separate allowance of 30 per minute (a higher
+development override of the per-IP allowance raises it too), so it does not
+use up the attempts its own sign-in and approval need. The discovery
 endpoint the CLI calls before each command has its own 60 per minute. The
 delivery read behind a machine `values export` shares 300 per minute per
 organisation; a human export is limited to 5 per minute. Every CI job behind
@@ -560,7 +718,7 @@ declaration offline, then `values import --from-dotenv .env` for the values. See
 `definitions` manages the reviewable, Git-friendly catalogue.
 
 ```text
-hikyo definitions scaffold --from <.env>
+hikyo definitions scaffold --from <.env> [--output-file PATH]
 hikyo definitions export [--portable] [--output-file PATH] [--project P]
 hikyo definitions check --file PATH [-o table|json]
 hikyo definitions plan --file PATH [-o table|json]
@@ -569,8 +727,9 @@ hikyo definitions apply --plan ID [--file PATH] [--allow-delete] [--confirm-wide
 ```
 
 `scaffold` is a pure offline transform: it reads only the named `.env`, contacts
-no server, and emits an additive bundle every key of which is `config` with a
-`TODO: classify` marker. `export --project P` selects the project to
+no server, and emits an additive bundle every key of which is `secret` with a
+`TODO: classify` description. `plan` refuses to create a key that still carries
+that marker, so set each classification and remove it. `export --project P` selects the project to
 export. `apply --commit`, `--ref` and `--actor` attach source commit, ref and
 automation-actor labels to the apply. An apply that reclassifies keys from
 `config` to `secret` names them on stderr with the advisory to rotate their
@@ -606,7 +765,14 @@ the server, separately from the trail scope.
 
 Filters are `--from` and `--to` (RFC3339), `--actor` (principal ID),
 `--actor-name`, `--operation`, `--object-type`, `--object-id` (the same `*`
-wildcards as the API), `--correlation-id`, and repeatable `--outcome`. Query
+wildcards as the API), `--correlation-id`, `--key`, and repeatable `--outcome`.
+`--key` takes a key id or name and finds the key's own events and the deliveries
+of it. By name it misses events that record no name, such as a denial on the
+key, so the id is the fuller search; a delivery or a restore recorded by an
+older server carries the name alone. `audit
+query --newest-first` pages from the latest event back; `--after-seq` then
+continues with older events. An export is always in trail order. Actor names
+show the person behind a developer credential. Query
 pages return `next_after_seq`, `upper_seq` and `exhausted`. Continue with
 `--after-seq` and the original `--to-seq` ceiling. Interactive pages are
 allocation ordered; concurrent PostgreSQL commits can require a fresh query

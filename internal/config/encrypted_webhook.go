@@ -48,6 +48,9 @@ type EncryptedWebhookTarget struct {
 	// PreSharedKey is the content of psk_file, required exactly for protocol 3.
 	// It is never logged or exported.
 	PreSharedKey []byte `json:"-"`
+	// CABundlePEM is the content of ca_bundle_file: the only certificate
+	// authorities trusted for this target. Empty means the system roots.
+	CABundlePEM string `json:",omitzero"`
 }
 
 type encryptedWebhookFile struct {
@@ -55,17 +58,18 @@ type encryptedWebhookFile struct {
 	SigningKeyFile        string `json:"signing_key_file"`
 	SigningKeyFileMLDSA65 string `json:"signing_key_file_mldsa65"`
 	Targets               []struct {
-		ID                   string `json:"id"`
-		Origin               string `json:"origin"`
-		RecipientKey         string `json:"recipient_key"`
-		AckKey               string `json:"ack_key"`
-		Generation           int64  `json:"generation"`
-		TimeoutSeconds       int    `json:"timeout_seconds"`
-		MaxResponseBytes     int64  `json:"max_response_bytes"`
-		ConfirmedFingerprint string `json:"confirmed_fingerprint"`
-		Protocol             *int   `json:"protocol"`
-		AckKeyMLDSA65        string `json:"ack_key_mldsa65"`
-		PSKFile              string `json:"psk_file"`
+		ID                   string  `json:"id"`
+		Origin               string  `json:"origin"`
+		RecipientKey         string  `json:"recipient_key"`
+		AckKey               string  `json:"ack_key"`
+		Generation           int64   `json:"generation"`
+		TimeoutSeconds       int     `json:"timeout_seconds"`
+		MaxResponseBytes     int64   `json:"max_response_bytes"`
+		ConfirmedFingerprint string  `json:"confirmed_fingerprint"`
+		Protocol             *int    `json:"protocol"`
+		AckKeyMLDSA65        string  `json:"ack_key_mldsa65"`
+		PSKFile              string  `json:"psk_file"`
+		CABundleFile         *string `json:"ca_bundle_file"`
 	} `json:"targets"`
 }
 
@@ -143,11 +147,24 @@ func parseEncryptedWebhookConfig(raw []byte, baseDir string, readKey func(string
 				return nil, fmt.Errorf("%s: target %q pre-shared key: %w", encryptedWebhookSetting, t.ID, err)
 			}
 		}
+		var caBundle []byte
+		if t.CABundleFile != nil {
+			if *t.CABundleFile == "" {
+				return nil, fmt.Errorf("%s: target %q ca_bundle_file names no file; leave it out for the system roots", encryptedWebhookSetting, t.ID)
+			}
+			// Public certificates, so no private file mode; the content is parsed at activation.
+			if caBundle, err = os.ReadFile(resolve(*t.CABundleFile)); err != nil {
+				return nil, fmt.Errorf("%s: target %q ca_bundle_file: %w", encryptedWebhookSetting, t.ID, err)
+			}
+			if len(caBundle) == 0 {
+				return nil, fmt.Errorf("%s: target %q ca_bundle_file is empty", encryptedWebhookSetting, t.ID)
+			}
+		}
 		out.Targets = append(out.Targets, EncryptedWebhookTarget{
 			ID: t.ID, Origin: t.Origin, RecipientKey: t.RecipientKey, AckKey: t.AckKey, Generation: t.Generation,
 			Timeout: time.Duration(t.TimeoutSeconds) * time.Second, MaxResponseBytes: t.MaxResponseBytes,
 			ConfirmedFingerprint: t.ConfirmedFingerprint, Protocol: protocol, AckKeyMLDSA65: t.AckKeyMLDSA65,
-			PreSharedKey: psk,
+			PreSharedKey: psk, CABundlePEM: string(caBundle),
 		})
 	}
 	switch {

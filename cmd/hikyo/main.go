@@ -350,6 +350,9 @@ func runServer(ctx context.Context, args []string) int {
 	if !cfg.Dev && !releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust).Strict() {
 		log.Warn(releasetrust.CompatWarning)
 	}
+	// Before the unattended upgrade: its first boot downloads and verifies a
+	// whole release and must run under the container's memory limit too.
+	app.ApplyMemoryLimit(cfg, log)
 	window := app.NewUpgradeWindow()
 	upgradeCtx, cancelUpgrade := context.WithCancel(ctx)
 	defer cancelUpgrade()
@@ -386,7 +389,7 @@ func runServer(ctx context.Context, args []string) int {
 		}
 	}()
 	if err != nil {
-		log.Error("unattended upgrade failed", "err", err)
+		log.Error("unattended startup failed", "err", err)
 		if window.Started() && ctx.Err() == nil && upgradeCtx.Err() == nil {
 			window.Progress("recovery-required")
 			_ = window.Wait(ctx)
@@ -497,10 +500,17 @@ func runOperator(ctx context.Context, name string, args []string,
 			return code
 		}
 	}
-	cfg, warnings, err := checkReleaseTrust(config.LoadBootstrap(name, configurationArgs, os.Getenv, os.Environ()))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
-		return 2
+	// keygen and rewrap use only the files that their flags name, so they also run
+	// on a custody host, which has no server to configure.
+	custodyHost := name == "backup" && len(args) > 0 && (args[0] == "keygen" || args[0] == "rewrap")
+	cfg := &config.Config{}
+	var warnings []string
+	if !custodyHost {
+		var err error
+		if cfg, warnings, err = checkReleaseTrust(config.LoadBootstrap(name, configurationArgs, os.Getenv, os.Environ())); err != nil {
+			fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
+			return 2
+		}
 	}
 	log := app.Logger(cfg.Dev)
 	for _, w := range warnings {
@@ -508,8 +518,8 @@ func runOperator(ctx context.Context, name string, args []string,
 	}
 	// An escrow check reads only a root-key file and opens no datastore, so it
 	// needs no installed release or operator pin; help opens nothing either.
-	if name != "escrow" && !cli.HelpRequested(args) {
-		if err := app.ResolveUnattendedOperator(ctx, cfg); err != nil {
+	if name != "escrow" && !custodyHost && !cli.HelpRequested(args) {
+		if err := app.ResolveUnattendedOperator(ctx, cfg, append([]string{name}, args...)...); err != nil {
 			fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
 			return 1
 		}
@@ -521,7 +531,7 @@ func runOperator(ctx context.Context, name string, args []string,
 		// Diagnostics retain stderr so the coordinator can parse stdout alone.
 		output = os.Stdout
 	}
-	err = run(ctx, cfg, log, args, output, terminalSession, terminalError)
+	err := run(ctx, cfg, log, args, output, terminalSession, terminalError)
 	_ = terminalSession.Close()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hikyo %s: %v\n", name, err)
@@ -680,7 +690,10 @@ server:
   sudo hikyo upgrade [--target VERSION] [--config FILE]
                                         verified in-place upgrade on a Linux systemd host (nightly channel, SQLite systemd installs only)
   hikyo upgrade                         macOS/Windows: install the newest verified CLI release
+  hikyo upgrade operator statement --new-public-key FILE --out FILE [--local-break-glass]
+                                        write the unsigned statement for an operator key rotation
   hikyo upgrade operator rotate --statement FILE --signature FILE --new-public-key FILE
+                                [--local-break-glass --root-key-file PATH]
 
 kubernetes operator (separate deployable; HIKYO_OPERATOR_* env only):
   hikyo operator
@@ -711,10 +724,12 @@ local host authority (server host only; --dev directly after the group):
   hikyo admin [--dev] privacy export|restrict|erase|release|correct|reapply
   hikyo admin [--dev] config status|recover
   hikyo backup [--dev] export --out DIR ((--recipient R)... | --passphrase-file PATH)
-  hikyo backup [--dev] keygen [--hybrid]
+  hikyo backup [--dev] keygen [--hybrid]   on any host, without a server; rewrap too
+  hikyo backup custody-export --out FILE
   hikyo backup [--dev] upgrade-export|upgrade-drill
   hikyo escrow [--dev] verify --root-key-file FILE --assert-separate-custody
-  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH)
+  hikyo restore [--dev] run --from ARCHIVE (--identity-file PATH | --passphrase-file PATH) [--custody FILE]
+  hikyo restore prove
   hikyo restore [--dev] status
   hikyo restore [--dev] reconcile --principal ID
   hikyo restore [--dev] drill --from ARCHIVE

@@ -63,19 +63,22 @@ const approvalPoliciesKey = (ref: MatrixRef) =>
 export const approvalRequestsKey = (ref: MatrixRef, environment: string) =>
   ['approval-requests', ref.org, ref.project, environment] as const;
 
-export function useApprovalPolicies(ref: MatrixRef): UseQueryResult<{ items: ApprovalPolicy[] }> {
+export function useApprovalPolicies(
+  ref: MatrixRef,
+  enabled = true,
+): UseQueryResult<{ items: ApprovalPolicy[] }> {
   const transport = useTransport();
   return useQuery({
     queryKey: approvalPoliciesKey(ref),
     queryFn: () => parsed(listApprovalPoliciesOp, { path: ref, ...transport }),
-    enabled: ref.org !== '' && ref.project !== '',
+    enabled: enabled && ref.org !== '' && ref.project !== '',
   });
 }
 
 export function useApprovalRequests(
   ref: MatrixRef,
   environment: string,
-): UseQueryResult<{ items: ApprovalRequest[] }> {
+): UseQueryResult<{ items: ApprovalRequest[]; history_truncated?: boolean }> {
   const transport = useTransport();
   return useQuery({
     queryKey: approvalRequestsKey(ref, environment),

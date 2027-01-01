@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -214,7 +215,7 @@ func runServiceAccountDeleteAggregate(t *testing.T, db *store.DB) {
 }
 
 func TestServiceAccountAggregateRollback(t *testing.T) {
-	forEngines(t, runServiceAccountAggregateRollback)
+	forEnginesSequential(t, runServiceAccountAggregateRollback)
 }
 
 func runServiceAccountAggregateRollback(t *testing.T, db *store.DB) {
@@ -297,7 +298,7 @@ func assertRowCountsEqual(t *testing.T, db *store.DB, want map[string]int64) {
 }
 
 func TestServiceAccountDeleteSerializesMint(t *testing.T) {
-	forEngines(t, runServiceAccountDeleteSerializesMint)
+	forEnginesSequential(t, runServiceAccountDeleteSerializesMint)
 }
 
 func runServiceAccountDeleteSerializesMint(t *testing.T, db *store.DB) {
@@ -863,15 +864,12 @@ func runMachineGrantWidening(t *testing.T, db *store.DB) {
 		t.Fatal("the refused widening wrote its grant anyway — the gate must run before the write")
 	}
 
-	// A DEVELOPMENT-only grant on an account that reaches nothing new is not
-	// a widening, so it stays under the plain grant authorization. This is
-	// what keeps the delta rule from being self-defeating: a delegated
-	// administrator who deliberately holds no production `reveal` must still
-	// be able to grant elsewhere.
+	// `read` delivers config values, so a grant that reaches no new secret is
+	// still a widening and needs a reauthentication (#1630).
 	if _, err := g.Create(ctx, service.LocalPrincipal(identAdmin), service.GrantSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envProd),
-	}); err != nil {
-		t.Fatalf("a grant reaching no new plaintext must not be gated: %v", err)
+	}); !errors.Is(err, service.ErrReauthRequired) {
+		t.Fatalf("a read-only grant without a reauthentication: got %v, want ErrReauthRequired", err)
 	}
 
 	// An ORG member manager who does not administer THIS project's identities
@@ -895,6 +893,11 @@ func runMachineGrantWidening(t *testing.T, db *store.DB) {
 	// pinned above because both call the same RequireDisclosureAuthority seam.
 
 	// NARROWING is never a widening: the revoke needs no disclosure right.
+	if _, err := grantSvcWithAuth(db).Create(ctx, windowedActor(t, db), service.GrantSpec{
+		Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envProd),
+	}); err != nil {
+		t.Fatalf("grant under a window: %v", err)
+	}
 	if err := g.Revoke(ctx, service.LocalPrincipal(identAdmin), service.GrantSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envProd),
 	}); err != nil {
@@ -1022,7 +1025,7 @@ func runMachineSubtreeConfinement(t *testing.T, db *store.DB) {
 	}
 
 	// The positive control: inside the owning project it lands.
-	if _, err := g.Create(ctx, service.LocalPrincipal(root), service.GrantSpec{
+	if _, err := grantSvcWithAuth(db).Create(ctx, windowedActor(t, db), service.GrantSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envA1),
 	}); err != nil {
 		t.Fatalf("a grant inside the owning project must land: %v", err)
@@ -1083,8 +1086,14 @@ func runMachineIdentityIsolation(t *testing.T, db *store.DB) {
 // property the surface guarantees to the network.
 func authenticate(t *testing.T, db *store.DB, presented string) authz.Identity {
 	t.Helper()
+	return authenticateIn(t, t.Context(), db, presented)
+}
+
+// authenticateIn is authenticate under a context that carries wire metadata.
+func authenticateIn(t *testing.T, ctx context.Context, db *store.DB, presented string) authz.Identity {
+	t.Helper()
 	var out authz.Identity
-	err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		id, err := az.AuthenticateCaller(ctx, presented, time.Now().UTC())
 		if errors.Is(err, domain.ErrUnauthenticated) {
 			return nil
@@ -1111,6 +1120,42 @@ func authenticate(t *testing.T, db *store.DB, presented string) authz.Identity {
 // machinery human disclosure consumes rather than a test-only bypass.
 func sessionWithWindows(t *testing.T, db *store.DB, p domain.PrincipalID, envs ...domain.EnvID) string {
 	t.Helper()
+	return namedSessionWithWindows(t, db, p, "ses_"+string(p), envs...)
+}
+
+// windowedActor is a signed-in administrator with a live window over every
+// environment: what giving a machine `read` now needs (#1630). A host-local
+// actor cannot have one. It is its own principal, so fixture setup never adds
+// authority to the principals a test is about.
+func windowedActor(t *testing.T, db *store.DB) service.Actor {
+	t.Helper()
+	const p = domain.PrincipalID("usr_windowed")
+	if queryInt(t, db, "SELECT COUNT(*) FROM principals WHERE id = 'usr_windowed'") == 0 {
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_windowed', 'human', `+ts+`)`)
+		for _, c := range []string{"read", "manage-members", "manage-identities"} {
+			id := "g_win_" + c
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, created_at) VALUES ('`+id+`', 'usr_windowed', '`+c+`', `+ts+`)`)
+			execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_`+id+`', '`+id+`', 'manual', 'usr_windowed', `+ts+`)`)
+		}
+	}
+	var envs []domain.EnvID
+	for _, id := range strings.Fields(queryStrings(t, db, "SELECT id || ' ' FROM environments ORDER BY id")) {
+		envs = append(envs, domain.EnvID(id))
+	}
+	// Random: a fixture database can outlive this process.
+	sessionID := "ses_win_" + strings.ToLower(rand.Text())
+	token := namedSessionWithWindows(t, db, p, sessionID)
+	// Its grants are instance-wide, which a new installation holds back without this.
+	stampStepUp(t, db, sessionID)
+	// Single-decision windows hold whatever window an environment is set to.
+	for _, env := range envs {
+		openSingleDecisionWindowOn(t, db, sessionID, "raw_"+sessionID+"_"+string(env), env)
+	}
+	return service.Bearer(token)
+}
+
+func namedSessionWithWindows(t *testing.T, db *store.DB, p domain.PrincipalID, sessionID string, envs ...domain.EnvID) string {
+	t.Helper()
 	token, verifier, err := crypto.NewArtifact(crypto.ArtifactCLISession)
 	if err != nil {
 		t.Fatal(err)
@@ -1125,7 +1170,6 @@ func sessionWithWindows(t *testing.T, db *store.DB, p domain.PrincipalID, envs .
 		if err != nil {
 			return err
 		}
-		sessionID := "ses_" + string(p)
 		if err := az.MintSession(ctx, authz.NewSession{
 			ID: sessionID, PrincipalID: p, Verifier: verifier, Artifact: "cli",
 			SessionGeneration: generation, CredentialEpoch: epoch,
@@ -1140,7 +1184,7 @@ func sessionWithWindows(t *testing.T, db *store.DB, p domain.PrincipalID, envs .
 		}
 		for _, env := range envs {
 			if err := az.OpenReauthWindow(ctx, authz.NewReauthWindow{
-				ID: "raw_" + string(p) + "_" + string(env), SessionID: sessionID,
+				ID: "raw_" + sessionID + "_" + string(env), SessionID: sessionID,
 				EnvironmentID: string(env), CeremonyID: "cer_test", FactorClass: "totp",
 				AuthenticatedAt: now, WindowExpiresAt: now.Add(time.Hour),
 				HardExpiresAt: now.Add(2 * time.Hour), CredentialEpoch: epoch, CreatedAt: now,
@@ -1202,6 +1246,19 @@ func runIdentityLifecycle(t *testing.T, db *store.DB) {
 	}
 	if _, err := svc.ListCredentials(ctx, admin, prjScope(), sa.ID); err != nil {
 		t.Fatalf("identity.credentials_listed: %v", err)
+	}
+	// Allowed networks: the list change, a refusal of the live credential from
+	// a context that carries no caller address, and a sealed summary.
+	if _, err := svc.SetAllowedNetworks(ctx, admin, prjScope(), sa.ID, []string{"192.0.2.0/24"}, true); err != nil {
+		t.Fatalf("identity.service_account_networks_changed: %v", err)
+	}
+	if _, err := (&service.ProjectSettings{DB: db}).GetEnvironment(admissionCtx,
+		service.Bearer(minted.Value), envScope(envA1)); !errors.Is(err, authz.ErrNetworkRefused) {
+		t.Fatalf("identity.network_refused: %v", err)
+	}
+	execRaw(t, db, "UPDATE network_refusals SET window_start = 0, window_total = window_events + 1 WHERE credential_id = '"+minted.Credential.ID+"'")
+	if err := service.NewRefusalSignals(db).SealNetworkRefusals(ctx); err != nil {
+		t.Fatalf("identity.network_refusals_summarized: %v", err)
 	}
 	if err := svc.RevokeCredential(ctx, admin, prjScope(), sa.ID, minted.Credential.ID); err != nil {
 		t.Fatalf("identity.credential_revoked: %v", err)

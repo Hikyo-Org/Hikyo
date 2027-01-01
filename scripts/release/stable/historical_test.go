@@ -45,7 +45,8 @@ func TestHistoricalUsesCurrentAuthorizationWithoutRollingBack(t *testing.T) {
 	version, sequence := "1.1.0", int64(2)
 	metadata.Sequence++
 	metadata.HighestRelease, metadata.HighestReleaseSequence = &version, &sequence
-	metadata.SourceCommit, metadata.ReleaseTag = strings.Repeat("b", 40), "v1.1.0"
+	// Trust from before the v1.0/v1.1 compatibility period was workflow-signed.
+	metadata.Event.SignedBy, metadata.SourceCommit, metadata.ReleaseTag = keylessID, strings.Repeat("b", 40), "v1.1.0"
 	metadata.Releases = append(metadata.Releases, releasetrust.Release{Version: version, Sequence: sequence, ManifestSHA256: strings.Repeat("f", 64)})
 	metadataRaw := testfixture.JSON(t, metadata)
 	catalog.Sequence++

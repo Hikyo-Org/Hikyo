@@ -1,5 +1,5 @@
 import type { ApprovalPolicyInput } from '@hikyo/client';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import {
   zAccessPolicy,
   zAccessQueue,
@@ -107,6 +107,29 @@ test.describe('environment matrix', () => {
       await expect(projectNavigation.getByRole('button', { name: /app\/.*1 key/ })).toBeVisible();
     });
     await expect(page.getByRole('button', { name: /LOG_LEVEL in development:/ })).toBeVisible();
+  });
+
+  test('discards a draft from the cell editor and from the publish sheet', async ({ passkeyPage: page }) => {
+      const cell = () => page.getByRole('button', { name: /LOG_LEVEL in development:/ });
+      const stage = async (value: string) => {
+        await cell().click();
+        await page.getByRole('dialog').getByLabel('development value').fill(value);
+        await page.getByRole('dialog').getByRole('button', { name: 'Save 1 draft' }).click();
+        await expect(cell()).toHaveAccessibleName(/unpublished draft set/);
+      };
+
+      await stage('discard-me');
+      await cell().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Discard development draft' }).click();
+      await expect(page.locator('.notice')).toContainText('Draft discarded for LOG_LEVEL');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
+      await expect(cell()).not.toHaveAccessibleName(/unpublished draft/);
+
+      await stage('discard-me-too');
+      await page.getByRole('button', { name: /unpublished edit/ }).click();
+      const publishSheet = page.getByRole('region', { name: 'Publish drafts' });
+      await publishSheet.getByRole('button', { name: 'Discard your draft of LOG_LEVEL in development' }).click();
+      await expect(cell()).not.toHaveAccessibleName(/unpublished draft/);
   });
 
   test('keeps problems visible and publishes only selected clean environments', async ({ passkeyPage: page }, testInfo) => {
@@ -549,6 +572,33 @@ test.describe('environment matrix', () => {
     await expect
       .poll(() => eventsFailedCount, { timeout: 10_000 })
       .toBeGreaterThan(0);
+  });
+
+  test('polls an unchanged catalogue without downloading it again', async ({ page }) => {
+    const project = `/api/v1/orgs/${seed.org}/projects/${seed.project}`;
+    const catalogue = ['environments', 'key-groups', 'keys'].map((name) => `${project}/${name}`);
+    const answers: Response[] = [];
+    page.on('response', (response) => {
+      if (catalogue.includes(new URL(response.url()).pathname)) {
+        answers.push(response);
+      }
+    });
+    const seen = () => [...new Set(answers.map((response) => `${response.status()} ${new URL(response.url()).pathname}`))].toSorted();
+
+    await installAdvisoryClock(page);
+    await page.goto(MATRIX_PATH);
+    const cell = page.getByRole('button', { name: /^LOG_LEVEL in development:/ });
+    await expect(cell).toBeVisible();
+    await expect.poll(seen).toEqual(expect.arrayContaining(catalogue.map((path) => `200 ${path}`)));
+
+    answers.length = 0;
+    await page.clock.fastForward(31_000); // one catalogue poll
+    await expect.poll(seen).toEqual(catalogue.map((path) => `304 ${path}`));
+    for (const response of answers) {
+      expect((await response.request().sizes()).responseBodySize).toBe(0);
+    }
+    await expect(cell).toBeVisible();
+    await expect(page.getByText('Live matrix refresh failed')).toHaveCount(0);
   });
 
   test('activates the fallback poll when the stream cannot connect and stops it on recovery', async ({ page }) => {
@@ -2105,7 +2155,8 @@ test.describe('temporary access', () => {
 
       const queue = await fixtureApiCall(adminToken, 'GET', `${envBase}/access-requests`, zAccessQueue);
       const mine = queue.items.filter((item) => item.requester === invitation.principal_id);
-      expect(mine.map((item) => item.state).sort()).toEqual(['granted', 'revoked']);
+      // The short grant reads as expired as soon as its time is up.
+      expect(mine.map((item) => item.state).sort()).toEqual(['expired', 'revoked']);
     } finally {
       await requesterContext.close();
       await browserApi(adminPage, 'DELETE', `${projectBase}/access-policies/${policy.id}`, z.null()).catch(

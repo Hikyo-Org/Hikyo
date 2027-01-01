@@ -15,6 +15,7 @@ import (
 // A json key's rule carries a JSON Schema document, which is an object or a
 // boolean. hikyo_list_definitions must list such keys, through the real service.
 func TestMCPDefinitionsListKeysWithJSONSchema(t *testing.T) {
+	t.Parallel()
 	for _, codex := range []bool{false, true} {
 		name := "modern"
 		if codex {

@@ -38,7 +38,8 @@ sudo hikyo upgrade
 The coordinator verifies the signed nightly and forward route, stops writers,
 exports a backup, proves scratch restoration, migrates, and checks the exact
 running executable before reporting success. It manages root-owned encrypted
-local operator custody. Read its [custody and recovery behavior](/docs/upgrades/#one-command-nightly-upgrade)
+local operator custody, so a server that was first started with your own operator
+key needs the manual procedure below. Read its [custody and recovery behavior](/docs/upgrades/#one-command-nightly-upgrade)
 before selecting this mode.
 
 **The default config is not a discovery mechanism.** It expects `hikyo.service`,
@@ -111,9 +112,11 @@ do not use Helm `--atomic` or an automatic GitOps rollback after SQL writes.
 ## Moving between nightly and stable
 
 Changing a tag is not permission to change release tracks or reverse migrations.
-A nightly based on stable `1.1.0` is newer than that stable base: it cannot
-downgrade to `1.1.0`; `1.1.1` or higher is only eligible when the authenticated
-forward route also authorizes it. Both directions require the appropriate signed
+A nightly carries the next patch version: after stable `1.1.0` it is `1.1.1-nightly...`.
+Older nightlies can carry the number of a stable release itself, such as
+`1.1.0-nightly...`. A nightly can only move to a stable release with a higher number, so
+`1.1.1-nightly...` cannot move to `1.1.1`: wait for a stable release above it, or stay on
+nightly. The authenticated forward route must also authorize the move. Both directions require the appropriate signed
 compatibility route and any recovery-authorized bridge. An absent route must
 stop the upgrade. See [release channels](/docs/upgrades/#release-channels).
 
@@ -126,10 +129,48 @@ updates but does not remotely apply them.
 Keep the journal, target artifacts, and backup. Resume the same authorized
 operation only when its coordinator or manual runbook permits it. An uncertain
 schema write requires [operator recovery](/docs/backup-and-restore/), not an old
-container, reverse SQL, restored historical journal, or regenerated root key.
-Restore into an empty target through the recovery procedure and preserve current
-installation authority. A cloud snapshot by itself cannot prove an authorized
-Hikyo rollback.
+container on the same database, reverse SQL, restored historical journal, or
+regenerated root key. Restore into an empty target through the recovery procedure and
+preserve current installation authority. A cloud snapshot by itself cannot prove an
+authorized Hikyo rollback.
+
+### Restore your own backup after a failed unattended upgrade
+
+With `HIKYO_UPGRADE_UNATTENDED=true`, the image that was installed before the failed
+upgrade can restore your own `hikyo backup export` archive, if `hikyo restore --help`
+lists `prove` there. Everything that was written after the archive was made is lost, so restore only when the
+upgrade [cannot go on](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
+
+1. Stop the server. Let a rollback by security maintenance that is running finish
+   first. Keep the root key and the upgrade state directory as they are.
+2. Set the old database aside, and point the server's settings to a new one: an empty
+   PostgreSQL database, or a SQLite path where no file exists. Keep the old database until
+   you have checked the restored one.
+3. Run two one-off containers with that image and the server's own settings and volumes,
+   with the archive and the backup identity mounted read-only and readable by the user of
+   the container (65532). The image already starts `hikyo`, so these are the container
+   arguments. Go on to the second command only when the first one succeeded:
+
+   ```text
+   restore run --from /restore/<archive> --identity-file /restore/hikyo-backup-identity
+   restore prove
+   ```
+
+4. Start the server with the same image, and
+   [reconcile the identities](/docs/backup-and-restore/#5-reconcile-identities).
+
+Then finish with steps 4 to 6 of
+[Restore an unattended container](/docs/backup-and-restore/#restore-an-unattended-container):
+a new administrator password, the Apply of the configuration, and a new custody bundle. That
+guide also has the commands for Docker Compose and Kubernetes.
+
+When a command says that the installation last admitted another release, use the image of
+the release that it names: the upgrade can have stopped after its last check. The archive
+must come from that image's release or from the release before it. Restore as a manual
+installation when the archive needs more than one step, when the image has no `prove`, when
+the upgrade state directory is lost, after an operator key rotation, or with a hybrid backup
+recipient:
+[the steps for containers](/docs/backup-and-restore/#containers-that-upgraded-themselves).
 
 Return to [cloud deployment](/docs/cloud-deployment/) or
 [nightly deployment](/docs/cloud-nightlies/).

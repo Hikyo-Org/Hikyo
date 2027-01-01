@@ -31,8 +31,7 @@ type SelfConfig struct {
 	// stored, so Capture can tell that window from a lasting fence.
 	publishing   atomic.Bool
 	originReview atomic.Pointer[selfConfigOriginReview]
-	repairOrigin atomic.Pointer[selfConfigRepairOrigin]
-	// installed retains origin evidence when a failed target fences Capture.
+	// installed retains the last installed policy when a failed target fences Capture.
 	// It grants no runtime authority and is never read by request admission.
 	installed    atomic.Pointer[selfConfigActive]
 	prepared     *selfConfigPrepared

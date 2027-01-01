@@ -11,7 +11,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 type RevisionDiffRow struct {
@@ -37,16 +36,16 @@ func (s *Revisions) Diff(ctx context.Context, actor Actor, scope domain.Scope, l
 	}
 	defer release()
 	var rateCharged bool
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueExport, scope)
-	if err != nil {
-		return RevisionDiff{}, err
-	}
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (RevisionDiff, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (RevisionDiff, error) {
 		caller, p, err := authorize(ctx, az, actor, authz.OpValueExport, scope, s.now())
 		if err != nil {
 			return RevisionDiff{}, err
 		}
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return RevisionDiff{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return RevisionDiff{}, err
 		}
 		left, err := readSnapshot(ctx, r.Snapshots(), p, leftRevision)

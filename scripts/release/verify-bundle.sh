@@ -12,6 +12,16 @@ fail() {
 	exit 1
 }
 
+verify_published_subject() {
+	"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$1" >/dev/null \
+		|| fail "published OCI signature invalid: $1"
+}
+
+# Names from metadata and manifests may hold control characters.
+printable() {
+	printf '%s' "$1" | LC_ALL=C tr -cd 'A-Za-z0-9._+~-'
+}
+
 root=
 metadata=
 metadata_signature=
@@ -21,6 +31,7 @@ historical_version=
 state=
 verify_published=false
 trust_only=false
+only_artifact=
 
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -33,6 +44,7 @@ while [ "$#" -gt 0 ]; do
 		--historical) mode=historical; historical_version=$2; shift 2 ;;
 		--published) verify_published=true; shift ;;
 		--trust-only) trust_only=true; shift ;;
+		--artifact) only_artifact=$2; shift 2 ;;
 		*) fail "unknown argument $1" ;;
 	esac
 done
@@ -46,6 +58,12 @@ if [ "$trust_only" = false ]; then
 	[ -n "$mode" ] || fail 'choose --latest or --historical VERSION'
 fi
 command -v jq >/dev/null 2>&1 || fail 'jq is required'
+# --artifact limits the download and the checks to one binary archive and the
+# documents that authorize it. The manifest is still authenticated and checked.
+if [ -n "$only_artifact" ]; then
+	[ "$mode" = latest ] && [ "$trust_only" = false ] \
+		|| fail 'artifact selection applies only to verification of a current release'
+fi
 
 root_dir=$(CDPATH='' cd -- "$(dirname "$root")" && pwd)
 [ -f "$root" ] || fail "missing trust root $root"
@@ -76,6 +94,7 @@ if [ -f "$root_dir/stable-policy.json" ] || \
 		else
 			set -- "$@" --latest
 		fi
+		if [ -n "$only_artifact" ]; then set -- "$@" --artifact "$only_artifact"; fi
 		set -- "$@" --directory "$bundle" --version "$stable_version" --commit "$stable_commit"
 		if [ "$verify_published" = true ]; then set -- "$@" --published; fi
 	fi
@@ -98,7 +117,7 @@ recovery_name=$(jq -r '.recovery.public_key' "$root")
 recovery_sha=$(jq -r '.recovery.sha256' "$root")
 safe_release_name "$recovery_name" || fail 'unsafe recovery public-key path'
 recovery_key="$root_dir/$recovery_name"
-[ -f "$recovery_key" ] || fail "missing recovery public key $recovery_name"
+[ -f "$recovery_key" ] || fail "missing recovery public key $(printable "$recovery_name")"
 [ "$(sha256_file "$recovery_key")" = "$recovery_sha" ] || fail 'recovery public-key hash mismatch'
 
 validate_trust_metadata "$metadata" >/dev/null 2>&1 || fail 'invalid trust metadata'
@@ -127,9 +146,9 @@ while [ "$primary_key_index" -lt "$primary_key_total" ]; do
 	key_name=$(jq -r --argjson i "$primary_key_index" '.primary_keys[$i].public_key' "$metadata")
 	key_sha=$(jq -r --argjson i "$primary_key_index" '.primary_keys[$i].sha256' "$metadata")
 	safe_release_name "$key_name" || fail 'unsafe primary public-key path'
-	[ -f "$root_dir/$key_name" ] || fail "missing primary public key $key_name"
+	[ -f "$root_dir/$key_name" ] || fail "missing primary public key $(printable "$key_name")"
 	[ "$(sha256_file "$root_dir/$key_name")" = "$key_sha" ] \
-		|| fail "primary public-key hash mismatch: $key_name"
+		|| fail "primary public-key hash mismatch: $(printable "$key_name")"
 	primary_key_index=$((primary_key_index + 1))
 done
 
@@ -266,7 +285,7 @@ primary_sha=$(jq -r --arg id "$signing_key_id" --arg public_key "$primary_name" 
 	'.primary_keys[] | select(.id == $id and .public_key == $public_key) | .sha256' "$metadata")
 safe_release_name "$primary_name" || fail 'unsafe primary public-key path'
 primary_key="$root_dir/$primary_name"
-[ -f "$primary_key" ] || fail "missing primary public key $primary_name"
+[ -f "$primary_key" ] || fail "missing primary public key $(printable "$primary_name")"
 [ "$(sha256_file "$primary_key")" = "$primary_sha" ] || fail 'primary public-key hash mismatch'
 
 "$COSIGN_BIN" verify-blob --insecure-ignore-tlog \
@@ -274,6 +293,10 @@ primary_key="$root_dir/$primary_name"
 	|| fail 'release manifest signature invalid'
 
 artifact_count=$(jq -r '.artifacts | length' "$manifest")
+if [ -n "$only_artifact" ]; then
+	jq -e --arg name "$only_artifact" 'any(.artifacts[]; .name == $name and .kind == "binary")' \
+		"$manifest" >/dev/null || fail "release holds no binary archive $(printable "$only_artifact")"
+fi
 binary_count=0
 macos_dmg_count=0
 package_count=0
@@ -303,7 +326,8 @@ while [ "$i" -lt "$artifact_count" ]; do
 	name=$(jq -r --argjson i "$i" '.artifacts[$i].name' "$manifest")
 	kind=$(jq -r --argjson i "$i" '.artifacts[$i].kind' "$manifest")
 	want_sha=$(jq -r --argjson i "$i" '.artifacts[$i].sha256' "$manifest")
-	safe_release_name "$name" || fail "unsafe artifact path $name"
+	shown=$(printable "$name")
+	safe_release_name "$name" || fail "unsafe artifact path $shown"
 	case "$kind" in
 		binary) binary_count=$((binary_count + 1)) ;;
 		installer)
@@ -341,54 +365,67 @@ while [ "$i" -lt "$artifact_count" ]; do
 		expected_package_name=$(package_file_name "$version" "$package_format" "$package_arch") \
 			|| fail "unsupported package version identity: $version"
 		[ "$name" = "$expected_package_name" ] || \
-			fail "package name is not bound to release $version: $name"
+			fail "package name is not bound to release $version: $shown"
 	fi
 	case "$want_sha" in
-		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $name" ;;
+		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $shown" ;;
 	esac
-	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $name"
+	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $shown"
+	if [ -n "$only_artifact" ]; then
+		case "$name" in
+			"$only_artifact" | release-candidate.json | upgrade-compatibility.json) ;;
+			*)
+				# Published signatures need only the manifest, not the file.
+				if [ "$kind" = oci-payload ] && [ "$verify_published" = true ]; then
+					verify_published_subject "$(jq -r --argjson i "$i" '.artifacts[$i].subject' "$manifest")"
+				fi
+				i=$((i + 1)); continue ;;
+		esac
+	fi
+	# Display only: failing to write this line must not fail the verification.
+	(trap '' PIPE; printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2) || :
 	path="$bundle_dir/$name"
-	[ -f "$path" ] || fail "missing artifact $name"
-	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $name"
+	[ -f "$path" ] || fail "missing artifact $shown"
+	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $shown"
 	artifact_signature="$path.sigstore.json"
-	[ -f "$artifact_signature" ] || fail "missing artifact signature: $name"
+	[ -f "$artifact_signature" ] || fail "missing artifact signature: $shown"
 	"$COSIGN_BIN" verify-blob --insecure-ignore-tlog \
 		--key "$primary_key" --bundle "$artifact_signature" "$path" >/dev/null \
-		|| fail "artifact signature invalid: $name"
+		|| fail "artifact signature invalid: $shown"
 	if [ "$kind" = binary-provenance ]; then
 		validate_binary_provenance "$path" \
 			"$(jq -r '.source_commit' "$manifest")" "$version" \
-			|| fail "invalid binary provenance: $name"
+			|| fail "invalid binary provenance: $shown"
 	elif [ "$kind" = image ]; then
 		digest=$(jq -r --argjson i "$i" '.artifacts[$i].digest' "$manifest")
 		image=$(jq -r --argjson i "$i" '.artifacts[$i].image' "$manifest")
-		is_digest "$digest" || fail "invalid image digest for $name"
-		[ -n "$image" ] && [ "$image" != null ] || fail "missing image identity for $name"
-		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "image digest mismatch: $name"
+		is_digest "$digest" || fail "invalid image digest for $shown"
+		[ -n "$image" ] && [ "$image" != null ] || fail "missing image identity for $shown"
+		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "image digest mismatch: $shown"
 		image_manifest_digest=$digest
 		image_manifest_ref=$image
 	elif [ "$kind" = chart-digest ]; then
 		digest=$(jq -r --argjson i "$i" '.artifacts[$i].digest' "$manifest")
 		chart=$(jq -r --argjson i "$i" '.artifacts[$i].chart' "$manifest")
-		is_digest "$digest" || fail "invalid chart digest for $name"
-		[ -n "$chart" ] && [ "$chart" != null ] || fail "missing chart identity for $name"
-		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "chart digest mismatch: $name"
+		is_digest "$digest" || fail "invalid chart digest for $shown"
+		[ -n "$chart" ] && [ "$chart" != null ] || fail "missing chart identity for $shown"
+		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "chart digest mismatch: $shown"
 		chart_manifest_digest=$digest
 		chart_manifest_ref=$chart
 	elif [ "$kind" = chart ]; then
 		command -v tar >/dev/null 2>&1 || fail 'tar is required to verify the Helm chart'
-		chart_yaml=$(tar -xOf "$path" hikyo/Chart.yaml) || fail "cannot read Chart.yaml from $name"
-		values_yaml=$(tar -xOf "$path" hikyo/values.yaml) || fail "cannot read values.yaml from $name"
+		chart_yaml=$(tar -xOf "$path" hikyo/Chart.yaml) || fail "cannot read Chart.yaml from $shown"
+		values_yaml=$(tar -xOf "$path" hikyo/values.yaml) || fail "cannot read values.yaml from $shown"
 		chart_version=$(printf '%s\n' "$chart_yaml" | awk '$1 == "version:" {print $2}')
 		app_version=$(printf '%s\n' "$chart_yaml" | awk '$1 == "appVersion:" {print $2}')
 		pinned_image=$(printf '%s\n' "$values_yaml" | awk '$1 == "digest:" {print $2}')
 		pinned_image_ref=$(printf '%s\n' "$values_yaml" | awk '$1 == "repository:" {print $2}')
-		[ "$chart_version" = "$version" ] || fail "chart version mismatch: $name"
-		[ "$app_version" = "$version" ] || fail "chart appVersion mismatch: $name"
+		[ "$chart_version" = "$version" ] || fail "chart version mismatch: $shown"
+		[ "$app_version" = "$version" ] || fail "chart appVersion mismatch: $shown"
 		expected_image=$(jq -r --argjson i "$i" '.artifacts[$i].image_digest' "$manifest")
 		expected_image_ref=$(jq -r --argjson i "$i" '.artifacts[$i].image_repository' "$manifest")
-		[ "$pinned_image" = "$expected_image" ] || fail "chart image digest mismatch: $name"
-		[ "$pinned_image_ref" = "$expected_image_ref" ] || fail "chart image repository mismatch: $name"
+		[ "$pinned_image" = "$expected_image" ] || fail "chart image digest mismatch: $shown"
+		[ "$pinned_image_ref" = "$expected_image_ref" ] || fail "chart image repository mismatch: $shown"
 		chart_image_digest=$expected_image
 		chart_image_ref=$expected_image_ref
 	elif [ "$kind" = oci-payload ]; then
@@ -399,9 +436,9 @@ while [ "$i" -lt "$artifact_count" ]; do
 		payload_ref=$(jq -r '.critical.identity["docker-reference"]' "$path")
 		payload_digest=$(jq -r '.critical.image["docker-manifest-digest"]' "$path")
 		payload_type=$(jq -r '.critical.type' "$path")
-		[ "$payload_ref" = "$subject_ref" ] || fail "OCI payload identity mismatch: $name"
-		[ "$payload_digest" = "$subject_digest" ] || fail "OCI payload digest mismatch: $name"
-		[ "$payload_type" = 'cosign container image signature' ] || fail "OCI payload type mismatch: $name"
+		[ "$payload_ref" = "$subject_ref" ] || fail "OCI payload identity mismatch: $shown"
+		[ "$payload_digest" = "$subject_digest" ] || fail "OCI payload digest mismatch: $shown"
+		[ "$payload_type" = 'cosign container image signature' ] || fail "OCI payload type mismatch: $shown"
 		case "$subject_kind" in
 			image)
 				image_payload_count=$((image_payload_count + 1))
@@ -415,8 +452,7 @@ while [ "$i" -lt "$artifact_count" ]; do
 				;;
 		esac
 		if [ "$verify_published" = true ]; then
-			"$COSIGN_BIN" verify --insecure-ignore-tlog --key "$primary_key" "$subject" >/dev/null \
-				|| fail "published OCI signature invalid: $subject"
+			verify_published_subject "$subject"
 		fi
 	fi
 	i=$((i + 1))
@@ -441,20 +477,36 @@ jq -e '
 [ "$candidate_count" -eq 1 ] || fail 'manifest must contain exactly one release candidate'
 [ "$compatibility_count" -eq 1 ] || fail 'manifest must contain exactly one compatibility declaration'
 [ "$oci_payload_count" -eq 2 ] || fail 'manifest must contain image and chart OCI signing payloads'
-[ "$image_payload_count" -eq 1 ] || fail 'manifest must contain exactly one image OCI signing payload'
-[ "$chart_payload_count" -eq 1 ] || fail 'manifest must contain exactly one chart OCI signing payload'
-[ "$image_manifest_digest" = "$chart_image_digest" ] \
-	|| fail 'chart image digest does not match image manifest digest'
-[ "$image_manifest_ref" = "$chart_image_ref" ] \
-	|| fail 'chart image repository does not match image manifest identity'
-[ "$image_manifest_digest" = "$image_payload_digest" ] \
-	|| fail 'image OCI payload digest does not match image manifest digest'
-[ "$image_manifest_ref" = "$image_payload_ref" ] \
-	|| fail 'image OCI payload identity does not match image manifest identity'
-[ "$chart_manifest_digest" = "$chart_payload_digest" ] \
-	|| fail 'chart OCI payload digest does not match chart manifest digest'
-[ "$chart_manifest_ref" = "$chart_payload_ref" ] \
-	|| fail 'chart OCI payload identity does not match chart manifest identity'
+# The first branch compares what files say; the second only what the manifest
+# says, for a download that does not hold those files.
+if [ -z "$only_artifact" ]; then
+	[ "$image_payload_count" -eq 1 ] || fail 'manifest must contain exactly one image OCI signing payload'
+	[ "$chart_payload_count" -eq 1 ] || fail 'manifest must contain exactly one chart OCI signing payload'
+	[ "$image_manifest_digest" = "$chart_image_digest" ] \
+		|| fail 'chart image digest does not match image manifest digest'
+	[ "$image_manifest_ref" = "$chart_image_ref" ] \
+		|| fail 'chart image repository does not match image manifest identity'
+	[ "$image_manifest_digest" = "$image_payload_digest" ] \
+		|| fail 'image OCI payload digest does not match image manifest digest'
+	[ "$image_manifest_ref" = "$image_payload_ref" ] \
+		|| fail 'image OCI payload identity does not match image manifest identity'
+	[ "$chart_manifest_digest" = "$chart_payload_digest" ] \
+		|| fail 'chart OCI payload digest does not match chart manifest digest'
+	[ "$chart_manifest_ref" = "$chart_payload_ref" ] \
+		|| fail 'chart OCI payload identity does not match chart manifest identity'
+else
+	jq -e '
+		def one(f): [.artifacts[] | select(f)] | if length == 1 then .[0] else error end;
+		one(.kind == "image") as $image |
+		one(.kind == "chart") as $chart |
+		one(.kind == "chart-digest") as $digest |
+		one(.kind == "oci-payload" and .subject_kind == "image") as $ip |
+		one(.kind == "oci-payload" and .subject_kind == "chart") as $cp |
+		$chart.image_digest == $image.digest and $chart.image_repository == $image.image and
+		$ip.subject == ($image.image + "@" + $image.digest) and
+		$cp.subject == ($digest.chart + "@" + $digest.digest)
+	' "$manifest" >/dev/null || fail 'manifest image and chart identities differ'
+fi
 
 write_state
 

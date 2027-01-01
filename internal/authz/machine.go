@@ -106,6 +106,12 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 		return Identity{}, domain.ErrUnauthenticated
 	}
 
+	// Last, so a refusal here is only ever said of a credential that would
+	// otherwise have authenticated.
+	if err := a.requireAllowedNetwork(ctx, sa, cred); err != nil {
+		return Identity{}, err
+	}
+
 	return Identity{
 		Principal:           sa.PrincipalID,
 		Artifact:            string(cred.Kind),
@@ -114,6 +120,7 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 		CredentialExpiresAt: cred.ExpiresAt,
 		CreatedAt:           cred.CreatedAt,
 		LastSeenAt:          cred.LastUsedAt,
+		lastUsedAddress:     cred.LastUsedIP,
 	}, nil
 }
 
@@ -125,7 +132,7 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 // administration does.
 
 // Reachable is the ADR's reachability computation, and the comment is the
-// point of the function: the two authority classes are computed
+// point of the function: the two secret authority classes are computed
 // INDEPENDENTLY and never collapsed into one "can reach plaintext" boolean.
 //
 // Collapsing them is a named bypass in the ADR, and a subtle one: a service
@@ -135,6 +142,9 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 // permission-model ADR fixed the rule this violates — "reveal-history implies
 // nothing about reveal, and vice versa".
 type Reachable struct {
+	// Config is where read(E) holds: config values arrive in plaintext with no
+	// disclosure capability (#1630).
+	Config map[domain.EnvID]bool
 	// Current is where read(E) ∧ reveal(E) holds — current plaintext.
 	Current map[domain.EnvID]bool
 	// Historical is where read(E) ∧ reveal-history(E) holds — superseded
@@ -142,12 +152,12 @@ type Reachable struct {
 	Historical map[domain.EnvID]bool
 }
 
-// ReachableFrom evaluates the two classes over a project's environments for
+// ReachableFrom evaluates the classes over a project's environments for
 // one grant set. `grants` is the WHOLE set a principal would hold in the
 // state being tested, so the caller computes a pre-state and a post-state and
 // diffs them per class.
 func ReachableFrom(scope domain.Scope, envs []domain.EnvID, grants []domain.Grant) Reachable {
-	out := Reachable{Current: map[domain.EnvID]bool{}, Historical: map[domain.EnvID]bool{}}
+	out := Reachable{Config: map[domain.EnvID]bool{}, Current: map[domain.EnvID]bool{}, Historical: map[domain.EnvID]bool{}}
 	for _, env := range envs {
 		at := domain.Scope{Org: scope.Org, Project: scope.Project, Env: env}
 		if !coveredBy(grants, domain.CapRead, at) {
@@ -155,6 +165,7 @@ func ReachableFrom(scope domain.Scope, envs []domain.EnvID, grants []domain.Gran
 			// capability reaches plaintext however it is granted.
 			continue
 		}
+		out.Config[env] = true
 		if coveredBy(grants, domain.CapReveal, at) {
 			out.Current[env] = true
 		}

@@ -21,6 +21,8 @@ type SelfConfigApplyRequest struct {
 	ConfirmRestoredCredentials   bool
 	PrepareOnly                  bool
 	PlanDigest                   string
+	// LookupOnly answers for the job the key already created and nothing else.
+	LookupOnly bool
 }
 
 func (s *SelfConfig) bindingForActor(ctx context.Context, actor Actor, op authz.Operation) (store.SelfConfigBinding, error) {
@@ -74,7 +76,7 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 			job = existing
 			return nil
 		}
-		if !errors.Is(err, domain.ErrNotFound) {
+		if !errors.Is(err, domain.ErrNotFound) || req.LookupOnly {
 			return err
 		}
 		snapshot, err := r.Snapshots().AtRevision(ctx, p, req.Revision)
@@ -109,7 +111,7 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 	if err != nil {
 		return SelfConfigStatus{}, err
 	}
-	if job.Status != "preparing" {
+	if job.Status != "preparing" || req.LookupOnly {
 		return s.status(ctx, actor, job.ID)
 	}
 	checkedAt, err := s.runtimeTimestamp(ctx)
@@ -275,4 +277,51 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 		return SelfConfigStatus{}, err
 	}
 	return s.status(ctx, actor, job.ID)
+}
+
+// Cancel abandons an apply that is still preparing. Only the preparing state can
+// end this way: once the target is committed the job is applying, and the store
+// refuses to abort it, so a running write is never interrupted.
+func (s *SelfConfig) Cancel(ctx context.Context, actor Actor, jobID string) (SelfConfigStatus, error) {
+	if jobID == "" || len(jobID) > 128 {
+		return SelfConfigStatus{}, domain.ErrInvalid
+	}
+	b, err := s.bindingForActor(ctx, actor, authz.OpSelfConfigApply)
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	at, err := s.runtimeTimestamp(ctx)
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, selfConfigScope(b), s.now())
+		if err != nil {
+			return err
+		}
+		job, err := r.SelfConfig().Job(ctx, p, jobID)
+		if err != nil {
+			return err
+		}
+		// A restore or a host recovery also aborts committed jobs, so those
+		// answer the conflict below rather than passing as cancelled.
+		if job.Status == "aborted" && job.ErrorCode != "restored" && job.ErrorCode != "recovered" {
+			return nil
+		}
+		if job.Status != "preparing" {
+			return conflictDetail("only an apply that is still being prepared can be cancelled")
+		}
+		if err := r.SelfConfig().FinishJob(ctx, p, job.ID, "aborted", "cancelled", at); err != nil {
+			return err
+		}
+		ev, err := newAuditEvent(ctx, audit.EventSelfConfigApplyRequested, caller.Principal, audit.Object{Type: "environment", ID: b.EnvironmentID}, audit.OutcomeFailure, job.ID, audit.Payload{"owner_instance_id": b.OwnerInstanceID, "revision": job.Revision, "generation": job.Generation, "job_id": job.ID, "error_code": "cancelled"})
+		if err != nil {
+			return err
+		}
+		return r.Audit().InsertTenant(ctx, p, ev)
+	})
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	return s.status(ctx, actor, jobID)
 }

@@ -1,0 +1,218 @@
+---
+title: Run Hikyo at home with Docker Compose
+description: One SQLite instance with unattended upgrades behind a Caddy sidecar, from an empty host to the first sign-in.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/homelab-compose.mdx
+---
+
+This page sets up one Hikyo server with SQLite, [unattended
+upgrades](/docs/container-upgrades/) and a [Caddy](https://caddyserver.com/)
+sidecar for HTTPS. Run the commands on the server host, in order.
+
+## Before you start
+
+- A Linux host (`amd64` or `arm64`) with Docker Engine 28.3.3 or later and Compose v2, at least
+  512 MiB of free memory, and ports 80 and 443 free, plus 8080 and 8081 on the
+  host loopback.
+  Some older engines let other machines on the same network reach ports published on
+  `127.0.0.1`, which here are the plaintext listeners.
+- A DNS name for the host, for example `hikyo.home.arpa`, that resolves on every
+  client. An IP address does not work: passkeys need a name, and the server
+  refuses an IP origin.
+- Outbound HTTPS from the server container to GitHub. The first start downloads
+  and verifies the signed release of its own image.
+- A signed image newer than 1.1.0. Stable 1.1.0 refuses `admin create` inside an
+  unattended container, so this page uses the `nightly` tag until 1.2.0. Nightlies
+  are signed prereleases, not supported releases.
+
+## 1. Fetch the Compose file
+
+```sh
+sudo install -d -m 0755 /srv/hikyo/compose
+sudo curl -fsSL -o /srv/hikyo/compose/server-unattended.yaml \
+  https://raw.githubusercontent.com/Hikyo-Org/Hikyo/main/install/compose/server-unattended.yaml
+```
+
+## 2. Create the directories and the root key
+
+The server runs as UID and GID 65532. The key command does nothing if a non-empty
+key file already exists, so it is safe to run again.
+
+```sh
+sudo install -d -m 0700 -o 65532 -g 65532 /srv/hikyo/data /srv/hikyo/upgrade
+sudo test -s /srv/hikyo/root-key ||
+  openssl rand -hex 32 | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin /srv/hikyo/root-key
+```
+
+Copy the root key to a password manager or other offline store now
+(`sudo cat /srv/hikyo/root-key`), away from the place that holds your database
+backups.
+
+<Callout type="warn" title="Losing the root key loses your data">
+  The root key protects every value in the database. Without this key, the
+  values in the database and in every backup cannot be decrypted, the upgrade
+  state cannot be opened, and there is no reset or recovery through Hikyo. Never
+  regenerate it for an existing installation.
+</Callout>
+
+## 3. Add the Caddy sidecar
+
+The server file publishes plaintext HTTP on the host loopback only. Caddy
+terminates HTTPS and forwards to the server on a private Compose network. Give
+Caddy a fixed address there, because Hikyo trusts forwarded headers only from
+the addresses you list.
+
+```sh
+sudo tee /srv/hikyo/compose/compose.caddy.yaml >/dev/null <<'EOF'
+services:
+  server:
+    networks: [hikyo]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      hikyo:
+        ipv4_address: 172.30.99.250
+networks:
+  hikyo:
+    ipam:
+      config:
+        - subnet: 172.30.99.0/24
+volumes:
+  caddy-data:
+EOF
+
+sudo tee /srv/hikyo/compose/Caddyfile >/dev/null <<'EOF'
+hikyo.home.arpa {
+	tls internal
+	reverse_proxy server:8080
+}
+EOF
+```
+
+Replace `hikyo.home.arpa` with your name. `tls internal` issues the certificate
+from a CA that Caddy creates on this host. For a public domain that reaches this
+host on ports 80 and 443, delete that line and Caddy requests a publicly trusted
+certificate instead. Change the subnet if `172.30.99.0/24` is already in use.
+
+## 4. Set the inputs
+
+```sh
+sudo tee /srv/hikyo/compose/.env >/dev/null <<'EOF'
+COMPOSE_PROJECT_NAME=hikyo
+COMPOSE_FILE=server-unattended.yaml:compose.caddy.yaml
+HIKYO_SERVER_IMAGE=ghcr.io/hikyo-org/hikyo:nightly
+HIKYO_SERVER_DATA_DIR=/srv/hikyo/data
+HIKYO_UPGRADE_INSTALLATION_DIR=/srv/hikyo/upgrade
+HIKYO_SERVER_ROOT_KEY_FILE=/srv/hikyo/root-key
+HIKYO_EXTERNAL_ORIGIN=https://hikyo.home.arpa
+HIKYO_TRUSTED_PROXY_CIDRS=172.30.99.250/32
+EOF
+```
+
+Use your own name in `HIKYO_EXTERNAL_ORIGIN`, the same one as in the Caddyfile.
+
+| Input | What it is |
+| --- | --- |
+| `HIKYO_SERVER_IMAGE` | The signed release image or update-channel tag to run. |
+| `HIKYO_SERVER_DATA_DIR` | Directory for the SQLite database. |
+| `HIKYO_UPGRADE_INSTALLATION_DIR` | Directory for upgrade state and encrypted recovery keys. Keep it for the life of the instance. |
+| `HIKYO_SERVER_ROOT_KEY_FILE` | The file from step 2. |
+| `HIKYO_EXTERNAL_ORIGIN` | The HTTPS address browsers and the CLI use, without a path. |
+| `HIKYO_TRUSTED_PROXY_CIDRS` | The address of the reverse proxy, here the Caddy sidecar. |
+
+`COMPOSE_PROJECT_NAME` and `COMPOSE_FILE` let every `docker compose` command
+below work from `/srv/hikyo/compose` without extra flags.
+
+## 5. Start
+
+```sh
+cd /srv/hikyo/compose
+sudo docker compose config --quiet
+sudo docker compose up -d
+sudo docker compose logs -f server
+```
+
+A missing input makes `config` fail and name it. The first start can take a few
+minutes. Wait until this succeeds, then stop following the log with `Ctrl+C`:
+
+```sh
+curl --fail http://127.0.0.1:8081/readyz
+```
+
+## 6. Trust Caddy's CA
+
+Skip this step if Caddy got a publicly trusted certificate.
+
+```sh
+sudo docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+```
+
+Copy `caddy-root.crt` to each client and add it to the system trust store: the
+keychain on macOS, `/usr/local/share/ca-certificates/` followed by
+`sudo update-ca-certificates` on Debian and Ubuntu. Some browsers keep their own
+store and need an import there too.
+
+A device that trusts this root accepts any certificate signed by Caddy's CA, for
+any site. Protect the `caddy-data` volume, which holds the CA key, and add the
+root only to your own devices.
+
+## 7. Create the first administrator
+
+```sh
+sudo docker compose exec server /usr/local/bin/hikyo admin create --username admin
+```
+
+Answer `y` to the prompt, and the command prints a single-use authority to your
+terminal. The service is `server` and its container is `hikyo-server-1`, so
+plain `docker exec -it hikyo` finds nothing.
+
+Then, in a browser:
+
+1. Open `https://hikyo.home.arpa/login` and choose **Establish your
+   credential**.
+2. Paste the authority and choose a password of at least 12 characters.
+3. Sign in. The server makes you set up a second factor: it shows your recovery
+   codes, which you must store, then asks for an authenticator app or a passkey.
+4. Sign out and sign in again with the second factor. A CLI sign-in cannot be
+   approved from the session that enrolled it.
+
+The next-step hint of an older image may name `http://localhost:8080`; use your
+own address instead.
+
+Creating the first administrator adopts the configuration. From then on, editing
+`HIKYO_EXTERNAL_ORIGIN` or `HIKYO_TRUSTED_PROXY_CIDRS` in `.env` has no effect;
+change them through [managed configuration](/docs/managed-configuration/).
+
+## 8. Sign in from the CLI
+
+Install the [CLI](/docs/installation/) on your machine and run:
+
+```sh
+hikyo login https://hikyo.home.arpa --device --tls-mode system-ca
+```
+
+The CLI asks you to confirm the origin, then prints an address and a code. Open
+the address in the browser where you are signed in, enter the code and authorize
+the sign-in. A CLI newer than 1.1.0 also prints a `degraded`
+warning because Caddy's certificate is classical; see
+[server trust flags](/docs/cli-reference/#server-trust-flags).
+The `login --local` hint that `admin create` prints works only for an account
+with no second factor.
+
+## Afterwards
+
+- **Reboot:** `restart: unless-stopped` brings both containers back, with no
+  unseal step.
+- **Updates:** first stop Hikyo with
+  `sudo docker compose stop` and [copy its database](/docs/container-upgrades/#before-a-newer-image). Then run
+  `sudo docker compose pull && sudo docker compose up -d`. The new
+  image verifies its release, backs up, rehearses the restore and migrates. See
+  [container upgrades](/docs/container-upgrades/).
+- **Backups:** set up [encrypted backups](/docs/backup-and-restore/) and copy
+  them off the host before you store anything you cannot lose.

@@ -166,13 +166,13 @@ criterion('US-EVAL-04/AC4', async ({ story }) => {
 });
 
 criterion('US-EVAL-04/AC1', () => {
-  // #1812: one site page with every input the homelab file requires.
+  // One site page with every input the homelab file requires.
   const pages = readdirSync(SITE_DOCS).filter((name) => name.endsWith('.mdx'));
   const complete = pages.filter((name) => {
     const text = readFileSync(join(SITE_DOCS, name), 'utf8');
     return required.every((input) => text.includes(input));
   });
-  expect(complete, `known gap #1812: no page under docs/site names every input server-unattended.yaml requires (${required.join(', ')})`).not.toEqual([]);
+  expect(complete, `no page under docs/site names every input server-unattended.yaml requires (${required.join(', ')})`).not.toEqual([]);
 });
 
 criterion('US-EVAL-04/AC5', async ({ story }) => {
@@ -191,14 +191,13 @@ criterion('US-EVAL-04/AC5', async ({ story }) => {
   if (refused.code === 0 || !refused.stderr.includes(missing)) {
     throw new Error(`setup: starting without the root key did not fail naming the file (exit ${String(refused.code)}): ${refused.stderr}`);
   }
-  expect(runbook(), 'known gap #1812: the setup does not state what is lost without the root key')
+  expect(runbook(), 'the setup does not state what is lost without the root key')
     .toMatch(/without (?:the|this|its) root key|(?:lose|lost|losing) (?:the|this) root key|root key is lost/i);
 });
 
 criterion('US-EVAL-04/AC7', () => {
-  // Setup: the runbook states first-boot egress; the open part is memory.
-  if (!/network access to the release/i.test(runbook())) throw new Error(`setup: ${runbookPath()} no longer states first-boot egress`);
-  expect(runbook(), 'known gap #1789: the runbook states no first-boot memory requirement')
+  expect(runbook(), 'the runbook states no first-boot egress').toMatch(/network access to the release/i);
+  expect(runbook(), 'the runbook states no first-boot memory requirement')
     .toMatch(/\b\d+\s?(?:MiB|GiB|MB|GB)\b[^.]*\bmemory\b|\bmemory\b[^.]*\b\d+\s?(?:MiB|GiB|MB|GB)\b/i);
 });
 

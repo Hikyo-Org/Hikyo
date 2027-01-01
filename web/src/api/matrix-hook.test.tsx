@@ -5,9 +5,11 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ValueList } from '@hikyo/client';
-import { useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
+import { useClearMatrixValue, useCopyMatrixConfig, useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
-import { pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { foldersKey, matrixGroupsKey, matrixKeysKey, pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { useFolders, useKeyGroups } from './catalogue.ts';
+import { useDeclaredKeys } from './personal.ts';
 import { ApiError } from './client.ts';
 
 const ref = { org: 'org_a', project: 'project_a' };
@@ -75,6 +77,37 @@ describe('matrix first-value draft routing', () => {
     // Mutation results and typed value arguments never enter the query cache.
     expect(view.client.getQueryCache().getAll()).toEqual([]);
     expect(view.client.getMutationCache().getAll()).toEqual([]);
+    await view.unmount();
+  });
+});
+
+describe('a matrix copy that fails part-way', () => {
+  it('re-reads every requested destination and keeps what was committed', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      error: {
+        code: 'conflict',
+        message: 'refused',
+        partial_copy: { copied: [{ key: 'LOG_LEVEL', destination_environment_id: devId }] },
+      },
+    }), { status: 409, headers: { 'Content-Type': 'application/json' } })));
+    const failures: Error[] = [];
+    function Copy() {
+      const copy = useCopyMatrixConfig(ref);
+      return <button onClick={() => copy.mutate(
+        { sourceEnvironment: 'env_source', key: 'LOG_LEVEL', destinationEnvironments: [devId, prodId], confirmProtected: false },
+        { onError: (error) => failures.push(error) },
+      )}>Copy</button>;
+    }
+    const view = await renderForm(<Copy />);
+    // The second destination was not committed; it is re-read all the same.
+    const keys = [devId, prodId].map((environment) => valuesKey({ ...ref, environment }));
+    for (const key of keys) view.client.setQueryData(key, {});
+    await act(async () => view.container.querySelector('button')?.click());
+    await settleTask();
+    expect(keys.map((key) => view.client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
+    const [failure] = failures;
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure instanceof ApiError ? failure.partialCopy?.copied : undefined).toHaveLength(1);
     await view.unmount();
   });
 });
@@ -239,6 +272,44 @@ describe('useMatrixProject query ownership', () => {
   });
 });
 
+describe('refused key and key-group reads', () => {
+  it('drop the lists every reader of those caches holds', async () => {
+    let status = 200;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const path = new URL(url, 'http://localhost').pathname;
+      return Promise.resolve(new Response(JSON.stringify(status === 200 ? matrixResponse(path) : { error: 'refused' }), {
+        status, headers: { 'Content-Type': 'application/json' },
+      }));
+    }));
+    function Readers() {
+      useMatrixProject(ref);
+      useKeyGroups(ref);
+      useDeclaredKeys({ ...ref, environment: devId });
+      useFolders(ref);
+      return null;
+    }
+    const view = await renderForm(<Readers />);
+    try {
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toMatchObject({ items: expect.any(Array) });
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toMatchObject({ items: expect.any(Array) });
+      status = 403;
+      await act(async () => {
+        await view.client.refetchQueries({ queryKey: matrixKeysKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: matrixGroupsKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: foldersKey(ref), exact: true });
+      });
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toBeNull();
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toBeNull();
+      expect(view.client.getQueryData(foldersKey(ref))).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+});
+
 describe('useDeleteKey invalidation', () => {
   it('refreshes the list without re-fetching the deleted single key', async () => {
     // matrixKeyKey is matrixKeysKey plus a suffix, so a non-exact list
@@ -366,6 +437,9 @@ function matrixResponse(path: string): unknown {
   }
   if (path === `${projectPath}/keys`) {
     return { items: [], count: 0, schema_revision: 1 };
+  }
+  if (path === `${projectPath}/folders`) {
+    return { items: [], count: 0 };
   }
   if (path === `${projectPath}/key-groups`) {
     return { items: [], count: 0 };
@@ -550,4 +624,103 @@ it.each([
     await view.unmount();
     view.client.clear();
   }
+});
+
+describe('saving one cell', () => {
+  const valuesPath = `/api/v1/orgs/${ref.org}/projects/${ref.project}/environments/${devId}/values`;
+
+  async function openMatrix() {
+    const server = { revision: 2, valuesStatus: 200 };
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'));
+      const { pathname, search } = new URL(request.url);
+      requests.push(`${request.method} ${pathname}${search}`);
+      const [status, body] = request.method !== 'GET'
+        ? [200, {
+          version_id: 'pcv_01989abc-def0-7123-8123-123456789abc', key_id: keyId, name: 'LOG_LEVEL', classification: 'config',
+          operation: 'set', staged_from_revision: server.revision, created_at: '2026-10-05T08:00:00Z',
+        }]
+        : pathname === valuesPath && server.valuesStatus !== 200
+          ? [server.valuesStatus, { error: { code: 'internal', message: 'failed' } }]
+          : pathname === `${valuesPath.slice(0, -'/values'.length)}/signals`
+            // Sparse: LOG_LEVEL has no cell, which means no signal.
+            ? [200, { environment_id: devId, revision: server.revision, cells: [] }]
+            : [200, matrixResponse(pathname)];
+      return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+    }));
+    const readiness: string[][] = [];
+    function Harness() {
+      const matrix = useMatrixProject(ref);
+      const stage = useStageMatrixValue(ref);
+      const initialize = useInitializeMatrixValue(ref);
+      const clear = useClearMatrixValue(ref);
+      const cell = { environment: devId, key: 'LOG_LEVEL' };
+      readiness.push(matrix.environmentRows.map((row) => row.readiness));
+      return <>
+        <button name="set" onClick={() => { void stage.mutateAsync({ ...cell, value: 'x' }); }} />
+        <button name="first" onClick={() => { void initialize.mutateAsync({ ...cell, value: 'x' }); }} />
+        <button name="clear" onClick={() => { void clear.mutateAsync(cell); }} />
+      </>;
+    }
+    const view = await renderForm(<Harness />, {
+      client: new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } }),
+    });
+    await settleTasks();
+    return {
+      server,
+      readiness: () => readiness.at(-1),
+      refetchValues: async () => {
+        await act(async () => view.client.refetchQueries({ queryKey: valuesKey({ ...ref, environment: devId }) }));
+        await settleTasks();
+      },
+      /** The environment reads one save causes, sorted. The advisory stream retries on its own clock. */
+      readsAfter: async (action: 'set' | 'first' | 'clear') => {
+        requests.length = 0;
+        await act(async () => view.container.querySelector<HTMLButtonElement>(`button[name="${action}"]`)?.click());
+        await settleTasks();
+        return requests.filter((request) => /^GET .*\/environments\/[^/]+\//.test(request)).sort();
+      },
+      close: async () => { await view.unmount(); view.client.clear(); },
+    };
+  }
+
+  const environmentPath = valuesPath.slice(0, -'/values'.length);
+  const cellReads = [`GET ${environmentPath}/pending`, `GET ${environmentPath}/signals?sparse=true`];
+
+  it.each(['set', 'first', 'clear'] as const)('reads sparse signals and drafts but not the values: %s', async (action) => {
+    const matrix = await openMatrix();
+    try {
+      expect(matrix.readiness()).toEqual(['ready', 'ready']);
+      expect(await matrix.readsAfter(action)).toEqual(cellReads);
+      expect(matrix.readiness()).toEqual(['ready', 'ready']);
+    } finally {
+      await matrix.close();
+    }
+  });
+
+  it('reads the values when a publish landed meanwhile', async () => {
+    const matrix = await openMatrix();
+    try {
+      matrix.server.revision = 3;
+      expect(await matrix.readsAfter('set')).toEqual([...cellReads, `GET ${valuesPath}`]);
+      expect(await matrix.readsAfter('set')).toEqual(cellReads);
+    } finally {
+      await matrix.close();
+    }
+  });
+
+  it('retries a values read that had failed', async () => {
+    const matrix = await openMatrix();
+    try {
+      matrix.server.valuesStatus = 500;
+      await matrix.refetchValues();
+      expect(matrix.readiness()).toEqual(['stale', 'ready']);
+      matrix.server.valuesStatus = 200;
+      expect(await matrix.readsAfter('set')).toEqual([...cellReads, `GET ${valuesPath}`]);
+      expect(matrix.readiness()).toEqual(['ready', 'ready']);
+    } finally {
+      await matrix.close();
+    }
+  });
 });

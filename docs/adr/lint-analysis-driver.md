@@ -39,6 +39,7 @@ The spike also established that:
    context with that context's environment and overlay flag, decodes the JSON
    output into typed structures, and fails on diagnostics. CI workflows and the
    analysis shard configuration keep invoking `go test ./internal/lint`.
+   (Amended by the driver speed amendment below: `-p 4` on hosted runners.)
 2. **Non-Go inputs.** Each analyzer that reads non-Go files (`.sql`, pin JSON,
    migrations) declares them. The driver hashes the declared inputs and passes
    the digest as an analyzer flag, so any edit changes the vet cache key. The
@@ -94,7 +95,7 @@ The spike also established that:
    justification and no inline exemption markers. A test file outside the
    inventory is reported like a production file; the `badhandle` fixture
    (`harness_test.go`) pins that. The one exception is `externalTestFiles` in
-   the same file: the 10 reviewed inventory files whose package clause is
+   the same file: the reviewed inventory files whose package clause is
    `<pkg>_test` may use their entry under the external test package, and every
    other external test file stays strict. With both analyzers clean, `strictDeferred`,
    the driver test's deferred-site bookkeeping and `deferred_sites.json` were
@@ -145,7 +146,8 @@ The spike also established that:
   (PRs 1 to 4) merges to `dev` together, once PR 4 is green.
 - Acceptance for the final stack: the full `go test ./internal/lint` stays
   green, and its measured peak whole-tree RSS stays under 1.5 GB with no single
-  process above 0.8 GB.
+  process above 0.8 GB. (Amended by the driver speed amendment below: 2.5 GB
+  whole-tree on hosted runners.)
 - All four contexts analyze test files. `ProductionOnly` stays only while the
   boundary test or `prepare-lint-cache` need it.
 - The race shard exclusion for `internal/lint` stays until the old harness is
@@ -276,7 +278,9 @@ variant they are given) that the owner accepted for RawSQL only.
 - **Inputs and context.** The analyzer declares `reviewed_pins.json` and the
   query directories (generated-source detection). The driver passes
   `-rawsql.context` per context: the cache key, `BuildHelpers`,
-  `BuildDependencies` and `build_contexts` depend on it. GOOS-specific protocol
+  `BuildDependencies` and `build_contexts` depend on it. (Amended by the
+  driver speed amendment: `ui` passes `default` while no pin tells them apart.)
+  GOOS-specific protocol
   expansion follows the host through `runtime.GOOS`, as before.
 - **`_test.go` files stay excluded (owner-accepted, see above).** The port keeps
   the "production ownership" rule, using the on-disk file name so a `//line`
@@ -367,3 +371,89 @@ is complete once this step merges.
   75.0 s, 544 MiB tree, 470 MiB largest (the test binary). The acceptance bounds
   (1.5 GB tree, 0.8 GB single process) are met. Method and per-run detail:
   `docs/handoff/lint-vet-driver-pr4-cleanup.md`.
+
+## Amendment: driver speed
+
+The suite was among the longest jobs of a merge group and about a third of the
+advisory invariants lane. No check, context or test is dropped, and no timeout
+changes.
+
+### Hosted runner settings (owner-accepted, 2026-12-22)
+
+- **Parallelism (decision 1).** Where `GITHUB_ACTIONS` is `true`, `go vet` runs
+  with `-p 4` and with `GOGC=off GOMEMLIMIT=512MiB`, which also reach the `go`
+  command and the compiles it starts. The limit is soft: a package that needs
+  more still grows. Everywhere else, the pre-push hook included, it keeps `-p 2`
+  and Go's own collector settings.
+- **Memory bound.** The whole lint run may use up to 2.5 GB on GitHub's hosted
+  runners. Everywhere else the 1.5 GB bound stays. A hosted peak above 2.5 GB is
+  not covered and needs a new decision.
+- **Measured memory.** Hosted `ubuntu-latest`, 4 vCPU and 16 GB. In
+  four suite runs under these settings (two each in runs 51148299442 and
+  51158958965) the runner's memory in use rose by 2.07 to 2.30 GB (`free`, so the
+  whole machine and not a process-tree sum), with a largest process of 701 MB,
+  inside the 0.8 GB bound. The vet tests under the local settings raised it by
+  1.35 GB with a largest process of 1.02 GB (run 51161840242), which misses the
+  0.8 GB bound; before this change it was 2.26 GB (run 51137032455).
+- **Measured time.** Run 51143967594 ran `TestVetDriverRepo/default` in variants
+  on one runner, cold vet cache: 71.4 s at `-p 2`, 61.0 s at `-p 4`, 60.9 s at
+  `-p 2` with `GOGC=400`, and 46.9 s with the settings above. With no compiler
+  cache at all, as in the seed job, run 51158958965 took 482 s to prepare and
+  310 s for the suite.
+- **Same findings.** Run 51161840242 ran the vet tests under both settings on one
+  runner, each with a cold vet cache, and compared every finding and summary: 889
+  findings in 15,874 lines, byte for byte the same, in 120 s and 183 s.
+
+### Less repeated work (owner-accepted, 2026-12-23)
+
+- **Shared results across contexts.** Each flag given to the tool is in the vet
+  cache key, so `ui` repeated `default`'s work on every package the tag leaves
+  alone. The driver now passes `ui` the name `default` in `-rawsql.context` while
+  no reviewed pin tells the two apart (`pinContext`), and the tool no longer
+  lists the `-tags` flag it ignores. A package the tag changes is still vetted
+  under `-tags=ui`, and the aggregate is still judged as `ui`.
+- **Inventory check.** `TestDriverFilesAreAllUsed` no longer loads the harness
+  packages itself. The handles analyzer reports a `handlefile` summary for each
+  `driverFiles` entry that permitted a raw handle, and the test reads them from
+  the run `TestVetDriverRepo` judges.
+- **Prepared exports.** `prepare-lint-cache` lists without `-test`, which compiled
+  every test package in every context. Vet needs 161 of the module's 517 package
+  variants compiled. The test variants among those, and the roughly 200
+  third-party packages only tests import, now compile inside the lint test.
+
+### Results shared between checkouts (owner-accepted, 2026-12-31)
+
+Checkouts on one developer machine share their vet results. This weakens no
+required check; the local run carries the accepted limit below.
+`claude-opus-5-6` wrote the change and `claude-opus-5-5` reviewed it: another
+model of the same provider. No other provider was available.
+
+- **Problem.** The vet cache key held the checkout's directory: in the compile
+  action of every package, in the vet tool's own build and in the literal
+  `-root` flags. Every new worktree therefore vetted the whole module cold.
+- **Decision.** Outside GitHub Actions the contexts build with `-trimpath`, and
+  the driver passes the repository's own root as `-<analyzer>.root=env` with the
+  path in `LINTVET_ROOT`, which vet does not key on. GitHub Actions checks out at
+  one path and shares its seeds with plain builds, so it keeps its build flags
+  and its literal roots.
+- **Why a shared result is still valid.** What the analyzers read under the root
+  stays in the key: Go files through the package, declared inputs through the
+  `-inputs` digest. The driver always sets `LINTVET_ROOT`; an analyzer that reads
+  the root refuses without it. A root inside `testdata` stays literal, so the
+  foreign-root refusal is tested as before.
+- **Accepted limit.** Go hashes a source file before the vet tool reads it, so
+  a file edited during a run can store its result under the earlier content's
+  key. That was already so within one checkout; now other local checkouts with
+  the earlier content would replay it too. GitHub Actions never shares a cache
+  with a developer machine, so the required checks are not affected.
+- **Reported paths.** `gofile` summaries are relative to the root. A finding
+  replayed from another checkout is reported at this checkout's path, in its
+  position and in its message, when it lies in its package's directory: the
+  package path tells where that checkout is. A `//line` directive that points
+  elsewhere keeps the other path; the repository has none outside `testdata`.
+- **Same findings (local, measured at `731fff272`).** The previous driver and the
+  one of that commit reported the same 15,385 findings and summaries over the four contexts, byte
+  for byte, and so did a second worktree that replayed the first one's results. A planted `encoding/json`
+  import was reported in both, each at its own path.
+- **Measured time (same commit).** On a loaded 12-core laptop, the four contexts took 1,596 s
+  (1,736 s of CPU) in the first worktree and 64 s (35 s of CPU) in the second.

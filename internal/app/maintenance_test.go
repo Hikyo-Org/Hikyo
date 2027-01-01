@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
 
@@ -76,13 +77,19 @@ func TestRestoreRequiredRestartExposesOnlyOperationalHealth(t *testing.T) {
 	if err := RunMigrate(t.Context(), cfg, testLogger()); err != nil {
 		t.Fatal(err)
 	}
-	validMemory := cfg.Argon2MemoryKiB
-	cfg.Argon2MemoryKiB = 1
-	if srv, err := Boot(t.Context(), cfg, testLogger()); err == nil {
-		srv.Close()
-		t.Fatal("invalid candidate boot unexpectedly succeeded")
+	// A refused input no longer marks a first installation (#1908), so the
+	// durable boundary is recorded directly.
+	database := upgrade.Config{Engine: "sqlite", Path: cfg.Store.Path}
+	if err := upgrade.WithLock(t.Context(), database, func(session *upgrade.Session) error {
+		state, err := session.Read(t.Context())
+		if err != nil {
+			return err
+		}
+		_, err = session.Advance(t.Context(), state, upgrade.RestoreRequired)
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	cfg.Argon2MemoryKiB = validMemory
 	srv, err := Boot(t.Context(), cfg, testLogger())
 	if err != nil {
 		t.Fatal(err)

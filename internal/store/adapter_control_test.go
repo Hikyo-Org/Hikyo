@@ -356,8 +356,8 @@ func TestAdapterTargetKeysAndHealthCounts(t *testing.T) {
 	db := adapterControlDB(t)
 	var keys []store.AdapterTargetKey
 	if err := adapterControlProof(t, db, authz.OpAdapterInspect, func(ctx context.Context, repos store.Repos, p authz.Proof) error {
-		var err error
-		keys, err = repos.Adapters().TargetKeys(ctx, p, "tgt_1")
+		byTarget, err := repos.Adapters().TargetKeys(ctx, p, []string{"tgt_1"})
+		keys = byTarget["tgt_1"]
 		return err
 	}); err != nil {
 		t.Fatal(err)

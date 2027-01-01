@@ -44,7 +44,7 @@ func reportingWorkload(t *testing.T, db *store.DB, name string, env domain.Scope
 
 func grantWorkload(t *testing.T, db *store.DB, p domain.PrincipalID, capability domain.Capability, env domain.Scope) {
 	t.Helper()
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db), service.GrantSpec{
 		Target: p, Capability: capability, Scope: env,
 	}); err != nil {
 		t.Fatalf("grant %s(%s) to %s: %v", capability, env.Env, p, err)

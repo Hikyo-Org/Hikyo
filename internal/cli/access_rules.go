@@ -223,7 +223,8 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 		var rule apigen.Rule
 		attempt := func() error { return client.Do(ctx, http.MethodPost, base+"/rules", body, &rule) }
 		projectBase := base + "/projects/" + url.PathEscape(body.Where.Projects[0])
-		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, disclosure{authorized: true}, attempt); err != nil {
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, disclosure{authorized: true,
+			browser: "make the change in the browser's Machine access page, which asks for a passkey (its editor lists existing environments only, so add a new name in a separate rule)"}, attempt); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, ruleTable(apigen.RuleList{Items: []apigen.Rule{rule}, Count: 1}))
@@ -244,8 +245,19 @@ func withWideningCeremony(ctx context.Context, client *Client, st *State, ios IO
 	tried := map[string]bool{}
 	for {
 		env := wideningEnv(err)
-		if env == "" || tried[env] {
+		if env == "" {
 			return err
+		}
+		// Named again: that window ran out (one code opens one environment, a
+		// code works once) or is bound elsewhere. Another ceremony would loop.
+		if tried[env] {
+			elsewhere := d.browser
+			if elsewhere == "" {
+				elsewhere = "make the change in the browser"
+			}
+			return failf(ExitRefused, "the reauthentication over %s no longer counted when the change was sent again, so nothing was written; "+
+				"with many environments the first window expires before the last one opens, so raise the reauthentication window "+
+				"or %s", env, elsewhere)
 		}
 		tried[env] = true
 		if session == nil {
@@ -443,7 +455,7 @@ func ruleTable(list apigen.RuleList) Table {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
 			case it.Folder != nil:
-				keyItems = append(keyItems, qualify(it.Project, "folder:"+displaySafe(*it.Folder)))
+				keyItems = append(keyItems, qualify(it.Project, "folder:"+cleanName(*it.Folder)))
 			case it.Key != nil:
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}
@@ -457,7 +469,7 @@ func ruleTable(list apigen.RuleList) Table {
 			envText, ruleAxisText(w.Keys.Mode, keyItems),
 		})
 	}
-	return Table{Columns: ruleColumns, Rows: rows, JSON: list}
+	return Table{Columns: ruleColumns, KeepBackslashes: []string{"PRINCIPAL", "KEYS"}, Rows: rows, JSON: list}
 }
 
 func ruleAxisText(mode apigen.RuleAxisMode, items []string) string {

@@ -315,7 +315,8 @@ export const zDeveloperCredential = z.object({
 
 export const zDeveloperCredentialList = z.object({
     items: z.array(zDeveloperCredential),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    history_truncated: z.boolean().optional()
 });
 
 export const zMintDeveloperCredentialResult = z.object({
@@ -429,7 +430,9 @@ export const zCertificate = z.object({
 });
 
 export const zCertificateList = z.object({
-    certificates: z.array(zCertificate)
+    certificates: z.array(zCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zCertificateIssueResult = z.object({
@@ -740,7 +743,8 @@ export const zDynamicLease = z.object({
 });
 
 export const zDynamicLeaseList = z.object({
-    items: z.array(zDynamicLease)
+    items: z.array(zDynamicLease),
+    history_truncated: z.boolean().optional()
 });
 
 /**
@@ -923,6 +927,7 @@ export const zIncident = z.object({
 });
 
 export const zIncidentItem = z.object({
+    object_name: z.string().optional(),
     id: zId,
     owner_function: z.string().max(128),
     object_kind: z.string().max(64),
@@ -943,6 +948,11 @@ export const zIncidentItem = z.object({
     attested_by: zId.optional(),
     attested_at: zTimestamp.optional(),
     updated_at: zTimestamp
+});
+
+export const zIncidentList = z.object({
+    items: z.array(zIncident),
+    next_after: z.string().optional()
 });
 
 export const zIncidentItemList = z.object({
@@ -1121,7 +1131,9 @@ export const zSshCertificate = z.object({
 });
 
 export const zSshCertificateList = z.object({
-    items: z.array(zSshCertificate)
+    items: z.array(zSshCertificate),
+    next_after: z.string().optional(),
+    history_truncated: z.boolean().optional()
 });
 
 export const zIssueSshCertificateRequest = z.object({
@@ -1734,6 +1746,24 @@ export const zInvitationResult = z.object({
     expires_at: zTimestamp
 });
 
+export const zPersonalValueLocation = z.object({
+    project_id: zId,
+    project_name: z.string(),
+    environment_id: zId,
+    environment_name: z.string(),
+    key_id: zId,
+    key_name: z.string(),
+    updated_at: zTimestamp
+});
+
+export const zMemberRemoval = z.object({
+    grants: z.int().gte(0),
+    rules: z.int().gte(0),
+    temporary_access: z.int().gte(0),
+    developer_credentials: z.int().gte(0),
+    personal_values: z.array(zPersonalValueLocation)
+});
+
 export const zCredentialResetResult = z.object({
     authority: z.string(),
     expires_at: zTimestamp
@@ -1933,6 +1963,18 @@ export const zProjectList = z.object({
     count: z.int().gte(0)
 });
 
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
+});
+
 export const zRevisionPinRequest = z.object({
     workload_principal_id: zId,
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -1984,6 +2026,14 @@ export const zRevisionPinReleaseResult = z.object({
 export const zRevisionPinList = z.object({
     items: z.array(zRevisionPin),
     count: z.int().gte(0)
+});
+
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
 });
 
 /**
@@ -2080,11 +2130,13 @@ export const zApprovalRequest = z.object({
     votes: z.array(zApprovalVote),
     created_at: zTimestamp,
     expires_at: zTimestamp,
-    resolved_at: zTimestamp.optional()
+    resolved_at: zTimestamp.optional(),
+    self_approval_refused: z.boolean().optional()
 });
 
 export const zApprovalRequestList = z.object({
-    items: z.array(zApprovalRequest)
+    items: z.array(zApprovalRequest),
+    history_truncated: z.boolean().optional()
 });
 
 export const zApprovalRequestSummary = z.object({
@@ -2221,7 +2273,9 @@ export const zAccessRequest = z.object({
 
 export const zAccessQueue = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequest)
+    items: z.array(zAccessRequest),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 export const zRevisionDiffRequest = z.object({
@@ -2616,6 +2670,13 @@ export const zCreateServiceAccountRequest = z.object({
     kind: zServiceAccountKind
 });
 
+/**
+ * The networks a service account's credentials authenticate from, in CIDR
+ * form. Empty means any network.
+ *
+ */
+export const zAllowedNetworks = z.array(z.string().max(64)).max(20);
+
 export const zServiceAccount = z.object({
     id: zId,
     principal_id: zId,
@@ -2623,12 +2684,19 @@ export const zServiceAccount = z.object({
     kind: zServiceAccountKind,
     created_at: zTimestamp,
     created_by: zId,
-    live_credentials: z.int().gte(0)
+    live_credentials: z.int().gte(0),
+    allowed_networks: zAllowedNetworks.optional()
+});
+
+export const zSetAllowedNetworksRequest = z.object({
+    networks: z.array(z.string().max(64)).max(100),
+    confirm: z.boolean().optional()
 });
 
 export const zServiceAccountList = z.object({
     items: z.array(zServiceAccount),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    caller_address: z.string().max(64).optional()
 });
 
 /**
@@ -2761,6 +2829,9 @@ export const zMachineCredential = z.object({
     created_by: zId,
     revoked_at: zTimestamp.optional(),
     last_used_at: zTimestamp.optional(),
+    last_used_address: z.string().max(64).optional(),
+    last_refused_at: zTimestamp.optional(),
+    last_refused_address: z.string().max(64).optional(),
     expiring_soon: z.boolean()
 });
 
@@ -3031,11 +3102,16 @@ export const zInstanceConfigApplyRequest = z.object({
     restore_deployment: z.boolean().optional().default(false),
     plan_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     prepare_only: z.boolean().optional().default(false),
+    lookup_only: z.boolean().optional().default(false),
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     expected_generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     idempotency_key: z.string().min(1).max(128),
     schema_version: z.int().gte(1),
     confirm_restored_credentials: z.boolean()
+});
+
+export const zInstanceConfigCancelRequest = z.object({
+    job_id: z.string().min(1).max(128)
 });
 
 export const zInstanceConfigMailTestRequest = z.object({
@@ -3307,7 +3383,8 @@ export const zGrant = z.object({
 
 export const zGrantList = z.object({
     items: z.array(zGrant),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    can_reset_credential: z.boolean().optional()
 });
 
 export const zGrantResult = z.object({
@@ -3556,6 +3633,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 
@@ -3680,6 +3758,7 @@ export const zEnvironmentSignals = z.object({
 });
 
 export const zExportedValue = z.object({
+    deprecated: z.boolean().optional(),
     name: zKeyName,
     classification: zKeyClassification,
     revealed: z.boolean(),
@@ -3703,12 +3782,15 @@ export const zExportedValues = z.object({
  *
  */
 export const zValueCell = z.object({
+    deprecated: z.boolean().optional(),
     key_id: zId,
     name: zKeyName,
     classification: zKeyClassification,
     set: z.boolean(),
     revealed: z.boolean(),
     value: z.string().optional(),
+    can_edit: z.boolean().optional(),
+    can_edit_declaration: z.boolean().optional(),
     updated_at: zTimestamp.optional(),
     updated_by: z.string().optional(),
     updated_by_name: z.string().min(1).optional()
@@ -3780,6 +3862,7 @@ export const zValueDiff = z.object({
  *
  */
 export const zDeliveredKey = z.object({
+    deprecated: z.boolean().optional(),
     snapshot_receipt: z.string().min(1).max(4096).optional(),
     key_id: zId,
     name: z.string().max(256),
@@ -3991,7 +4074,8 @@ export const zError = z.object({
         message: z.string(),
         detail: z.string().nullish(),
         widening: zWideningRefusal.optional(),
-        findings: z.array(zScanFinding).optional()
+        findings: z.array(zScanFinding).optional(),
+        partial_copy: zCopyValuesResult.optional()
     })
 });
 
@@ -4934,6 +5018,7 @@ export const zRemote = z.object({
     spki_pin: z.string().max(64),
     created_at: zTimestamp,
     created_by: z.string().max(64),
+    connection_kind: z.string().max(32),
     state: z.enum([
         'ok',
         'unreachable',
@@ -5581,7 +5666,9 @@ export const zAccessRequestWritable = z.object({
 
 export const zAccessQueueWritable = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequestWritable)
+    items: z.array(zAccessRequestWritable),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 /**
@@ -5617,6 +5704,15 @@ export const zOrgId = zId;
  * Project identifier.
  */
 export const zProjectId = zId;
+
+/**
+ * The `ETag` response header of a `200` this operation sent earlier. When
+ * the body is still the same, the answer is `304` without a body. The tag
+ * is weak and opaque, and changes with any change to the body. The request
+ * is authorized as usual, so a refused caller gets the refusal.
+ *
+ */
+export const zIfNoneMatch = z.string();
 
 /**
  * The `identity.image_version` being rendered; a cache-busting hint only.
@@ -5672,6 +5768,11 @@ export const zCredentialId = zId;
  * Member access rule identifier.
  */
 export const zRuleId = zId;
+
+/**
+ * The principal being removed.
+ */
+export const zMemberPrincipal = zId;
 
 /**
  * The principal whose grant is being revoked.
@@ -5909,8 +6010,9 @@ export const zAuditFrom = z.iso.datetime();
 export const zAuditTo = z.iso.datetime();
 
 /**
- * Resume cursor: return events whose seq is strictly greater. Pass the
- * previous page's `next_after_seq` to page forward.
+ * Resume cursor: return events whose seq is strictly greater, or strictly
+ * smaller with `order=newest`. Pass the previous page's `next_after_seq`
+ * to continue.
  *
  */
 export const zAuditAfterSeq = z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' });
@@ -5948,6 +6050,25 @@ export const zRevisionLimit = z.int().gte(1).lte(500).default(100);
  * Match only events whose acting principal has this id (exact).
  */
 export const zAuditActor = z.string().max(64);
+
+/**
+ * Match only events about one configuration key, given by id or by name
+ * (exact): events whose object is the key, events whose payload records
+ * its id, and delivery events that record its name. By name, an event
+ * that records no name (a denial on the key, for example) is not found,
+ * so the id is the fuller search. A delivery or a restore recorded by an
+ * older server carries the name only, so filtering by id does not find it.
+ *
+ */
+export const zAuditKey = z.string().min(1).max(256);
+
+/**
+ * Page order by sequence; `oldest` is the default. With `newest`,
+ * `after_seq` is the cursor of the previous page and the page continues
+ * with older events: keep passing back `next_after_seq` and `upper_seq`.
+ *
+ */
+export const zAuditOrder = z.enum(['oldest', 'newest']).default('oldest');
 
 /**
  * Match only events whose acting principal's display name (or username)
@@ -6437,6 +6558,10 @@ export const zSetProjectIdentityImagePath = z.object({
  */
 export const zSetProjectIdentityImageResponse = zProject;
 
+export const zListEnvironmentsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListEnvironmentsPath = z.object({
     org: zId,
     project: zId
@@ -6711,6 +6836,16 @@ export const zCreateOrgGrantPath = z.object({
  * The grant mutation result, including an idempotent repeat.
  */
 export const zCreateOrgGrantResponse = zGrantResult;
+
+export const zRemoveOrgMemberPath = z.object({
+    org: zId,
+    principal: zId
+});
+
+/**
+ * What was revoked, and the personal values left behind.
+ */
+export const zRemoveOrgMemberResponse = zMemberRemoval;
 
 export const zListOrgRulesPath = z.object({
     org: zId
@@ -7087,6 +7222,10 @@ export const zSetMachineRevealPath = z.object({
  */
 export const zSetMachineRevealResponse = zMachineRevealSettings;
 
+export const zListKeysHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListKeysPath = z.object({
     org: zId,
     project: zId
@@ -7195,6 +7334,10 @@ export const zSetKeyGroupPath = z.object({
  * The updated key.
  */
 export const zSetKeyGroupResponse = zKey;
+
+export const zListKeyGroupsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
 
 export const zListKeyGroupsPath = z.object({
     org: zId,
@@ -7698,6 +7841,17 @@ export const zResetCredentialPath = z.object({
  */
 export const zResetCredentialResponse = zCredentialResetResult;
 
+export const zListOpenIncidentsQuery = z.object({
+    org: zId.optional(),
+    limit: z.int().gte(1).lte(500).optional().default(100),
+    after: z.string().max(128).optional()
+});
+
+/**
+ * Incident page.
+ */
+export const zListOpenIncidentsResponse = zIncidentList;
+
 export const zOpenIncidentBody = zIncidentOpenRequest;
 
 /**
@@ -7914,7 +8068,7 @@ export const zPutOauth2ProviderResponse = zOauth2Provider;
 export const zGetRetentionHealthResponse = zRetentionHealth;
 
 /**
- * Current version and the newest release on the configured channel.
+ * Current version and the newest release on the configured channel that this installation may move to, or else the newest release as not available. No release is returned when the channel is off, for a development build, or when the channel has no release.
  */
 export const zGetUpdateStatusResponse = zUpdateStatus;
 
@@ -8056,6 +8210,19 @@ export const zDeleteServiceAccountPath = z.object({
  */
 export const zDeleteServiceAccountResponse = z.void();
 
+export const zSetServiceAccountAllowedNetworksBody = zSetAllowedNetworksRequest;
+
+export const zSetServiceAccountAllowedNetworksPath = z.object({
+    org: zId,
+    project: zId,
+    serviceAccount: zId
+});
+
+/**
+ * The service account with its new list.
+ */
+export const zSetServiceAccountAllowedNetworksResponse = zServiceAccount;
+
 export const zListMachineCredentialsPath = z.object({
     org: zId,
     project: zId,
@@ -8117,6 +8284,13 @@ export const zApplyInstanceConfigBody = zInstanceConfigApplyRequest;
  * Owner-local result. No configuration values are disclosed.
  */
 export const zApplyInstanceConfigResponse = zInstanceConfigStatus;
+
+export const zCancelInstanceConfigApplyBody = zInstanceConfigCancelRequest;
+
+/**
+ * Owner-local result. No configuration values are disclosed.
+ */
+export const zCancelInstanceConfigApplyResponse = zInstanceConfigStatus;
 
 export const zTestInstanceConfigMailBody = zInstanceConfigMailTestRequest;
 
@@ -8221,7 +8395,8 @@ export const zFetchDeliveryQuery = z.object({
     projection: z.enum(['full', 'config-only']).optional().default('full'),
     acknowledged_keys: z.array(zKeyName).max(64).optional(),
     target: zId.optional(),
-    parameters: z.string().max(16384).optional()
+    parameters: z.string().max(16384).optional(),
+    omit_snapshot_receipts: z.boolean().optional().default(false)
 });
 
 /**
@@ -9097,6 +9272,10 @@ export const zGetEnvironmentSignalsPath = z.object({
     environment: zId
 });
 
+export const zGetEnvironmentSignalsQuery = z.object({
+    sparse: z.boolean().optional().default(false)
+});
+
 /**
  * The environment's signals.
  */
@@ -9112,6 +9291,19 @@ export const zListPendingDraftsPath = z.object({
  * The caller's pending drafts in the environment.
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
+
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
 
 export const zRollbackRevisionBody = zRollbackRequest;
 
@@ -9245,7 +9437,9 @@ export const zQueryOrgAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9282,6 +9476,7 @@ export const zExportOrgAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9322,7 +9517,9 @@ export const zQueryProjectAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9360,6 +9557,7 @@ export const zExportProjectAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9401,7 +9599,9 @@ export const zQueryEnvAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9440,6 +9640,7 @@ export const zExportEnvAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9475,7 +9676,9 @@ export const zQueryInstanceAuditQuery = z.object({
     ])).optional(),
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
-    correlation_id: z.string().max(64).optional()
+    correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
+    order: z.enum(['oldest', 'newest']).optional().default('oldest')
 });
 
 /**
@@ -9508,6 +9711,7 @@ export const zExportInstanceAuditQuery = z.object({
     object_type: z.string().max(64).optional(),
     object_id: z.string().max(64).optional(),
     correlation_id: z.string().max(64).optional(),
+    key: z.string().min(1).max(256).optional(),
     receipt: z.enum(['v1']).optional()
 });
 
@@ -9660,6 +9864,10 @@ export const zRevokeAdapterCredentialPath = z.object({
     org: zId,
     project: zId,
     adapter: zId
+});
+
+export const zRevokeAdapterCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
 });
 
 /**
@@ -9938,6 +10146,10 @@ export const zRevokeDynamicProviderCredentialPath = z.object({
     org: zId,
     project: zId,
     provider: zId
+});
+
+export const zRevokeDynamicProviderCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
 });
 
 /**
@@ -10335,8 +10547,13 @@ export const zListSshCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListSshCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificate list, newest first, at most 500.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListSshCertificatesResponse = zSshCertificateList;
 
@@ -10548,8 +10765,13 @@ export const zListCertificatesPath = z.object({
     environment: zId
 });
 
+export const zListCertificatesQuery = z.object({
+    limit: z.int().gte(1).lte(500).optional().default(500),
+    after: z.string().max(128).optional()
+});
+
 /**
- * Certificates.
+ * One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.
  */
 export const zListCertificatesResponse = zCertificateList;
 

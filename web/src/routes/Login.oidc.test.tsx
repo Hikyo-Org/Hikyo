@@ -102,7 +102,7 @@ vi.mock('../api/session.ts', () => ({
 
 vi.mock('../api/stepup.ts', () => ({
   passkeysAvailable: () => mocks.passkeysAvailable,
-  passkeyFailureText: () => 'Passkey failed.',
+  passkeySignInFailureText: () => 'Passkey failed.',
   stepUpFailureText: () => 'Code failed.',
   useLoginChallengePasskey: () => mocks.challengePasskey,
   usePasskeyLogin: () => mocks.passkey,

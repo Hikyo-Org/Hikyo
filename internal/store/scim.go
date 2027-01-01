@@ -224,9 +224,11 @@ type SCIMReader interface {
 	MappingsForGroup(ctx context.Context, p authz.Proof, bindingID, groupID string) ([]SCIMMapping, error)
 
 	User(ctx context.Context, p authz.Proof, bindingID, id string) (SCIMUser, error)
+	// UsersByID reads up to MaxSCIMGroupMembers users in one query. An id this
+	// binding did not provision is absent from the result, not an error.
+	UsersByID(ctx context.Context, p authz.Proof, bindingID string, ids []string) ([]SCIMUser, error)
 	UserByUserName(ctx context.Context, p authz.Proof, bindingID, folded string) (SCIMUser, error)
 	UserBySubject(ctx context.Context, p authz.Proof, bindingID, subject string) (SCIMUser, error)
-	UserByAccount(ctx context.Context, p authz.Proof, bindingID, accountID string) (SCIMUser, error)
 	Users(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMUser, error)
 	// PageUsers and PageGroups are the WIRE's reads: bounded in SQL, with a
 	// separate count, so resource materialization stays bounded independently
@@ -242,7 +244,6 @@ type SCIMReader interface {
 	// another binding in the same org: the proof binds the ORG, and the org is
 	// not the tenancy here — the binding is.
 	GroupMembers(ctx context.Context, p authz.Proof, bindingID, groupID string) ([]SCIMGroupMember, error)
-	MembershipsForUser(ctx context.Context, p authz.Proof, bindingID, userID string) ([]SCIMGroupMember, error)
 
 	Attention(ctx context.Context, p authz.Proof, bindingID string) ([]SCIMAttentionRow, error)
 }
@@ -276,8 +277,15 @@ type NewSCIMCredential struct {
 	ExpiresAt       time.Time
 }
 
+// SCIMMembershipReader reads which groups an account's directory user is in.
+type SCIMMembershipReader interface {
+	UserByAccount(ctx context.Context, p authz.Proof, bindingID, accountID string) (SCIMUser, error)
+	MembershipsForUser(ctx context.Context, p authz.Proof, bindingID, userID string) ([]SCIMGroupMember, error)
+}
+
 // SCIMRepo is the full SCIM surface bound to one write transaction.
 type SCIMRepo interface {
+	SCIMMembershipReader
 	SCIMReader
 
 	// Credential administration. It lives HERE and not on the proof-free
@@ -765,6 +773,43 @@ func (r scimRepo) User(ctx context.Context, p authz.Proof, bindingID, id string)
 		ChainOrgID: string(chain.Org), BindingID: bindingID, ID: id,
 	})
 	return pgUserOrNotFound(row, err)
+}
+
+func (r scimRepo) UsersByID(ctx context.Context, p authz.Proof, bindingID string, ids []string) ([]SCIMUser, error) {
+	chain, err := authz.Verify(p, authz.StoreSCIMUsersByID, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) > MaxSCIMGroupMembers {
+		return nil, ErrSCIMGroupMemberLimit
+	}
+	out := make([]SCIMUser, 0, len(ids))
+	if r.sq != nil {
+		rows, err := r.sq.ListSCIMUsersByID(ctx, sqlitegen.ListSCIMUsersByIDParams{
+			OrgID: string(chain.Org), BindingID: bindingID, Ids: ids,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			u, err := sqliteUser(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, u)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListSCIMUsersByID(ctx, pggen.ListSCIMUsersByIDParams{
+		ChainOrgID: string(chain.Org), BindingID: bindingID, Ids: ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, pgUser(row))
+	}
+	return out, nil
 }
 
 func (r scimRepo) UserByUserName(ctx context.Context, p authz.Proof, bindingID, folded string) (SCIMUser, error) {

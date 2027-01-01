@@ -54,9 +54,9 @@ func credentialRotationTable(list apigen.CredentialRotationList) Table {
 	return Table{
 		// No credential column: this record holds configuration only; no password
 		// or role handle is stored or returned.
-		Columns: []string{"ID", "STATE", "HALT REASON", "PROVIDER", "KEY", "USERNAME KEY", "INTERVAL", "REVOCATION DELAY", "NEXT RUN", "CREDENTIAL EXPIRES", "GENERATION", "LAST RUN", "OWED DROPS"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "STATE", "HALT REASON", "PROVIDER", "KEY", "USERNAME KEY", "INTERVAL", "REVOCATION DELAY", "NEXT RUN", "CREDENTIAL EXPIRES", "GENERATION", "LAST RUN", "OWED DROPS"}, KeepBackslashes: []string{"HALT REASON", "LAST RUN"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -81,9 +81,9 @@ func rotationRunsTable(list apigen.RotationRunList) Table {
 	}
 	return Table{
 		// Metadata only: no password, candidate or provider detail is returned.
-		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"RUN", "TRIGGER", "PHASE", "REVISION", "REVOCATION DELAY", "STARTED", "PHASE AT", "ERROR", "NOT CONVERGED TARGETS"}, KeepBackslashes: []string{"PHASE", "ERROR"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -157,6 +157,8 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		return err
 	}
 	base := projectPath + "/environments/" + url.PathEscape(env) + "/rotations"
+	// Every printed follow-up command repeats the targeting the caller typed.
+	targeting := flags.Targeting()
 	// The publish ceremony is over the keys the rotation records, which the show
 	// route names.
 	keysOf := func(id string) func(context.Context, string) ([]string, error) {
@@ -196,9 +198,9 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		for _, r := range out.Items {
-			noteRestoreHold(ios, r)
-			noteHalted(ios, r)
-			noteOwedSummary(ios, r)
+			noteRestoreHold(ios, r, targeting)
+			noteHalted(ios, r, targeting)
+			noteOwedSummary(ios, r, targeting)
 		}
 		if out.NextAfter != nil {
 			_, _ = fmt.Fprintf(ios.Stderr, "more rotations follow; continue with --after %s\n", *out.NextAfter)
@@ -213,12 +215,12 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(id), nil, &out); err != nil {
 			return err
 		}
-		noteRestoreHold(ios, out)
-		noteHalted(ios, out)
-		noteOwedSummary(ios, out)
+		noteRestoreHold(ios, out, targeting)
+		noteHalted(ios, out, targeting)
+		noteOwedSummary(ios, out, targeting)
 		// The rotation itself was read; a failure of the runs read only costs the
 		// owed-drop warnings, so it is reported and never fails the show.
-		noteAllOwedRuns(ctx, client, ios, base+"/"+url.PathEscape(id)+"/runs")
+		noteAllOwedRuns(ctx, client, ios, base+"/"+url.PathEscape(id)+"/runs", id, targeting)
 		return one(out)
 	case "create":
 		if provider == "" || key == "" || usernameKey == "" || interval == "" || delay == "" {
@@ -270,9 +272,9 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		if sub == "pause" {
 			noteCredentialExpiry(ios, out, "paused")
 		}
-		noteRestoreHold(ios, out)
+		noteRestoreHold(ios, out, targeting)
 		if sub == "release-hold" {
-			_, _ = fmt.Fprintln(ios.Stderr, "released: the executor may now drop lingering unpublished candidate roles; check `hikyo rotation runs` first next time")
+			_, _ = fmt.Fprintf(ios.Stderr, "released: the executor may now drop lingering unpublished candidate roles; check `hikyo rotation runs %s%s` first next time\n", id, targeting)
 		}
 		return one(out)
 	case "run-now":
@@ -297,7 +299,7 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		if err := withRevealCeremony(ctx, client, st, ios, artifact, projectPath, []string{env}, disclosure{purpose: "publish", keys: keysOf(id)}, act); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(ios.Stderr, "run %s requested; the executor starts it shortly (hikyo rotation runs %s)\n", out.RunId, out.RotationId)
+		_, _ = fmt.Fprintf(ios.Stderr, "run %s requested; the executor starts it shortly (hikyo rotation runs %s%s)\n", out.RunId, out.RotationId, targeting)
 		return Render(ios.Stdout, f, Table{
 			Columns: []string{"ROTATION", "RUN", "SKIP OVERLAP"},
 			Rows:    [][]string{{string(out.RotationId), string(out.RunId), strconv.FormatBool(out.SkipOverlap)}},
@@ -329,9 +331,9 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		// the operator is told the hold status is unknown.
 		var cur apigen.CredentialRotation
 		if err := client.Do(ctx, http.MethodGet, base+"/"+url.PathEscape(id), nil, &cur); err != nil {
-			_, _ = fmt.Fprintf(ios.Stderr, "WARNING: the rotation could not be read (%v), so its restore hold status is unknown; run `hikyo rotation show %s` to check it\n", err, id)
+			_, _ = fmt.Fprintf(ios.Stderr, "WARNING: the rotation could not be read (%v), so its restore hold status is unknown; run `hikyo rotation show %s%s` to check it\n", err, id, targeting)
 		} else {
-			noteRestoreHold(ios, cur)
+			noteRestoreHold(ios, cur, targeting)
 		}
 		noteOwedRuns(ios, out)
 		if err := Render(ios.Stdout, f, rotationRunsTable(out)); err != nil {
@@ -407,7 +409,7 @@ const maxOwedRunPages = 20
 // owes a role drop. It never fails its caller: an unreadable page, or a history
 // longer than maxOwedRunPages pages, is said on stderr instead, so the operator
 // knows the warnings above may be incomplete.
-func noteAllOwedRuns(ctx context.Context, client *Client, ios IO, runsPath string) {
+func noteAllOwedRuns(ctx context.Context, client *Client, ios IO, runsPath, id, targeting string) {
 	after := ""
 	for range maxOwedRunPages {
 		target := runsPath + "?limit=500"
@@ -416,7 +418,7 @@ func noteAllOwedRuns(ctx context.Context, client *Client, ios IO, runsPath strin
 		}
 		var page apigen.RotationRunList
 		if err := client.Do(ctx, http.MethodGet, target, nil, &page); err != nil {
-			_, _ = fmt.Fprintf(ios.Stderr, "WARNING: the runs could not be read (%v); run `hikyo rotation runs` to check for roles still owed a drop\n", err)
+			_, _ = fmt.Fprintf(ios.Stderr, "WARNING: the runs could not be read (%v); run `hikyo rotation runs %s%s` to check for roles still owed a drop\n", err, id, targeting)
 			return
 		}
 		noteOwedRuns(ios, page)
@@ -425,7 +427,7 @@ func noteAllOwedRuns(ctx context.Context, client *Client, ios IO, runsPath strin
 		}
 		after = *page.NextAfter
 	}
-	_, _ = fmt.Fprintf(ios.Stderr, "WARNING: only the newest %d runs were checked for roles still owed a drop; page through `hikyo rotation runs` for older ones\n", maxOwedRunPages*500)
+	_, _ = fmt.Fprintf(ios.Stderr, "WARNING: only the newest %d runs were checked for roles still owed a drop; page through `hikyo rotation runs %s%s` for older ones\n", maxOwedRunPages*500, id, targeting)
 }
 
 // noteOwedRuns says loudly, on stderr, which runs still owe a role drop and until
@@ -516,12 +518,12 @@ func haltReasonWord(reason *string) string {
 }
 
 // noteHalted says, on stderr, that the server halted the rotation and why.
-func noteHalted(ios IO, r apigen.CredentialRotation) {
+func noteHalted(ios IO, r apigen.CredentialRotation, targeting string) {
 	if r.State != apigen.CredentialRotationStateHalted {
 		return
 	}
 	word := haltReasonWord(r.HaltReason)
-	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume %s\n", r.Id, word, haltReasonSentence(word), r.Id)
+	_, _ = fmt.Fprintf(ios.Stderr, "HALTED: rotation %s is halted (%s): %s; it starts no run, and the delivered credential is not extended again unless a person resumes it: hikyo rotation resume %s%s\n", r.Id, word, haltReasonSentence(word), r.Id, targeting)
 }
 
 // deletedMark qualifies a deleted rotation: it is gone from the list unless asked for
@@ -539,24 +541,24 @@ func deletedMark(r apigen.CredentialRotation) string {
 // same key check as a per-run line: a restore (an earlier one that refused a run, or
 // a restore hold that is still on) may have put the role back, so it never plainly
 // says to drop and tells the operator to check that neither key serves the role first.
-func noteOwedSummary(ios IO, r apigen.CredentialRotation) {
+func noteOwedSummary(ios IO, r apigen.CredentialRotation, targeting string) {
 	if r.OwedDropRuns <= 0 {
 		return
 	}
 	switch {
 	case r.OwedDropRunsVersionsChanged > 0:
-		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop, %d of them refused after a restore (%s): the keys may be serving that role again, so do NOT drop it at the provider until the keys have moved off it; read: hikyo rotation runs %s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.OwedDropRunsVersionsChanged, versionsChangedCode, r.Id)
+		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop, %d of them refused after a restore (%s): the keys may be serving that role again, so do NOT drop it at the provider until the keys have moved off it; read: hikyo rotation runs %s%s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.OwedDropRunsVersionsChanged, versionsChangedCode, r.Id, targeting)
 	case r.RestoreHold:
-		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop and a restore holds the rotation: the keys may be serving that role again, so do NOT drop it at the provider until you have checked that neither key serves it; read: hikyo rotation runs %s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.Id)
+		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop and a restore holds the rotation: the keys may be serving that role again, so do NOT drop it at the provider until you have checked that neither key serves it; read: hikyo rotation runs %s%s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.Id, targeting)
 	default:
-		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop and the role is still live; before you drop it at the provider, check that neither key serves that role, because a revision restore can put it back; read: hikyo rotation runs %s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.Id)
+		_, _ = fmt.Fprintf(ios.Stderr, "ATTENTION: rotation %s%s has %d run(s) that owe a provider role a drop and the role is still live; before you drop it at the provider, check that neither key serves that role, because a revision restore can put it back; read: hikyo rotation runs %s%s\n", r.Id, deletedMark(r), r.OwedDropRuns, r.Id, targeting)
 	}
 }
 
 // noteRestoreHold says loudly, on stderr, that a restore holds the rotation: it
 // starts no run until released, and the credential already delivered keeps lapsing
 // at the time printed, so the operator has until then.
-func noteRestoreHold(ios IO, r apigen.CredentialRotation) {
+func noteRestoreHold(ios IO, r apigen.CredentialRotation, targeting string) {
 	if !r.RestoreHold {
 		return
 	}
@@ -564,5 +566,5 @@ func noteRestoreHold(ios IO, r apigen.CredentialRotation) {
 	if r.CredentialExpiresAt != nil {
 		until = "the delivered credential lapses at " + r.CredentialExpiresAt.UTC().Format(time.RFC3339) + possiblyUntilNote(r)
 	}
-	_, _ = fmt.Fprintf(ios.Stderr, "RESTORE HOLD: rotation %s is held after a restore and starts no run (%s); reconcile its grants and provider credential, then run: hikyo rotation release-hold %s\n", r.Id, until, r.Id)
+	_, _ = fmt.Fprintf(ios.Stderr, "RESTORE HOLD: rotation %s is held after a restore and starts no run (%s); reconcile its grants and provider credential, then run: hikyo rotation release-hold %s%s\n", r.Id, until, r.Id, targeting)
 }

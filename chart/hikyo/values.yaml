@@ -55,6 +55,10 @@ database:
     pvc: ""
   # Name of an existing Secret whose HIKYO_DB key contains the production DSN.
   existingSecret: ""
+  # Optional: an existing Secret whose HIKYO_DB_RUNTIME key contains the DSN of a
+  # second, restricted login. The server then serves with it and uses HIKYO_DB only
+  # for migrations, restore and rollback. Hikyo grants the rights itself.
+  runtimeExistingSecret: ""
   # Optional CA certificate for a private PostgreSQL endpoint. The HIKYO_DB DSN
   # must use sslmode=verify-full and name this mounted path with
   # sslrootcert=/run/hikyo-database-ca/ca.crt.
@@ -82,6 +86,8 @@ upgrade:
     scratchDatabaseKey: HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN
     # 5-second startup probes: allow 15 minutes for signed artifact preflight.
     # Once maintenance starts, /healthz stays live while /readyz stays false.
+    # A restart during the upgrade without a saved managed configuration has no
+    # /healthz: this budget must then cover the rest of the upgrade.
     startupFailureThreshold: 180
   # Manual mode only: read-only public bundle, operator.pub and evidence/backup.age.
   # Use regular files; projected ConfigMap/Secret symlinks are refused by readers.
@@ -330,14 +336,24 @@ releaseTrust:
     enabled: false
     mode: keyed
 
-# A memory limit must hold the pre-authentication admission budget
-# (HIKYO_ADMISSION_BUDGET_MIB, 272 MiB by default) plus about 128 MiB of
-# working set, divided by 0.8: the server sets its Go memory limit to 80% of a
-# detected container limit. Allow at least 512Mi; 1Gi leaves headroom.
+# Allow at least 512Mi; 1Gi leaves headroom. Under a smaller memory limit the
+# server verifies fewer sign-ins at once. With the default sign-in budget it
+# refuses to serve below 250Mi; a budget you choose only logs a warning.
 resources: {}
 
-operator:
+# false installs only the Kubernetes delivery operator, for a Hikyo that runs
+# elsewhere. No server value is then needed, and server features are refused.
+server:
   enabled: true
+
+operator:
+  # Off by default from the release after 1.2.0, because of what it may do. In every watched namespace it can
+  # get, create, update and patch any Secret (also delete with
+  # nativeSecretTypes) and, with triggerRollouts, patch Deployments,
+  # StatefulSets and DaemonSets. It can also create Secrets in the release
+  # namespace. See
+  # https://hikyo.app/docs/kubernetes-operator/#what-the-operator-may-do.
+  enabled: false
   # Empty watches cluster-wide; otherwise this same list creates namespace RBAC.
   namespaces: []
   triggerRollouts: true

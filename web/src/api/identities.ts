@@ -9,6 +9,7 @@ import {
   listServiceAccountsOp,
   mintMachineCredentialOp,
   revokeMachineCredentialOp,
+  setServiceAccountAllowedNetworksOp,
 } from '@hikyo/operations';
 import type { FederatedClaimPin } from '@hikyo/client';
 import { zGrantList, zKeyList, zMachineCredentialList, zServiceAccountList } from '@hikyo/zod';
@@ -17,6 +18,7 @@ import type { z } from 'zod';
 
 import { commonRefusalText, statusText } from './statusText.ts';
 import { ApiError, ok, parsed, parsedPick } from './client.ts';
+import { WideningReauthFailure, withWideningReauth } from './rules.ts';
 import { useTransport } from './transport.tsx';
 
 /**
@@ -393,7 +395,7 @@ export type GrantOriginRef = { readonly kind: string; readonly subject: string }
 export type MachineEnvScope = {
   readonly id: string;
   readonly name: string;
-  /** `read` delivers configuration and secret PRESENCE, never plaintext. */
+  /** `read` delivers configuration values and secret PRESENCE, never secret plaintext. */
   readonly read: boolean;
   /** `reveal` is the standing decryption capability, the ◆ in the prototype. */
   readonly reveal: boolean;
@@ -466,7 +468,7 @@ export function disclosureReachText(reach: readonly MachineDisclosureReach[]): s
   return reach.map((environment) => {
     const classes = environment.current && environment.historical
       ? 'current and historical plaintext'
-      : environment.historical ? 'historical plaintext' : 'current plaintext';
+      : environment.historical ? 'historical plaintext' : environment.current ? 'current plaintext' : 'configuration values';
     return `${environment.name} (${classes})`;
   }).join(', ');
 }
@@ -481,7 +483,7 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
 
 /**
  * grantWideningReach is the mint's conjunct for a GRANT: the environments the
- * account would newly decrypt, not the whole post-state.
+ * account would newly read or decrypt, not the whole post-state.
  *
  * The difference is the ADR's, not a nuance: a mint adds no grants, so its
  * formula ranges over everything the account already reaches; a grant adds one,
@@ -489,23 +491,29 @@ export function postStateReach(scope: readonly MachineEnvScope[]): MachineDisclo
  * this server-side, and a client that asked for a ceremony over the whole
  * post-state would prompt for authority the server never consumes.
  *
- * A `read` grant can newly activate either existing disclosure capability.
- * Current and historical deltas are separate even when they share an environment.
+ * A `read` grant newly delivers the environment's config values (#1630), so it
+ * is listed even with neither secret class, and it can newly activate either
+ * disclosure capability. Current and historical deltas are separate even when
+ * they share an environment. `ruleReads` names the environments the account
+ * already reads through an access rule: the server counts those as reached too.
  */
 export function grantWideningReach(
   scope: readonly MachineEnvScope[],
   environmentId: string,
   capability: MachineGrantCapability,
+  ruleReads: readonly string[] = [],
 ): MachineDisclosureReach[] {
   return scope.flatMap((environment) => {
     const selected = environment.id === environmentId;
-    const read = environment.read || (selected && capability === 'read');
+    const reads = environment.read || ruleReads.includes(environment.id);
+    const read = reads || (selected && capability === 'read');
     const reveal = environment.reveal || (selected && capability === 'reveal');
     // Diff the classes independently. Existing historical reach does not make
     // a newly added current-plaintext path (or vice versa) vacuous.
-    const current = read && reveal && !(environment.read && environment.reveal);
-    const historical = read && environment.revealHistory && !(environment.read && environment.revealHistory);
-    return current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
+    const current = read && reveal && !(reads && environment.reveal);
+    const historical = read && environment.revealHistory && !(reads && environment.revealHistory);
+    const config = read && !reads;
+    return config || current || historical ? [{ id: environment.id, name: environment.name, current, historical }] : [];
   });
 }
 
@@ -553,6 +561,11 @@ export function grantSubmittable(
 /** isoDay renders an instant as the calendar day, which is all these surfaces show. */
 export function isoDay(timestamp: string): string {
   return timestamp.slice(0, 10);
+}
+
+/** isoMinute is the UTC minute, for telling one use from another on the same day. */
+function isoMinute(timestamp: string): string {
+  return `${new Date(timestamp).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
 type JourneyState = 'done' | 'next' | 'blocked';
@@ -672,9 +685,72 @@ export function expiryLabel(credential: MachineCredential, now: Date): ExpiryLab
 
 /** lastUsedLabel keeps "never used" and "used at the epoch" different facts. */
 export function lastUsedLabel(credential: MachineCredential): string {
-  return credential.last_used_at === undefined
-    ? 'never used'
-    : `last used ${isoDay(credential.last_used_at)}`;
+  if (credential.last_used_at === undefined) return 'never used';
+  const from = credential.last_used_address === undefined ? '' : ` from ${credential.last_used_address}`;
+  return `last used ${isoMinute(credential.last_used_at)}${from}`;
+}
+
+/** The last presentation the account's allowed networks refused, or null if none. */
+export function lastRefusedLabel(credential: MachineCredential): string | null {
+  if (credential.last_refused_at === undefined) return null;
+  const from = credential.last_refused_address ?? 'an unknown address';
+  // Not "outside the list": a trusted proxy's own address is refused inside it.
+  return `refused by the allowed networks ${isoMinute(credential.last_refused_at)} from ${from}`;
+}
+
+/** One network per line; commas and spaces separate too. */
+export function parseNetworks(text: string): string[] {
+  return text.split(/[\s,]+/).filter((entry) => entry !== '');
+}
+
+const LOCKOUT_OPENING = 'confirm this change: ';
+
+/**
+ * The server's lockout warning (which live credentials the list may stop), or
+ * null for any other outcome. Sending the same list with `confirm` applies it.
+ */
+export function lockoutWarning(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return error.detail?.startsWith(LOCKOUT_OPENING) === true
+    ? error.detail.slice(LOCKOUT_OPENING.length)
+    : null;
+}
+
+export function allowedNetworksFailureText(error: unknown): string {
+  if (error instanceof WideningReauthFailure) {
+    return 'The passkey reauthentication did not complete. The list is unchanged.';
+  }
+  if (!(error instanceof ApiError)) {
+    return 'The list could not be saved. It may still have changed: reload before retrying.';
+  }
+  return statusText(
+    error,
+    {
+      400: `The server refused the list${error.detail === undefined ? '' : `: ${error.detail}`}. Nothing changed.`,
+      403: 'Changing allowed networks needs manage-identities on this project. Nothing changed.',
+      404: 'That service account is no longer here.',
+      409: (error) => error.detail === undefined ? 'The server refused this change. Widening a list needs a disclosure capability over every environment the account reaches, plus a fresh reauthentication. Nothing changed.' : `${error.detail}. Nothing changed.`,
+      429: commonRefusalText.requests,
+    },
+    `The list could not be saved (server error ${String(error.status)}). It may still have changed: reload before retrying.`,
+  );
+}
+
+export function useSetAllowedNetworks(p: ProjectRef) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { serviceAccount: string; networks: string[]; confirm: boolean }) =>
+      withWideningReauth(setServiceAccountAllowedNetworksOp, () =>
+        parsed(setServiceAccountAllowedNetworksOp, {
+          path: { org: p.org, project: p.project, serviceAccount: input.serviceAccount },
+          body: { networks: input.networks, confirm: input.confirm },
+        }),
+      ),
+    // On failure too: a lost response may still have committed.
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: accountsKey(p) });
+    },
+  });
 }
 
 type IssuerPlatform = 'kubernetes' | 'forgejo' | 'github-actions';
@@ -942,7 +1018,7 @@ export function identityRefusalText(error: unknown): string {
         400: 'The server refused that as malformed. Check the issuer, subject, audience and the pinned claims; every one of them is matched byte-for-byte.',
         403: 'The server refused this act. Minting or binding needs a disclosure capability over every environment the account reaches in the resulting state, plus a fresh reauthentication.',
         404: 'That service account is no longer here.',
-        409: 'The server refused this as a conflict: the live-credential ceiling, or an identical binding that already exists.',
+        409: (error) => error.detail ?? 'The server refused this as a conflict: the live-credential ceiling, or an identical binding that already exists.',
         429: commonRefusalText.requests,
       },
       `The act could not be completed (server error ${String(error.status)}).`,

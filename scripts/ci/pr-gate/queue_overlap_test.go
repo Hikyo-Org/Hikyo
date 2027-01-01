@@ -105,8 +105,8 @@ func TestDevInitialAuthorityReadsOverlap(t *testing.T) {
 	f := newDevFixture(t)
 	f.q.targeted = true // the dev publisher always runs targeted, which reads feedback up front
 	b := f.barrier(t, map[string]int{
-		"actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=" + f.pr.Head.SHA + "&per_page=100&page=1": 1,
-		"pulls?state=open&per_page=100&page=1": 1,
+		"actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=" + f.pr.Head.SHA + "&per_page=100&page=1":                                                        1,
+		repositoryQuery(f.c.repoName, openPullsFields("")):                                                                                                                    1,
 		blobPath(t, f, [2]string{devGateWorkflowPath, strings.Repeat("e", 40)}, [2]string{devGateWorkflowPath, f.pr.Base.SHA}, [2]string{devGateWorkflowPath, f.pr.Head.SHA}): 1,
 	})
 	if err := f.q.admit(context.Background(), f.pr.Number); err != nil || !b.overlapped() {
@@ -117,7 +117,7 @@ func TestDevInitialAuthorityReadsOverlap(t *testing.T) {
 
 func TestDevFinalPRAndPolicyReadTogether(t *testing.T) {
 	f := newDevFixture(t)
-	b := f.barrier(t, map[string]int{"pulls/7": 2, "rulesets?per_page=100&page=1": 2})
+	b := f.barrier(t, map[string]int{repositoryQuery(f.c.repoName, pullQueryFields(7, "dev")): 2, "rulesets?per_page=100&page=1": 2})
 	if err := f.q.admit(context.Background(), f.pr.Number); err != nil || !b.overlapped() {
 		t.Fatalf("final PR and policy reads were serial: %v", err)
 	}
@@ -210,15 +210,15 @@ func TestDevAdmissionReadsThePullRequestTwice(t *testing.T) {
 	if err := f.q.executeDev(context.Background(), "workflow_dispatch", e, f.pr.Number); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.api.reads[f.c.endpoint("pulls/7")]; got != 2 {
+	if got := f.api.fileReads[f.c.endpoint("pulls/7")]; got != 2 {
 		t.Fatalf("PR read %d times, want the routing read and the final comparison only", got)
 	}
 	total := 0
 	for _, n := range f.api.reads {
 		total += n
 	}
-	if total != 47 {
-		t.Fatalf("dev admission spent %d reads, want 47 (the last three are the post-write revocation listing)", total)
+	if total != 41 {
+		t.Fatalf("dev admission spent %d reads, want 41 (the last three are the post-write revocation listing)", total)
 	}
 	requireDevSuccess(t, f)
 }

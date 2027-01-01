@@ -30,6 +30,7 @@ docs/site/scripts/test-csp.mjs
 docs/site/scripts/validate-ci-json.mjs
 go.mod
 go.sum
+install/compose/server.yaml
 install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh
@@ -129,11 +130,15 @@ scripts/ci/report-dev-status_test.sh
 scripts/ci/report-fuzz-finding.sh
 scripts/ci/report-fuzz-finding_test.sh
 scripts/ci/report-issue.sh
+scripts/ci/report-macos-scan-status.sh
+scripts/ci/report-macos-scan-status_test.sh
+scripts/ci/review-lint.sh
 scripts/ci/run-go-tool.sh
 scripts/ci/run-job-steps/
 scripts/ci/select-supply-chain-fixtures.sh
 scripts/ci/start-ci-postgres.sh
 scripts/ci/start-ci-postgres_test.sh
+scripts/ci/start-old-postgres.sh
 scripts/ci/storybook-suite.sh
 scripts/ci/supply-chain-fixture-inputs.txt
 scripts/ci/test-core-packages.sh
@@ -147,6 +152,7 @@ scripts/compose-demo.sh
 scripts/deploy/
 scripts/deploy/render_gitops.py
 scripts/git/install-hooks.sh
+scripts/git/review-score.sh
 scripts/lib/release.sh
 scripts/mcp-compose-preflight.sh
 scripts/ops/audit-collector/
@@ -220,6 +226,7 @@ scripts/release/require-config-rollout-rehearsal.sh
 scripts/release/require-config-rollout-rehearsal_test.sh
 scripts/release/require-green-main.sh
 scripts/release/require-green-main_test.sh
+scripts/release/require-release-run.sh
 scripts/release/require-signed-tag.sh
 scripts/release/require-synced-trust.sh
 scripts/release/resolve-candidate.sh
@@ -234,6 +241,8 @@ scripts/release/stable-workflow_test.sh
 scripts/release/test-fixtures.sh
 scripts/release/verify-bundle-stable_test.sh
 scripts/release/verify-bundle.sh
+scripts/release/verify-recovery-bridge.sh
+scripts/release/verify-recovery-bridge_test.sh
 scripts/release/verify-stable-oci.sh
 web/e2e/fixtures/instance.ts
 web/e2e/fixtures/mail.ts

@@ -206,7 +206,7 @@ func revisionSvc(t *testing.T, db *store.DB) *service.Revisions {
 // depth, which is exactly the shape #55 requires of a workload grant.
 func grantMachineRead(t *testing.T, db *store.DB, p domain.PrincipalID, env domain.EnvID) {
 	t.Helper()
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), service.LocalPrincipal(identAdmin),
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db),
 		service.GrantSpec{Target: p, Capability: domain.CapRead, Scope: envScope(env)}); err != nil {
 		t.Fatalf("grant read(%s) to %s: %v", env, p, err)
 	}
@@ -628,6 +628,7 @@ func runJWKSStalenessBound(t *testing.T, db *store.DB) {
 }
 
 func TestFederationUnknownKIDRefreshIsRateLimited(t *testing.T) {
+	t.Parallel()
 	runUnknownKIDRateLimit(t, seededDB(t, openSQLite))
 }
 
@@ -945,6 +946,7 @@ func runRestorePredicate(t *testing.T, db *store.DB) {
 // renaming `acme/prod` and letting someone else claim the path produced the same
 // subject and inherited the Hikyo principal.
 func TestFederationRequiresImmutableIdentifiers(t *testing.T) {
+	t.Parallel()
 	db := seededDB(t, openSQLite)
 	r := newFedRig(t, db)
 	github := oidctest.GitHubActionsShape("acme/service", 4242, 77, "refs/heads/main", "push")
@@ -1019,7 +1021,7 @@ func TestFederationRequiresImmutableIdentifiers(t *testing.T) {
 
 	// Forgejo exposes repository paths but no immutable repository or owner id.
 	// A path can be renamed and reused, so no binding is representable safely.
-	forgejoDB := seededDB(t, openSQLite)
+	forgejoDB := seededDB(t, openDistinct(store.EngineSQLite))
 	forgejoRig := newFedRig(t, forgejoDB)
 	forgejo := oidctest.ForgejoShape("https://git.example.test", "acme/service", "refs/heads/main", "push")
 	forgejoRig.configureIssuer(t, domain.IssuerForgejo, []string{forgejo.DefaultAudience})

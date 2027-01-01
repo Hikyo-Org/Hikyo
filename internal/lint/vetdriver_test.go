@@ -5,6 +5,7 @@ package lint
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -15,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -96,8 +99,9 @@ type vetOutcome struct {
 // decodeVetOutput parses vet's concatenated JSON trees. go prefixes a package's
 // output with a "# pkg" header line, and warns "ignoring symlink" for each
 // symlinked directory under the pattern (such as pnpm's node_modules); anything
-// else that is not JSON is a tool failure and fails the decode.
-func decodeVetOutput(raw []byte) (*vetOutcome, error) {
+// else that is not JSON is a tool failure and fails the decode. root is this
+// checkout's: a result replayed from another one is reported there.
+func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 	var kept []byte
 	for line := range bytes.Lines(raw) {
 		// `go: downloading` is the go command's progress on a cold module cache, not vet JSON (#1870).
@@ -124,6 +128,9 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 				for _, d := range result.Diagnostics {
 					if d.Category != SummaryCategory {
 						finding := formatFinding(d.Posn, analyzer, d.Message)
+						if checkout := checkoutRoot(pkg, d.Posn); checkout != "" && root != "" { // messages can hold paths too
+							finding = strings.ReplaceAll(finding, checkout+"/", root+"/")
+						}
 						out.Findings = append(out.Findings, finding)
 						continue
 					}
@@ -147,6 +154,22 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 	}
 	slices.Sort(out.Findings)
 	return out, nil
+}
+
+// checkoutRoot is the root of the checkout that produced a diagnostic of package
+// pkg, which vet may replay from another one: the position is in the package's
+// directory. It is "" for a position elsewhere, such as a //line directive's.
+func checkoutRoot(pkg, posn string) string {
+	pkg, _, _ = strings.Cut(pkg, " [") // a test variant: "p [p.test]"
+	file, _, _ := strings.Cut(filepath.ToSlash(posn), ".go:")
+	for _, path := range []string{pkg, strings.TrimSuffix(pkg, "_test")} {
+		if rel, ok := strings.CutPrefix(path, Module); ok {
+			if root, ok := strings.CutSuffix(file[:max(0, strings.LastIndex(file, "/"))], rel); ok {
+				return root
+			}
+		}
+	}
+	return ""
 }
 
 // feedbackGcflags is the feedback lanes' compiler flag. On the command line it
@@ -198,9 +221,22 @@ func hasDigestRefusal(findings []string) bool {
 	return slices.ContainsFunc(findings, func(f string) bool { return strings.Contains(f, "inputs refused: "+ErrInputDigest.Error()) })
 }
 
+// vetResources is how wide go vet runs and the extra environment it gets. It
+// changes speed and memory only, never findings. A developer machine keeps the
+// small footprint. A hosted runner has 16 GB to itself: there go vet runs wider,
+// and collects only near a heap size most of its short processes never reach.
+// GITHUB_ACTIONS, not CI, because CI=1 is also set on developer machines.
+func vetResources() (width string, env []string) {
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		return "4", []string{"GOGC=off", "GOMEMLIMIT=512MiB"}
+	}
+	return "2", nil
+}
+
 func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patterns []string) *vetOutcome {
 	t.Helper()
-	args := append([]string{"vet", "-vettool=" + bin, "-json", "-p", "2"}, goFlags...)
+	width, env := vetResources()
+	args := append([]string{"vet", "-vettool=" + bin, "-json", "-p", width}, goFlags...)
 	args = append(args, ctx.BuildFlags...)
 	overlay, err := ctx.WriteOverlay(t.TempDir())
 	if err != nil {
@@ -209,22 +245,74 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	if overlay != "" {
 		args = append(args, "-overlay="+overlay)
 	}
-	flags = append(slices.Clone(flags), "-rawsql.context="+ctx.Name)
-	args = append(append(args, flags...), patterns...)
+	flags = append(slices.Clone(flags), "-rawsql.context="+pinContext(ctx, flags))
+	args = append(append(args, sharedRootFlags(flags)...), patterns...)
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = moduleRoot()
-	cmd.Env = ctx.Env()
+	// PWD makes vet name files under the same spelling of the root when a symlink leads here.
+	cmd.Env = append(append(ctx.Env(), env...), rootEnv+"="+moduleRoot(), "PWD="+moduleRoot())
+	command := "cd " + moduleRoot() + " && env"
+	for _, kv := range cmd.Env {
+		if name, _, _ := strings.Cut(kv, "="); slices.Contains([]string{"GOFLAGS", "GOOS", "CGO_ENABLED", rootEnv}, name) {
+			command += " '" + kv + "'"
+		}
+	}
+	command += " go " + strings.Join(args, " ")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		t.Fatalf("go %s under %s: %v\n%s", strings.Join(args, " "), ctx.Name, err, excerpt(stdout.String()+stderr.String()))
+		t.Fatalf("%s under %s: %v\n%s", command, ctx.Name, err, excerpt(stdout.String()+stderr.String()))
 	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...))
+	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...), moduleRoot())
 	if err != nil {
-		t.Fatalf("go %s under %s: %v", strings.Join(args, " "), ctx.Name, err)
+		t.Fatalf("%s under %s: %v", command, ctx.Name, err)
 	}
 	outcome.Context, outcome.Flags = ctx.Name, flags
 	return outcome
+}
+
+// sharedRootFlags passes the repository's own root through the environment, which
+// vet does not key on, so every checkout with the same sources shares one cached
+// result. GitHub Actions, which builds without -trimpath, keeps the literal root.
+func sharedRootFlags(flags []string) []string {
+	flags = slices.Clone(flags)
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		return flags
+	}
+	for i, flag := range flags {
+		if name, ok := strings.CutSuffix(flag, ".root="+moduleRoot()); ok {
+			flags[i] = name + ".root=" + rootFromEnv
+		}
+	}
+	return flags
+}
+
+// pinContext is the context name the tool judges the rawsql pins under. ui takes
+// default's name while the pins do not tell the two apart: the name is part of
+// every vet cache key, so vet then reuses default's result for each package the
+// ui tag leaves unchanged.
+func pinContext(ctx BuildContext, flags []string) string {
+	root, native := flagValue(flags, "-rawsql.root="), cmp.Or(flagValue(flags, "-rawsql.native="), runtime.GOOS)
+	if ctx.Name != "ui" || root == "" {
+		return ctx.Name
+	}
+	ui, err := rawSQLConfig(osSource{}, root, "ui", native)
+	if err != nil {
+		return ctx.Name
+	}
+	base, err := rawSQLConfig(osSource{}, root, "default", native)
+	if err != nil || !samePins(ui, base) {
+		return ctx.Name
+	}
+	return "default"
+}
+
+// samePins is whether the protocols in force under ui and default are the same
+// ones with the same helper dependencies.
+func samePins(ui, base map[string]RawSQLProtocol) bool {
+	return maps.EqualFunc(ui, base, func(a, b RawSQLProtocol) bool {
+		return reflect.DeepEqual(a, b) && maps.Equal(rawSQLProtocolDependencies(a, "ui"), rawSQLProtocolDependencies(b, "default"))
+	})
 }
 
 func excerpt(s string) string {
@@ -244,6 +332,19 @@ func missingTargets(out *vetOutcome, checks []Check) []string {
 	return missing
 }
 
+// repoVets are the whole-module outcomes repoVet has produced, by context name.
+var repoVets = map[string]*vetOutcome{}
+
+// repoVet vets the whole module under ctx once per test binary: every test that
+// judges the repository reads the same run.
+func repoVet(t *testing.T, bin string, ctx BuildContext) *vetOutcome {
+	t.Helper()
+	if repoVets[ctx.Name] == nil {
+		repoVets[ctx.Name] = runRepoVet(t, bin, ctx, func() []string { return repoInputFlags(t) }, []string{Module + "/..."})
+	}
+	return repoVets[ctx.Name]
+}
+
 // The ported analyzers run over the whole module under every context. Test
 // files are analyzed in every context, so the windows and darwin source sets
 // are no longer production-only here.
@@ -254,7 +355,7 @@ func TestVetDriverRepo(t *testing.T) {
 	bin := buildVetTool(t)
 	for _, ctx := range Contexts {
 		t.Run(ctx.Name, func(t *testing.T) {
-			out := runRepoVet(t, bin, ctx, func() []string { return repoInputFlags(t) }, []string{Module + "/..."})
+			out := repoVet(t, bin, ctx)
 			for _, finding := range out.Findings {
 				t.Error(finding)
 			}
@@ -327,11 +428,60 @@ type vetFixture struct {
 
 func TestDecodeVetOutputIgnoresDownloadProgressAndShowsTheFailure(t *testing.T) {
 	ok := []byte("go: downloading golang.org/x/term v0.48.0\n{}\ngo: downloading k8s.io/client-go v0.37.3\n{}\n")
-	if _, err := decodeVetOutput(ok); err != nil {
+	if _, err := decodeVetOutput(ok, ""); err != nil {
 		t.Fatalf("download progress broke decoding: %v", err)
 	}
-	_, err := decodeVetOutput([]byte("{}\nnot json here\n"))
+	_, err := decodeVetOutput([]byte("{}\nnot json here\n"), "")
 	if err == nil || !strings.Contains(err.Error(), "not json here") {
 		t.Fatalf("decode error does not show the failing input: %v", err)
+	}
+}
+
+// ui may borrow default's name only while no pin tells them apart: a ui-only
+// owner or helper must be judged as ui's.
+func TestSamePinsSeparatesUIPins(t *testing.T) {
+	shared := RawSQLProtocol{Hash: "h", BuildDependencies: map[string]map[string]string{"default": {"a.go:f": "1"}, "ui": {"a.go:f": "1"}}}
+	uiHelper := RawSQLProtocol{Hash: "h", BuildDependencies: map[string]map[string]string{"default": {"a.go:f": "1"}, "ui": {"a.go:f": "2"}}}
+	for _, tc := range []struct {
+		name     string
+		ui, base map[string]RawSQLProtocol
+		want     bool
+	}{
+		{"equal", map[string]RawSQLProtocol{"o": shared}, map[string]RawSQLProtocol{"o": shared}, true},
+		{"ui helper hash", map[string]RawSQLProtocol{"o": uiHelper}, map[string]RawSQLProtocol{"o": uiHelper}, false},
+		{"ui-only owner", map[string]RawSQLProtocol{"o": shared}, map[string]RawSQLProtocol{}, false},
+	} {
+		if got := samePins(tc.ui, tc.base); got != tc.want {
+			t.Errorf("%s: samePins = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The tool must not list -tags: go vet would put it in the cache key and vet
+// the ui context from scratch (see lintvet's printFlags).
+func TestVetToolFlagsLeaveBuildTagsOut(t *testing.T) {
+	raw, err := exec.CommandContext(t.Context(), buildVetTool(t), "-flags").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flags []struct {
+		Name  string
+		Bool  bool
+		Usage string
+	}
+	if err := json.Unmarshal(raw, &flags); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, f := range flags {
+		listed[f.Name] = f.Bool
+	}
+	if _, ok := listed["tags"]; ok {
+		t.Error("the tool lists -tags")
+	}
+	for _, c := range Analyzers() {
+		if !listed[c.Name] {
+			t.Errorf("the tool does not list -%s as a boolean flag", c.Name)
+		}
 	}
 }

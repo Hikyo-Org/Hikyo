@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -40,6 +41,9 @@ type txForwarded interface {
 
 	VerifiedAccountEmailExists(ctx context.Context, email string) (bool, error)
 	PruneExpiredRegistrationSignup(ctx context.Context, id string, at time.Time) (bool, error)
+	// PrincipalsForAccounts resolves the principals behind a set of accounts,
+	// keyed by account id. An account AccountByID would not find is absent.
+	PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error)
 	// AccountByID resolves an account by id.
 	AccountByID(ctx context.Context, id string) (Account, error)
 
@@ -74,8 +78,15 @@ type txForwarded interface {
 	// false for a stale version, a terminal item or a closed incident.
 	OpenIncident(ctx context.Context, n NewIncident) (Incident, bool, error)
 	IncidentByID(ctx context.Context, id string) (Incident, error)
+	ListOpenIncidentsOfOrg(ctx context.Context, org domain.OrgID, afterID string, limit int) ([]Incident, error)
+	OpenIncidentsCovering(ctx context.Context, scope domain.Scope, maker, holder domain.PrincipalID) ([]Incident, error)
+	WasResponderAt(ctx context.Context, p domain.PrincipalID, org domain.OrgID, at time.Time) (bool, error)
+	SuspectedSince(ctx context.Context, p domain.PrincipalID, since time.Time) (bool, error)
+	IncidentLists(ctx context.Context, incidentID, ownerFunction, objectKind, objectID string) (bool, error)
 	CloseIncident(ctx context.Context, id string, expectedVersion int64, status domain.IncidentStatus, by domain.PrincipalID, at time.Time) (bool, error)
 	AddIncidentItem(ctx context.Context, n NewIncidentItem) (bool, error)
+	ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error)
+	OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error)
 	IncidentItems(ctx context.Context, incidentID, afterID string, limit int, openOnly bool) ([]IncidentItem, error)
 	IncidentItemByID(ctx context.Context, incidentID, id string) (IncidentItem, error)
 	IncidentItemCounts(ctx context.Context, incidentID string) (map[domain.ItemOutcome]int64, error)
@@ -411,6 +422,11 @@ type txForwarded interface {
 	// moved.
 	GrantOriginsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantOriginRow, error)
 
+	// HeldSCIMOrigins returns which of the given scim origin subjects already hold
+	// grants of the given principals inside one org: what a group sync may skip.
+	// It locks all the given principals, as LockTargetPrincipal does for one.
+	HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error)
+
 	// GrantRowsForPrincipal lists a principal's grants with their row ids — the
 	// revoke and lockout paths' read under the principal-row lock.
 	GrantRowsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantRow, error)
@@ -464,7 +480,7 @@ type txForwarded interface {
 	// IncompatiblePasswordKDFCount is for startup/configuration admission, not a
 	// public authentication route. It exposes only aggregate parameter metadata.
 	IncompatiblePasswordKDFCount(ctx context.Context, kdf KDFParams) (int64, error)
-	InvalidateRestoredAdapterCredentials(ctx context.Context) error
+	InvalidateRestoredAdapterCredentials(ctx context.Context, now time.Time) error
 	InvalidateRestoredDynamicProviderCredentials(ctx context.Context) error
 	InvalidateRestoredExternalCredentials(ctx context.Context, now time.Time) error
 
@@ -476,6 +492,8 @@ type txForwarded interface {
 
 	// LiveAccessGrants lists a principal's unexpired temporary grants.
 	LiveAccessGrants(ctx context.Context, p domain.PrincipalID, now time.Time) ([]AccessGrant, error)
+	// ResolveRuleKey reads one key's id and folder, by exactly one of id or name.
+	ResolveRuleKey(ctx context.Context, org, project, id, name string) (domain.RuleKey, error)
 	LiveMachineCredentialCount(ctx context.Context, serviceAccountID string, epoch int64, now time.Time) (int64, error)
 	LiveMachineCredentialCounts(ctx context.Context, scope domain.Scope, epoch int64, now time.Time) (map[string]int64, error)
 
@@ -756,7 +774,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteSessionsForWebAuthnCredential
 	SweepSessionsForWebAuthnCredential(ctx context.Context, credentialID string) (int64, error)
 	TouchInstanceConnection(ctx context.Context, id string, at time.Time) error
-	TouchMachineCredential(ctx context.Context, id string, at time.Time) error
+	TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error
+
+	// SetServiceAccountNetworks replaces one account's allowed-networks list.
+	SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error
 	TouchSCIMCredential(ctx context.Context, id string, at time.Time) error
 
 	// UnreconciledContainedPrincipals names the pending principals that containment holds.
@@ -838,6 +859,7 @@ type txForwarded interface {
 	OrgEmailInvitationInOrg(ctx context.Context, id string, org domain.OrgID) (EmailInvitation, error)
 	OrgEmailInvitationByVerifier(ctx context.Context, verifier []byte) (EmailInvitation, error)
 	DeleteOrgEmailInvitationInOrg(ctx context.Context, id string, org domain.OrgID) (bool, error)
+	UnbindOrgEmailInvitationsForPrincipal(ctx context.Context, org domain.OrgID, p domain.PrincipalID) error
 	ConsumeOrgEmailInvitation(ctx context.Context, id string, verifier []byte) (bool, error)
 	PruneExpiredOrgEmailInvitations(ctx context.Context, at time.Time) (int64, error)
 	OrgEmailInvitationOrgName(ctx context.Context, org domain.OrgID) (string, error)

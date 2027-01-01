@@ -21,7 +21,7 @@ import (
 )
 
 func TestPreauthenticationDedicatedTransports(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		t.Run("scim", func(t *testing.T) {
 			limiter := preauthLimiter(t)
 			for range admission.MetaPerIPPerMinute - 1 {
@@ -126,7 +126,7 @@ func TestPreauthenticationDedicatedTransports(t *testing.T) {
 }
 
 func TestPreauthenticationTrustedProxyAndDocument(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		_, proxy, err := net.ParseCIDR("203.0.113.0/24")
 		if err != nil {
 			t.Fatal(err)

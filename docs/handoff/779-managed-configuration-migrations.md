@@ -33,6 +33,16 @@ must be resolved on the source release before a migration that publishes a new
 configuration revision. This prevents an upgrade from activating pending
 operator changes or replacing them with an older desired configuration.
 
+A restored configuration is the exception, because no server ran on it that could
+Apply (#1791, #2150). The migration publishes the applied configuration after the
+pending revision, which stays in the history, and the server that starts waits
+for an Apply.
+
+Every upgrade also replaces the stored descriptions with those of its own
+release, whether or not it adds a setting (#1562). Descriptions are fixed by the
+release and cannot be edited, so this changes no value and no migration version.
+It raises the project's schema revision once when a text differs.
+
 ## Delivery validation
 
 The change requires PostgreSQL and SQLite regression coverage, including retry,

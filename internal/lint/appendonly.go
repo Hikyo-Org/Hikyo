@@ -28,11 +28,10 @@ var auditTables = []string{"audit_tenant_events", "audit_instance_events"}
 // auditDeletionAllowlist is the content-pinned licensed-deleter set:
 // engine/query name to SHA256 of normalized SQL. Only policy-driven audit
 // retention deletion is licensed here. Content changes require renewed review.
+// PostgreSQL deletes in functions of migration 00111, pinned by the migration digest.
 var auditDeletionAllowlist = map[string]string{
-	"sqlite/PruneTenantAuditRetention":     "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e",
-	"sqlite/PruneInstanceAuditRetention":   "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b",
-	"postgres/PruneTenantAuditRetention":   "375a9eeddf60d58e04f87a7075cd3d7841497104287d5fd9189886192e692e1a",
-	"postgres/PruneInstanceAuditRetention": "fda06448ca43aad9884524b2a9d30dea73ffebc474cdffac275639707c3b431d",
+	"sqlite/PruneTenantAuditRetention":   "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e",
+	"sqlite/PruneInstanceAuditRetention": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b",
 }
 
 func appendOnlySpecs(string) ([]InputSpec, error) {
@@ -463,10 +462,11 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// mutable ledger state, separate from the append-only audit tables, written
 	// on the resolution surface after the incident service proved its own
 	// chokepoint operation. No row carries a secret or a free-text field.
-	"OpenIncident":           true,
-	"CloseIncident":          true,
-	"AddIncidentItem":        true,
-	"TransitionIncidentItem": true,
+	"OpenIncident":               true,
+	"CloseIncident":              true,
+	"AddIncidentItem":            true,
+	"ReopenCleanupAbandonedItem": true,
+	"TransitionIncidentItem":     true,
 
 	// Approval-mediated temporary access (#152): the time-bound grant rows are
 	// read by authorize(), so they are written on the resolution surface after
@@ -617,6 +617,13 @@ var ResolutionSurfaceWriters = map[string]bool{
 	"CreateMachineCredential":       true,
 	"RevokeMachineCredential":       true,
 	"TouchMachineCredential":        true,
+	// Allowed networks: the list replacement (authorized first) and the two
+	// refusal writers, which run where no proof can exist.
+	"SetServiceAccountNetworks": true,
+	"RecordDenials":             true,
+	"lockNetworkRefusals":       true,
+	"SealNetworkRefusals":       true,
+	"saveRefusalWindow":         true,
 	// The instance connection (#71, multi-instance ADR). Same circularity as
 	// the machine credentials above and named for the same reason: the
 	// directory credential resolves at the chokepoint that authorize() runs in,
@@ -683,12 +690,15 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// acceptance resolves an opaque bearer verifier for a caller who holds no
 	// grant in the inviting org. Send, list and revoke authorize
 	// manage-members at the org before these run; acceptance runs after the
-	// inviter's re-authorization, and erasure with the account it names.
-	"UpsertOrgEmailInvitation":        true,
-	"DeleteOrgEmailInvitationInOrg":   true,
-	"ConsumeOrgEmailInvitation":       true,
-	"PruneExpiredOrgEmailInvitations": true,
-	"eraseOrgEmailInvitations":        true,
+	// inviter's re-authorization, and erasure with the account it names. A SCIM
+	// deactivation authorizes scim-provision at the org first, the removal of a
+	// member manage-members.
+	"UpsertOrgEmailInvitation":              true,
+	"DeleteOrgEmailInvitationInOrg":         true,
+	"UnbindOrgEmailInvitationsForPrincipal": true,
+	"ConsumeOrgEmailInvitation":             true,
+	"PruneExpiredOrgEmailInvitations":       true,
+	"eraseOrgEmailInvitations":              true,
 	// OIDC federation (#62). Issuer configuration is authorized at the
 	// chokepoint under `instance-config` before it runs; the write rides this
 	// surface because federation_issuers is class=authn, exactly as OIDC and
@@ -733,6 +743,9 @@ var ResolutionSurfaceWriters = map[string]bool{
 	// helper. Pending human proofs lack an epoch and must die with the bump.
 	"retireRestoredPendingHumanProofs":     true,
 	"InvalidateRestoredAdapterCredentials": true,
+	// Only InvalidateRestoredAdapterCredentials calls this private helper. It puts the
+	// adapters and targets of the canceled moves back in use on their old route.
+	"releaseRestoredAdapterMoves": true,
 	// #147: like adapter PATs, a dynamic-secret provider's admin credential
 	// authenticates to an external engine with no Hikyo credential epoch, so the
 	// same local-host restore act erases it.

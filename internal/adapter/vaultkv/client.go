@@ -367,11 +367,10 @@ func (c *Client) setLease(seconds int64) {
 	c.renewAt = c.expires.Add(-min(renewMargin, ttl/2))
 }
 
-// loginError adds adapter.ErrProviderAuth to provider 4xx login or renewal
-// refusals other than rate limits, preserving the original error.
+// loginError adds adapter.ErrProviderAuth to definite 4xx refusals of a login or
+// a renewal, preserving the original error.
 func loginError(err error) error {
-	var response *ResponseError
-	if errors.As(err, &response) && response.Status >= 400 && response.Status < 500 && response.Status != http.StatusTooManyRequests {
+	if definitive(err) {
 		return errors.Join(adapter.ErrProviderAuth, err)
 	}
 	return err
@@ -505,7 +504,7 @@ func (c *Client) send(ctx context.Context, op operation, params map[string]strin
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("vault-kv: provider response could not be read")
+		return fmt.Errorf("vault-kv: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("vault-kv: provider response exceeded 1 MiB")
@@ -705,3 +704,6 @@ func (c *Client) WriteCAS(ctx context.Context, mount, path, value string, cas in
 func (c *Client) DeleteVersion(ctx context.Context, mount, path string, version int64) error {
 	return c.do(ctx, "soft-delete-data", map[string]string{"mount": mount, "path": path}, map[string][]int64{"versions": {version}}, nil)
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }

@@ -53,11 +53,8 @@ func TestBackupFenceDrainsRuntimeAndSurvivesCoordinatorRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer conn.Close(context.Background())
-			tx, err := conn.Begin(t.Context())
+			tx, err := admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{})
 			if err != nil {
-				t.Fatal(err)
-			}
-			if err := admission.GuardPostgres(t.Context(), tx); err != nil {
 				t.Fatal(err)
 			}
 			release = func() error { return tx.Rollback(t.Context()) }

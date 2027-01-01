@@ -54,7 +54,7 @@ func (a *API) ListKeys(ctx context.Context, req apigen.ListKeysRequestObject) (a
 	for _, key := range keys {
 		items = append(items, wireKey(key))
 	}
-	return apigen.ListKeys200JSONResponse{Items: items, Count: len(items), SchemaRevision: revision}, nil
+	return revalidatable(apigen.KeyList{Items: items, Count: len(items), SchemaRevision: revision}, req.Params.IfNoneMatch)
 }
 
 func (a *API) CreateKey(ctx context.Context, req apigen.CreateKeyRequestObject) (apigen.CreateKeyResponseObject, error) {
@@ -184,7 +184,7 @@ func (a *API) ListKeyGroups(ctx context.Context, req apigen.ListKeyGroupsRequest
 	for _, group := range groups {
 		items = append(items, wireKeyGroup(group))
 	}
-	return apigen.ListKeyGroups200JSONResponse{Items: items, Count: len(items)}, nil
+	return revalidatable(apigen.KeyGroupList{Items: items, Count: len(items)}, req.Params.IfNoneMatch)
 }
 
 func (a *API) CreateKeyGroup(ctx context.Context, req apigen.CreateKeyGroupRequestObject) (apigen.CreateKeyGroupResponseObject, error) {

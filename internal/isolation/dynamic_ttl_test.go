@@ -161,7 +161,7 @@ func TestDynamicTTLCorruptUnknownRenewalWithoutCredential(t *testing.T) {
 			t.Fatalf("expected ambiguous renew, got %s", got.State)
 		}
 		execRaw(t, db, fmt.Sprintf("UPDATE dynamic_leases SET max_ttl_seconds=%d WHERE id='%s'", int64(math.MaxInt64), f.lease.Lease.ID))
-		if err := f.svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), domain.Scope{Org: orgA, Project: prjA1}, f.lease.Lease.ProviderID); err != nil {
+		if err := f.svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), domain.Scope{Org: orgA, Project: prjA1}, f.lease.Lease.ProviderID, true); err != nil {
 			t.Fatal(err)
 		}
 		opens, extends := p.opens, len(p.expiries)
@@ -177,6 +177,7 @@ func TestDynamicTTLCorruptUnknownRenewalWithoutCredential(t *testing.T) {
 }
 
 func TestDynamicTTLCorruptCeilingStillCleansUp(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"revoking", "active", "minting", "unknown"} {
 		t.Run(state, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
