@@ -519,8 +519,9 @@ Withdraw an affected stable release with recovery-signed metadata that no longer
 lists it. Do not add it to `revoked_manifests` in the stable policy: that changes
 the policy digest, and v1.0.0 and v1.1.0 depend on it
 ([signing decision](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
-Newer verifiers also accept metadata that the release workflow signed, so this
-protects them only after the workflow can no longer sign. Nightlies have
+Newer verifiers also accept workflow-signed metadata, so stop the workflow from
+signing first, and give the recovery-signed metadata a higher `sequence` than any it
+signed. A copy it signed with a higher `sequence` would still be accepted. Nightlies have
 their own policy, where `revoked_manifests`
 [still applies](../operations/signed-nightlies.md). Both changes require an explicitly
 reviewed recovery-signed update, not another ordinary release signature. A root change remains an out-of-band
