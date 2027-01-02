@@ -123,11 +123,16 @@ latest and tag checks. Exercised locally: the shell fixtures with fake `gh`, `go
 fixture signatures.
 
 Hand acceptance: not run for 1.2.0, because the owner waived it
-([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). For a later version, download the
+([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). For a later version, do this
+before the stable `publish`, which also publishes the desktop draft
+([desktop app release](../release/online-signing.md#desktop-app-release)): download the
 staged draft's DMG, verify it as the
 [desktop app page](../site/src/content/docs/docs/desktop-app.mdx) describes, open it as a
-quarantined download, and run the plan's acceptance list. Only after that, publish it with the
-command in the [1.2.0 handoff](79-release-1.2.0.md#the-desktop-app-was-published-without-its-checks-by-hand).
+quarantined download, and run the plan's acceptance list.
+
+Known defect in the published 1.2.0 app: the refusal of a server without `desktop-app/1` names
+1.1.0 as the version it needs. The first stable release with the capability is 1.2.0. The refusal
+itself is right. Fixed in the source after the release, so users get it with the next app version.
 
 ## Remaining work
 

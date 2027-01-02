@@ -64,7 +64,7 @@ func TestAddRefusesAnInstanceWithoutTheCapabilityBeforeSignIn(t *testing.T) {
 	_, err := h.m.Add(context.Background(), AddRequest{Origin: h.inst.srv.URL, Mode: clienttrust.ModeSystemCA})
 	var e *shellErr
 	ok := errors.As(err, &e)
-	if !ok || e.code != codeCapabilityMissing || !strings.Contains(e.message, RequiredServerVersion) {
+	if !ok || e.code != codeCapabilityMissing || !strings.Contains(e.message, "1.2.0 or newer") {
 		t.Fatalf("error %v", err)
 	}
 	if len(h.inst.requests("POST", "/api/v1/auth/cli-login/start")) != 0 || len(h.openedURLs()) != 0 {

@@ -32,9 +32,10 @@ goal of version 1 to do so.
 
 - macOS 13 or newer.
 - An instance whose server advertises the `desktop-app/1` capability in
-  `GET /api/v1/meta`. That needs a server on Hikyo 1.2.0 or newer, built with the
-  embedded web UI. An older instance is refused by name.
-  The app tells you which server version it needs and offers to open the
+  `GET /api/v1/meta`. That needs a server on Hikyo 1.2.0 or newer, or on a
+  nightly from `1.1.0-nightly.20261129` on, built with the embedded web UI. An older instance is refused by name.
+  The app tells you which server version it needs (version 1.2.0 of the app
+  names 1.1.0 by mistake, and that server is too old) and offers to open the
   instance in your browser instead. There is no partly working mode.
 - A browser on the same Mac, for sign-in and passkeys.
 

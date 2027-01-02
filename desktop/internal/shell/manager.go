@@ -20,10 +20,9 @@ const (
 	capabilityDesktop = "desktop-app/1"
 )
 
-// RequiredServerVersion is the first server release that advertises
-// desktop-app/1. shortcut: set when plan PR 1 ships a tagged release; the
-// refusal text names it.
-var RequiredServerVersion = "1.1.0"
+// RequiredServerVersion is the first stable server release that advertises
+// desktop-app/1. The refusal text names it.
+const RequiredServerVersion = "1.2.0"
 
 // Native is everything the shell asks of the operating system. The macOS
 // implementation lives in the darwin files; tests supply a fake.
