@@ -1002,7 +1002,7 @@ export type CredentialRotation = {
      */
     owed_drop_runs: number;
     /**
-     * The part of owed_drop_runs refused because a key serves a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
+     * The part of owed_drop_runs refused because, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
      */
     owed_drop_runs_versions_changed: number;
     /**
@@ -1101,7 +1101,7 @@ export type RotationRun = {
     started_at: Timestamp;
     phase_at: Timestamp;
     /**
-     * The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a key serves a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
+     * The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means that, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
      */
     error_code?: string | null;
     /**

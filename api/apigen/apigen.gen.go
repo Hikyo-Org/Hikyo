@@ -7264,7 +7264,7 @@ type CredentialRotation struct {
 	// OwedDropRuns How many of the rotation's runs, over its whole history, need an operator's attention because they still owe a provider role a drop: those in phase revoke_refused (the drop was refused; Hikyo tries again) or quarantine (Hikyo may still retry the drop, but it needs a person to look), whatever their error code. It is the count `hikyo rotation runs` lists as ATTENTION, and the hikyo_rotation_runs_revoke_refused and hikyo_rotation_runs_quarantined gauges sum the same runs. Hikyo has no operator action that releases such a role; unless a later try drops it, it lapses on its own or is dropped at the provider. Zero means no run needs an operator's attention for a role: a run still in flight (published, overlap or revoking) also owes a drop, which the executor carries out itself, and is not counted here. A deleted rotation keeps the count of the runs its delete closed.
 	OwedDropRuns int64 `json:"owed_drop_runs"`
 
-	// OwedDropRunsVersionsChanged The part of owed_drop_runs refused because a key serves a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
+	// OwedDropRunsVersionsChanged The part of owed_drop_runs refused because, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
 	OwedDropRunsVersionsChanged int64 `json:"owed_drop_runs_versions_changed"`
 
 	// ProviderId A prefixed UUIDv7, e.g. `org_0198…`.
@@ -11705,7 +11705,7 @@ type RotationRun struct {
 	// CredentialValidUntilLowerBound True when an extend of that role has an open or unknown outcome, so the role may stay valid past credential_valid_until: read the time as "at least until". Absent otherwise.
 	CredentialValidUntilLowerBound *bool `json:"credential_valid_until_lower_bound,omitzero"`
 
-	// ErrorCode The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a key serves a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
+	// ErrorCode The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means that, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
 	ErrorCode *string `json:"error_code,omitzero"`
 
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.

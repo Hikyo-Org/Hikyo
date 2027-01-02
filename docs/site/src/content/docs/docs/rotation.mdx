@@ -329,7 +329,8 @@ count). A run still in flight (`published`, `overlap` or `revoking`) also owes a
 but the executor carries it out itself, so it is not counted and a zero does not mean
 no role is waiting to be dropped.
 `owed_drop_runs_versions_changed` is the part of that count that was refused
-because a key serves a value that no such run published (`published_versions_changed`).
+because, at the last check, a key served a value that neither the run nor a later
+run published (`published_versions_changed`).
 The `ATTENTION` lines and the browser badge name a restore as the cause, but a value
 published by hand gives the same result. The CLI prints `LAST RUN` and `OWED DROPS` columns
 and, when a rotation owes a drop, one rotation-level `ATTENTION` line that counts
