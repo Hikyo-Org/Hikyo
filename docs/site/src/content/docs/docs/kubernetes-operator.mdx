@@ -88,7 +88,7 @@ Use [Kubernetes GitOps](/docs/kubernetes-gitops/) to install a signed chart thro
 Flux or Argo CD with the delivery operator disabled. It refuses the stable 1.0.0 chart.
 To install stable %STABLE_VERSION% manually, first
 [verify the stable bundle](/docs/installation/#verify-a-stable-bundle), then use the
-setup below with the `%STABLE_VERSION%` chart digest confirmed against the release notes.
+setup below with the `%STABLE_VERSION%` chart digest from the release file `chart-index.digest`.
 That setup is not a complete first-install runbook. The 1.0.0 chart also does not expose
 its staged root-key path to in-pod `admin` commands, so `hikyo admin create` refuses
 with `no root key configured` and the unmodified chart offers no first-administrator
@@ -176,7 +176,7 @@ matching server image digest. Pulling by digest needs Helm 4.2.3, the version
 the runbooks use:
 
 ```bash
-HIKYO_CHART_DIGEST=sha256:<64-hex-digest> # confirmed against the release notes
+HIKYO_CHART_DIGEST=sha256:<64-hex-digest> # from the release file chart-index.digest
 helm pull "oci://ghcr.io/hikyo-org/charts/hikyo@$HIKYO_CHART_DIGEST" --destination .
 # Helm saves a digest pull under the digest.
 helm upgrade --install hikyo "./hikyo@sha256-${HIKYO_CHART_DIGEST#sha256:}.tgz" \
@@ -542,8 +542,8 @@ kubectl get hikyosecrets -A \
 `TRUST` lists resources known to use classical trust. `<none>` is not proof of
 post-quantum trust: it also shows for an unresolved instance, a rejected
 `caBundle`, a resource this release has not reconciled, and after the condition
-was removed by hand following an operator rollback. Read it as post-quantum only while the operator runs this
-release or later, the resource is `Ready`, and `LASTFETCH` is later than both
+was removed by hand following an operator rollback. Read it as post-quantum only while the operator runs
+1.2.0 or later, the resource is `Ready`, and `LASTFETCH` is later than both
 the last operator upgrade and the creation of its `HikyoInstance`
 (`kubectl get hikyoinstance <name> -o jsonpath='{.metadata.creationTimestamp}'`).
 

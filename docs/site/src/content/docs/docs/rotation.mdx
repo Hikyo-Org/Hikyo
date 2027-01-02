@@ -1,6 +1,6 @@
 ---
 title: Scheduled credential rotation
-description: Record the schedule for rotating one PostgreSQL credential pair, the first slice of scheduled provider-managed rotation.
+description: Rotate one PostgreSQL role name and password pair on a schedule. Hikyo mints, publishes and revokes the credentials itself.
 editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/rotation.mdx
 ---
 
@@ -18,13 +18,14 @@ time.
 > Pausing, deleting and run-now are run aware, and `hikyo rotation show` and
 > `hikyo rotation runs` print an `ATTENTION` line on stderr for every run that still
 > owes a provider role, with the time that role lapses on its own (when an extend of
-> it is unsettled, the time is a lower bound and the line says so). One operator
-> action is not built yet: a run held at `revoke_refused`, or closed as quarantine,
-> has no release command. Its role expires at the time the line prints, or you drop
+> it is unsettled, the time is a lower bound and the line says so). Hikyo has no command
+> that releases a run held at `revoke_refused` or closed as quarantine. It tries a
+> refused drop again by itself. Otherwise the role expires at the time the line prints, or you drop
 > it at the provider after checking that neither key serves that role, because a revision
 > restore can put it back. A run refused as `published_versions_changed` is the case where
-> a restore already did: leave it until the keys have moved off it. Watch `hikyo rotation list` (state), `hikyo
-> doctor` and the audit log while rotations are enabled.
+> that may already have happened: leave it until the keys have moved off it. Watch
+> `hikyo rotation list` (state), `hikyo doctor` and the audit log while rotations
+> are enabled.
 
 ## What a rotation records
 
@@ -129,9 +130,9 @@ cleanly:
 3. `published`, then `overlap`: the superseded role stays valid for the
    revocation delay so consumers can pick up the new pair.
 4. `revoking`, then `done`: the superseded role is dropped on the provider that
-   minted it. Before it, the server confirms that neither key serves a value the
-   revoke would break (for example after `revision restore`). If one does, the run
-   is held in `revoke_refused` and nothing is dropped.
+   minted it. Before it, the server confirms that each key has no value or serves
+   one that this run or a later run published. If not (for example after
+   `revision restore`), the run is held in `revoke_refused` and nothing is dropped.
 
 A failed step before the publish attempts to drop the new role and leaves the keys
 unchanged. If that drop fails or its result is unknown, the run stays tracked
@@ -165,9 +166,13 @@ the delivered credential nears its expiry, the server extends its `VALID UNTIL`
 while the rotation is active and the gate still holds; once the rotation is halted,
 it is not extended again.
 
-If a publish succeeded but the keys later serve the old value again, the revoke
-stays held (`revoke_refused`) until the old role expires on its own. A restore
-never releases it. The server never drops a role that a key may be using.
+The revoke is held (`revoke_refused`) while either key serves a value that neither
+this run nor a later run published. A restored value counts, and so does a value
+that you publish by hand. Hikyo checks again with backoff, at most six hours apart,
+and drops the role once it owns no objects and each key has no value or serves one
+that such a run published. Otherwise the run ends when the role expires, and the rotation starts no
+new run before that. If you moved both keys off the old role by hand, drop that role
+at the provider yourself to end its access sooner.
 
 Pausing a rotation does not touch a run in flight: a run that has published
 continues to its end, and a run that has not published is rolled back by the next
@@ -302,8 +307,8 @@ published. When an extend of that role has no settled outcome, the run also carr
 `credential_valid_until_lower_bound: true`: the role may outlive the time shown. The
 CLI repeats both in the `ATTENTION` line, and `hikyo rotation show` checks up to
 10,000 runs and warns beyond that. **A run with the error code
-`published_versions_changed` is different.** A restore put an earlier value back, so
-the keys may be serving that role again, and the run is held on purpose: its `ATTENTION`
+`published_versions_changed` is different.** A restore, or a value published by hand,
+changed what a key serves, so the keys may be serving that role again, and the run is held on purpose: its `ATTENTION`
 line says not to drop the role until the keys have moved off it. Every other refusal
 (`role_owns_objects`, `provider_unavailable`) records no later key change, and a restore
 can still put the role back, so before you drop it at the provider to end it sooner,
@@ -315,20 +320,24 @@ follow, the CLI prints the `--after` value that continues the list. It needs onl
 Each rotation also carries a summary of its runs, so a list or a show tells you at a
 glance without reading the run history: `last_run` (its id, phase, error code and last
 change) and two counts. `owed_drop_runs` is the number of runs that need your attention because they owe a
-provider role a drop: every run in the phase `revoke_refused` (held on purpose;
-Hikyo does not drop the role) or `quarantine` (Hikyo may still retry the drop, but
+provider role a drop: every run in the phase `revoke_refused` (the drop was refused;
+Hikyo tries again with backoff, and drops the role once it owns no objects and each
+key has no value or serves one that this run or a later run published) or `quarantine` (Hikyo may still retry the drop, but
 it needs a person to look), whatever its error code (the same runs the per-run
 `ATTENTION` lines and the `hikyo_rotation_runs_{quarantined,revoke_refused}` gauges
 count). A run still in flight (`published`, `overlap` or `revoking`) also owes a drop,
 but the executor carries it out itself, so it is not counted and a zero does not mean
 no role is waiting to be dropped.
-`owed_drop_runs_versions_changed` is the part of that count a restore refused
-(`published_versions_changed`). The CLI prints `LAST RUN` and `OWED DROPS` columns
+`owed_drop_runs_versions_changed` is the part of that count that was refused
+because, at the last check, a key served a value that neither the run nor a later
+run published (`published_versions_changed`).
+The `ATTENTION` lines and the browser badge name a restore as the cause, but a value
+published by hand gives the same result. The CLI prints `LAST RUN` and `OWED DROPS` columns
 and, when a rotation owes a drop, one rotation-level `ATTENTION` line that counts
 the runs and points at `hikyo rotation runs <rotation>` for each run's own line. That
 line carries the same key check as the run's own: check that neither key serves that
-role, because a revision restore can put it back. When any of them was refused after a
-restore, or a restore hold is on, it says **do NOT drop** the role until the keys have
+role, because a revision restore can put it back. When any of them was refused as
+`published_versions_changed`, or a restore hold is on, it says **do NOT drop** the role until the keys have
 moved off it or you have checked; no rotation-level text ever tells you to drop a role.
 The CLI never shows the count as a yes or no. The browser badge says whether a rotation
 owes a drop (`Owes a drop`, or `Do not drop: restore`) and its notice carries the count.
@@ -382,8 +391,8 @@ rotation is flagged with the command that resumes it, the notice and the row nam
 it halted in the same words as the CLI (see the halt reasons above), and when it is also
 held after a restore the tab says to lift the hold first. A rotation with a run that owes
 a provider drop carries a badge in its state cell, "Owes a drop", and the rotation-level
-`ATTENTION` line the CLI prints, naming `hikyo rotation runs <rotation>`; when a
-restore refused any of those drops, or a restore hold is on, the badge reads "Do not
+`ATTENTION` line the CLI prints, naming `hikyo rotation runs <rotation>`; when any
+of those drops was refused as `published_versions_changed`, or a restore hold is on, the badge reads "Do not
 drop: restore" and the line says **do NOT drop** the role until the keys have moved off
 it or you have checked. The badge is words, not
 only a colour. A rotation held after a restore gets a `RESTORE HOLD` alert with the exact
@@ -453,6 +462,7 @@ to be renewed before it lapses), the first run after release halts the rotation 
 `credential_expires_at` as stated above. A release that comes sooner finds the run
 still due, and the rotation extends it as usual.
 A run held at `revoke_refused` because the keys served other values stays held
+until each key has no value or serves one that this run or a later run published, or
 until the old role expires, as above. An archive written before migration 00094
 has no hold column; its active rotations come back paused instead, and you resume
 them by hand (that pause advances the rotation's generation, unlike a hold). Its

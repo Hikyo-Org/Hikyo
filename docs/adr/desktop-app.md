@@ -13,7 +13,8 @@ authorized the implementation PRs ("go ahead, build everything"):
 does not cover the release lane (plan PR 5). On 2026-11-20 the owner moved the app's
 releases into this repository as `desktop-v*` releases at the `hikyo` version
 ([D13](#d13-repository-and-releases)); no `Hikyo-Org/hikyo-app` repository is planned.
-This ADR still authorizes no release.
+This ADR still authorizes no release. The owner approved publishing `desktop-v1.2.0`
+separately ([owner decision 7](#owner-decisions)).
 
 1. **Owner acceptance.** Offered the first three [decisions below](#owner-decisions) and told
    that choosing the waiver and accepting the design would lead to the banners and reopened
@@ -451,7 +452,8 @@ so error semantics don't either.
 
 ## Acceptance before release
 
-None of these has been observed yet. Each must be observed by hand on a signed build:
+None of these has been observed yet. Each must be observed by hand on a signed build. The
+owner waived this for 1.2.0 only ([owner decision 7](#owner-decisions)):
 
 1. Sign-in and a passkey reveal with real Touch ID.
 2. A hosted instance on system CA, and another on an SPKI pin, including first contact.
@@ -508,8 +510,21 @@ Settled on 2026-11-20:
    oss-mechanics banner's scope follows from this choice; the owner accepts that scope by
    approving its pull request.
 
+Settled on 2027-01-02:
+
+7. **Acceptance before release, for 1.2.0 only:** publish `desktop-v1.2.0` without the 15
+   [checks by hand](#acceptance-before-release). Told that no record of the checks exists and
+   that a published release can't be replaced, so that a serious bug would need a new version,
+   the owner chose "Publish now". The checks are waived, not passed, so they stay
+   open for the next version.
+
 ## Review record
 
+- **2027-01-02, owner decision 7 (the waiver for 1.2.0):** written by Claude Opus 5.6 and
+  reviewed by a fresh Claude Opus 5.6 agent that took no part in it, so same-model. At
+  `53b6a55db` it found the waiver recorded without overstatement, and asked for this entry
+  and for corrections in other files that still called the app unpublished. Cross-provider
+  review did not run; it is optional.
 - **2026-11-20 amendment of D13 and the revised oss-mechanics banner:** three independent
   same-provider reviews by fresh Claude Opus 5.5 agents, reading source without running
   anything. The first found that the stable verifier's closed inventory blocks the app

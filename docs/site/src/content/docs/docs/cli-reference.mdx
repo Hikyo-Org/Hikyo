@@ -86,11 +86,12 @@ results and errors keep their existing formats.
 | --- | --- |
 | `server`, `migrate` | Serve Hikyo and manage schema state. |
 | `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator statement` writes the unsigned statement for a new operator key, and `upgrade operator rotate` rotates the deployment authority with it. |
-| `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor and the password), instance-wide session revocation (`admin revoke-sessions --confirm`), clean up of unused project keys (`admin project-keys status\|clean`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
+| `admin` | Bootstrap, capability grants (`admin grant --principal ID --capability CAP`), break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor and the password), instance-wide session revocation (`admin revoke-sessions --confirm`), clean up of unused project keys (`admin project-keys status\|clean`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
 | `backup`, `restore` | Export, reconstruct, inspect, drill, and reconcile an instance. |
 | `escrow` | Prove the separately held root escrow matches this instance. |
 | `operator`, `config-rollout` | The Kubernetes operator deployable and its in-cluster rollout authority stage. |
 | `updater` | The legacy privileged update helper; remote apply is disabled and it points at `hikyo upgrade`. |
+| `security-maintenance` | The separate coordinator that applies signed security releases: enroll, run, check and status, with reconcile and rollback for recovery. See [Upgrades](/docs/upgrades/). |
 | `version`, `--version` | `version` prints the readable build summary; `--version` prints the version alone for scripts. |
 | `about`, `welcome` | Show Hikyo's full terminal artwork and product information. |
 
@@ -226,7 +227,7 @@ to be asked for an authenticator code if one is enrolled.
 | `access`, `project-settings` | Manage grants, members, temporary-access policies and requests, and protected environments. |
 | `adapter` | Configure Forgejo, GitHub Actions, GitLab, Vault KV, AWS Secrets Manager, Cloudflare, and encrypted webhook (`encrypted-webhook`) deployment adapters, targets, plans, adoption, and converge jobs. |
 | `dynamic-provider`, `lease` | Register dynamic-secret providers and mint, renew, revoke, and settle short-lived leases. |
-| `rotation` | Configure scheduled PostgreSQL credential rotation: create and resume consume a publish ceremony; list (`--include-disabled`, `--limit`, `--after`), show, pause and delete name the delivered credential's expiry, and say "possibly until" with a later one while an extend of it is unsettled; `delete --abandon` (a signed-in person only) closes unsettled runs; `run-now` (always with `--confirm-destructive`; `--skip-overlap` revokes at once) requests a run outside the schedule and `runs` lists a rotation's runs. See [Scheduled credential rotation](/docs/rotation/). |
+| `rotation` | Configure scheduled PostgreSQL credential rotation: create and resume consume a publish ceremony; list (`--include-disabled`, `--limit`, `--after`), show, pause and delete name the delivered credential's expiry, and say "possibly until" with a later one while an extend of it is unsettled; `delete --abandon` (a signed-in person only) closes unsettled runs; `run-now` (always with `--confirm-destructive`; `--skip-overlap` revokes at once) requests a run outside the schedule and `runs` lists a rotation's runs; `release-hold` releases a rotation that a restore brought back held, with the same publish ceremony as `resume`. See [Scheduled credential rotation](/docs/rotation/). |
 | `ssh-ca`, `ssh-profile`, `ssh-cert` | Run SSH user CAs, define signing profiles, and issue and revoke short-lived SSH certificates. See [SSH certificates](/docs/ssh-certificates/). |
 | `transit` | Create, rotate, retire and delete managed keys, and encrypt, decrypt, rewrap, sign, verify and MAC with them. See [Transit](/docs/transit/). |
 | `pki` | Operate the private PKI: create, import, install, rotate, retire and revoke CA issuers, release restore holds, read CRLs, and manage narrowing-only certificate profiles and their bindings. |
@@ -235,7 +236,7 @@ to be asked for an authenticator code if one is enrolled.
 | `definitions`, `import` | Author and apply the reviewable catalogue, and stage values from other systems. |
 | `scan` | Scan files, staged changes, and Git history for credentials, locally, with the server's ruleset. See [Scan repositories and CI](/docs/repository-scanning/). |
 | `remote`, `remote-credential`, `remote-pairing`, `remote-invite` | Peer instances, the credentials they present, and pairing a new peer by request or invitation. |
-| `incident` | List open incidents, open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, and close it. See [Incident containment](/docs/incident-containment/). |
+| `incident` | List open incidents, open an incident on an account, organisation, project or adapter, read its items, resume them with an account-security proof, attest what Hikyo cannot observe, release a contained account, and close it. See [Incident containment](/docs/incident-containment/). |
 | `rotate-*`, `reencrypt` | Key rotation ceremonies and the re-encryption that completes a project or instance rotation. |
 
 The lease, certificate and rotation duration flags (`--ttl`, `--default-ttl`, `--max-ttl`, `--interval`,
@@ -360,7 +361,7 @@ hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [
 hikyo adapter target add --adapter ADAPTER --env ENV --kind KIND --owner OWNER [--repo REPO] [--destination-environment NAME] [--visibility all|private|selected] [--selected-repository-ids ID,ID] --keys ID,ID
 hikyo adapter target add --adapter ADAPTER --env ENV --mount MOUNT --path PREFIX --keys ID,ID
 hikyo adapter target list --adapter ADAPTER
-hikyo adapter target show|remove TARGET
+hikyo adapter target show|remove|pause|resume TARGET
 hikyo adapter plan|sync|test --target TARGET
 hikyo adapter adopt --target TARGET [--artifact ARTIFACT] NAME...
 hikyo adapter webhook keygen --dir DIR
@@ -427,7 +428,7 @@ never printed, logged, or placed in the browser URL.
 | Command family | Purpose |
 | --- | --- |
 | `sa` | Service accounts, credentials, federation bindings, and [allowed networks](/docs/machine-identities/#allowed-networks) (`sa set-networks`). |
-| `instance-config` | SAML, federation issuers, credential policy, and instance keys. |
+| `instance-config` | SAML and OAuth2 providers, updates to existing OIDC providers, federation issuers, credential policies, instance keys, and managed configuration (status, adopt, apply, cancel, test email). |
 | `scim` | Provisioning bindings, mappings, credentials, users, and groups. |
 
 Display-once credentials use a new mode-`0600` file, an interactive terminal,

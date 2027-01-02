@@ -8,7 +8,7 @@ Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
 To upgrade the stable release 1.0.0 or 1.1.0, follow
-[Upgrade to 1.2.0](/docs/upgrade-to-1-2/), once that release is published.
+[Upgrade to 1.2.0](/docs/upgrade-to-1-2/).
 
 ## Helm chart operator default upgrade notes
 
@@ -50,11 +50,6 @@ These apply only to PostgreSQL. The upgrade adds row-level security to
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
 stable and nightly installations keep verifying their release, including
 unattended starts, image swaps and rollbacks.
-
-What this section says about 1.2.0 is the plan until 1.2.0 is on the
-[releases page](https://github.com/Hikyo-Org/Hikyo/releases). After that, its release notes
-decide. Until then, stable installations have no upgrade route to a stable release signed after the
-move. They keep running meanwhile.
 
 - Nightlies published after this change are signed under a new nightly policy.
   An installed nightly from before it cannot upgrade to the first nightlies after
@@ -140,8 +135,8 @@ action is needed with 512 MiB or more, or without a container limit.
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
-These apply when upgrading from 1.1.x to a release that includes the PostgreSQL
-18 requirement and the stricter GitHub Actions federation bindings. Both are
+These apply when you upgrade to 1.2.0 or later from 1.0.0, 1.1.0 or a nightly from
+before these changes. 1.2.0 requires PostgreSQL 18 and stricter GitHub Actions federation bindings. Both are
 breaking changes.
 
 - When Hikyo's own datastore is PostgreSQL, it requires PostgreSQL 18 or later
@@ -606,7 +601,7 @@ sign-in. Review these changes when your upgrade route crosses those migrations,
 even if a newer binary also contains later schema changes.
 
 For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/).
-For a fresh Docker nightly and its image replacement commands, use
+For a fresh Docker installation, stable or nightly, and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
 
 ## SCIM deactivation upgrade notes
@@ -694,8 +689,7 @@ the manual procedure. The command cannot sign with that key, so it refuses
 before it stops the service.
 
 Older nightlies, including the pre-ledger releases, do not contain this command.
-After a signed release containing it is published, bootstrap the new coordinator
-without replacing the working server first. The bootstrap needs `curl`,
+Bootstrap the new coordinator without replacing the working server first. The bootstrap needs `curl`,
 `python3` and `openssl` on the server:
 
 ```sh
@@ -883,17 +877,17 @@ manually during an unfinished upgrade.
 
 `stable` follows signed production releases. `nightly` follows signed GitHub
 prereleases built from the newest green, changed `main` commit. A nightly carries
-the next patch version after the latest stable release: after stable `1.1.0` it is
-`1.1.1-nightly.<date>.<run>.g<sha>`. Nightlies use the distinct
+the next patch version after the latest stable release: after stable `1.2.0` it is
+`1.2.1-nightly.<date>.<run>.g<sha>`. Nightlies use the distinct
 recovery-authorized `nightly/v1` keyless signing policy. They remain prereleases.
 
 A nightly may contain migrations that a stable release with the same number lacks.
-It can therefore only move to a stable release with a higher number than its own:
-`1.1.1-nightly...` cannot move to `1.1.1`, only to `1.1.2` or higher. When
+The stable releases it can move to therefore need a higher number than its own:
+`1.2.1-nightly...` cannot move to `1.2.1`, only to `1.2.2` or higher. When
 `hikyo update check` finds only a stable release that your nightly must skip, it
 names that release: wait for a stable release with a higher number, or stay on
 nightly. Older nightlies keep their number, such as `1.1.0-nightly...`, and follow the
-same rule: they need a stable release above `1.1.0`.
+same rule: they need a stable release above `1.1.0`, such as `1.2.0`.
 
 ### Which upgrades work
 
@@ -925,8 +919,8 @@ A refused upgrade does not change the database. `sudo hikyo upgrade` then also l
 release in place. If you replaced the binary or image yourself, the new release does not start:
 put the old one back to start Hikyo again. Each upgrade still needs its backup and restore proof.
 
-Think twice before you go from a stable release to a nightly. After it, only a stable
-release with a higher number than the nightly can replace it. `sudo hikyo upgrade` asks
+Think twice before you go from a stable release to a nightly. After it, only a newer
+nightly, or a later stable release with a higher number than the nightly, can replace it. `sudo hikyo upgrade` asks
 before it does this, so run it from a terminal. In a container, the image that you choose
 is your answer.
 
@@ -934,8 +928,7 @@ Hikyo versions before `1.2.0` still use the previous update order. On the
 nightly channel they can offer `1.2.1-nightly...` instead of a published `1.2.1`,
 until the next nightly is published.
 
-Before any stable release exists, the first line is
-`0.0.1-nightly.<date>.<run>.g<sha>`. Release discovery is paginated; a long
+Release discovery is paginated; a long
 nightly history cannot hide the latest published stable release.
 
 Server-side and remote workspace checks are notification-only. Remote apply is
@@ -1142,7 +1135,7 @@ platform adapters refuse every phase, including rollback. The API reports
 requests are refused and never submitted to a helper. The WebUI also refuses
 legacy apply advertised by an older remote instance.
 
-Before installing this release, stop and disable every existing updater helper
+Before you upgrade a server that used the helper, stop and disable every existing updater helper
 service and check for already running backend commands. Replacing a binary on
 disk cannot stop an old process or a previously spawned privileged child. Preserve
 `jobs.json` and deployment logs as historical evidence; do not replay queued jobs

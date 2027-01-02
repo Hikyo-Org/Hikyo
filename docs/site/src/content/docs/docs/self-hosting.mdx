@@ -233,7 +233,9 @@ the server log. Correct it before you restart PostgreSQL, because the server may
 not start. When the check passes, restart Hikyo, because open connections keep
 their old key exchange.
 
-Use a dedicated database and role. Back up the Hikyo archive through
+Use a dedicated database and role. From 1.2.0, the server can also use a second,
+restricted login: see
+[separate database role](/docs/configuration/#separate-database-role). Back up the Hikyo archive through
 `hikyo backup export`; a generic PostgreSQL dump does not replace Hikyo's
 encrypted export and restore reconciliation workflow.
 

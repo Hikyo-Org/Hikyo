@@ -17,7 +17,7 @@ The version you select decides what the generator requires:
 Nightlies remain unsupported prereleases. Passing the generator does not qualify a
 stable chart; record its controller and application results as described below.
 
-**Stable 1.0.0 is refused; stable 1.1.0 passes.** The 1.0.0
+**Stable 1.0.0 is refused; stable 1.1.0 and 1.2.0 pass.** The 1.0.0
 chart does not set `HIKYO_ROOT_KEY_FILE`, and it has no value that could add it.
 `admin` has no root-key flag, so the first-administrator step fails with
 `no root key configured`. The 1.0.0 image and chart signatures themselves verify.
@@ -26,6 +26,8 @@ Under Flux 2.10.0 the same chart also fails to install: Flux versions it
 Both are fixed in this source, so stable 1.1.0, cut from it, passes the generator and
 completed a zero-replica controller install under Flux and Argo CD
 ([published-artifact run](#published-artifact-run)).
+On 2 January 2027 the published 1.2.0 chart also passed the generator for both
+providers, with Helm 4.2.3. No controller installed it in that check.
 See the [deployment matrix](deployment-support.md#runtime-matrix).
 
 These recipes do not authorize installation into an existing cluster. Source
@@ -61,7 +63,7 @@ Hikyo server. Namespace and controller administration are operator actions.
    qualification.
 3. Select the exact publicly retrievable chart and record its version, OCI
    manifest digest and full source commit. For a stable chart, take the digest from
-   that release's notes or `chart-index.digest`, and the commit from
+   that release's `chart-index.digest` file, and the commit from
    `git rev-parse 'vX.Y.Z^{commit}'`. For a nightly, take all three from its
    successful [publisher receipt](signed-nightlies.md#nightly-helm-charts). A
    version label, moving `nightly` tag, or archive release alone is insufficient.

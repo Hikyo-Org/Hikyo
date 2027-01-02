@@ -10,7 +10,7 @@ no datastore, no root key and no copy of the web UI. For each connection it
 loads that instance's own web UI, so the instance's version decides what you
 see. It runs on macOS 13 or newer only; there is no Windows or Linux build.
 
-This page describes version 1. It is not available yet: see
+This page describes version 1. To download it, see
 [Install the app](#install-the-app).
 
 ## You don't need a server on your Mac
@@ -32,10 +32,10 @@ goal of version 1 to do so.
 
 - macOS 13 or newer.
 - An instance whose server advertises the `desktop-app/1` capability in
-  `GET /api/v1/meta`. That needs a Hikyo release that includes the desktop-app capability
-  ([#1458](https://github.com/Hikyo-Org/Hikyo/pull/1458) is merged after
-  1.1.0, so only newer builds carry it, and the next stable release will), and a server built with the embedded web UI. An older instance is refused by name.
-  The app tells you which server version it needs and offers to open the
+  `GET /api/v1/meta`. That needs a server on Hikyo 1.2.0 or newer, or on a
+  nightly from `1.1.0-nightly.20261129` on, built with the embedded web UI. An older instance is refused by name.
+  The app tells you which server version it needs (version 1.2.0 of the app
+  names 1.1.0 by mistake, and that server is too old) and offers to open the
   instance in your browser instead. There is no partly working mode.
 - A browser on the same Mac, for sign-in and passkeys.
 
@@ -45,10 +45,10 @@ The app is published in the `Hikyo-Org/Hikyo` releases under its own
 `desktop-v` tags, at the same version as `hikyo`. It is never part of the signed
 `hikyo` releases, and the `hikyo` DMGs do not contain it.
 
-> **Where to download it:** the first release is `desktop-v1.2.0`. It is on the
-> [releases page](https://github.com/Hikyo-Org/Hikyo/releases) from the day on
-> which Hikyo 1.2.0 is published. If you do not see it there, it is not published
-> yet. Do not install a build from any other source.
+> **Where to download it:** the newest `desktop-v` release on the
+> [releases page](https://github.com/Hikyo-Org/Hikyo/releases). The first one is
+> [`desktop-v1.2.0`](https://github.com/Hikyo-Org/Hikyo/releases/tag/desktop-v1.2.0).
+> Do not install a build from any other source.
 
 ### Verify the download
 
@@ -210,10 +210,11 @@ will not send a token it cannot trust.
 - **Depends on Wails internals.** The app adds native navigation and download
   handling on Wails' internals, and refuses to open a window if they are not as
   expected, so a framework upgrade can break it until it is rechecked.
-- **Not verified on real hardware yet.** Only the passkey reveal has been run
+- **Not fully verified on real hardware.** Only the passkey reveal has been run
   through the browser hop, and only against a local instance. Real Touch ID, a
   hosted instance, a pinned key, OIDC and SAML sign-in, the other browser hops
-  and real downloads must be observed on a signed build before release.
+  and real downloads have no recorded check on a signed build. Version 1.2.0 was
+  released without them.
 
 Windows and Linux are not supported.
 

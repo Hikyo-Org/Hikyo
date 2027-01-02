@@ -415,7 +415,7 @@ import:                                            authors artifacts, then stops
 
 definitions:                                       reviewable Git-managed catalogue flow
   hikyo definitions scaffold --from <.env> [--output-file PATH]
-                                                    offline: an additive bundle, every key config + TODO
+                                                    offline: an additive bundle, every key secret + TODO
   hikyo definitions export [--portable] [--output-file PATH] [--project P]
   hikyo definitions check --file PATH [-o table|json]
       exits 0 when equal, 1 when different, 2 on error

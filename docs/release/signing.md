@@ -46,8 +46,8 @@ scripts/release/ceremony.sh sync-trust VERSION
 ```
 
 Wait for the draft build before review, replace the draft's placeholder with
-release notes, inspect them and the evidence,
-and wait for local publication verification before syncing trust. The trust PR also
+release notes, inspect them and the evidence. Before `authorize`, also verify the desktop
+draft and finish its open checks by hand, as the complete guide describes. Then wait for local publication verification before syncing trust. The trust PR also
 updates the status ledger, as the complete guide describes. Merge the trust PR after review
 and green CI before the next release. The [complete guide](online-signing.md)
 explains each boundary and retry behavior.

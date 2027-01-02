@@ -17,14 +17,14 @@ prereleases; source builds are available for local evaluation and development.
 | Install stable %STABLE_VERSION% | [Stable downloads](#stable-downloads) | Verified release archives, packages, image and chart |
 | Try Hikyo locally | [Getting started](/docs/getting-started/) | Loopback-only server, SQLite, embedded web UI |
 | Try the latest `main` build | [Unsigned development snapshot](#unsigned-development-snapshots) | Exact-commit archive for six desktop/server targets |
-| Use hosted instances from a Mac window | [Desktop app](/docs/desktop-app/) | macOS 13+ only; native client with no server, from a separate release channel (not published yet) |
+| Use hosted instances from a Mac window | [Desktop app](/docs/desktop-app/) | macOS 13+ only; native client with no server, from a separate release channel |
 | Install the macOS CLI | [macOS DMG and Homebrew](#macos-dmg-and-homebrew) | Apple Silicon or Intel executable from a published release |
 | Run a signed nightly on a systemd host | [Upgrades](/docs/upgrades/#one-command-nightly-upgrade) | `sudo hikyo upgrade` with verified release evidence and a tested encrypted backup |
 | Pull a nightly for Docker or Kubernetes | [Nightly container images](#nightly-container-images) | Distroless image for Linux amd64 and arm64 |
 | Build a reusable binary | [Build from source](/docs/build-from-source/) | One binary for your current platform |
 | Prepare a real deployment | [Self-hosting baseline](/docs/self-hosting/) | Explicit storage, keys, TLS boundary, and backups |
 | Deploy in a cloud account | [Cloud deployment](/docs/cloud-deployment/) | Provider guides, infrastructure templates, and verified activation |
-| Deploy or upgrade a nightly on a cloud VM | [Cloud nightlies](/docs/cloud-nightlies/) | Persistent Docker installation, native HTTPS, and verified image replacement |
+| Deploy or upgrade with Docker on a cloud VM | [Cloud nightlies](/docs/cloud-nightlies/) | Persistent Docker installation, native HTTPS, and verified image replacement |
 | Upgrade an existing instance | [Upgrades](/docs/upgrades/) | Pre-migration export and verified rollout |
 | Enroll a new container deployment for unattended updates | [Container upgrades](/docs/container-upgrades/) | Explicit opt-in, persistent encrypted custody and verified scratch restore |
 
@@ -38,7 +38,7 @@ manual installations on their separate upgrade path.
 For controller ownership of a signed chart, use
 [Kubernetes GitOps](/docs/kubernetes-gitops/) for Flux and Argo CD configurations
 with exact chart pins and explicit activation. These recipes refuse the stable 1.0.0
-chart; the 1.1.0 chart carries its fixes.
+chart; 1.1.0 and later carry its fixes.
 
 ## Stable downloads
 
@@ -56,7 +56,8 @@ incomplete; do not replace verification with a checksum from the same download.
 | Container image | `ghcr.io/hikyo-org/hikyo:%STABLE_VERSION%`, Linux amd64 and arm64 |
 | Helm chart | `oci://ghcr.io/hikyo-org/charts/hikyo`, version `%STABLE_VERSION%` |
 
-Use the image and chart digests in the release notes for repeatable deployments.
+For repeatable deployments, use the digests in the release files `image-index.digest`
+and `chart-index.digest`.
 A PostgreSQL datastore must run PostgreSQL 18 or later; Hikyo refuses an older
 server at startup. SQLite needs no separate server.
 For native installation, Compose and Helm runtime inputs, continue with
@@ -66,8 +67,8 @@ For native installation, Compose and Helm runtime inputs, continue with
 <Callout type="info" title="Publication and qualification">
   The [1.0.0 release notes](https://github.com/Hikyo-Org/Hikyo/releases/tag/v1.0.0)
   list platform/install, provider, MCP and operational follow-ups, and the
-  [1.1.0 publication record](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/release/1.1.0.md)
-  lists that release's artifacts and digests; the
+  [%STABLE_VERSION% release notes](https://github.com/Hikyo-Org/Hikyo/releases/tag/v%STABLE_VERSION%)
+  list what to know before you install or upgrade; the
   [implementation status](/implementation-status/) tracks what remains. A published
   artifact does not establish acceptance of your deployment. The stable
   Homebrew cask is published, with a separate tap publication step after each
@@ -76,7 +77,7 @@ For native installation, Compose and Helm runtime inputs, continue with
 
 ## Install with install.sh
 
-Each stable release publishes `install.sh` (about 11 KB, with its
+Each stable release publishes `install.sh` (with its
 `install.sh.sigstore.json` bundle) as a release asset. It needs `curl`, `jq` and
 `cosign` on a Linux or macOS host (x86_64 or arm64), fetches the pinned trust
 root and the signed release manifest, then downloads one archive: the one for
@@ -255,7 +256,7 @@ keys, install a service, or start a server.
 The `hikyo` DMG installs a command-line tool with an embedded browser UI. It
 contains `hikyo` and `LICENSE`, so it is not an application to drag into
 Applications. The separate [desktop app](/docs/desktop-app/) is the Mac
-application. It is not published yet and will have its own release channel. A Mac needs no server to use a
+application, with its own release channel. A Mac needs no server to use a
 hosted instance: the CLI works against one directly.
 On [GitHub releases](https://github.com/Hikyo-Org/Hikyo/releases), choose the
 release and download its `Darwin_arm64.dmg` for Apple Silicon or

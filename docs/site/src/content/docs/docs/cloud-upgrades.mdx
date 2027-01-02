@@ -115,10 +115,10 @@ do not use Helm `--atomic` or an automatic GitOps rollback after SQL writes.
 ## Moving between nightly and stable
 
 Changing a tag is not permission to change release tracks or reverse migrations.
-A nightly carries the next patch version: after stable `1.1.0` it is `1.1.1-nightly...`.
+A nightly carries the next patch version: after stable `1.2.0` it is `1.2.1-nightly...`.
 Older nightlies can carry the number of a stable release itself, such as
-`1.1.0-nightly...`. A nightly can only move to a stable release with a higher number, so
-`1.1.1-nightly...` cannot move to `1.1.1`: wait for a stable release above it, or stay on
+`1.1.0-nightly...`. A nightly can move only to a newer nightly, or to a stable release with a higher number that was made after it, so
+`1.2.1-nightly...` cannot move to `1.2.1`: wait for a stable release above it, or stay on
 nightly. The authenticated forward route must also authorize the move. Both directions require the appropriate signed
 compatibility route and any recovery-authorized bridge. An absent route must
 stop the upgrade. See [release channels](/docs/upgrades/#release-channels).

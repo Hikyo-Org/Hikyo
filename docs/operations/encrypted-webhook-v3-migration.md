@@ -1,8 +1,8 @@
 # Encrypted webhook protocol 3: pre-shared key migration and protocol 1 retirement
 
 Status: protocol 3 of [#1128](https://github.com/Hikyo-Org/Hikyo/issues/1128)
-(post-quantum-migration ADR DEC-25) is usable after the implementation merges,
-when a target is explicitly configured for it. The protocol is
+(post-quantum-migration ADR DEC-25) is used only when a target is explicitly
+configured for it. The protocol is
 [section 12 of the encrypted webhook spec](../spec/encrypted-webhook.md#12-protocol-version-3-pre-shared-key-layer),
 including its registered limits. Nothing here authorizes a production key change
 or a push to a live receiver.

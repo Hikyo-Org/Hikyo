@@ -1,11 +1,10 @@
 # Encrypted webhook protocol 2: receiver and sender migration
 
 Status: **protocol 2 of [#1128](https://github.com/Hikyo-Org/Hikyo/issues/1128)
-is usable after the implementation merges, when a target is explicitly
-configured for it.** The owner authorized merge on 2026-11-04 and accepted the
-declared-amendment revision route for the spec. That is not a claim that the
-registered limits below are closed, and cross-provider review was SKIPPED by
-owner instruction, not CLEAN. The protocol is
+is used only when a target is explicitly configured for it.** The owner authorized
+merge on 2026-11-04 and accepted the declared-amendment revision route for the spec.
+That is not a claim that the registered limits below are closed, and cross-provider
+review was SKIPPED by owner instruction, not CLEAN. The protocol is
 [section 11 of the encrypted webhook spec](../spec/encrypted-webhook.md#11-protocol-version-2).
 Nothing here authorizes a production key change, a push to a live receiver, or
 retiring protocol 1. Follow the order: receiver first.
@@ -15,7 +14,7 @@ see the [protocol 3 guide](encrypted-webhook-v3-migration.md).
 
 ## What changes
 
-| | Protocol 1 (unchanged, default) | Protocol 2 (opt-in per target) |
+| | Protocol 1 (deprecated; used when `protocol` is unset, refused on new installations) | Protocol 2 (opt-in per target) |
 |---|---|---|
 | Path | `/hikyo/v1/sync` | `/hikyo/v2/sync` |
 | Payload encryption | age X25519 | age hybrid X25519 + ML-KEM-768 (`age1pq1...`) |

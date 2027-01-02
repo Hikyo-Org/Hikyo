@@ -40,6 +40,9 @@ hikyo scim credential mint <binding-id> \
 The CLI prompts for an account-security proof. The token is displayed once and
 the output file is created with mode `0600`.
 
+A new credential lasts 90 days, so plan its [rotation](#rotate-a-credential)
+before then. A binding can hold at most five live credentials.
+
 Configure the identity provider, run a limited test, then remove the local token
 file when its protected destination owns the credential.
 

@@ -186,7 +186,7 @@
       "kind": "capability",
       "title": "Delivery",
       "status": "implemented",
-      "implemented": "Compose delivery and `hikyo run`, Kubernetes operator/CRDs, Forgejo, GitHub Actions, GitLab CI/CD variables, Cloudflare Workers/Pages, AWS Secrets Manager, and Vault/OpenBao KV v2 adapters with multi-target synchronization and a browser-operated adapter lifecycle, and machine-reveal opt-in",
+      "implemented": "Compose delivery and `hikyo run`, Kubernetes operator/CRDs, Forgejo, GitHub Actions, GitLab CI/CD variables, Cloudflare Workers/Pages, AWS Secrets Manager, Vault/OpenBao KV v2, and encrypted webhook adapters with multi-target synchronization and a browser-operated adapter lifecycle, and machine-reveal opt-in",
       "evidence": [
         { "label": "#63 handoff", "path": "docs/handoff/63-compose-delivery.md" },
         { "label": "#64 handoff", "path": "docs/handoff/64-k8s-operator.md" },
@@ -196,6 +196,7 @@
         { "label": "#158 handoff", "path": "docs/handoff/158-aws-secrets-manager.md" },
         { "label": "#159 handoff", "path": "docs/handoff/159-gitlab-adapter.md" },
         { "label": "#162 handoff", "path": "docs/handoff/162-vault-kv-adapter.md" },
+        { "label": "#163 handoff", "path": "docs/handoff/163-sealed-webhook.md" },
         { "label": "#504 handoff", "path": "docs/handoff/504-webui-parity-acceptance.md" },
         { "label": "#161 handoff", "path": "docs/handoff/161-cloudflare-adapter.md" }
       ]
@@ -257,8 +258,8 @@
       "kind": "capability",
       "title": "Public release and distribution",
       "status": "partial",
-      "implemented": "Latest stable v1.2.0 published 2027-01-02 from source 8ce89999d682a4d6333fa5abc3bf9a85db647bba with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. Stable v1.1.0 (2026-11-08, source c56b8b44820a6e088920759f974aabc456d737ef) came before it. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim.",
-      "remaining": "Wider normative acceptance remains partial: separate clean-Mac/Intel/Homebrew qualification; GitHub #1116 and owner-skipped GitLab #1119; MCP #651, collector #1037, alerts #1038 and per-installation #1055; PVR/acknowledgment receipts #1117. Each stable trust sync updates this entry. Existing result levels and future targets remain; publication alone does not close #79.",
+      "implemented": "Latest stable v1.2.0 published 2027-01-02 from source 8ce89999d682a4d6333fa5abc3bf9a85db647bba with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. The macOS desktop app desktop-v1.2.0 was published the same day from the same source. Stable v1.1.0 (2026-11-08, source c56b8b44820a6e088920759f974aabc456d737ef) came before it. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim.",
+      "remaining": "Wider normative acceptance remains partial: separate clean-Mac/Intel/Homebrew qualification; the 15 desktop checks by hand, waived by the owner for 1.2.0 only and not run; GitHub #1116 and owner-skipped GitLab #1119; MCP #651, collector #1037, alerts #1038 and per-installation #1055; PVR/acknowledgment receipts #1117. Each stable trust sync updates this entry. Existing result levels and future targets remain; publication alone marks none of these as passed.",
       "evidence": [
         {
           "label": "#46 handoff",

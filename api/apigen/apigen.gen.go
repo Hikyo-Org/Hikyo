@@ -7261,10 +7261,10 @@ type CredentialRotation struct {
 	// NextRunAt Set only while the rotation is active.
 	NextRunAt *time.Time `json:"next_run_at,omitzero"`
 
-	// OwedDropRuns How many of the rotation's runs, over its whole history, need an operator's attention because they still owe a provider role a drop: those in phase revoke_refused (held on purpose, Hikyo does not drop the role) or quarantine (Hikyo may still retry the drop, but it needs a person to look), whatever their error code. It is the count `hikyo rotation runs` lists as ATTENTION, and the hikyo_rotation_runs_revoke_refused and hikyo_rotation_runs_quarantined gauges sum the same runs. Hikyo has no operator action that releases such a role; it lapses on its own unless dropped at the provider. Zero means no run needs an operator's attention for a role: a run still in flight (published, overlap or revoking) also owes a drop, which the executor carries out itself, and is not counted here. A deleted rotation keeps the count of the runs its delete closed.
+	// OwedDropRuns How many of the rotation's runs, over its whole history, need an operator's attention because they still owe a provider role a drop: those in phase revoke_refused (the drop was refused; Hikyo tries again) or quarantine (Hikyo may still retry the drop, but it needs a person to look), whatever their error code. It is the count `hikyo rotation runs` lists as ATTENTION, and the hikyo_rotation_runs_revoke_refused and hikyo_rotation_runs_quarantined gauges sum the same runs. Hikyo has no operator action that releases such a role; unless a later try drops it, it lapses on its own or is dropped at the provider. Zero means no run needs an operator's attention for a role: a run still in flight (published, overlap or revoking) also owes a drop, which the executor carries out itself, and is not counted here. A deleted rotation keeps the count of the runs its delete closed.
 	OwedDropRuns int64 `json:"owed_drop_runs"`
 
-	// OwedDropRunsVersionsChanged The part of owed_drop_runs a restore refused (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
+	// OwedDropRunsVersionsChanged The part of owed_drop_runs refused because, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first.
 	OwedDropRunsVersionsChanged int64 `json:"owed_drop_runs_versions_changed"`
 
 	// ProviderId A prefixed UUIDv7, e.g. `org_0198…`.
@@ -11343,7 +11343,7 @@ type RetentionHealth struct {
 	// RotationRunsQuarantined Scheduled-rotation runs closed as quarantine that still owe a drop (#148). Absent when not measured.
 	RotationRunsQuarantined *int `json:"rotation_runs_quarantined,omitzero"`
 
-	// RotationRunsRevokeRefused Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a restore put its value back (#148). Absent when not measured.
+	// RotationRunsRevokeRefused Scheduled-rotation runs in phase revoke_refused. Their superseded role was not dropped, and Hikyo tries again (#148). Absent when not measured.
 	RotationRunsRevokeRefused *int `json:"rotation_runs_revoke_refused,omitzero"`
 
 	// RotationRunsUnknownOutcome Scheduled-rotation runs not yet settled that recorded an effect of unknown outcome, so a possibly live credential exists (#148). Absent when not measured.
@@ -11699,13 +11699,13 @@ type RotationLastRun struct {
 
 // RotationRun defines model for RotationRun.
 type RotationRun struct {
-	// CredentialValidUntil For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says one already did). A lower bound when credential_valid_until_lower_bound is true.
+	// CredentialValidUntil For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says that may already have happened). A lower bound when credential_valid_until_lower_bound is true.
 	CredentialValidUntil *time.Time `json:"credential_valid_until,omitzero"`
 
 	// CredentialValidUntilLowerBound True when an extend of that role has an open or unknown outcome, so the role may stay valid past credential_valid_until: read the time as "at least until". Absent otherwise.
 	CredentialValidUntilLowerBound *bool `json:"credential_valid_until_lower_bound,omitzero"`
 
-	// ErrorCode The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a restore put an earlier value back, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
+	// ErrorCode The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means that, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
 	ErrorCode *string `json:"error_code,omitzero"`
 
 	// Id A prefixed UUIDv7, e.g. `org_0198…`.

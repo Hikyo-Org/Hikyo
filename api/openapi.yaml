@@ -30,8 +30,8 @@
 #                     every generated consumer must tolerate unknown ones. The
 #                     `enum` keyword is deliberately absent on open enums so
 #                     runtime validation tolerates growth; a closed enum uses
-#                     `enum` and never grows, apart from the one-time
-#                     `mldsa65` growth declared in the api-cli-surface ADR
+#                     `enum` and never grows, apart from the three
+#                     one-time growths declared in the api-cli-surface ADR
 #                     and listed in api/freeze.go.
 openapi: 3.1.0
 jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
@@ -43,8 +43,11 @@ info:
   description: |
     Every response may gain fields additively within `/api/v1`; clients MUST
     ignore fields they do not know. Open enums (`x-extensible-enum`) may gain
-    values; closed enums never do, apart from one declared one-time growth:
-    `mldsa65` on the Transit and PKI key-algorithm enums.
+    values; closed enums never do, apart from three declared one-time
+    growths: `mldsa65` on the Transit and PKI key-algorithm enums, and, on
+    the CLI reauthentication `purpose` and `operation` enums, the values for
+    credential mint (`mint`, `identity.credential-mint`) and emergency access
+    (`access`, `access.bypass`).
 
     Unauthorized is indistinguishable from nonexistent on every tenant-scoped
     route: status, body and shape are identical (permission model ADR). Error
@@ -20022,8 +20025,8 @@ components:
         state: {$ref: "#/components/schemas/CredentialRotationState"}
         halt_reason: {$ref: "#/components/schemas/RotationHaltReason", description: "Present only while the state is halted: why the server stopped the rotation, as a fixed word."}
         last_run: {$ref: "#/components/schemas/RotationLastRun", description: "The newest run, the top row of the runs list. Absent when the rotation has never run."}
-        owed_drop_runs: {type: integer, format: int64, minimum: 0, description: "How many of the rotation's runs, over its whole history, need an operator's attention because they still owe a provider role a drop: those in phase revoke_refused (held on purpose, Hikyo does not drop the role) or quarantine (Hikyo may still retry the drop, but it needs a person to look), whatever their error code. It is the count `hikyo rotation runs` lists as ATTENTION, and the hikyo_rotation_runs_revoke_refused and hikyo_rotation_runs_quarantined gauges sum the same runs. Hikyo has no operator action that releases such a role; it lapses on its own unless dropped at the provider. Zero means no run needs an operator's attention for a role: a run still in flight (published, overlap or revoking) also owes a drop, which the executor carries out itself, and is not counted here. A deleted rotation keeps the count of the runs its delete closed."}
-        owed_drop_runs_versions_changed: {type: integer, format: int64, minimum: 0, description: "The part of owed_drop_runs a restore refused (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first."}
+        owed_drop_runs: {type: integer, format: int64, minimum: 0, description: "How many of the rotation's runs, over its whole history, need an operator's attention because they still owe a provider role a drop: those in phase revoke_refused (the drop was refused; Hikyo tries again) or quarantine (Hikyo may still retry the drop, but it needs a person to look), whatever their error code. It is the count `hikyo rotation runs` lists as ATTENTION, and the hikyo_rotation_runs_revoke_refused and hikyo_rotation_runs_quarantined gauges sum the same runs. Hikyo has no operator action that releases such a role; unless a later try drops it, it lapses on its own or is dropped at the provider. Zero means no run needs an operator's attention for a role: a run still in flight (published, overlap or revoking) also owes a drop, which the executor carries out itself, and is not counted here. A deleted rotation keeps the count of the runs its delete closed."}
+        owed_drop_runs_versions_changed: {type: integer, format: int64, minimum: 0, description: "The part of owed_drop_runs refused because, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand (error_code `published_versions_changed`): the keys may be serving that role again, so it must not be dropped until they have moved off it. Whenever this is above zero, never tell an operator to drop; tell them to read the runs first."}
         restore_hold: {type: boolean, description: "True while a restore holds the rotation: it starts no run and takes no pre-publish step, whatever its state, until `release-hold`. The delivered credential keeps lapsing at credential_expires_at, so release the hold before then."}
         next_run_at: {type: [string, "null"], format: date-time, description: Set only while the rotation is active.}
         credential_expires_at: {type: [string, "null"], format: date-time, description: "When the credential currently delivered into the keys lapses (the delivered role's VALID UNTIL, from the latest published run). Null until a run has published, or when the role never expires. Pausing or deleting the rotation does not revoke it."}
@@ -20099,9 +20102,9 @@ components:
         revocation_delay_seconds: {type: integer, format: int64, minimum: 0, description: The overlap this run snapshotted; zero for a run that skipped it.}
         started_at: {$ref: "#/components/schemas/Timestamp"}
         phase_at: {$ref: "#/components/schemas/Timestamp"}
-        error_code: {type: [string, "null"], description: "The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a restore put an earlier value back, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it."}
+        error_code: {type: [string, "null"], description: "The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means that, at the last check, a key served a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it."}
         not_converged_adapter_targets: {type: [integer, "null"], format: int64, minimum: 0, description: "Adapter (sync) targets that mirror either rotation key and had not converged to the published revision when the run decided to revoke the superseded credential. Machine principals that read the keys directly are not counted. Null until then."}
-        credential_valid_until: {type: [string, "null"], format: date-time, description: "For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says one already did). A lower bound when credential_valid_until_lower_bound is true."}
+        credential_valid_until: {type: [string, "null"], format: date-time, description: "For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says that may already have happened). A lower bound when credential_valid_until_lower_bound is true."}
         credential_valid_until_lower_bound: {type: boolean, description: "True when an extend of that role has an open or unknown outcome, so the role may stay valid past credential_valid_until: read the time as \"at least until\". Absent otherwise."}
 
     RotationRunList:
@@ -26063,7 +26066,7 @@ components:
         rotation_runs_revoke_refused:
           type: integer
           minimum: 0
-          description: Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a restore put its value back (#148). Absent when not measured.
+          description: Scheduled-rotation runs in phase revoke_refused. Their superseded role was not dropped, and Hikyo tries again (#148). Absent when not measured.
         rotation_halted:
           type: integer
           minimum: 0

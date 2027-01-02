@@ -87,10 +87,12 @@ rarely:
 | Remotes | This instance → Remotes | Directory-tier remotes, connection credentials, workspace sessions |
 | Change approvals | Project → Change approvals | Approval policies and the per-environment review queue: approve, reject, merge, emergency bypass; see [value workflows](/docs/values-workflows/#change-approvals) |
 | Dynamic secrets | Machine access → Providers and Leases | Providers, write-only credentials, mint/renew/revoke/settle leases |
+| Scheduled rotation | Machine access → Rotations | Create, pause, resume, run now, release a restore hold, delete, and the run timeline; see [Scheduled credential rotation](/docs/rotation/) |
 | Certificates | Instance administration, Machine access → SSH and Certificates | SSH CAs/profiles, private-PKI issuers/profiles, issuance and revocation |
 | Adapters | Project → Deployment adapters | Create, targets, pause/resume/resync, plan, test, credential custody, origin moves, deletion |
 | Audit | Organisation → Audit, Project → Project audit | Query, inspect and export the organisation trail, or a project's trail narrowed to one environment |
 | Instance audit | Instance settings → Audit | Query authentication and instance security events, inspect actor/source metadata, and export after completion verification; human instance audit-read and a second factor required |
+| Incidents | Organisation → Incidents | Open an incident, read its ledger, resume, attest, release a contained account and close; see [Incident containment](/docs/incident-containment/) |
 | Remote crypto | Instance administration, Project settings | DEK/master/root/token/scanning-key rotation and resumable re-encryption |
 | Transit | Project → Transit keys | Key lifecycle, caller policy, encryption, signing and MAC operations under explicit crypto grants |
 
@@ -125,7 +127,7 @@ are available in the browser under the same explicit `crypto-manage` and
 | Class | Examples | Why |
 | --- | --- | --- |
 | Host-local authority | `hikyo admin create`, `migrate`, `sudo hikyo upgrade`, `escrow verify`, restore reconcile, `config-rollout`, break-glass | No HTTP endpoint exists; the act needs the host and the root key |
-| Client-local delivery | `hikyo run`, `render`, the Compose and Kubernetes delivery fetch | Acts on the box the credential lives on and admits no human session |
+| Client-local delivery | `hikyo run`, `hikyo compose render`, the Compose and Kubernetes delivery fetch | Acts on the box the credential lives on and admits no human session |
 | Kubernetes reconciliation | `HikyoSecret` converge | The operator speaks only the delivery wire |
 | Identity-protocol endpoints | OIDC callback, SAML ACS, the SCIM wire, the CLI's own reauthentication legs | Protocol-shaped and client-specific by nature |
 

@@ -1,8 +1,8 @@
 # Unattended container deployment
 
-Introduced by [PR #737](https://github.com/Hikyo-Org/Hikyo/pull/737). Use a signed
-release built after that PR merged; older published images do not support these
-settings. Docker and singleton Kubernetes deployment acceptance passed. The
+Every stable release supports these settings. Use 1.2.0 or later for a new
+installation: 1.0.0 and 1.1.0 refuse `hikyo admin create` inside an unattended
+container. Docker and singleton Kubernetes deployment acceptance passed. The
 [design and acceptance record](../design/unattended-container-upgrades.md)
 distinguishes the approved custody exception from completed runtime evidence.
 The [published docs entry](https://hikyo.app/docs/container-upgrades/) summarizes

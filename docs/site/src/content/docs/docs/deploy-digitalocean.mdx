@@ -1,10 +1,10 @@
 ---
 title: Deploy on DigitalOcean
-description: Launch a Docker host for Hikyo nightlies, or provision an Ubuntu Droplet for a native installation.
+description: Launch a Docker host for Hikyo, or provision an Ubuntu Droplet for a native installation.
 ---
 
 Start with the [cloud deployment prerequisites](/docs/cloud-deployment/#before-provisioning).
-Choose a provider Docker host for the [nightly container installation](/docs/cloud-nightlies/),
+Choose a provider Docker host for the [container installation](/docs/cloud-nightlies/),
 or a plain Ubuntu 24.04 LTS amd64 Droplet for the native installation below.
 Both paths require a separate block storage volume, SSH key, and scoped firewall.
 **The launch button creates a Docker host; it does not install Hikyo.**
@@ -47,7 +47,7 @@ durable block storage, not App Platform.
    filesystem, allowing the installation path below to control its mount.
 5. Connect with `ssh root@YOUR_DROPLET_IP` using your selected key. Inspect and
    mount the volume as described below. On a Docker host, follow the
-   [fresh nightly container installation](/docs/cloud-nightlies/). For the
+   [fresh container installation](/docs/cloud-nightlies/). For the
    native path, complete the [host installation](/docs/cloud-deployment/#complete-the-host-installation)
    with a dedicated runtime user, verified release artifacts, and native TLS.
 
@@ -92,9 +92,9 @@ published container ports; retain only access needed for this instance.
 
 ## Updates
 
-Use [nightly container upgrades](/docs/cloud-nightlies/#upgrade-a-nightly-container)
-for the Docker path. Use [cloud upgrade guidance](/docs/cloud-upgrades/) for
-stable and native installations, including backup and recovery checks.
+Use [container upgrades](/docs/cloud-nightlies/#upgrade-a-nightly-container) for the
+Docker path, stable or nightly. Use [cloud upgrade guidance](/docs/cloud-upgrades/) for
+native installations, including backup and recovery checks.
 
 ## Backups, recovery, and removal
 

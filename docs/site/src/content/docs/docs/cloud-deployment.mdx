@@ -9,10 +9,10 @@ installation, not high availability. For an existing Kubernetes platform, use
 the [Helm guide](/docs/kubernetes-operator/) and the
 [manual installation runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes).
 
-For a fresh nightly on any of these hosts, follow
+For a fresh Docker installation on any of these hosts, stable or nightly, follow
 [deploy and upgrade cloud nightlies](/docs/cloud-nightlies/). That Docker recipe
 includes native HTTPS and explicit unattended upgrade custody. For an existing
-instance or stable releases, use [upgrade a cloud instance](/docs/cloud-upgrades/).
+instance, use [upgrade a cloud instance](/docs/cloud-upgrades/).
 
 <Cards>
   <Card title="AWS" href="/docs/deploy-aws/">
@@ -39,7 +39,7 @@ subscription, region, VM size, and public SSH key, review the billable resources
 then approve deployment in your own account. AWS uses a downloadable
 CloudFormation template. Google Cloud uses the commands in its guide.
 DigitalOcean and Hetzner buttons select their published Docker host images;
-complete the [nightly installation](/docs/cloud-nightlies/) after provisioning.
+complete the [Docker installation](/docs/cloud-nightlies/) after provisioning.
 
 These paths provision **infrastructure only**. They do not install Hikyo, create
 an administrator, generate operator custody, or expose an unconfigured server.
