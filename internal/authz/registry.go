@@ -1835,7 +1835,8 @@ const (
 	ClassTenant Class = iota
 	// ClassInstance: probed for grant refusal, not tenancy.
 	ClassInstance
-	// ClassUnauthenticated: pre-auth contracts (enumeration uniformity).
+	// ClassUnauthenticated: pre-auth contracts (enumeration uniformity), and
+	// self-service routes whose authority is the session itself (#1863).
 	ClassUnauthenticated
 	// ClassSystem: no network route may exist; local-authority preconditions.
 	ClassSystem
