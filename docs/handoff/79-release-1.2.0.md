@@ -69,8 +69,8 @@ The rest of `configure-repository.sh` was not run.
 
 ## Remaining work
 
-1. Run the 15 desktop checks on the published app. The waiver covers 1.2.0 only, so the
-   next version needs them, or a new owner decision.
+1. Run the 15 desktop checks on the published app. The waiver covers 1.2.0 only.
+   Until they pass, the next version needs them or a new owner decision.
 2. When the fix for the validation is on `main`, use **Re-run all jobs** on run
    53245032263. This runs the newest tests from `main` against 1.2.0 and is the first run
    on the x86_64 binary, so its result is not known yet. GitHub allows a rerun

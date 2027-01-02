@@ -601,9 +601,10 @@ anything is public.
 
 Before `authorize`, download the staged draft's DMG and verify it as the
 [desktop app page](https://hikyo.app/docs/desktop-app/#verify-the-download)
-describes. Until every one of them has passed once on a signed build, also run the
-[checks by hand](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/desktop-app.md#acceptance-before-release)
-on it and record the results. Only the owner can waive them. Do not wait until after
+describes. The desktop ADR lists
+[checks by hand](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/desktop-app.md#acceptance-before-release).
+Until each of them has passed once on a signed build, also run the open ones on this draft
+and record the results in that section. Only the owner can waive them. Do not wait until after
 `authorize`: an authorized release has to be published, and `publish` then also
 publishes the desktop draft.
 

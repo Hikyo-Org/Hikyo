@@ -123,8 +123,9 @@ latest and tag checks. Exercised locally: the shell fixtures with fake `gh`, `go
 fixture signatures.
 
 Hand acceptance: not run for 1.2.0, because the owner waived it
-([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). The checks stay open, so do
-this for the next version, before `authorize`, because an authorized release has to be published, with the desktop draft
+([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). The checks stay open
+until they pass. If they are still open at the next version, do this before `authorize`, because
+an authorized release has to be published, with the desktop draft
 ([desktop app release](../release/online-signing.md#desktop-app-release)): download the
 staged draft's DMG, verify it as the
 [desktop app page](../site/src/content/docs/docs/desktop-app.mdx) describes, open it as a
