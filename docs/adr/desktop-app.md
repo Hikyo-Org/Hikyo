@@ -515,8 +515,8 @@ Settled on 2027-01-02:
 7. **Acceptance before release, for 1.2.0 only:** publish `desktop-v1.2.0` without the 15
    [checks by hand](#acceptance-before-release). Told that no record of the checks exists and
    that a published release can't be replaced, so that a serious bug would need a new version,
-   the owner chose "Publish now". The checks are waived, not passed, and later versions still
-   need them.
+   the owner chose "Publish now". The checks are waived, not passed, so they stay
+   open for the next version.
 
 ## Review record
 

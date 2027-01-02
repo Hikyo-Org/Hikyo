@@ -334,8 +334,8 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    prints the local directory and manifest SHA-256. Replace the draft's placeholder text with the release
    notes on GitHub; publish refuses the placeholder or empty notes. Inspect the notes,
    acceptance evidence and source changes. Keep that exact hash.
-   For a stable version, also finish the
-   [desktop checks by hand](#desktop-app-release) now, before you authorize.
+   For a stable version, also verify the desktop draft and finish its
+   [open checks by hand](#desktop-app-release) now, before you authorize.
 3. **Authorize:** run
    `scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256`. It
    repeats all checks of `review`, and refuses if a public release is missing from
@@ -593,15 +593,15 @@ The `desktop-v*` tag creation and immutability rulesets are active since
 can restore them with `scripts/release/configure-repository.sh Hikyo-Org/Hikyo`,
 which also applies the other repository settings.
 
-`review` and `publish` both check the staged draft first
+`review`, `authorize` and `publish` all check the staged draft first
 (`publish-desktop-draft.sh --check-only`: the draft targets the same commit as
 the `v<version>` manifest, its inventory signature verifies, and the images match
-it). Either command refuses while that fails, and `publish` does so before
+it). Each command refuses while that fails, and `publish` does so before
 anything is public.
 
 Before `authorize`, download the staged draft's DMG and verify it as the
 [desktop app page](https://hikyo.app/docs/desktop-app/#verify-the-download)
-describes. Then run the
+describes. Until every one of them has passed once on a signed build, also run the
 [checks by hand](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/desktop-app.md#acceptance-before-release)
 on it and record the results. Only the owner can waive them. Do not wait until after
 `authorize`: an authorized release has to be published, and `publish` then also
