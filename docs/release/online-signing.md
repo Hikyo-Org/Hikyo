@@ -599,7 +599,8 @@ anything is public.
 
 Before `publish`, download the staged draft's DMG and verify it as the
 [desktop app page](https://hikyo.app/docs/desktop-app/#verify-the-download)
-describes. Then run the [checks by hand](../adr/desktop-app.md#acceptance-before-release)
+describes. Then run the
+[checks by hand](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/desktop-app.md#acceptance-before-release)
 on it and record the results. Only the owner can waive them. `publish` retries are safe: if `v<version>` is already public it
 still publishes the desktop draft, and an already published matching desktop
 release is verified and left unchanged.
