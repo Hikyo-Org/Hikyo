@@ -1101,7 +1101,7 @@ export type RotationRun = {
     started_at: Timestamp;
     phase_at: Timestamp;
     /**
-     * The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a restore put an earlier value back, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
+     * The fixed-word code of the last failure, if any. Never provider detail. `published_versions_changed` on a revoke_refused or quarantine run means a key serves a value that neither the run nor a later run published, after a restore or a publish by hand, so the keys may be serving the role the run owes a drop again: that role must not be dropped until the keys have moved off it.
      */
     error_code?: string | null;
     /**
@@ -1109,7 +1109,7 @@ export type RotationRun = {
      */
     not_converged_adapter_targets?: number | null;
     /**
-     * For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says one already did). A lower bound when credential_valid_until_lower_bound is true.
+     * For a revoke_refused or quarantine run that published, when the superseded role it still owes a drop expires on its own (its candidate is the serving credential and is never named here); for a quarantine run that never published, when its candidate role does. Null for every other phase, or when no expiry was recorded. The role is owed a drop, not necessarily safe to drop: before dropping it, check that neither key serves it, because a revision restore can put it back (error_code `published_versions_changed` says that may already have happened). A lower bound when credential_valid_until_lower_bound is true.
      */
     credential_valid_until?: string | null;
     /**
@@ -5575,7 +5575,7 @@ export type RetentionHealth = {
      */
     rotation_runs_unknown_outcome?: number;
     /**
-     * Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a restore put its value back (#148). Absent when not measured.
+     * Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a key serves a value that neither its run nor a later run published (#148). Absent when not measured.
      */
     rotation_runs_revoke_refused?: number;
     /**

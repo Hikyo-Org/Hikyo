@@ -185,8 +185,9 @@ use your platform's equivalent storage ordering policy.
 
 ## Upgrade a nightly container
 
-For a digest-pinned instance, select and verify the new release as above: a newer
-nightly for a nightly instance, or a higher stable release for a stable one. Then edit **only** `HIKYO_SERVER_IMAGE` in `/etc/hikyo/compose.env`. Retain the
+For a digest-pinned instance, select and verify the new release as above. A nightly
+instance takes a newer nightly, or a higher-numbered stable release made after it. A
+stable instance takes a higher stable release. Then edit **only** `HIKYO_SERVER_IMAGE` in `/etc/hikyo/compose.env`. Retain the
 same root key, data, upgrade state, TLS inputs, and Compose project name.
 Ensure sufficient free space for downloaded route artifacts, backup, and scratch
 restore. Preserve an off-host recovery copy before the maintenance window.
@@ -237,8 +238,8 @@ criteria; `up -d` alone is not. Verify sign-in and a known authorized read too.
 ## Following the nightly tag
 
 You may explicitly choose `HIKYO_SERVER_IMAGE=ghcr.io/hikyo-org/hikyo:nightly`
-instead of a digest. The same `pull` then `up -d` commands replace it with the
-current nightly. A restart alone does not pull a new image. This is a moving
+instead of a digest. The [same steps](#upgrade-a-nightly-container), with the stop
+and the database copy first, replace it with the current nightly. A restart alone does not pull a new image. This is a moving
 channel choice, not a reproducible version pin; the runtime still verifies the
 release it actually starts. The recipe installs no scheduler or image updater.
 An external updater can perform replacement if you choose one, but must preserve

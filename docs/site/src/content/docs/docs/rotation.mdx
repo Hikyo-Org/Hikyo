@@ -335,8 +335,8 @@ published by hand gives the same result. The CLI prints `LAST RUN` and `OWED DRO
 and, when a rotation owes a drop, one rotation-level `ATTENTION` line that counts
 the runs and points at `hikyo rotation runs <rotation>` for each run's own line. That
 line carries the same key check as the run's own: check that neither key serves that
-role, because a revision restore can put it back. When any of them was refused after a
-restore, or a restore hold is on, it says **do NOT drop** the role until the keys have
+role, because a revision restore can put it back. When any of them was refused as
+`published_versions_changed`, or a restore hold is on, it says **do NOT drop** the role until the keys have
 moved off it or you have checked; no rotation-level text ever tells you to drop a role.
 The CLI never shows the count as a yes or no. The browser badge says whether a rotation
 owes a drop (`Owes a drop`, or `Do not drop: restore`) and its notice carries the count.
@@ -390,8 +390,8 @@ rotation is flagged with the command that resumes it, the notice and the row nam
 it halted in the same words as the CLI (see the halt reasons above), and when it is also
 held after a restore the tab says to lift the hold first. A rotation with a run that owes
 a provider drop carries a badge in its state cell, "Owes a drop", and the rotation-level
-`ATTENTION` line the CLI prints, naming `hikyo rotation runs <rotation>`; when a
-restore refused any of those drops, or a restore hold is on, the badge reads "Do not
+`ATTENTION` line the CLI prints, naming `hikyo rotation runs <rotation>`; when any
+of those drops was refused as `published_versions_changed`, or a restore hold is on, the badge reads "Do not
 drop: restore" and the line says **do NOT drop** the role until the keys have moved off
 it or you have checked. The badge is words, not
 only a colour. A rotation held after a restore gets a `RESTORE HOLD` alert with the exact
