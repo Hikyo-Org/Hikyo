@@ -1,9 +1,9 @@
 # #1215: Hikyo desktop app (macOS), handoff
 
-Status: **plan PRs 1, 2, 3, 4 and 6 merged to `dev`; plan PR 5 (release lane) is implemented and
-awaits review.** The owner authorized building the plan on 2026-11-19 ("go ahead, build
-everything") and merging the stack in order on 2026-11-20. Release and deployment are not
-authorized: nothing in the release lane has run against GitHub or Apple. On 2026-11-20 the owner also chose to release the app from this repository as
+Status: **all plan PRs are merged, and the release lane ran for the first time for 1.2.0. The signed
+and notarized `desktop-v1.2.0` is a draft that waits for the acceptance by hand**
+([1.2.0 handoff](79-release-1.2.0.md)). The owner authorized building the plan on 2026-11-19 ("go ahead, build
+everything") and merging the stack in order on 2026-11-20. On 2026-11-20 the owner also chose to release the app from this repository as
 `desktop-v<version>` releases instead of a separate `Hikyo-Org/hikyo-app` repository. Decisions come from
 the [ADR](../adr/desktop-app.md) (D1 to D15) and the
 [plan](../superpowers/plans/2026-11-04-desktop-app.md). Wire contract:
@@ -19,7 +19,8 @@ the [ADR](../adr/desktop-app.md) (D1 to D15) and the
 | [#1466](https://github.com/Hikyo-Org/Hikyo/pull/1466) | `main` to `dev` backmerge | `dev` | `bf4b856d6` |
 | [#1459](https://github.com/Hikyo-Org/Hikyo/pull/1459) | 3 (shell) | `dev` | `d6452c260` |
 | [#1461](https://github.com/Hikyo-Org/Hikyo/pull/1461) | 4 (macOS CI, strict lint on `desktop/`) | `dev` | `51ecb6e6d` |
-| [#1460](https://github.com/Hikyo-Org/Hikyo/pull/1460) | 6 (public docs) | `dev` | this PR |
+| [#1460](https://github.com/Hikyo-Org/Hikyo/pull/1460) | 6 (public docs) | `dev` | `db7b91bd2` |
+| [#1497](https://github.com/Hikyo-Org/Hikyo/pull/1497) | 5 (release lane) | `dev` | `88020941d` |
 
 Late fixes folded into the stack from review: each connection's lifecycle has one owner and
 moves forward only (removal records a pending wipe first and waits for Wails to drop the window);
@@ -35,7 +36,7 @@ being saved (`OnShutdown`); the data directory lock is held for the whole run; r
 | system-architecture.md | yes (#1459) | #22 closed 2026-11-20 |
 | human-auth.md | yes (#1459) | #16 closed 2026-11-20 |
 | threat-model.md | yes (#1459) | #8 closed 2026-11-20 |
-| oss-mechanics.md | when plan PR 5 merges (banner is owner-locked and unchanged here) | #33 closes when plan PR 5 merges |
+| oss-mechanics.md | yes (#1497) | #33 stays open for its other amendments |
 
 ## Evidence
 
@@ -79,8 +80,7 @@ being saved (`OnShutdown`); the data directory lock is held for the whole run; r
 7. `key_ids` is capped at 500 per reauth (the owner kept this limit on 2026-11-20); larger units
    are refused by the SPA with "Continue in browser".
 8. [#1469](https://github.com/Hikyo-Org/Hikyo/issues/1469): three review findings on `main`'s
-   same-name check refusal (PR gate). Not desktop code, but its major finding is a PR gate gap and
-   needs a `hotfix/` to `main`.
+   same-name check refusal (PR gate). Fixed in #1484.
 
 ## Release lane (plan PR 5)
 
@@ -108,31 +108,31 @@ What exists:
   a job output that `stage-desktop-draft.sh` re-checks.
 - `latest-stable-version.sh` and `security-release.yml` skip `desktop-v*`.
 - `release/repository/desktop-tag-creation.json` and `desktop-tag-immutability.json`, upserted and
-  read back by `configure-repository.sh`. **They are not applied.** The owner runs
-  `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` once before the first stable tag; the
-  publisher refuses to run without both active.
+  read back by `configure-repository.sh`. Both are active since 2027-01-02. They were added on their
+  own, without the rest of that script. The publisher refuses to run without them.
 - `desktop/build/darwin/entitlements.plist`: an empty dict (hardened runtime, not sandboxed).
 
-Never exercised, because they need a real stable tag, Developer ID secrets, Apple and GitHub: the
-macOS jobs end to end (the x86_64 build is cross-compiled on an arm64 runner and never launched),
-Apple notarization of an app and a DMG, `spctl` and `stapler` on those bytes, keyless signing of the
-inventory, creating the draft through the releases API without a tag, publishing a draft that creates the
-`desktop-v<version>` tag (and the creation ruleset admitting the publisher), the post-publication
-latest and tag checks, and the rerun path over an earlier draft. Exercised locally: the shell
-fixtures with fake `gh`, `go` and `cosign`, and the Go verifier with real fixture signatures.
+Exercised for 1.2.0 in [run 53229485528](https://github.com/Hikyo-Org/Hikyo/actions/runs/53229485528):
+the macOS jobs, Apple notarization of the app and the DMG, keyless signing of the inventory, and
+creating the draft without a tag. `spctl` and `stapler` accepted both images.
 
-Hand acceptance, after the first stable tag run: download the staged draft's DMG, verify it as the
+Never exercised: launching the x86_64 app (it is cross-compiled on an arm64 runner), publishing a
+draft that creates the `desktop-v<version>` tag (and the creation ruleset admitting the publisher),
+the post-publication latest and tag checks, and the rerun path over an earlier draft. Exercised
+locally: the shell fixtures with fake `gh`, `go` and `cosign`, and the Go verifier with real
+fixture signatures.
+
+Hand acceptance: download the staged draft's DMG, verify it as the
 [desktop app page](../site/src/content/docs/docs/desktop-app.mdx) describes, open it as a
-quarantined download, and run the plan's acceptance list. Publish with
-`scripts/release/ceremony.sh publish` only after that.
+quarantined download, and run the plan's acceptance list. Only after that, publish it with the
+command in the [1.2.0 handoff](79-release-1.2.0.md#the-desktop-app-waits-for-its-checks-by-hand).
 
 ## Remaining work
 
-1. Owner: run `configure-repository.sh` for the desktop rulesets before the first stable tag. Decide
-   whether one `apple-signing` approval per matrix job is acceptable.
-2. Review plan PR 5. Close #33 when it merges.
-3. Hand acceptance on the staged `desktop-v<version>` draft: first launch from Downloads, move to
+1. Owner: decide whether one `apple-signing` approval per matrix job is acceptable.
+2. Plan PR 5 merged in #1497, so the desktop app no longer keeps #33 open. Close it only when its
+   other amendments are done too.
+3. Hand acceptance on the staged `desktop-v1.2.0` draft: first launch from Downloads, move to
    Applications, relaunch, connections still open; plus the plan's acceptance list and the two
    unexercised cases under Evidence.
-4. Fix [#1469](https://github.com/Hikyo-Org/Hikyo/issues/1469) through a `hotfix/` to `main`.
-5. Upload the screenshot sets to #1458, #1459 and #1460.
+4. Upload the screenshot sets to #1458, #1459 and #1460.
