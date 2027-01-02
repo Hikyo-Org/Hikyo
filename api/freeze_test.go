@@ -314,7 +314,7 @@ func testReauthAmendment(t *testing.T, pair func(*testing.T) (string, string), g
 
 // The one-time dynamic-class amendment (api-cli-surface, 2026-12-13). The base
 // is the current spec with credential reset's class put back.
-func TestFreezeAllowsOnlyTheDynamicClassAmendment(t *testing.T) {
+func TestFreezeAllowsOnlyTheDeclaredClassChanges(t *testing.T) {
 	current := string(mustRead(t, "openapi.yaml"))
 	// reclass sets the probe class of one path's first operation.
 	reclass := func(spec, path, from, to string) string {
@@ -331,10 +331,15 @@ func TestFreezeAllowsOnlyTheDynamicClassAmendment(t *testing.T) {
 		return head + strings.Replace(tail, old, "x-hikyo-class: "+to+"\n", 1)
 	}
 	const reset, logout = "/api/v1/accounts/{principal}/credential-reset", "/api/v1/auth/logout"
+	const image = "/api/v1/orgs/{org}/identity/image"
 	base := reclass(current, reset, "dynamic", "unauthenticated")
+	imageBase := reclass(current, image, "tenant", "unauthenticated")
 
 	if got := contractViolations(t, base, current); len(got) > 0 {
 		t.Fatalf("the exact class change was refused:\n%s", render(got))
+	}
+	if got := contractViolations(t, imageBase, current); len(got) > 0 {
+		t.Fatalf("the exact image class change was refused:\n%s", render(got))
 	}
 	// refused asserts that one class finding, on path, is reported.
 	refused := func(t *testing.T, base, revised, path string) {
@@ -349,17 +354,20 @@ func TestFreezeAllowsOnlyTheDynamicClassAmendment(t *testing.T) {
 		"reset from another class": {reclass(current, reset, "dynamic", "tenant"), current, reset},
 		"the amendment reversed":   {current, base, reset},
 		"another route":            {base, reclass(current, logout, "unauthenticated", "dynamic"), logout},
+		"image to another class":   {imageBase, reclass(current, image, "tenant", "instance"), image},
+		"the image move reversed":  {current, imageBase, image},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, tc.base, tc.revised, tc.path) })
 	}
 	t.Run("without the allowance", func(t *testing.T) {
-		all := api.DynamicClassAmendment
-		t.Cleanup(func() { api.DynamicClassAmendment = all })
-		if len(all) != 1 {
-			t.Fatalf("the amendment names one finding, the exception lists %d", len(all))
+		all := api.ProbeClassAmendments
+		t.Cleanup(func() { api.ProbeClassAmendments = all })
+		if len(all) != 2 {
+			t.Fatalf("the amendments name two findings, the exceptions list %d", len(all))
 		}
-		api.DynamicClassAmendment = nil
+		api.ProbeClassAmendments = nil
 		refused(t, base, current, reset)
+		refused(t, imageBase, current, image)
 	})
 }
 

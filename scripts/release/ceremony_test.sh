@@ -137,6 +137,36 @@ grep -F 'confirmation did not match; nothing changed' "$fixture_dir/refusal.err"
 
 printf 'release ceremony fixture: destructive bootstrap confirmation is fail-closed\n'
 
+# The offline candidate step takes the last stable sequence plus one, which is
+# below every nightly, so it stops once nightlies exist.
+mkdir -p "$fixture_dir/online"
+cat >"$fixture_dir/online/route" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat >"$fixture_dir/online/git" <<'EOF'
+#!/bin/sh
+case "$*" in
+	'status --porcelain') ;;
+	'ls-remote --tags origin refs/tags/v*-nightly.*') printf '%040d\trefs/tags/v1.1.0-nightly.20270101.175.g00000000\n' 0 ;;
+	*) printf 'unexpected git command: %s\n' "$*" >&2; exit 2 ;;
+esac
+EOF
+printf '#!/bin/sh\nexit 1\n' >"$fixture_dir/online/gh"
+chmod +x "$fixture_dir/online/route" "$fixture_dir/online/git" "$fixture_dir/online/gh"
+printf '{"pending_release":null}\n' >"$fixture_dir/repo/release/trust/metadata.json"
+if printf '2\n1.0.1\n' | env \
+	PATH="$fixture_dir/online:$fixture_dir/bin:$PATH" \
+	XDG_STATE_HOME="$fixture_dir/state" \
+	"$script_dir/ceremony.sh" --offline >"$fixture_dir/candidate.out" 2>"$fixture_dir/candidate.err"
+then
+	printf 'release ceremony fixture: an offline candidate was prepared below the nightlies\n' >&2
+	exit 1
+fi
+grep -F 'release with: scripts/release/ceremony.sh build 1.0.1' "$fixture_dir/candidate.err" >/dev/null ||
+	{ cat "$fixture_dir/candidate.out" "$fixture_dir/candidate.err" >&2; exit 1; }
+printf 'release ceremony fixture: the offline candidate refuses once nightlies exist\n'
+
 # The offline candidate step re-signs current metadata with the recovery key.
 # The verifier refuses recovery-signed metadata that keeps the workflow's
 # delegated identity (snapshot.go: "legacy metadata carries delegated identity").
@@ -229,7 +259,7 @@ SH
 	DESKTOP_FAILS=true
 	export DESKTOP_FAILS
 	if (desktop_gate) >"$fixture_dir/gate-desktop.out" 2>&1; then exit 1; fi
-	grep -F 'desktop-v1.0.0 draft is not ready' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
+	grep -F 'desktop-v1.0.0 draft is not ready: its jobs may still be running (wait for the v1.0.0 release run to finish), or failed (rerun the failed jobs, but never use Re-run all jobs and never delete the v1.0.0 draft unless "A failed tag build" in the Online stable release guide says that the version is burned); then retry' "$fixture_dir/gate-desktop.out" >/dev/null || exit 1
 	version=1.0.0-alpha.0 tag=v1.0.0-alpha.0
 	: >"$DESKTOP_LOG"
 	desktop_gate
@@ -367,4 +397,8 @@ edit_line=$(printf '%s\n' "$publish_body" | grep -n -- '--draft=false --prerelea
 }
 [ "$(printf '%s\n' "$publish_body" | grep -c 'desktop_followup')" -eq 2 ] || {
 	printf 'release ceremony fixture: both publish exits must print the desktop follow-up\n' >&2; exit 1
+}
+# The branch push carries a merge commit made here, which no review score can cover.
+grep -Fx '	HIKYO_PREPUSH_REVIEW=skip git push -u origin HEAD' "$source_dir/ceremony.sh" >/dev/null || {
+	printf 'release ceremony fixture: the branch push would be refused by the review gate\n' >&2; exit 1
 }

@@ -29,7 +29,7 @@ This runbook is planned rotation. If you have evidence of an actual intrusion, r
 
 | Channel | Close it by | Evidence |
 | --- | --- | --- |
-| Clients to Hikyo | Set the native listener to `HIKYO_TLS_PROFILE=strict` and give clients a `strict` trust entry, following [transport policy](./transport-policy.md). Strict protects confidentiality only | CLI `-vv` prints `TLS hop=cli-client ... group=X25519MLKEM768 ... evidence=observed` |
+| Clients to Hikyo | Set the native listener to `HIKYO_TLS_PROFILE=strict` and give clients a `strict` trust entry, following [transport policy](./transport-policy.md). Move each `HikyoInstance` that is not `strict` as the [operator page](../site/src/content/docs/docs/kubernetes-operator.mdx#tls-profile-of-the-connection) describes, with its upgrade order and side effects. Strict protects confidentiality only | CLI `-vv` prints `TLS hop=cli-client ... group=x25519mlkem768 ... evidence=observed`. The operator does not report the negotiated group; its page has the check of the stored setting |
 | Server authenticity (DEC-23) | A classical server certificate does not stop active impersonation, even under strict TLS. Serve an [ML-DSA-65 chain](../site/src/content/docs/docs/configuration.mdx) and re-establish owned clients with [ML-DSA-65 trust](../site/src/content/docs/docs/contexts.mdx) (`--tls-mode pq-ca`), or reach Hikyo over WireGuard with a pre-shared key. Pair remotes again with [pairing protocol v2](./remote-instance-pairing.md#re-pairing-protocol-v1-connections), using invitations created after the ML-DSA-65 chain is served | `hikyo context show NAME`, or your own network configuration. Browsers on public web certificates remain a residual risk |
 | Proxies and ingress in front of Hikyo | Require TLS 1.3 with a hybrid group on every terminator and on the hop behind it | The terminator's own logs. Hikyo cannot observe them |
 | Encrypted webhook | Move every target off protocol 1: [protocol 2 migration](./encrypted-webhook-v2-migration.md), then [protocol 3](./encrypted-webhook-v3-migration.md) for the pre-shared key layer (DEC-25) | Target registry shows `"protocol": 2` or `3` and the receiver no longer serves `/hikyo/v1/sync` |
@@ -119,6 +119,11 @@ through [section 7](#7-rotate-the-values-themselves).
 keep stop depending on X25519, and destroy classical copies wherever retention
 allows (E-10). Do not rewrap a passphrase-only archive unless its passphrase is
 weak or exposed: moving it to hybrid recipients gives up Tier B survival.
+
+The first two commands need no server. 1.1.0 asks for `HIKYO_DB` for the first one: put
+`HIKYO_DB=sqlite:unused.db` in front of it only. 1.1.0 has no `rewrap`, and 1.0.0 has
+neither command. Use 1.2.0 for them. The
+drill records its result in the live instance, so run it with the server's own settings.
 
 ```sh
 hikyo backup keygen --hybrid --output-file /secure-custody/hikyo-backup-identity-pq

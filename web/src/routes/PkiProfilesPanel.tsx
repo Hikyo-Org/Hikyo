@@ -22,6 +22,7 @@ import { SidePanel } from '../ui/SidePanel.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
 import { Panel, TypedNameConfirm } from './Sections.tsx';
 import { duration } from '../app/duration.ts';
+import { RetiringHint } from './RetiringHint.tsx';
 
 const secondFactor = (error: unknown) => error instanceof ApiError && error.status === 403;
 
@@ -31,7 +32,7 @@ const TEMPLATE = `{
   "ip_ranges": [],
   "uri_patterns": [],
   "allow_wildcard_names": false,
-  "key_algorithms": ["ecdsa-p256"],
+  "key_algorithms": ["ecdsa-p384"],
   "key_usages": ["digital-signature"],
   "ext_key_usages": ["server-auth", "client-auth"],
   "max_ttl_seconds": 259200,
@@ -42,6 +43,12 @@ const TEMPLATE = `{
   "machine_issuance": false,
   "organization": ""
 }`;
+
+/** The notice for a policy being edited; text that does not parse yet has none. */
+function PolicyHint({ text, replacement = 'ecdsa-p384' }: { text: string; replacement?: string }) {
+  const policy = parsePolicy(text);
+  return <RetiringHint chosen={typeof policy === 'string' ? [] : policy.key_algorithms} replacement={replacement} />;
+}
 
 type Feedback = { failure: string | null; done: string | null };
 
@@ -130,6 +137,7 @@ export function PkiProfilesPanel() {
           mono
           rows={12}
           value={draft}
+          hint={<PolicyHint text={draft} />}
           error={draftError ?? undefined}
           onChange={(event) => {
             setDraft(event.target.value);
@@ -276,7 +284,12 @@ function ProfileRow({
             rows={12}
             value={draft}
             error={draftError ?? undefined}
-            hint="Only a narrowing is accepted. Widening, or a change that cannot be proven a narrowing, is refused."
+            hint={
+              <>
+                <span>Only a narrowing is accepted. Widening, or a change that cannot be proven a narrowing, is refused.</span>{' '}
+                <PolicyHint text={draft} replacement={profile.policy.key_algorithms.includes('ecdsa-p384') ? 'ecdsa-p384' : 'ecdsa-p384 in a new profile'} />
+              </>
+            }
             onChange={(event) => {
               setDraft(event.target.value);
               setDraftError(null);

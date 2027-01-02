@@ -197,13 +197,16 @@ export function createReadOnlyFixtures(role: DemoRole, sessionTime: string) {
             : pattern === value;
           if (!matched) return false;
         }
+        const key = url.searchParams.get('key');
+        if (key !== null && !(event.object_type === 'key' && (event.object_id === key || keys.some((item) => item.id === event.object_id && item.name === key)))) return false;
         const outcomes = url.searchParams.getAll('outcomes');
         if (outcomes.length > 0 && !outcomes.includes(event.outcome)) return false;
         const from = url.searchParams.get('from');
         const to = url.searchParams.get('to');
         return (from === null || event.occurred_at >= from) && (to === null || event.occurred_at <= to);
       });
-      return { ...list(items), next_after_seq: 3, upper_seq: 3, exhausted: true };
+      const ordered = url.searchParams.get('order') === 'newest' ? items.toReversed() : items;
+      return { ...list(ordered), next_after_seq: 3, upper_seq: 3, exhausted: true };
     }
     return responses.get(url.pathname);
   };

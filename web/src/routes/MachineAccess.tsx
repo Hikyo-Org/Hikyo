@@ -406,13 +406,21 @@ export function MachineAccessPage() {
       ),
     ),
   };
+  // The environments an access rule (#838) lets an account read.
+  const ruleReadsFor = (sa: ServiceAccount): string[] =>
+    environments.filter((environment) => ruleWorld.rules.some((rule) => {
+      if (rule.member !== sa.principal_id) return false;
+      const result = reach(ruleWorld, rule, 'read', project.project, environment.id, undefined);
+      // A hit that is not ok is an environment the rule excepts.
+      return result.hit && result.ok;
+    })).map((environment) => environment.id);
   const rulesUnavailable = rulesQuery.isError
     ? rulesListingText(rulesQuery.error)
     : rulesQuery.isSuccess
       ? null
       : 'Reading access rules…';
   const rulesReady =
-    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && environmentsKnown;
+    liveSessionId !== null && rulesQuery.isSuccess && !rulesQuery.isFetching && (environmentsKnown || environmentsUnavailable);
 
   const activeMintLifecycle = mint.active;
   // The account whose detail the side panel shows; gone from the listing (a
@@ -951,6 +959,7 @@ export function MachineAccessPage() {
             world={ruleWorld}
             unavailable={rulesUnavailable}
             ready={rulesReady}
+            topologyOnly={environmentsUnavailable}
           />
         </SidePanel>
       )}
@@ -975,13 +984,10 @@ export function MachineAccessPage() {
           }}
           readableFor={(accountId) => {
             const sa = accounts.find((candidate) => candidate.id === accountId);
-            // A grant or an access rule (#838) can each give the read.
-            return sa === undefined ? [] : scopeFor(sa).filter((environment) => environment.read || ruleWorld.rules.some((rule) => {
-              if (rule.member !== sa.principal_id) return false;
-              const result = reach(ruleWorld, rule, 'read', project.project, environment.id, undefined);
-              // A hit that is not ok is an environment the rule excepts.
-              return result.hit && result.ok;
-            }));
+            if (sa === undefined) return [];
+            // A grant or an access rule can each give the read.
+            const ruleReads = ruleReadsFor(sa);
+            return scopeFor(sa).filter((environment) => environment.read || ruleReads.includes(environment.id));
           }}
           rulesUnread={rulesUnavailable !== null}
           onClose={() => setDialog(null)}
@@ -997,6 +1003,8 @@ export function MachineAccessPage() {
           project={project}
           account={currentAccount(dialog.account)}
           scope={scopeFor(dialog.account)}
+          ruleReads={ruleReadsFor(dialog.account)}
+          rulesUnread={rulesUnavailable !== null}
           machineReveal={machineReveal}
           mayGrantReporting={
             reportGrant !== undefined &&

@@ -750,11 +750,15 @@ SELECT j.id,j.org_id,j.project_id,j.environment_id,j.target_id,j.kind,COALESCE(j
              FROM adapter_outbox j
              JOIN adapter_targets t ON t.id=j.target_id AND t.org_id=j.org_id AND t.project_id=j.project_id AND t.environment_id=j.environment_id AND (t.paused_at IS NULL OR (j.kind='scrub' AND t.state='tombstoned'))
              JOIN adapters a ON a.id=t.adapter_id AND a.org_id=t.org_id AND a.project_id=t.project_id
+             LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM adapter_outbox x WHERE x.state='running' AND x.lease_expires_at>$1 GROUP BY x.org_id) busy ON busy.org_id=j.org_id
+             LEFT JOIN (SELECT s.org_id,MAX(s.last_attempted_at) AS last_at FROM adapter_targets s GROUP BY s.org_id) served ON served.org_id=j.org_id
              WHERE ((j.state='queued' AND j.next_attempt_at<=$1) OR (j.state='running' AND j.lease_expires_at<=$1))
-               AND (SELECT COUNT(*) FROM adapter_outbox x WHERE x.org_id=j.org_id AND x.state='running' AND x.lease_expires_at>$1) < 4
+               AND COALESCE(busy.running,0) < 4
                AND NOT EXISTS (SELECT 1 FROM adapter_outbox x WHERE x.target_id=j.target_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>$1)
+               AND (t.provider_lease_job_id IS NULL OR t.provider_lease_expires_at<=$1)
+               AND (a.provider<>'github-actions' OR NOT EXISTS (SELECT 1 FROM adapter_outbox x JOIN adapter_targets s ON s.id=x.target_id AND s.org_id=x.org_id AND s.project_id=x.project_id AND s.environment_id=x.environment_id WHERE s.adapter_id=a.id AND x.org_id=a.org_id AND x.project_id=a.project_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>$1))
                AND ((j.kind='converge' AND t.state='active' AND a.state='active' AND t.paused_at IS NULL) OR (j.kind='activate' AND t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL) OR (j.kind='scrub' AND (t.state='tombstoned' OR (t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL AND j.route_move_id IS NOT NULL))))
-             ORDER BY j.next_attempt_at,j.id FOR UPDATE OF j SKIP LOCKED LIMIT 1
+             ORDER BY COALESCE(busy.running,0),served.last_at NULLS FIRST,j.next_attempt_at,j.id FOR NO KEY UPDATE OF t SKIP LOCKED FOR UPDATE OF j SKIP LOCKED LIMIT 1
 `
 
 type AdapterWorkerClaimDueSelectQueryRow struct {
@@ -771,7 +775,7 @@ type AdapterWorkerClaimDueSelectQueryRow struct {
 	CreatedAt            pgtype.Timestamptz
 }
 
-// hikyo:reason Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
+// hikyo:reason Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
 // hikyo:instance-scoped
 func (q *Queries) AdapterWorkerClaimDueSelectQuery(ctx context.Context, now pgtype.Timestamptz) (AdapterWorkerClaimDueSelectQueryRow, error) {
 	row := q.db.QueryRow(ctx, adapterWorkerClaimDueSelectQuery, now)
@@ -790,6 +794,32 @@ func (q *Queries) AdapterWorkerClaimDueSelectQuery(ctx context.Context, now pgty
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const adapterWorkerClaimDueStampTarget = `-- name: AdapterWorkerClaimDueStampTarget :execrows
+UPDATE adapter_targets SET last_attempted_at=$1 WHERE id=$2 AND org_id=$3 AND project_id=$4 AND environment_id=$5
+`
+
+type AdapterWorkerClaimDueStampTargetParams struct {
+	At           pgtype.Timestamptz
+	TargetID     string
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+}
+
+func (q *Queries) AdapterWorkerClaimDueStampTarget(ctx context.Context, arg AdapterWorkerClaimDueStampTargetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adapterWorkerClaimDueStampTarget,
+		arg.At,
+		arg.TargetID,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const adapterWorkerClaimDueUpdate = `-- name: AdapterWorkerClaimDueUpdate :execrows
@@ -2535,6 +2565,22 @@ func (q *Queries) AdapterWorkerRaiseDriftAttentionQuery(ctx context.Context, arg
 	return result.RowsAffected(), nil
 }
 
+const adapterWorkerRaiseWebhookProtocolFloor = `-- name: AdapterWorkerRaiseWebhookProtocolFloor :exec
+INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) VALUES ($1,$2) ON CONFLICT DO NOTHING
+`
+
+type AdapterWorkerRaiseWebhookProtocolFloorParams struct {
+	Origin   string
+	Protocol int64
+}
+
+// hikyo:reason The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant.
+// hikyo:instance-scoped
+func (q *Queries) AdapterWorkerRaiseWebhookProtocolFloor(ctx context.Context, arg AdapterWorkerRaiseWebhookProtocolFloorParams) error {
+	_, err := q.db.Exec(ctx, adapterWorkerRaiseWebhookProtocolFloor, arg.Origin, arg.Protocol)
+	return err
+}
+
 const adapterWorkerRecordJobOutcome = `-- name: AdapterWorkerRecordJobOutcome :execrows
 UPDATE adapter_targets SET sync_status=$1,converged_revision=CASE WHEN CAST($2 AS BIGINT)>0 THEN $3 ELSE converged_revision END,failure_names=$4,warnings=$5,last_attempted_revision=CASE WHEN CAST($6 AS BIGINT)>0 THEN $7 ELSE last_attempted_revision END,last_attempted_at=$8,last_error_class=$9,drift_attention=CASE WHEN CAST($10 AS INTEGER)=0 THEN FALSE WHEN CAST($10 AS INTEGER)=1 THEN TRUE ELSE drift_attention END,active_job_id=CASE WHEN CAST($11 AS INTEGER)=1 THEN active_job_id ELSE NULL END WHERE id=$12 AND org_id=$13 AND project_id=$14 AND environment_id=$15 AND generation=$16 AND provider_lease_job_id IS NULL
 `
@@ -3119,4 +3165,35 @@ func (q *Queries) AdapterWorkerTryEnqueueUpdate(ctx context.Context, arg Adapter
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const webhookProtocolFloors = `-- name: WebhookProtocolFloors :many
+SELECT origin,CAST(MAX(protocol) AS BIGINT) AS protocol FROM encrypted_webhook_protocol_floors GROUP BY origin ORDER BY origin
+`
+
+type WebhookProtocolFloorsRow struct {
+	Origin   string
+	Protocol int64
+}
+
+// hikyo:reason Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant.
+// hikyo:instance-scoped
+func (q *Queries) WebhookProtocolFloors(ctx context.Context) ([]WebhookProtocolFloorsRow, error) {
+	rows, err := q.db.Query(ctx, webhookProtocolFloors)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WebhookProtocolFloorsRow
+	for rows.Next() {
+		var i WebhookProtocolFloorsRow
+		if err := rows.Scan(&i.Origin, &i.Protocol); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

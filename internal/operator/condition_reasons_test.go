@@ -19,6 +19,7 @@ import (
 
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // Each failed fetch keeps the retain-and-backoff behavior (the error is
@@ -43,7 +44,7 @@ func TestFetchFailureReasons(t *testing.T) {
 			h := newHarness(t, interceptor.Funcs{}, makeInstance(""), makeBootstrapSecret("boot", testInstance, "tok", true), owned, cr)
 			h.stub.set(tc.status, "")
 			if tc.untrusted {
-				h.r.NewClientForURL = func(rawURL string, _ []byte) (deliveryClient, error) {
+				h.r.NewClientForURL = func(rawURL string, _ []byte, _ tlspolicy.Profile) (deliveryClient, error) {
 					return opclient.NewClient(h.server.URL, unrelatedCA, "hikyo-operator/test")
 				}
 			}

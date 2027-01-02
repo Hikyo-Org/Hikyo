@@ -15,9 +15,15 @@ confirm() {
 	IFS= read -r response
 	[ "$response" = "$1" ] || fail 'confirmation did not match'
 }
+# The release sequence comes from the nightly tags. A refspec cannot name only
+# those, and --tags would stop the ceremony on any moved tag, so list them first.
+fetch_main() {
+	nightlies=$(git ls-remote --refs --tags origin 'refs/tags/v*-nightly.*') || return 1
+	printf '%s\n' "$nightlies" | awk 'NF { print $2 ":" $2 }' | git fetch --stdin origin main
+}
 clean_main() {
 	[ -z "$(git status --porcelain)" ] || fail 'use a clean release checkout'
-	git fetch origin main
+	fetch_main
 	[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'checkout must match current origin/main'
 }
 pr_branch_exists() {
@@ -92,7 +98,8 @@ signed_pr() (
 	fi
 	"$script_dir/../git/install-hooks.sh"
 	"$script_dir/../ci/check-commit-signatures.sh" origin/main HEAD
-	git push origin "HEAD:refs/heads/$branch"
+	# The commit is made here, so nobody can have scored it; the PR is still reviewed.
+	HIKYO_PREPUSH_REVIEW=skip git push origin "HEAD:refs/heads/$branch"
 	commit=$(git rev-parse HEAD)
 	verified=$(gh api "repos/$repository/commits/$commit" --jq '.commit.verification.verified')
 	[ "$verified" = true ] || fail 'GitHub did not verify the pushed commit signature'
@@ -129,7 +136,7 @@ download_verify() {
 # signed on exactly that commit, and that its build succeeded.
 require_main_source() {
 	is_full_sha "$commit" || fail 'the draft names no full source commit'
-	git fetch origin main || fail 'cannot fetch origin/main'
+	fetch_main || fail 'cannot fetch origin/main'
 	git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit of the draft is not on main"
 	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit, or a check above did not accept this commit"
 	"$script_dir/require-release-run.sh" "$repository" "v$version" "$commit" || fail "the release run of v$version did not succeed"
@@ -174,7 +181,7 @@ cd "$repo_root"
 desktop_gate() { # VERSION
 	channel=$("$script_dir/release-channel.sh" "v$1") || fail "cannot tell the release channel of v$1"
 	[ "$channel" = stable ] || return 0
-	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft: its image is already pushed, so it cannot be built again"
+	advice="rerun the failed jobs, but never use Re-run all jobs and never delete the v$1 draft unless \"A failed tag build\" in the Online stable release guide says that the version is burned"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
 		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed ($advice); then retry"
 }
@@ -301,7 +308,14 @@ case "${1:-help}" in
 			done
 			show_change metadata.json
 			show_change catalog.json
-			printf '\nExpected: one added release with manifest %s, the new highest release,\nboth sequences one higher, the recovery key as signer, and the new metadata digest\nin the catalog. No other key, policy, bridge or release may change.\n' "$reviewed"
+			printf '\nExpected: one added release with manifest %s, the new highest release,\nthe metadata and catalog sequences one higher, the recovery key as signer, and the new metadata\ndigest in the catalog. No other key, policy, bridge or release may change.\n' "$reviewed"
+			# Nightlies and stable releases share one sequence line, so this number jumps.
+			previous=$(jq -er '.highest_release_sequence // 0' release/trust/metadata.json)
+			tags=$(git for-each-ref --merged "$commit" --format='%(refname)' 'refs/tags/v*-nightly.*') || fail 'cannot list the nightly tags'
+			run=$(printf '%s\n' "$tags" | sed -n 's/.*\.\([0-9][0-9]*\)\.g[0-9a-f]*$/\1/p' | sort -n | tail -n 1)
+			[ -n "$run" ] || fail 'no nightly tag in the history of the release commit'
+			printf 'highest_release_sequence should go from %s to %s: one above the larger of %s and\nten times %s, the newest nightly run in the history of the commit. A lower value is\nright only if that nightly was tagged after the draft was built (see the warning above).\n' \
+				"$previous" "$(((previous > 10 * run ? previous : 10 * run) + 1))" "$previous" "$run"
 			printf '\nv%s was built from this commit on main:\n' "$version"
 			git log -1 --format='%H%n%cs %s' "$commit"
 			confirm "authorize v$version $reviewed"

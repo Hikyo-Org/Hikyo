@@ -352,13 +352,17 @@ func recordCertificateOutcome(ctx context.Context, r store.Repos, proof authz.Pr
 // settleLeaf is the OUTCOME transaction for issue and renew: re-authorize,
 // re-apply the caller-class gate (without a second ceremony), fence on the
 // issuer row, then record the signed leaf. A nil DER, failed binding lookup
-// or caller gate, or lost issuer fence records `failed`. Authorization and
+// or caller gate, lost issuer fence, or an incident that now holds a new
+// certificate records `failed`, unless the row was moved meanwhile: then it keeps
+// its state. The incident is returned as ErrIncidentHold. Authorization and
 // transaction errors are returned and can leave the row `issuing` for the
 // worker to mark `unknown`. The boolean reports issuance only when err is nil.
 func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, plan leafPlan, der []byte, kind string, generated bool, onSuccess, onFailure func(context.Context, store.Repos, authz.Proof) error) (CertificateView, bool, error) {
 	var settled CertificateView
 	var issued bool
+	var held error
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		held = nil
 		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, op, scope, now)
 		if err != nil {
@@ -371,6 +375,14 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 				issued = false
 			} else if err := s.pkiCallerGate(ctx, az, caller, scope, plan.policy, generated, false, now); err != nil {
 				issued = false
+			}
+		}
+		// An incident may have opened since the intent. Renewal is not held.
+		if issued && op == authz.OpCertificateIssue {
+			if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); errors.Is(err, ErrIncidentHold) {
+				issued, held = false, err
+			} else if err != nil {
+				return err
 			}
 		}
 		if issued {
@@ -394,8 +406,18 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 			}
 		} else {
 			state, outcome = "failed", audit.OutcomeFailure
-			if _, err := r.PKI().FailCertificate(ctx, proof, plan.certID, now); err != nil {
+			failed, err := r.PKI().FailCertificate(ctx, proof, plan.certID, now)
+			if err != nil {
 				return err
+			}
+			if !failed {
+				// The row was moved while the leaf was signed: to unknown by the worker, or to
+				// revoked with its issuer.
+				moved, err := r.PKI().GetCertificate(ctx, proof, plan.certID)
+				if err != nil {
+					return err
+				}
+				state = moved.State
 			}
 			if onFailure != nil {
 				if err := onFailure(ctx, r, proof); err != nil {
@@ -403,8 +425,11 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 				}
 			}
 		}
-		if err := recordCertificateOutcome(ctx, r, proof, caller.Principal, plan.certID, kind, plan.serial, plan.issuer.Name, state, "", outcome); err != nil {
-			return err
+		// The worker recorded its own outcome when it moved the row to unknown.
+		if state != "unknown" {
+			if err := recordCertificateOutcome(ctx, r, proof, caller.Principal, plan.certID, kind, plan.serial, plan.issuer.Name, state, "", outcome); err != nil {
+				return err
+			}
 		}
 		if issued && generated {
 			event, err := domainEvent(ctx, audit.EventPKICertificateKeyDisclosed, caller.Principal,
@@ -429,7 +454,7 @@ func (s *PKI) settleLeaf(ctx context.Context, actor Actor, op authz.Operation, s
 		settled, err = pkiCertificateView(cert, plan.issuer)
 		return err
 	})
-	return settled, issued, err
+	return settled, issued, firstErr(err, held)
 }
 
 func envScopeRequired(scope domain.Scope, what string) error {
@@ -437,6 +462,42 @@ func envScopeRequired(scope domain.Scope, what string) error {
 		return fmt.Errorf("%w: %s requires an environment scope", domain.ErrInvalid, what)
 	}
 	return nil
+}
+
+// defaultLeafAlgorithm authorizes an issue request that names no key algorithm
+// and picks one: P-384, or P-256 when the profile does not admit P-384. NIST
+// disallows new P-256 signatures after 2027-12-31, but a profile can only be
+// narrowed, so one written before that must keep working. The issuing
+// transaction checks the profile again, and is the one to refuse a missing
+// one or one closed to machines. Both get the same algorithm here, so the time
+// a key takes does not tell them apart (docs/adr/pki.md D4).
+func (s *PKI) defaultLeafAlgorithm(ctx context.Context, actor Actor, scope domain.Scope, profileName string) (pki.KeyAlgorithm, error) {
+	algorithm := pki.ECDSAP384
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, proof, err := authorize(ctx, az, actor, authz.OpCertificateIssue, scope, s.now())
+		if err != nil {
+			return err
+		}
+		profile, err := r.PKI().BoundProfile(ctx, proof, profileName)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		policy, err := decodePKIPolicy(profile.Policy)
+		if err != nil {
+			return err
+		}
+		if domain.IsServiceAccountKind(caller.Class) && !policy.MachineIssuance {
+			return nil
+		}
+		if !slices.Contains(policy.KeyAlgorithms, pki.ECDSAP384) {
+			algorithm = pki.ECDSAP256
+		}
+		return nil
+	})
+	return algorithm, err
 }
 
 // IssueCertificate issues one leaf in an environment through a bound profile
@@ -474,13 +535,16 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 	}
 	var generatedKey crypto.Signer
 	if req.GenerateKey {
-		algorithm := pki.ECDSAP256
+		var algorithm pki.KeyAlgorithm
 		if req.KeyAlgorithm != "" {
 			if algorithm, err = pki.ParseKeyAlgorithm(req.KeyAlgorithm); err != nil {
 				return CertificateIssueResult{}, pkiInvalid(err)
 			}
+			err = preflightAuthorize(ctx, s.DB, actor, authz.OpCertificateIssue, scope, s.now)
+		} else {
+			algorithm, err = s.defaultLeafAlgorithm(ctx, actor, scope, req.Profile)
 		}
-		if err := preflightAuthorize(ctx, s.DB, actor, authz.OpCertificateIssue, scope, s.now); err != nil {
+		if err != nil {
 			return CertificateIssueResult{}, err
 		}
 		if err := s.algorithmEnabled(algorithm); err != nil {
@@ -514,6 +578,10 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 		if err != nil {
 			return err
 		}
+		// Renewal is not held: it continues a certificate that already exists.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return err
+		}
 		if err := s.pkiCallerGate(ctx, az, caller, scope, policy, req.GenerateKey, true, now); err != nil {
 			return err
 		}
@@ -536,8 +604,8 @@ func (s *PKI) IssueCertificate(ctx context.Context, actor Actor, scope domain.Sc
 	}
 	settled, issued, err := s.settleLeaf(ctx, actor, authz.OpCertificateIssue, scope, plan, der, "issue", req.GenerateKey, nil, nil)
 	if err != nil {
-		// The row stays `issuing`; the worker moves it to `unknown` and the
-		// CRL publishes it. Never reported as success.
+		// Unless an incident held it, the row stays `issuing`; the worker moves
+		// it to `unknown` and the CRL publishes it. Never reported as success.
 		return CertificateIssueResult{}, err
 	}
 	if signErr != nil {
@@ -760,26 +828,33 @@ func (s *PKI) RevokeCertificate(ctx context.Context, actor Actor, scope domain.S
 	return out, nil
 }
 
-// ListCertificates returns up to 500 certificates in the authorized
-// environment, newest first, with public issuer chains. It requires a complete
+// CertificatePageLimit is the most certificates one listing page holds.
+const CertificatePageLimit = store.CertificatePageLimit
+
+// ListCertificates returns one page of the certificates in the authorized
+// environment, newest first, with public issuer chains: after is a previous
+// page's NextAfter, limit the most valid ones wanted. The most recently
+// ended certificates come after the valid ones. It requires a complete
 // environment scope and propagates authorization and storage errors.
-func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope) ([]CertificateView, error) {
+func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[CertificateView], error) {
 	if err := envScopeRequired(scope, "certificate list"); err != nil {
-		return nil, err
+		return store.CertificatePage[CertificateView]{}, err
 	}
-	var out []CertificateView
+	var out store.CertificatePage[CertificateView]
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
-		out = nil
-		_, proof, err := authorize(ctx, az, actor, authz.OpCertificateInspect, scope, s.now())
+		out = store.CertificatePage[CertificateView]{}
+		now := s.now()
+		_, proof, err := authorize(ctx, az, actor, authz.OpCertificateInspect, scope, now)
 		if err != nil {
 			return err
 		}
-		rows, err := r.PKI().ListCertificates(ctx, proof)
+		rows, err := r.PKI().ListCertificates(ctx, proof, store.CertificatePageRequest{Now: now, After: after, Limit: limit})
 		if err != nil {
 			return err
 		}
+		out.NextAfter, out.HistoryTruncated = rows.NextAfter, rows.HistoryTruncated
 		issuers := map[string]store.PKIIssuer{}
-		for _, row := range rows {
+		for _, row := range rows.Items {
 			issuer, ok := issuers[row.IssuerID]
 			if !ok {
 				if issuer, err = r.PKI().IssuerPublic(ctx, proof, row.IssuerID); err != nil {
@@ -791,7 +866,7 @@ func (s *PKI) ListCertificates(ctx context.Context, actor Actor, scope domain.Sc
 			if err != nil {
 				return err
 			}
-			out = append(out, view)
+			out.Items = append(out.Items, view)
 		}
 		return nil
 	})

@@ -353,6 +353,7 @@ func (s *SelfConfig) ReconcileRuntime(ctx context.Context) error {
 		s.active.Store(active)
 		s.publishing.Store(false)
 		s.installed.Store(active)
+		s.originReview.Store(nil) // It describes what this node served before.
 	}
 	var local store.SelfConfigNode
 	for _, n := range nodes {

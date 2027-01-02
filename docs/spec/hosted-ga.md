@@ -99,7 +99,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 | [Regions][r1326] | RG1-RG11 | 2026-11-27 | `eu-nl` and `eu-de` first. A region is one country. Data stays there |
 | [Breach response and notification][r1318], [addendum BR16][r1318b16] | BR1-BR16 | 2026-11-27 | Notice deadlines, incident classes, guided rotation |
 | [Supply-chain posture][r1331], [addendum SC10][r1331a] | SC1-SC10 | 2026-11-27 | Two people per deploy, public deployment log, separate key origin |
-| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation |
+| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation. One part of SS20 is answered: on 2026-12-31 the owner decided that access given by hand goes too |
 | [Member key custody][r1320] | KC1-KC12 | 2026-11-27 | Keys in the OS key store or a passphrase file, an agent, device transfer |
 | [HA and scaling][r1327] | HA1-HA17 | 2026-11-27 | Three zones, synchronous replication, site restore within 4 hours |
 | [Observability that respects Sealed][r1431] | O1-O13 | 2026-11-27 | Content-free logs, traces and alerts |
@@ -166,7 +166,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum (the owner answered the part of SS20 about access given by hand), and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 
@@ -248,7 +248,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - When a person links a placeholder account to an existing one, an existing key record stays and the placeholder's slots are dropped. That can leave an environment below two key holders, with the usual alert (SS28).
 - A session holds a set of sign-ins (SS10). Reach is checked at the operation, not only at login.
 - Removing access always proceeds, with an alert (SS4). SY28 has two exceptions. A SCIM binding that waits for approval refuses `DELETE` and group changes, so only `active:false` takes access away. And removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. A bulk removal gives one alert (SS13).
-- SCIM `active:false` releases the grants SCIM gave, blocks the org-bound link and ends its sign-ins. Grants given by hand survive (SS20 as corrected). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
+- SCIM `active:false` ends the person's access in the org, given by hand or by that binding, with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3 (SS20, and the owner on 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). The org's last `manage-members` grant is kept. It also blocks the org-bound link and ends its sign-ins (SS20 as corrected†). `DELETE`, or removing the last grant, deletes an account that exists only through that org's provider (SS20, SY16). Deleting an org deletes its providers, links and such accounts.
 - Removing a provider deletes the accounts it leaves without any login (SS27). The last admin is kept, as under SY16. If accounts of key holders in a Sealed org would go, the removal waits until a person confirms it (SY28).
 - Provider pins and accepted sign-in methods are in the signed org policy (SS12, SS23, SY2).
 - SS25 to SS28 are owner decisions. They were added after the ticket's last review, so W10 checks them first.
@@ -385,7 +385,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), fair adapter sync between orgs (GL180), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 
@@ -449,7 +449,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY15. Milestones.** The ADR allows a launch without unattended access. The map's destination includes it. Both hold when the first launch (M2, M3) and general availability (M4) are separate.
 
-**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login keeps the grants an admin gave it by hand. Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
+**SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login stays, without access in that org except for what [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3 keeps (owner, 2026-12-31, [#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)). Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
 
 **SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
 
@@ -666,7 +666,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 *SCIM while a binding waits for approval:*
 
 - *What passes.* A request that does nothing except set `active` to `false` for a user the binding already has: a PATCH with only that change, or a PUT that is otherwise equal to what is stored. A request that also changes something else is refused as a whole.
-- *What it does.* The same as in an approved binding. The grants this binding gave go, grants given by hand stay (SS20 as corrected), and the last admin is kept. It can only take access away.
+- *What it does.* The same as in an approved binding. The person's access in the org goes, given by hand or by that binding (owner, 2026-12-31), with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3, and the org's last `manage-members` grant is kept. It can only take access away.
 - *What stays refused.* Reading, creating, `active:true`, `DELETE` and every change to a group.
 - **What it does not solve.** A directory that takes someone out of a group, sends `DELETE`, or insists on reading the user first gets a refusal. That person then keeps access until the approval, or until an org admin removes them. Nobody has tried this with a real directory (section 9.5).
 - It holds only while a binding waits for approval. A binding whose provider is disabled or removed still refuses every request, as the SCIM ADR says.
@@ -741,7 +741,8 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | L7: import can put an org over its limit | IM12† | An import is checked first, so "import" goes from the causes |
 | L10: free limits are the registration defaults | LT9, SA8† | The numbers exist, and signup refuses to open without them |
 | RB2: concurrent writers conflict and retry | LT8† | They queue |
-| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. Only SCIM's own grants go. An agent drafted both |
+| SS6: SCIM never attaches an existing account. SS20: `active:false` removes the org's grants | Addendum corrections† | An approved instance-provider binding still attaches. An agent drafted this. The part about `active:false` is overtaken by the next row |
+| SS20 as corrected†, SY16†: grants given by hand survive `active:false` and `DELETE` | Owner, 2026-12-31 ([#1831](https://github.com/Hikyo-Org/Hikyo/issues/1831)) | Both end the person's access in that org, given by hand or by that binding, with the exceptions in [scim-provisioning.md](../adr/scim-provisioning.md) § 5.3. The account and access in other orgs stay, except where `DELETE` removes the account itself |
 | BR9: first action on a hostile release | MV14 | Stop, revoke, change credentials, then abort, finalize, redeploy or ship a recovery release |
 | BR1, BR6: a clean release computes the exposure report | MV15 | Only once the hostile release can no longer commit |
 | BR2, OL17: the control plane holds contacts | MB9†, SY5† | The region holds them |
@@ -836,6 +837,9 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H29 | An import into a Sealed org encrypts the values at rest under keys that only your key holders have, unless you turn on unattended access. The server still sees values while it handles a request. Your old instance and its backups could read them. | IM9 |
 | H50 | Another org on your instance can have the same name as yours, or a similar one. A name does not prove who is behind an org. When an account that is in your org is about to join an org whose name our rules find similar, we show a warning first, unless an admin of your org made that org. The person can go on anyway. We do not warn anyone else. | SY27, GL170 |
 | H51 | Anyone who copies a service account token can use it until it expires, at most 90 days, or until you revoke it. It works from any network, unless you limit the networks for that service account. That limit does not stop someone inside an allowed network. | DU6, [allowed networks](../adr/machine-identities.md#amendment-allowed-networks) |
+| H53 | If someone who may respond to incidents in your org has no password, authenticator or passkey here, whoever controls their OpenID Connect identity provider, or can sign in there as them, can open an incident as them and carry it out. As far as that person's permissions reach, that can block members, end sessions and machine credentials, and pause deliveries, and carrying it out cannot be undone. Nobody else has to approve. | [#1590](https://github.com/Hikyo-Org/Hikyo/issues/1590), [incident containment](../adr/incident-containment.md) |
+| H54 | If you sign in with `hikyo login --local`, you type your password, and your authenticator code if you have one, into a terminal. Whoever controls that machine can capture both, and use the session you get. | [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783), [human authentication](../adr/human-auth.md) |
+| H55 | One of our administrators who may change the public address of the instance your org is on, or someone who has that person's signed-in session, can change its hostname while the instance runs, with a fresh authenticator code. Passkeys then stop working until the old address is set back, and links in our emails go to the new hostname, with their one-time tokens. To change only the port, or `https` to `http`, a passkey is enough instead of the code, and passkeys and links follow that address too. | [#2290](https://github.com/Hikyo-Org/Hikyo/issues/2290), [human authentication](../adr/human-auth.md) |
 
 ### 8.4 What Hikyo can do to your org
 
@@ -849,6 +853,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H44 | A cut-off or shred stops everyone who has only our database or a backup. Until the key services have destroyed your org's keys, someone at Hikyo with production access can turn a cut-off key on again or use it. A key that someone copied from our servers' memory before then keeps working on our backups until those expire. | KS5, KS12, BD9 |
 | H48 | One person at Hikyo holds two of the three pieces that rebuild our root key, and two of the three that rebuild the key that opens our backups. That person alone can rebuild both, outside our key service, and no log would show it. Someone they trust can reach one of their pieces of each key, for when they cannot act. Together with our outside second person, who holds the third piece, that someone could rebuild both as well. With a copy of our database or a backup, the rebuilt keys open the metadata (H22), our own system settings, and the keys with which our servers sign, so whoever rebuilt them could sign in the name of the instance. They do not open your secret values, with the exceptions in H2 and H24. We may hand one piece of each key to a notary later. We promise no date. | K8, HA12, SY19 |
 | H48-later | *Replaces H48 when the handover in SY19 is complete:* Rebuilding our root key, or the key that opens our backups, takes two of three pieces. One person at Hikyo, one person outside it, and a notary or bank each hold one. The notary or bank releases its piece only when the other two have both signed. *Only if it is still so after the handover:* Someone that the person at Hikyo trusts can reach that person's pieces, and could rebuild both keys together with the person outside. Someone with production access can still read these keys from a running server (H15), and an org key copied before this change works until it is replaced. | SY19 |
+| H52 | Someone at Hikyo with access to our servers and our root key can list the machine access that any person's account left behind in your org, and stop the scheduled rotations that run under that account. The product does not check a permission for that, and we do not have to ask your admins. Your audit trail shows a stopped rotation, but not the listing. The command never prints a value. | [#2313](https://github.com/Hikyo-Org/Hikyo/issues/2313), [tenant isolation](../adr/tenant-isolation.md) |
 | H34 | An org with one admin that has lost its recovery key cannot undo a cut-off, even after paying. | KS3, MB13 |
 | H35 | Support can read the metadata you select, after one of your admins approves, for at most 72 hours. It can change nothing. | S1 to S14 |
 | H36 | If your org writes more audit records than its limit, for example because a token was stolen, each service account and member is held to their usual rate until the volume drops or the limit is raised. We never delete audit records early to make room. If the storage of an instance were ever completely full, it would stop working rather than act without an audit record. No secrets are then delivered, and sign-ins and cut-offs fail too, until we add storage. | AS4, AS6, SY22 |
@@ -895,7 +900,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 - H17 and H19 claimed slightly more than the protocol draft gives. The owner accepted one addition to H17 and two to H19 on 2026-12-22.
 - An early draft of the routing ticket said Hikyo's clients withstand a domain takeover. They protect only what is in the envelope, so H21 says what a relay still sees.
 
-H1 to H51 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
+H1 to H55 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
 
 ## 9. Undecided, and not verified
 

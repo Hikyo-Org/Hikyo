@@ -14,9 +14,10 @@ rotation it also signs the metadata and catalog of every stable release
 > cannot be repaired.
 >
 > 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
->    workflow-signed release for that version. The amendment for this is
->    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
->    requires the primary key, and no current tool signs a stable release with it.
+>    workflow-signed release for that version. Since
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) it does so for 1.2.0 and
+>    its patch releases. For a later release the ADR requires the primary key until a
+>    new decision, and no current tool signs a stable release with it.
 > 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
 >    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
@@ -75,8 +76,8 @@ the highest earlier stable release published, verified through the signed trust.
 It must equal that declaration plus exactly one reviewed release-source edge per
 engine from that release (see below). Green means that; red means a difference, a
 missing or wrong edge, an earlier release that was not signed under the
-`github-actions-stable` policy (it needs a recovery bridge, not an edge, and the
-check refuses it with exit 1), an unverifiable earlier release or a failed lookup,
+`github-actions-stable` policy (an edge cannot lead from it, only a recovery bridge
+or a route over a nightly can, and the check refuses it with exit 1), an unverifiable earlier release or a failed lookup,
 and the log says which. Once a promotion has brought unreleased migrations to main, expect
 "differs" until a release carries them. It is read-only and tags nothing. Run it
 again if main moves before you tag. The workflow reaches main by promotion from
@@ -165,26 +166,27 @@ the commands in the latest version of that issue.
 
   - **`build-signed-draft` succeeded:** keep the draft, and re-run only the failed
     (desktop) jobs.
-  - **The image was not pushed yet:** re-run the failed jobs. A failure before the build
-    (validation, docs, floor-bench, everything `build-artifacts` needs), or a job that got
-    no runner, is almost always rerunnable.
-  - **`build-signed-draft` failed after it pushed the image:** the version is burned.
-    `check-oci-unused.sh` refuses a version that is already in the registry, so no re-run
-    can build that draft again.
+  - **Any other job failed, `build-signed-draft` included:** re-run the failed jobs. The
+    image and the chart get their version only after publication, so a failed build alone does
+    not use the version up. What it pushed stays in the registry by digest, without a version.
+  - **`build-signed-draft` left a draft:** its re-run refuses to build a second one and prints
+    the address of the first. Delete that draft as described below, then re-run the failed jobs.
   - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day):
-    use **Re-run all jobs**. That is safe only while the image was not pushed and
-    `apple-notarize` has never run; after that it loses the version. It also builds the
-    desktop draft again: if only that part fails, re-run the failed jobs.
-  - **The run is older than 30 days:** GitHub does not re-run it, so the version is burned.
-
-  To see whether the image was pushed, run
-  `scripts/release/check-oci-unused.sh ghcr.io/hikyo-org/hikyo:X.Y.Z`. It prints `already
-  exists` or `is unused`. Any other output proves nothing: correct the error and run it
-  again.
+    use **Re-run all jobs**. That is safe only while `apple-notarize` has never run; after
+    that it loses the version. It also builds the desktop draft again: if only that part
+    fails, re-run the failed jobs.
+  - **No re-run can finish it:** the version is burned. That is so when the cause is in the
+    tagged commit, because every re-run builds the same commit; when the build says that the
+    version `already exists` in the registry, which a tag from before the late
+    [version tags](#version-tags) can leave; and when the run is older than 30 days, because
+    GitHub does not re-run it.
 
   A burned version is replaced by a new one; the issue repeats this and names the failed
   run. Delete the draft that a burned version may have left, because an outstanding stable
-  draft stops the trust synchronization check. **Never delete a draft that holds
+  draft stops the trust synchronization check.
+
+  **Delete a draft only when `build-signed-draft` failed or its version is burned.** Every
+  other draft is complete. **Never delete a draft that holds
   `metadata.json`:** it is authorized and counts as released. First run
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == "metadata.json"))'`.
   Only if it prints `true` and nothing else, delete the draft with
@@ -338,9 +340,20 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
    computer from the trust on `main` and the reviewed manifest, and prints exactly
    what changes. **Compare that before you confirm.** Expected is one added
-   release with the reviewed manifest SHA-256, the new highest release, both
-   sequences one higher, the recovery key as signer, and the new metadata digest in
-   the catalog. Stop if a key, policy, bridge or earlier release changes. The
+   release with the reviewed manifest SHA-256, the new highest release, the
+   metadata and catalog sequences one higher, the recovery key as signer, and the
+   new metadata digest in the catalog.
+
+   `highest_release_sequence` does not simply go up by one. Nightlies and stable
+   releases share one sequence line: a nightly takes ten times its run number. It
+   should be one above the larger of the last stable sequence and ten times the
+   newest nightly run in the history of the release commit, so it jumps, for
+   example from 2 to 1751 after nightly run 175. `authorize` prints the expected
+   number. A lower one is right only if that nightly was tagged after the draft
+   was built; `authorize` then warns that installations of that nightly cannot go
+   to this release.
+
+   Stop if a key, policy, bridge or earlier release changes. The
    recovery key may change all of those, so never sign metadata that came from the
    workflow or the draft.
 
@@ -365,8 +378,10 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    inventory and release notes immediately before publishing. It uses your existing administrator
    `gh` login to read immutable-release settings; GitHub's standard workflow
    token cannot read that administration endpoint. It requires immutable
-   releases, then redownloads and verifies the public result. Wait for the
-   command to pass.
+   releases, then redownloads and verifies the public result. Publication starts the
+   `release-oci-tags` workflow, which gives the image and the chart their version tag. The
+   command waits up to 15 minutes until everybody can read both tags. Wait for the
+   command to pass. If the tags do not come, see [Version tags](#version-tags).
    For stable versions it then publishes the staged `desktop-v<version>` draft
    (see [Desktop app](#desktop-app-release)); it is never marked Latest.
 5. **Record published trust:** run
@@ -425,9 +440,45 @@ builds from reusing the same release sequence. Publish and synchronize the
 existing draft before starting another version.
 
 An existing version tag is never recreated. If a build fails before all OCI
-and draft assets exist, inspect the original run. Rerunning may fail closed
-where versioned OCI subjects already exist. If the original byte set cannot
+and draft assets exist, inspect the original run and follow "A failed tag build" under
+[Routine releases](#routine-releases). The build
+refuses a version that the registry already has, because that version already
+names other bytes. If the original byte set cannot
 be completed safely, use a new version. Publication never rebuilds artifacts.
+
+### Version tags
+
+`release-build` pushes the image and the chart by digest only and signs those digests. When
+the release becomes public, the `release-oci-tags` workflow runs from the released tag. It
+verifies the public release again and adds the version tag to exactly the signed digests. So
+nobody can pull a version before its release exists. It never moves a tag: a version that
+already holds the released bytes is left alone, and one that holds other bytes is refused.
+
+Its job may read the repository and write packages, nothing else. It has no OIDC token, so it
+cannot sign, and it cannot change a release.
+
+If `publish` cannot confirm the tags, look at the error above its last message and at the
+`release-oci-tags` run of the release:
+
+- **No line starts with `release OCI:`:** this computer could not build the check,
+  for example because it could not download a Go module. Solve that, then repeat `publish`.
+- **A tag holds other bytes:** stop. Someone else wrote that version. Treat it as an incident
+  and do not delete the tag before you know who wrote it.
+- **The run is not finished:** wait for it, then repeat `publish`. That changes nothing that is
+  already public.
+- **The run passed:** it finished after the wait, or the registry did not answer this computer.
+  Repeat `publish`.
+- **The run failed:** re-run its failed job, then repeat `publish`.
+- **There is no run, its re-run fails again, or it is older than 30 days:** add the tags from
+  this computer. `publish` has verified the release by then. Log in with a token that may write
+  packages, run this from the repository root, and log out again:
+
+  ```sh
+  docker login ghcr.io
+  gh release download vX.Y.Z --repo Hikyo-Org/Hikyo --pattern release-manifest.json --dir /tmp/hikyo-X.Y.Z
+  go run ./scripts/release/oci publish-tags /tmp/hikyo-X.Y.Z/release-manifest.json
+  docker logout ghcr.io
+  ```
 
 Old binaries without stable-workflow policy support cannot validate this new
 profile. Update the verifier/runtime through an already authenticated path;
@@ -463,11 +514,45 @@ changed the running Vaultwarden instance or its backups.
 
 For a compromised GitHub account or workflow, first stop release authority and
 revoke affected GitHub credentials. Audit source, workflow changes, tags and
-published subjects. Use recovery-authorized policy revocation for affected
-manifest hashes; do not assume keyless signing makes malicious releases safe.
-Policy changes require an explicitly reviewed recovery-signed update, not
-another ordinary release signature. A root change remains an out-of-band
-rebootstrap for already installed verifiers.
+published subjects; do not assume keyless signing makes malicious releases safe.
+
+To withdraw an affected stable release, change the trust files in one explicitly
+reviewed, recovery-signed update. It is not another ordinary release signature.
+
+1. Stop the workflow from signing first. Newer verifiers also accept workflow-signed
+   metadata, and they would accept such a copy with a higher `sequence` than yours.
+2. Start from the metadata published with the newest release if `main` is behind it.
+   Remove the withdrawn release from `releases` in `metadata.json`. Keep
+   `highest_release_sequence`, even if you withdraw the newest release: a verifier
+   that has seen it refuses a lower one. In that case set `highest_release` to an
+   older public release. Never reuse the withdrawn version.
+3. Sign the metadata and a matching catalog with the recovery key, as in the
+   [re-authorization steps](../operations/signed-nightlies.md#re-authorize-trust-over-workflow-signed-metadata).
+   They also say which fields to remove from workflow-signed metadata. Use the
+   `event.type` `revocation`. Skip step 2 there, and keep `stable-policy.json` and its
+   signature. Give each file a higher `sequence` than any published, drafted or
+   workflow-signed copy. `hikyo update` refuses one file without the other.
+
+Leave the stable policy as it is. Adding the release to its `revoked_manifests` changes
+the policy digest, and v1.0.0 and v1.1.0 depend on it
+([signing decision](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
+Nightlies have their own policy, where `revoked_manifests`
+[still applies](../operations/signed-nightlies.md).
+
+Plan a fixed release together with the withdrawal:
+
+- From 1.2.0, any withdrawal stops `hikyo update` until a newer stable release. Hosts
+  that run the withdrawn release then still have no documented way to upgrade. They need
+  a recovery bridge, which needs the `recovery-2` rotation and a
+  `scripts/release/verify-recovery-bridge.sh` that accepts a withdrawn source. Do not
+  authorize the withdrawn release again to get around this.
+- New stable installs can fail until the next stable release, as the warning in the
+  re-authorization steps explains.
+- The release workflow refuses the next release while the withdrawn one is still public
+  on GitHub, or while `highest_release` names a release that is not public
+  (`scripts/release/require-synced-trust.sh`). The owner decides how to resolve that.
+
+A root change remains an out-of-band rebootstrap for already installed verifiers.
 
 Loss of recovery custody requires out-of-band recovery-root replacement.
 Workstation compromise can also expose local recovery custody; assess it as a
@@ -487,9 +572,11 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 [Apple signing](apple-signing.md#desktop-app)). A desktop job failure fails the
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
-jobs. Never use GitHub's **Re-run all jobs** for this and never delete the
-`vX.Y.Z` draft: that also re-runs `build-signed-draft`, which refuses the image
-version it has already pushed, so the version would be burned.
+jobs. Never use GitHub's **Re-run all jobs** for this: Apple notarization refuses to run
+again for new bytes, so the version would be burned. Do not delete the `vX.Y.Z` draft: it is
+complete, and a new one would need a new review. The one exception is a burned version, for
+example when the desktop job fails because of the tagged commit: then follow "A failed tag
+build" under [Routine releases](#routine-releases).
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the

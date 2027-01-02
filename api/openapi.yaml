@@ -1512,7 +1512,7 @@ paths:
         instance operator on the organisation's settings page. Anyone else,
         a machine credential, or no image is the uniform 404. `v` is the `identity.image_version` the caller is rendering and
         only busts caches; it never selects a version.
-      x-hikyo-class: unauthenticated
+      x-hikyo-class: tenant
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 14
       parameters:
@@ -1948,8 +1948,11 @@ paths:
         since the gate asks for a window over the new environment's id, which
         no session can hold before the environment exists. Create it under a
         name no `only` list names, reauthenticate over it, then rename it. A
-        machine gaining other permissions, `read` without `reveal` or
-        `reveal-history` included, needs the confirmation alone. A rule
+        machine newly gaining `read` without `reveal` or `reveal-history` is
+        refused the same way, with `read` as the disclosure capability, since
+        it receives the config values. A machine gaining `read` and `reveal`
+        together needs the caller to hold both. A machine newly reaching neither
+        config values nor secret plaintext needs the confirmation alone. A rule
         reaching every environment, or every one except other names, reaches
         the new one without confirmation.
       x-hikyo-class: tenant
@@ -2015,9 +2018,10 @@ paths:
         the same `confirm_widening` refusal: a clone that gives a machine
         secret plaintext through an `only` name is always refused with
         409 `conflict`, as a creation is. Clone under a name no `only` list
-        names, reauthenticate over it, then rename it. A machine gaining other
-        permissions, `read` without `reveal` or `reveal-history` included,
-        needs the confirmation alone.
+        names, reauthenticate over it, then rename it. A machine newly gaining
+        `read` alone is refused the same way, with `read` as the disclosure
+        capability. A machine newly reaching neither config values nor secret
+        plaintext needs the confirmation alone.
 
         It is a separate route rather than a flag on `createEnvironment`
         because its RESPONSE is different: a clone has to report what it could
@@ -2154,11 +2158,13 @@ paths:
         `all` list's exceptions, or into an `only` list. Such a rename is
         refused with 409 `conflict` carrying `widening` until it is resent
         with `confirm_widening` naming exactly those principals. A machine
-        that newly reaches secret plaintext (`read` with `reveal` or
-        `reveal-history`) also needs the caller's `manage-identities`, the
-        matching disclosure capability and a fresh reauthentication over the
-        environment; a machine gaining only other permissions needs the
-        confirmation alone. A rename that only narrows access needs no
+        that newly reaches config values or secret plaintext also needs the
+        caller's `manage-identities`, a fresh reauthentication over the
+        environment, and the caller's own capability for each kind that is newly
+        reached: `read` for config values, `reveal` or `reveal-history` for
+        secret plaintext. A machine newly reaching neither needs the
+        confirmation alone.
+        A rename that only narrows access needs no
         confirmation.
       x-hikyo-class: tenant
       x-hikyo-operation: environment.rename
@@ -2653,6 +2659,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2731,6 +2739,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2985,6 +2995,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3037,11 +3049,16 @@ paths:
         Revokes, in one transaction, everything the principal holds in this
         organisation: grants at organisation, project and environment scope,
         member access rules, temporary access and developer credentials. It
-        also closes their open access requests, and they may have to sign in
-        again. Someone else who also belongs to an organisation the caller does
-        not administer stays signed in, as after any single revocation. When open requests are all it finds, sessions and
-        developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
-        revocation is recorded as its own audit event.
+        also closes their open access requests and withdraws their pending email
+        invitations to this organisation. They may have to sign in again. Someone
+        else who also belongs to an organisation the caller does not administer
+        stays signed in, as after any single revocation. A withdrawn invitation
+        stays listed until it expires, and neither the answer nor an audit event
+        names it, so a removal does not show which address belongs to the person.
+        When open requests are all it finds, sessions and developer credentials
+        stay, as after cancelling one. Either all of it happens or none of it. Each
+        revoked grant, rule, temporary access and developer credential and each
+        cancelled request has its own audit event.
 
         Grants in other organisations and at instance scope stay, and an
         instance grant can still give access here. If the removal ends the
@@ -3137,8 +3154,8 @@ paths:
         held there, unless org or instance authority permits unheld grants.
         A workload or automation principal may hold a rule under its class's
         allowlist and depth, in its owning project only, and never narrowed by
-        keys. A machine rule that makes secret plaintext newly reachable also
-        needs `manage-identities` on the project, the matching disclosure
+        keys. A machine rule that makes config values or secret plaintext newly
+        reachable also needs `manage-identities` on the project, the matching disclosure
         capability and a live reauthentication window over each newly
         reachable environment; a 409 names the environment to reauthenticate
         over. Use replaceRules to edit a grouped rule card atomically.
@@ -3299,6 +3316,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3445,6 +3464,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3649,6 +3670,12 @@ paths:
         grantor currently holds at or above the target scope, so a stolen
         project-admin account is exactly the authority it was given and not
         automatic compromise of the project's secrets.
+        A grant that makes config values or secret plaintext newly reachable to
+        a machine principal also needs `manage-identities` on the project, the
+        matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+        live reauthentication window over each newly reachable environment. A
+        409 names the environment to reauthenticate over, or the capability the
+        caller lacks.
       x-hikyo-class: tenant
       x-hikyo-operation: grant.create-project
       x-hikyo-formula: [manage-members@project]
@@ -3677,6 +3704,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3826,6 +3855,13 @@ paths:
       operationId: applyProjectTemplate
       tags: [access]
       summary: Apply a role template at project scope.
+      description: |
+        A grant that makes config values or secret plaintext newly reachable to
+        a machine principal also needs `manage-identities` on the project, the
+        matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+        live reauthentication window over each newly reachable environment. A
+        409 names the environment to reauthenticate over, or the capability the
+        caller lacks.
       x-hikyo-class: tenant
       x-hikyo-operation: grant.template-project
       x-hikyo-formula: [manage-members@project]
@@ -3854,6 +3890,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3875,6 +3913,12 @@ paths:
         `grant.list-env` — "who can reach this environment" must include the
         org- and project-scoped grants that reach it, which an environment-only
         listing would silently omit; list at org or project scope instead.
+        A grant that makes config values or secret plaintext newly reachable to
+        a machine principal also needs `manage-identities` on the project, the
+        matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+        live reauthentication window over each newly reachable environment. A
+        409 names the environment to reauthenticate over, or the capability the
+        caller lacks.
       x-hikyo-class: tenant
       x-hikyo-operation: grant.create-env
       x-hikyo-formula: [manage-members@project]
@@ -3903,6 +3947,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -3948,6 +3994,13 @@ paths:
       operationId: applyEnvTemplate
       tags: [access]
       summary: Apply a role template on one environment.
+      description: |
+        A grant that makes config values or secret plaintext newly reachable to
+        a machine principal also needs `manage-identities` on the project, the
+        matching disclosure capability (`read`, `reveal`, `reveal-history`) and a
+        live reauthentication window over each newly reachable environment. A
+        409 names the environment to reauthenticate over, or the capability the
+        caller lacks.
       x-hikyo-class: tenant
       x-hikyo-operation: grant.template-env
       x-hikyo-formula: [manage-members@project]
@@ -3976,6 +4029,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -4205,6 +4260,18 @@ paths:
       operationId: applyDefinitionsPlan
       tags: [definitions]
       summary: Atomically apply a pinned definitions plan.
+      description: |
+        A plan whose environment or folder changes give principals access
+        through their rules is refused with 409 until `confirm_widening` names
+        exactly those principals. When a machine newly reaches an environment's
+        values, the caller also needs `manage-identities` on the project, a live
+        reauthentication window over it, and their own capability for each kind
+        that is newly reached: `read` for config values, `reveal` or
+        `reveal-history` for secret plaintext. A 409 names the
+        environment to reauthenticate over, or the capability the caller lacks.
+        A plan that creates an environment whose name newly gives a machine
+        `read` there through an `only` rule is always refused, because nobody
+        can reauthenticate over that environment yet.
       x-hikyo-class: tenant
       x-hikyo-operation: definitions.apply
       x-hikyo-formula: [definitions-edit@project]
@@ -4357,6 +4424,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "429": {$ref: "#/components/responses/TooManyRequests"}
         "500": {$ref: "#/components/responses/Internal"}
 
@@ -6807,6 +6875,48 @@ paths:
           $ref: "#/components/responses/Internal"
 
   /api/v1/incidents:
+    get:
+      operationId: listOpenIncidents
+      tags: [incidents]
+      summary: The open incidents of one organisation, or of the instance.
+      description: |
+        With `org`, the open incidents that organisation owns, for a caller with
+        credential-reset there. Without it, the open incidents no organisation
+        owns, or whose organisation is gone, for a caller with credential-reset at the instance. It is the
+        authority reading one of those incidents takes, and every refusal
+        answers `404`.
+      x-hikyo-class: dynamic
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 28
+      parameters:
+        - name: org
+          in: query
+          required: false
+          schema: {$ref: "#/components/schemas/ID"}
+        - name: limit
+          in: query
+          required: false
+          description: Maximum incidents on this page.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
+      responses:
+        "200":
+          description: Incident page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncidentList"
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooManyRequests"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503": {$ref: "#/components/responses/ServiceUnavailable"}
     post:
       operationId: openIncident
       tags: [incidents]
@@ -6817,6 +6927,11 @@ paths:
         object, each with an owner function. Opening a scope that already has an
         open incident enumerates again and adds only the objects the ledger lacks
         (`reopened`), so a repeat never resets a recorded outcome.
+
+        Until an account, org or project incident is closed, new grants, access
+        rules, credentials and some settings in its scope need an incident
+        responder. For anyone else that is a `409`; accepting an invitation and signing up keep their uniform
+        refusal.
 
         The caller needs credential-reset at the incident's owning org, or at the
         instance for an incident that spans orgs. This route dispatches between the
@@ -6934,10 +7049,20 @@ paths:
       tags: [incidents]
       summary: Run the open items and report what the pass did.
       description: |
-        Opening an incident only enumerates what the scope leaves behind; this route
-        does the work. It re-reads each open item and runs its owner function once.
+        Opening an incident enumerates what the scope leaves behind and ends nothing;
+        this route does the work. It re-reads each open item and runs its owner function once.
         Only an owner's confirmation writes `done`; anything else leaves the item
         open. The counts describe this pass only.
+
+        It first lists the incident's scope again. When it finds a credential,
+        invitation or lease to revoke that the ledger does not list as such yet,
+        that joins the ledger and the call is a `409` that runs nothing and spends
+        no proof. Other new objects join the ledger and wait for the next resume; in
+        an org incident, new people and linked identities are left out. A replacement
+        machine credential also joins and waits, if its maker was a responder before
+        the incident opened, still is, and was not contained, or the subject of an
+        account incident, in an incident that was open when the credential was made
+        or later.
 
         Resume performs the containment, so it needs a fresh account-security
         proof (your TOTP code, or your password if you have no factor) of its own,
@@ -7024,6 +7149,15 @@ paths:
         contained: release it first (`releaseIncidentPrincipal`), because a closed
         incident can no longer release it. A principal another open incident also
         recorded as contained is handed to that incident, still contained.
+
+        It first lists the incident's scope again. When it finds a credential,
+        invitation or lease that the ledger does not list yet (a responder's
+        replacement included), a replacement whose maker is no longer a trusted
+        responder, or a source too long to list that the ledger does not name yet,
+        that joins the ledger and the call is a `409` that leaves the incident open,
+        also with residuals accepted. Close again after checking it. Other new
+        objects neither join the ledger nor stop the call, and in an org incident
+        nothing about linked identities does.
       x-hikyo-class: dynamic
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
@@ -7792,7 +7926,7 @@ paths:
       x-hikyo-min-revision: 1
       responses:
         "200":
-          description: Current version and the newest release on the configured channel.
+          description: Current version and the newest release on the configured channel that this installation may move to, or else the newest release as not available. No release is returned when the channel is off, for a development build, or when the channel has no release.
           content:
             application/json:
               schema:
@@ -9990,10 +10124,11 @@ paths:
       tags: [scim]
       summary: The provisioned user directory, with per-user attention flags.
       description: |
-        Carries the loud per-user flag a deprovision raises: the identity
-        provider declared this human gone, and grants made by hand in this org
-        remain and are still usable. That flag exists precisely because a human
-        must decide about the manual remainder.
+        Deactivating a user ends the grants made by hand in this org too, except
+        the org's last `manage-members` grant, unless another active user in this
+        binding belongs to the same account. A user
+        that an earlier version deactivated can still hold grants given by hand, and
+        carries a flag that says so.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-directory.users
       x-hikyo-formula: [manage-members@org]
@@ -10303,7 +10438,8 @@ paths:
         account is ATTACHED instead, through the same query path and with a
         byte-shape-identical response, so a caller cannot tell the two apart.
         Grants come only from group mappings. The `password` attribute is
-        refused by name: provisioning never establishes credentials.
+        refused by name: provisioning never establishes credentials. Creating
+        an inactive user deactivates the person, as a DELETE does.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-user.create
       x-hikyo-formula: [scim-provision@org]
@@ -10351,6 +10487,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10434,6 +10572,8 @@ paths:
         an identifier migration at the identity provider is the rebinding
         hazard the identity model exists to prevent. `groups` is ignored on
         input; membership is authored exclusively through Group operations.
+        Setting `active` to false ends the person's access in this org as a
+        DELETE does.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-user.replace
       x-hikyo-formula: [scim-provision@org]
@@ -10481,6 +10621,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10513,7 +10655,8 @@ paths:
         attribute. Everything else is `invalidPath`, `members` on a User
         included. A PATCH is ATOMIC: one invalid operation fails the whole
         request with nothing committed. Stringified booleans for `active` are
-        normalized on ingest, a named tolerance.
+        normalized on ingest, a named tolerance. Setting `active` to false ends
+        the person's access in this org as a DELETE does.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-user.patch
       x-hikyo-formula: [scim-provision@org]
@@ -10561,6 +10704,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10588,13 +10733,15 @@ paths:
       tags: [scim-protocol]
       summary: Deprovision and remove a user from this binding's directory.
       description: |
-        Releases every origin this binding holds for the user, removes every
-        member reference to them from this binding's groups in the same
-        transaction, and advances their session generation UNCONDITIONALLY —
-        even when no grant row changed, because the identity provider has
-        declared this human gone. The account and its identity links survive:
-        other organisations' memberships and other providers are not this
-        provider's to kill.
+        Ends the person's access in this org, given by hand or by a group
+        mapping of this binding, and removes every member reference to them
+        from this binding's groups in the same transaction. Kept are the org's
+        last `manage-members` grant, grants of another binding, instance-scope
+        grants, issued dynamic database leases until they expire, and
+        everything given by hand while another active user in this
+        binding belongs to the same account. The account, its sessions and its
+        identity links stay: other organisations' memberships and other
+        providers are not this provider's to end.
       x-hikyo-class: tenant
       x-hikyo-operation: scim-user.delete
       x-hikyo-formula: [scim-provision@org]
@@ -10758,6 +10905,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10884,6 +11033,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -10963,6 +11114,8 @@ paths:
         "409":
           description: |
             A uniqueness violation - duplicate userName, displayName or subject.
+            Or an open incident that holds the access this push would give; that
+            answer has no `scimType`.
           content:
             application/scim+json:
               schema:
@@ -12272,9 +12425,10 @@ paths:
         credential epoch that is bound to this session's own account. Every other
         case (unknown token, another account, an address that matched no
         account, expired, superseded, revoked, already accepted, an organisation
-        that is gone, an inviter who no longer holds the authority) is one
-        uniform `404`; the cause is recorded on the instance trail. Writes
-        nothing else.
+        that is gone, an inviter who no longer holds the authority, an open
+        incident that holds the access it would give) is one uniform `404`, the
+        same as for accepting it; the cause is recorded on the instance trail.
+        Writes nothing else.
       x-hikyo-class: unauthenticated
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 16
@@ -13885,7 +14039,7 @@ paths:
       summary: One bounded page of the organisation's audit trail.
       description: |
         Reads one bounded page of the append-only trail in stable
-        commit-sequence order, oldest first. Filtering by principal,
+        commit-sequence order, oldest first unless `order=newest`. Filtering by principal,
         operation, outcome and resource identifiers is applied to the page
         after it is read, so a page SCANS `limit` rows and RETURNS the subset
         that matched: `next_after_seq` is the seq of the last row scanned (the
@@ -13923,6 +14077,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -13990,6 +14146,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14052,6 +14209,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14095,6 +14254,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14158,6 +14318,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14202,6 +14364,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -14271,6 +14434,8 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
+        - $ref: "#/components/parameters/AuditOrder"
       responses:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
@@ -14321,6 +14486,7 @@ paths:
         - $ref: "#/components/parameters/AuditObjectType"
         - $ref: "#/components/parameters/AuditObjectID"
         - $ref: "#/components/parameters/AuditCorrelationID"
+        - $ref: "#/components/parameters/AuditKey"
         - $ref: "#/components/parameters/AuditReceipt"
       responses:
         "503":
@@ -16297,19 +16463,31 @@ paths:
     get:
       operationId: listSshCertificates
       tags: [ssh]
-      summary: List an environment's most recent certificates with derived status.
+      summary: List an environment's certificates with derived status.
       x-hikyo-class: tenant
       x-hikyo-operation: ssh-cert.inspect
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -16827,13 +17005,25 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Most valid certificates on this page. A page never holds more than 500 certificates in all.
+          schema: {type: integer, minimum: 1, maximum: 500, default: 500}
+        - name: after
+          in: query
+          required: false
+          description: The `next_after` a previous page returned. Absent reads the first page.
+          schema: {type: string, maxLength: 128}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
-        "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
+        "200": {description: "One page, newest first. The pages hold every valid certificate, then the 200 most recently ended ones, on the last valid page or on a page after it. A certificate that ends while the pages are read can appear twice.", content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "404": {$ref: "#/components/responses/NotFound"}
         "500": {$ref: "#/components/responses/Internal"}
     post:
@@ -18173,8 +18363,9 @@ components:
       in: query
       required: false
       description: |
-        Resume cursor: return events whose seq is strictly greater. Pass the
-        previous page's `next_after_seq` to page forward.
+        Resume cursor: return events whose seq is strictly greater, or strictly
+        smaller with `order=newest`. Pass the previous page's `next_after_seq`
+        to continue.
       schema:
         type: integer
         format: int64
@@ -18234,6 +18425,33 @@ components:
       schema:
         type: string
         maxLength: 64
+    AuditKey:
+      name: key
+      in: query
+      required: false
+      description: |
+        Match only events about one configuration key, given by id or by name
+        (exact): events whose object is the key, events whose payload records
+        its id, and delivery events that record its name. By name, an event
+        that records no name (a denial on the key, for example) is not found,
+        so the id is the fuller search. A delivery or a restore recorded by an
+        older server carries the name only, so filtering by id does not find it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    AuditOrder:
+      name: order
+      in: query
+      required: false
+      description: |
+        Page order by sequence; `oldest` is the default. With `newest`,
+        `after_seq` is the cursor of the previous page and the page continues
+        with older events: keep passing back `next_after_seq` and `upper_seq`.
+      schema:
+        type: string
+        enum: [oldest, newest]
+        default: oldest
     AuditActorName:
       name: actor_name
       in: query
@@ -18385,8 +18603,9 @@ components:
       description: |
         The caller is authorized, but the current state refuses: a name already
         in use among live siblings, a parent that still has children (deletes
-        never cascade), or a structural bound reached (`limit_exceeded`, whose
-        message names the bound). Decided after authorization, so it discloses
+        never cascade), a structural bound reached (`limit_exceeded`, whose
+        message names the bound), or an open incident that holds this change until
+        it is closed or an incident responder makes it. Decided after authorization, so it discloses
         nothing a caller could not already read.
       content:
         application/json:
@@ -18842,6 +19061,7 @@ components:
 
     PkiIssuerCreateRequest:
       type: object
+      description: A generated key is ecdsa-p384 when key_algorithm is omitted.
       additionalProperties: false
       required: [mode, name]
       properties:
@@ -18862,6 +19082,7 @@ components:
 
     PkiIssuerRotateRequest:
       type: object
+      description: A generated key keeps the algorithm of the newest version when key_algorithm is omitted.
       additionalProperties: false
       properties:
         key_algorithm: {type: string, enum: [ecdsa-p256, ecdsa-p384, rsa-3072, rsa-4096, mldsa65]}
@@ -19033,9 +19254,12 @@ components:
         certificates:
           type: array
           items: {$ref: "#/components/schemas/Certificate"}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     CertificateIssueRequest:
       type: object
+      description: A generated key is ecdsa-p384 when key_algorithm is omitted, or ecdsa-p256 when the profile does not allow ecdsa-p384. Name one when the profile allows neither.
       additionalProperties: false
       required: [profile]
       properties:
@@ -19542,7 +19766,15 @@ components:
           type: [integer, "null"]
           format: int64
           description: The revision the most recent attempt loaded, successful or not.
-        last_attempted_at: {type: [string, "null"], format: date-time}
+        last_attempted_at:
+          type: [string, "null"]
+          format: date-time
+          description: |
+            When the most recent attempt for this target started or, for most
+            outcomes, had its result recorded. A route move that stops for
+            attention also sets it on each of its targets that is still
+            moving. Until a result is recorded, `last_attempted_revision` and
+            `last_error_class` can still be from an earlier attempt.
         last_error_class:
           type: string
           enum: ["", auth, network, conflict, provider_limit, provider_ambiguous, refused]
@@ -19953,6 +20185,7 @@ components:
       additionalProperties: false
       required: [id, owner_function, object_kind, object_id, outcome, refused, attestable, updated_at]
       properties:
+        object_name: {type: string, description: "What the caller's own listings call the object; absent where none names it or the caller may not read it."}
         id: {$ref: "#/components/schemas/ID"}
         owner_function: {type: string, maxLength: 128}
         object_kind: {type: string, maxLength: 64}
@@ -19993,6 +20226,15 @@ components:
         attested_at: {$ref: "#/components/schemas/Timestamp"}
         updated_at: {$ref: "#/components/schemas/Timestamp"}
 
+    IncidentList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/Incident"}
+        next_after: {type: string}
     IncidentItemList:
       type: object
       additionalProperties: false
@@ -20138,6 +20380,7 @@ components:
 
     CreateSSHCARequest:
       type: object
+      description: A generated key is rsa-3072 when algorithm is omitted.
       additionalProperties: false
       required: [name]
       properties:
@@ -20152,6 +20395,7 @@ components:
 
     RotateSSHCARequest:
       type: object
+      description: A generated key is rsa-3072 when algorithm is omitted, whatever the current key is.
       additionalProperties: false
       properties:
         algorithm: {$ref: "#/components/schemas/SSHKeyAlgorithm"}
@@ -20278,9 +20522,12 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/SSHCertificate"}}
+        next_after: {type: string, description: "Set when more certificates follow: pass it as `after`."}
+        history_truncated: {type: boolean, description: "True on the page with the ended certificates when older ones exist that no page lists."}
 
     IssueSSHCertificateRequest:
       type: object
+      description: A generated key is rsa-3072 when key_algorithm is omitted, or ed25519 when the profile does not allow rsa-3072. Name one when the profile allows neither.
       additionalProperties: false
       required: [profile_id]
       properties:
@@ -22412,6 +22659,7 @@ components:
         created_at: {$ref: "#/components/schemas/Timestamp"}
         expires_at: {$ref: "#/components/schemas/Timestamp"}
         resolved_at: {$ref: "#/components/schemas/Timestamp"}
+        self_approval_refused: {type: boolean, description: "True in the list on the caller's own live request when its policy does not let them approve it."}
     ApprovalRequestList:
       type: object
       required: [items]
@@ -25023,6 +25271,7 @@ components:
         restore_deployment: {type: boolean, default: false, description: Restore the partial controlled deployment with exact rollout-restore MFA. The desired runtime revision remains fenced until a separate repair Apply.}
         plan_digest: {type: string, pattern: "^[a-f0-9]{64}$", description: Exact prepared deployment plan authorized by this decision.}
         prepare_only: {type: boolean, default: false, description: Prepare and return the exact plan for review without committing or consuming reauthentication.}
+        lookup_only: {type: boolean, default: false, description: "Return the job this idempotency key already created, without creating or advancing one. An unknown key is not found."}
         revision: {type: integer, format: int64, minimum: 1}
         expected_generation: {type: integer, format: int64, minimum: 0}
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
@@ -26346,13 +26595,14 @@ components:
           type: boolean
           description: |
             The addressed scope (the instance, or `?org=`) has an active
-            registration policy: the sign-up door is open.
+            registration policy and no open incident holds the access a sign-up
+            would give: the sign-up door is open.
         signup_paused:
           type: boolean
           description: |
-            The addressed scope has a policy that is inactive. The public page
-            renders only "Sign-up is paused."; the cause renders on the
-            Members panel (#587 d3). False when the scope has no policy.
+            The addressed scope has a policy, but the door is not open. The public page
+            renders only "Sign-up is paused."; why a policy is inactive renders on
+            the Members panel (#587 d3). False when the scope has no policy.
         signup_methods:
           type: array
           description: |
@@ -28584,7 +28834,7 @@ components:
       properties:
         items:
           type: array
-          description: The events on this page that matched the filter, in seq order.
+          description: The events on this page that matched the filter, in the requested seq order.
           items:
             $ref: "#/components/schemas/AuditEvent"
         count:

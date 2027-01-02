@@ -61,6 +61,16 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertEqual(self.run_verify('commit', manifest, tag), 'a' * 40)
         self.assertEqual(self.run_verify('artifact', manifest, tag, 'arm64'), 'hikyo_linux_arm64.tar.gz\n' + 'b' * 64)
 
+    def test_release_sequence_is_the_run_number_or_ten_times_it(self):
+        for sequence in (27, 270):
+            path = self.manifest()
+            path.write_text(json.dumps({**json.loads(path.read_text()), 'release_sequence': sequence}))
+            self.assertEqual(self.run_verify('commit', path, tag), 'a' * 40)
+        for sequence in (26, 28, 271, 2700, '270'):
+            path = self.manifest()
+            path.write_text(json.dumps({**json.loads(path.read_text()), 'release_sequence': sequence}))
+            self.run_verify('commit', path, tag, success=False)
+
     def test_unsafe_duplicate_and_wrong_platform_inventory(self):
         for name in ('../hikyo', '/hikyo', 'hikyo\nrun', 'hikyo;exec', 'hikyo..tar.gz'):
             manifest = self.manifest([{'name': name, 'kind': 'binary', 'platform': 'linux/arm64', 'sha256': 'b' * 64}])

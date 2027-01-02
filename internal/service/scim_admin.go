@@ -132,7 +132,7 @@ func (s *SCIM) CreateBinding(ctx context.Context, actor Actor, org domain.OrgID,
 			// conflict rather than being reconciled in application code.
 			return err
 		}
-		grant, err := structuralGrant(ctx, az, domain.PrincipalID(principalID), scope, bindingID, now)
+		grant, err := structuralGrant(ctx, az, caller, domain.PrincipalID(principalID), scope, bindingID, now)
 		if err != nil {
 			return err
 		}
@@ -232,7 +232,7 @@ func (s *SCIM) referencedProvider(ctx context.Context, az *authz.TxAuthorizer, i
 // class, and the normative allowlist — asked here directly because
 // checkPrincipalClass's job is to refuse this capability everywhere else.
 func structuralGrant(
-	ctx context.Context, az *authz.TxAuthorizer, target domain.PrincipalID,
+	ctx context.Context, az *authz.TxAuthorizer, maker authz.Identity, target domain.PrincipalID,
 	scope domain.Scope, bindingID string, now time.Time,
 ) (GrantResult, error) {
 	if err := az.LockTargetPrincipal(ctx, target); err != nil {
@@ -255,7 +255,7 @@ func structuralGrant(
 	}
 	return writeGrantRow(ctx, az, GrantSpec{
 		Target: target, Capability: domain.CapSCIMProvision, Scope: scope,
-	}, authz.Origin{Kind: domain.OriginStructural, Subject: bindingID}, now)
+	}, authz.Origin{Kind: domain.OriginStructural, Subject: bindingID}, maker, now)
 }
 
 // ListBindings returns the org's bindings with their attention states, keeping
@@ -747,7 +747,7 @@ func attentionRemediation(state domain.SCIMAttention) string {
 	case domain.AttentionLockoutRetention:
 		return "The identity provider withdrew the org's last manage-members grant. It is retained so the org stays administrable. Grant manage-members to another principal and the retention releases itself."
 	case domain.AttentionManualGrantsRemain:
-		return "The identity provider deprovisioned this user, but grants made by hand in this org remain. They are still usable, including after a fresh login through this or any other linked provider: push-only SCIM cannot prove the provider will refuse SSO, so this claims nothing it cannot observe. A human must decide about the remainder — review and revoke if that is not what you want."
+		return "An earlier version deactivated this user and kept the grants made by hand in this org. Unless someone revoked them since, they are still usable, including after a fresh login through this or any other linked provider. Unless the person should keep this access, remove the member, or delete this user at the identity provider and deactivate or delete any other active user of the account in this binding."
 	case domain.AttentionInertMapping:
 		return "A mapping row names a group that no longer exists at the identity provider. It grants nothing; edit it to point at a live group, or delete it."
 	case domain.AttentionStale:

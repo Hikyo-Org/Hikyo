@@ -4,10 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -255,9 +260,22 @@ func manifest(value string) []adapter.ManifestEntry {
 }
 
 func (h *harness) sync(j *fakeJournal, revision int64, entries []adapter.ManifestEntry, teardown bool) (adapter.SyncResult, error) {
-	return h.module.Sync(h.t.Context(), adapter.SyncRequest{
+	h.t.Helper()
+	before := len(j.completions)
+	result, err := h.module.Sync(h.t.Context(), adapter.SyncRequest{
 		Target: h.target(), Manifest: entries, Ledger: j.ledger(), Teardown: teardown, Source: source(revision),
 	}, j)
+	// Only a confirmed delivery closes the way back to an older protocol (R-1128-B).
+	for _, c := range j.completions[before:] {
+		var want adapter.ProtocolFloor
+		if protocol := h.module.Endpoint.Protocol(); c.Outcome == adapter.OutcomeSuccess && protocol > 1 {
+			want = adapter.ProtocolFloor{Origin: h.origin, Protocol: protocol}
+		}
+		if c.ProtocolFloor != want {
+			h.t.Errorf("a %s completion has the floor %+v, want %+v", c.Outcome, c.ProtocolFloor, want)
+		}
+	}
+	return result, err
 }
 
 // assertNoPlaintext scans every observable boundary: request URLs, headers,
@@ -457,9 +475,10 @@ func idemOf(t *testing.T, body []byte) string {
 }
 
 func TestForgedAcknowledgementsAreTerminal(t *testing.T) {
+	otherPEM := mustPEM(t)
 	for name, forge := range map[string]func(h *harness, body []byte) []byte{
 		"wrong key": func(h *harness, body []byte) []byte {
-			other, _ := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
+			other, _ := webhookenvelope.ParseSigningKeyPEM(otherPEM)
 			e, _ := webhookenvelope.ParseEnvelope(body)
 			ack, _ := other.SignAck(webhookenvelope.Digest(body), e.IdempotencyKey, webhookenvelope.AckApplied, "")
 			return ack
@@ -514,6 +533,10 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 			http.Redirect(w, r, webhookenvelope.SyncPath+"?redirected=1", http.StatusTemporaryRedirect)
 		},
 		"server error": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+		"not found": func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 8192)) // The page of a proxy.
+		},
 		"oversized": func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", webhookenvelope.AckContentType)
 			_, _ = w.Write(bytes.Repeat([]byte("a"), 8192))
@@ -527,19 +550,33 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 			_, _ = w.Write([]byte("<html>" + marker + "</html>"))
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		test := func(t *testing.T, teardown bool) {
 			h := newHarness(t)
 			h.override = handler
 			j := newJournal()
-			result, err := h.sync(j, 1, manifest(marker), false)
+			entries := manifest(marker)
+			if teardown {
+				entries = nil
+				j.states["secret:TOKEN"] = adapter.Owned
+			}
+			result, err := h.sync(j, 1, entries, teardown)
 			if !errors.Is(err, adapter.ErrIndeterminate) || !errors.Is(err, ErrNoAck) {
 				t.Fatalf("error = %v, want indeterminate no-ack", err)
 			}
-			if c := j.last(); c.Outcome != adapter.OutcomeUnknown {
-				t.Fatalf("completion = %+v, want unknown", c)
+			state := adapter.Dispatched
+			if teardown {
+				state = adapter.Owned
+			}
+			if c := j.last(); c.Outcome != adapter.OutcomeUnknown || c.State != state {
+				t.Fatalf("completion = %+v, want unknown with the state %s", c, state)
 			}
 			if len(h.log) != 1 {
 				t.Fatalf("requests = %d, want exactly one (no redirect follow)", len(h.log))
+			}
+			// A route move stops for these two.
+			var status adapter.HTTPStatusError
+			if name == "not found" && (!errors.As(err, &status) || status.HTTPStatus() != http.StatusNotFound) || errors.Is(err, adapter.ErrRedirectRefused) != (name == "redirect") {
+				t.Fatalf("error = %v does not name the refusal", err)
 			}
 			if name == "oversized" && !errors.Is(err, ErrOversizedResponse) {
 				t.Fatalf("oversized error = %v", err)
@@ -548,7 +585,9 @@ func TestAmbiguousResponsesStayUnknown(t *testing.T) {
 				t.Fatal("response body leaked into the error")
 			}
 			_ = result
-		})
+		}
+		t.Run(name, func(t *testing.T) { test(t, false) })
+		t.Run(name+" to a removal", func(t *testing.T) { test(t, true) })
 	}
 }
 
@@ -788,6 +827,65 @@ func TestConnectionTestNamesAnUnusableReceiver(t *testing.T) {
 			t.Fatalf("refusal = %v", err)
 		}
 	})
+}
+
+// A target's own CA bundle takes the place of the system roots for that target
+// only, and the certificate must still name the host (#1820).
+func TestEndpointTrustsOnlyItsOwnCABundle(t *testing.T) {
+	h := newHarness(t)
+	own := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: h.server.Certificate().Raw}))
+	issue := func(ca bool) string {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		template := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour), IsCA: ca, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	endpoint := func(origin, bundle string) (*Endpoint, error) {
+		t.Helper()
+		fingerprint, err := webhookenvelope.Fingerprint(origin, h.recip, h.ackPub.String(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewEndpoint(EndpointConfig{
+			ID: "payments", InstanceID: "hikyo-test", Origin: origin, RecipientKey: h.recip, AckKey: h.ackPub.String(), Generation: 1,
+			Timeout: 5 * time.Second, MaxResponseBytes: 4096, ConfirmedFingerprint: fingerprint, Signer: h.signer, CABundlePEM: bundle,
+		})
+	}
+	const untrusted = "receiver unreachable or untrusted: its certificate is not trusted"
+	for name, test := range map[string]struct{ origin, bundle, refusal string }{
+		"own CA":                  {h.origin, own, ""},
+		"system roots":            {h.origin, "", untrusted},
+		"another CA":              {h.origin, issue(true), untrusted},
+		"own CA for another host": {strings.Replace(h.origin, "example.com", "other.test", 1), own, untrusted},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, err := endpoint(test.origin, test.bundle)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.roots = e.ClientConfig().RootCAs
+			m := h.newModule(e, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, staticResolver{netip.MustParseAddr("127.0.0.1")})
+			destination := adapter.Destination{Kind: adapter.Organization, Owner: namespace, NumericID: e.DestinationID(namespace)}
+			_, err = m.TestConnection(t.Context(), adapter.ConnectionRequest{Destination: destination, Gate: func(context.Context) error { return nil }})
+			if got := fmt.Sprint(err); (err != nil || test.refusal != "") && got != test.refusal {
+				t.Fatalf("refusal = %v, want %q", err, test.refusal)
+			}
+		})
+	}
+	for name, bundle := range map[string]string{
+		"no certificate": "junk", "not a CA": issue(false), "a private key as well": own + "-----BEGIN PRIVATE KEY-----\nAA==\n-----END PRIVATE KEY-----\n",
+	} {
+		if _, err := endpoint(h.origin, bundle); err == nil || !strings.Contains(err.Error(), "endpoint payments: ca_bundle_file must contain only PEM CA certificates") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 // The three answers an encrypted-webhook probe can fail with are each named

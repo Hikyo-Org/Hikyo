@@ -92,6 +92,16 @@ class GitOpsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     gitops.inspect_chart(self.package, COMMIT, VERSION)
 
+    def test_omitted_operator_is_written_as_disabled(self):
+        values = copy.deepcopy(self.values)
+        del values["operator"]
+        gitops.validate_values(values)
+        self.assertEqual(values["operator"], {"enabled": False})
+        gitops.check_rendered(self.rendered(values), "hikyo", IMAGE, 1)
+        values["server"] = {"enabled": False}
+        with self.assertRaises(ValueError):
+            gitops.validate_values(values)
+
     def test_refuse_unsafe_topology_and_authority(self):
         for path, value in [
             (("replicaCount",), 2), (("replicaCount",), True),

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,7 +51,7 @@ func sshProfileTable(list apigen.SSHProfileList) Table {
 			(time.Duration(p.MaxTtlSeconds) * time.Second).String(), fmt.Sprint(len(p.Requesters)), state,
 		})
 	}
-	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "NAME", "CA", "PRINCIPALS", "MAX TTL", "REQUESTERS", "STATE"}, KeepBackslashes: []string{"PRINCIPALS"}, Rows: rows, JSON: list}
 }
 
 func sshCertificateTable(list apigen.SSHCertificateList) Table {
@@ -67,7 +68,7 @@ func sshCertificateTable(list apigen.SSHCertificateList) Table {
 	}
 	// No key column: a generated private key is disclosed once at issue and
 	// never stored or read back.
-	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, Rows: rows, JSON: list}
+	return Table{Columns: []string{"ID", "SERIAL", "PRINCIPALS", "REQUESTER", "VALID BEFORE", "STATUS", "IN KRL"}, KeepBackslashes: []string{"PRINCIPALS", "REQUESTER"}, Rows: rows, JSON: list}
 }
 
 // readSSHPrivateKey reads a PEM private key from stdin or a file. It never
@@ -133,7 +134,7 @@ func runSSHCA(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("ssh-ca "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "create" || sub == "rotate" {
-			fs.StringVar(&algorithm, "algorithm", "", "key algorithm for a generated key: ed25519, ecdsa-p256 or rsa-3072")
+			fs.StringVar(&algorithm, "algorithm", "", "key algorithm for a generated key: rsa-3072 (default), ed25519 or ecdsa-p256")
 			fs.BoolVar(&stdin, "stdin", false, "import an unencrypted private key read from stdin")
 			fs.StringVar(&keyFile, "key-file", "", "import an unencrypted private key read from this file")
 		}
@@ -190,6 +191,7 @@ func runSSHCA(ctx context.Context, ios IO, args []string) error {
 		if err := target.client.Do(ctx, http.MethodPost, base, body, &out); err != nil {
 			return err
 		}
+		warnRetiringCA(ios, out)
 		return Render(ios.Stdout, f, sshCATable(apigen.SSHCAList{Items: []apigen.SSHCA{out}}))
 	}
 	id, err := sshOnePositional(flags, "ssh-ca "+sub, "CA id")
@@ -235,6 +237,7 @@ func runSSHCA(ctx context.Context, ios IO, args []string) error {
 		if err := target.client.Do(ctx, http.MethodPost, path+"/rotate", body, &out); err != nil {
 			return err
 		}
+		warnRetiringCA(ios, out)
 		return Render(ios.Stdout, f, sshCATable(apigen.SSHCAList{Items: []apigen.SSHCA{out}}))
 	case "retire-key":
 		if retireKey == "" {
@@ -393,6 +396,7 @@ func runSSHProfile(ctx context.Context, ios IO, args []string) error {
 		if err := target.client.Do(ctx, http.MethodPost, base, body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "rsa-3072", out.KeyAlgorithms...)
 		return Render(ios.Stdout, f, sshProfileTable(apigen.SSHProfileList{Items: []apigen.SSHProfile{out}}))
 	}
 	id, err := sshOnePositional(flags, "ssh-profile "+sub, "profile id")
@@ -427,6 +431,7 @@ func runSSHProfile(ctx context.Context, ios IO, args []string) error {
 		if err := target.client.Do(ctx, http.MethodPut, path, body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "rsa-3072", out.KeyAlgorithms...)
 		return Render(ios.Stdout, f, sshProfileTable(apigen.SSHProfileList{Items: []apigen.SSHProfile{out}}))
 	case "delete":
 		if revokeIssued {
@@ -460,8 +465,8 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "issue" {
 			fs.StringVar(&profile, "profile", "", "the profile to issue through")
-			fs.StringVar(&publicKeyFile, "public-key-file", "", "certify this public key (e.g. ~/.ssh/id_ed25519.pub) instead of generating one")
-			fs.StringVar(&algorithm, "key-algorithm", "", "algorithm of a generated key (default ed25519)")
+			fs.StringVar(&publicKeyFile, "public-key-file", "", "certify this public key (e.g. ~/.ssh/id_rsa.pub) instead of generating one")
+			fs.StringVar(&algorithm, "key-algorithm", "", "algorithm of a generated key (default: rsa-3072, or ed25519 if the profile does not allow it)")
 			fs.Var(&principals, "principal", "a principal to include (repeatable)")
 			fs.Var(&sources, "source-address", "narrow the source addresses (repeatable CIDR)")
 			fs.Var(&extensions, "extension", "an extension to include (repeatable)")
@@ -513,10 +518,24 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := flags.checkNoPositionals("ssh-cert list"); err != nil {
 			return err
 		}
-		var out apigen.SSHCertificateList
-		if err := target.client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		out := apigen.SSHCertificateList{Items: []apigen.SSHCertificate{}}
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.SSHCertificateList
+			if err := target.client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Items = append(out.Items, page.Items...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Items = latestByID(out.Items, func(c apigen.SSHCertificate) string { return c.Id })
+		slices.SortStableFunc(out.Items, func(a, b apigen.SSHCertificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, sshCertificateTable(out))
 	case "show", "revoke":
 		id, err := sshOnePositional(flags, "ssh-cert "+sub, "certificate id")
@@ -581,6 +600,7 @@ func runSSHCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return failf(ExitRefused, "disclosing the private key: %v", err)
 			}
 		}
+		warnRetiring(ios, "rsa-3072, through a profile that allows it", out.Certificate.KeyAlgorithm)
 		// The private key went only to the sink; it is never rendered.
 		out.PrivateKey = nil
 		if certFile != "" {

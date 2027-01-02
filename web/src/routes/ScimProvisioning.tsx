@@ -1093,9 +1093,10 @@ function DirectorySection({ org, binding }: { org: string; binding: ScimBinding 
   return (
     <Panel id="scim-directory" title="Directory">
       <p>
-        What the identity provider has provisioned into this organisation. A deprovisioned user is
-        flagged loudly: the provider declared them gone, but grants made by hand here remain and are
-        still usable until a human decides about them.
+        What the identity provider has provisioned into this organisation. When it leaves a person
+        without an active user, the access given to them by hand here ends too, except the
+        organisation&apos;s last manage-members grant. A user deactivated by an earlier version of Hikyo
+        can still hold grants given by hand and is then flagged.
       </p>
 
       {users.isError ? <Alert>{scimReadFailureText(users.error)}</Alert> : null}

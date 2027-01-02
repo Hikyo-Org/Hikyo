@@ -697,6 +697,11 @@ func (s *Keys) Create(ctx context.Context, actor Actor, scope domain.Scope, spec
 			return err
 		}
 		if err := checkProjectKeyGrowth(n, n+1, keyLimit); err != nil {
+			// A folder-narrowed rule cannot count the project's keys, so it
+			// keeps the generic refusal.
+			if _, ruled := authz.BoundKey(p); ruled {
+				return domain.ErrLimitExceeded
+			}
 			return err
 		}
 		envs, err := r.Environments().Count(ctx, p)
@@ -1033,6 +1038,12 @@ func (s *Keys) UpdateMetadata(ctx context.Context, actor Actor, scope domain.Sco
 			if err := confirmMoveWidening(ctx, r, az, p, caller, scope, id, before.FolderPath, merged.FolderPath, gains, m.ConfirmWidening); err != nil {
 				return err
 			}
+			if err := refuseGainsUnderIncident(ctx, az, caller, gainedPrincipals(gains), scope); err != nil {
+				return err
+			}
+			if err := refuseMovesUnderIncident(ctx, az, caller, scope, []keyMove{{id, before.FolderPath, merged.FolderPath}}); err != nil {
+				return err
+			}
 		}
 		if err := r.Catalogue().UpdateMetadata(ctx, p, id, merged); err != nil {
 			return err
@@ -1337,6 +1348,39 @@ func presenceRowsFor(keyID string, p schema.PresenceRules) []store.KeyPresence {
 	return rows
 }
 
+// refuseDeclassifying asks the incident hold before a secret becomes readable for
+// everybody with read in the project.
+func refuseDeclassifying(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, scope domain.Scope) error {
+	project := domain.Scope{Org: scope.Org, Project: scope.Project}
+	var rules []domain.Rule
+	var envs []domain.EnvID
+	rulesRead := false
+	return refuseForAllUnderIncident(ctx, az, caller, project, func(p domain.PrincipalID) (bool, error) {
+		reads, err := grantsWhenReleased(ctx, az, p, func(g domain.Grant) bool {
+			return g.Capability == domain.CapRead && (scopeCovers(g.Scope, project) || scopeCovers(project, g.Scope))
+		})
+		if err != nil || reads {
+			return reads, err
+		}
+		if !rulesRead {
+			if rules, err = az.RulesForProject(ctx, scope.Org, scope.Project); err != nil {
+				return false, err
+			}
+			if envs, err = az.EnvironmentsInProject(ctx, project); err != nil {
+				return false, err
+			}
+			rulesRead = true
+		}
+		return slices.ContainsFunc(rules, func(r domain.Rule) bool {
+			// A rule on all environments also reaches one created later, which no hold
+			// asks about. One that lists names gains by a name, which is held.
+			return r.Principal == p && r.Capability == domain.CapRead && (r.Where.EnvMode == domain.AxisAll || slices.ContainsFunc(envs, func(env domain.EnvID) bool {
+				return r.Reaches(domain.CapRead, domain.LevelEnv, domain.Scope{Org: scope.Org, Project: scope.Project, Env: env}, nil)
+			}))
+		}), nil
+	})
+}
+
 // Reclassify is the reclassification CEREMONY (mvp-boundary C1). It is a
 // distinct operation and the only path that writes the classification column:
 // an ordinary update carries no classification field, so there is no way to
@@ -1388,6 +1432,9 @@ func (s *Keys) Reclassify(ctx context.Context, actor Actor, scope domain.Scope, 
 			// ahead of the classification write.
 			if err := revealGate(ctx, az, caller, scope,
 				authz.OpKeyDeclassify, before, "declassification"); err != nil {
+				return err
+			}
+			if err := refuseDeclassifying(ctx, az, caller, scope); err != nil {
 				return err
 			}
 		}

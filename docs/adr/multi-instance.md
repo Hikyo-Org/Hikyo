@@ -1,5 +1,7 @@
 # Hikyo multi-instance management (ADR, locked 2026-08-06)
 
+> **Weakening amendment (2026-12-31, [#2290](https://github.com/Hikyo-Org/Hikyo/issues/2290); originating ticket [#35](https://github.com/Hikyo-Org/Hikyo/issues/35) reopened; operative when its pull request merges, which must not happen before a 14-day public notice has closed, every objection is answered and [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force; the cross-provider review did not run and is not CLEAN):** the sentence on iframe authentication called the RP ID "immutable". It no longer does. Its conclusion does not change. The reason, the classification and the review are in the amendment of the same date in [human-auth.md](./human-auth.md). The amendment itself changes no behaviour.
+
 > **Vocabulary (2026-11-19, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** this ADR follows the [glossary](../../GLOSSARY.md). "Installation" now reads **instance**, and a bare "holder" of a grant now names the principal that holds it. The meaning of the text does not change.
 
 > **Partial supersession by the [hosted-service ADR](./hosted-service.md) (locked 2026-11-06; not operative until the matching implementation PR merges):** the remote directory, which omits Sealed org names. See its supersession register.
@@ -120,7 +122,7 @@ The allowlist names *UI origins*, not instances, deliberately: what the remote i
 
 ### The handoff and the workspace session
 
-Authentication to a remote happens **on the remote's own origin**, always — a deliberate design rule, not a claim of platform impossibility: WebAuthn's spec admits permitted-iframe arrangements, but Hikyo's locked `frame-ancestors 'none'` and immutable RP ID (#16/#22) reject that architecture, so the ceremony is top-level on the remote origin, full stop.
+Authentication to a remote happens **on the remote's own origin**, always. This is a deliberate design rule, not a claim of platform impossibility: WebAuthn's spec admits permitted-iframe arrangements, but Hikyo's locked `frame-ancestors 'none'` and configured RP ID (#16/#22), which is the instance's own hostname, reject that architecture, so the ceremony is top-level on the remote origin, full stop.
 
 From the viewing UI, "open workspace" opens the remote's authorization page in a popup **with `noopener`** — a hostile or compromised remote must not be able to navigate the opener into a phishing page — so the return path is not `window.opener`: the popup's final redirect lands on a **same-origin callback page of the viewing UI**, which hands the result to the shell over a **nonce-named `BroadcastChannel`** and closes. The human authenticates in that popup with the remote's own ceremonies (password+TOTP, passkey, OIDC — per that instance's human-auth configuration). On approval the remote redirects **code + state** to the exact pre-registered callback (the allowlist entry is the `redirect_uri` authority), and the shell redeems the code **cross-origin with PKCE (S256)** at the remote's token endpoint — #25's RFC 8252 loopback shape, browser edition, same rule: *the front channel carries code+state only, never the artifact*.
 

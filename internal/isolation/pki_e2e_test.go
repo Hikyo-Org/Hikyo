@@ -140,7 +140,7 @@ func TestPKILifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create root: %v", err)
 		}
-		if rootCA.Issuer.State != "active" || rootCA.Issuer.Kind != "root" || rootCA.Issuer.CertificatePEM == "" {
+		if rootCA.Issuer.State != "active" || rootCA.Issuer.Kind != "root" || rootCA.Issuer.CertificatePEM == "" || rootCA.Issuer.KeyAlgorithm != string(pki.ECDSAP384) {
 			t.Fatalf("root: %+v", rootCA.Issuer)
 		}
 		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "eval-root", CommonName: "again"}); !errors.Is(err, domain.ErrConflict) {
@@ -315,9 +315,38 @@ func TestPKILifecycle(t *testing.T) {
 		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type='pki.certificate_key_disclosed'"); got != 1 {
 			t.Fatalf("key disclosure events = %d, want 1", got)
 		}
-		// A human generated-key issuance through a CSR-less profile works too.
-		if _, err := svc.IssueCertificate(ctx, human, env, service.CertificateIssueRequest{Profile: "workload", GenerateKey: true, DNSNames: []string{"h.svc.example.com"}}); err != nil {
-			t.Fatalf("human generated-key issuance: %v", err)
+		// A human generated-key issuance through a CSR-less profile works too. A
+		// request naming no algorithm gets P-384, or P-256 from a profile that
+		// predates that default.
+		modern := machinePolicy
+		modern.KeyAlgorithms = []pki.KeyAlgorithm{pki.ECDSAP256, pki.ECDSAP384}
+		if _, err := svc.CreateProfile(ctx, op, "modern", modern); err != nil {
+			t.Fatal(err)
+		}
+		bound, err := svc.BindProfile(ctx, op, "modern", "org_a", "prj_a1", "env_a1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for profile, want := range map[string]pki.KeyAlgorithm{"workload": pki.ECDSAP256, "modern": pki.ECDSAP384} {
+			got, err := svc.IssueCertificate(ctx, human, env, service.CertificateIssueRequest{Profile: profile, GenerateKey: true, DNSNames: []string{"h.svc.example.com"}})
+			if err != nil {
+				t.Fatalf("human generated-key issuance through %s: %v", profile, err)
+			}
+			if got.Certificate.KeyAlgorithm != string(want) {
+				t.Fatalf("default algorithm through %s = %s, want %s", profile, got.Certificate.KeyAlgorithm, want)
+			}
+		}
+		if _, err := svc.IssueCertificate(ctx, human, env, service.CertificateIssueRequest{Profile: "missing", GenerateKey: true, DNSNames: []string{"h.svc.example.com"}}); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("generated key through a missing profile: %v", err)
+		}
+		if _, err := svc.UnbindProfile(ctx, op, "modern", bound.Bindings[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.IssueCertificate(ctx, human, env, service.CertificateIssueRequest{Profile: "modern", GenerateKey: true, DNSNames: []string{"h.svc.example.com"}}); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("generated key through an unbound profile: %v", err)
+		}
+		if err := svc.DeleteProfile(ctx, op, "modern"); err != nil {
+			t.Fatal(err)
 		}
 
 		// --- Renewal ----------------------------------------------------------
@@ -458,6 +487,13 @@ func TestPKILifecycle(t *testing.T) {
 		if rotated.Issuer.Version != 2 || rotated.Issuer.State != "active" || rotated.Issuer.KeyFingerprint == issuing.Issuer.KeyFingerprint {
 			t.Fatalf("rotated version: %+v", rotated.Issuer)
 		}
+		// A rotation naming no algorithm keeps the current one, also off the default.
+		if _, err := svc.CreateIssuer(ctx, op, service.PKIIssuerRequest{Mode: "root", Name: "legacy", CommonName: "Legacy Root", KeyAlgorithm: string(pki.ECDSAP256)}); err != nil {
+			t.Fatalf("create P-256 root: %v", err)
+		}
+		if legacy, err := svc.RotateIssuer(ctx, op, "legacy", service.PKIIssuerRequest{}); err != nil || legacy.Issuer.KeyAlgorithm != string(pki.ECDSAP256) {
+			t.Fatalf("rotate P-256 root: %v %+v", err, legacy.Issuer)
+		}
 		versions, err := svc.ShowIssuer(ctx, op, "issuing")
 		if err != nil || len(versions) != 2 || versions[0].State != "retiring" {
 			t.Fatalf("after rotation: %v %+v", err, versions)
@@ -590,8 +626,8 @@ func TestPKILifecycle(t *testing.T) {
 		if err := svc.DeleteProfile(ctx, op, "workload"); err != nil {
 			t.Fatalf("delete profile: %v", err)
 		}
-		if list, err := svc.ListCertificates(ctx, human, env); err != nil || len(list) == 0 {
-			t.Fatalf("list certificates: %v %d", err, len(list))
+		if list, err := svc.ListCertificates(ctx, human, env, "", 500); err != nil || len(list.Items) == 0 {
+			t.Fatalf("list certificates: %v %d", err, len(list.Items))
 		}
 	})
 }

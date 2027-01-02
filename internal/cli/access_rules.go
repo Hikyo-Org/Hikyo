@@ -251,9 +251,13 @@ func withWideningCeremony(ctx context.Context, client *Client, st *State, ios IO
 		// Named again: that window ran out (one code opens one environment, a
 		// code works once) or is bound elsewhere. Another ceremony would loop.
 		if tried[env] {
+			elsewhere := d.browser
+			if elsewhere == "" {
+				elsewhere = "make the change in the browser"
+			}
 			return failf(ExitRefused, "the reauthentication over %s no longer counted when the change was sent again, so nothing was written; "+
 				"with many environments the first window expires before the last one opens, so raise the reauthentication window "+
-				"or make the change in the browser", env)
+				"or %s", env, elsewhere)
 		}
 		tried[env] = true
 		if session == nil {
@@ -451,7 +455,7 @@ func ruleTable(list apigen.RuleList) Table {
 			case it.Folder != nil && *it.Folder == "":
 				keyItems = append(keyItems, qualify(it.Project, "folder:(root)"))
 			case it.Folder != nil:
-				keyItems = append(keyItems, qualify(it.Project, "folder:"+displaySafe(*it.Folder)))
+				keyItems = append(keyItems, qualify(it.Project, "folder:"+cleanName(*it.Folder)))
 			case it.Key != nil:
 				keyItems = append(keyItems, qualify(it.Project, "key:"+*it.Key))
 			}
@@ -465,7 +469,7 @@ func ruleTable(list apigen.RuleList) Table {
 			envText, ruleAxisText(w.Keys.Mode, keyItems),
 		})
 	}
-	return Table{Columns: ruleColumns, Rows: rows, JSON: list}
+	return Table{Columns: ruleColumns, KeepBackslashes: []string{"PRINCIPAL", "KEYS"}, Rows: rows, JSON: list}
 }
 
 func ruleAxisText(mode apigen.RuleAxisMode, items []string) string {

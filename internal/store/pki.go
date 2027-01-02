@@ -168,7 +168,8 @@ type PKICertificateCreate struct {
 // PKIReader is the audit-free read side.
 type PKIReader interface {
 	GetCertificate(ctx context.Context, p authz.Proof, id string) (PKICertificate, error)
-	ListCertificates(ctx context.Context, p authz.Proof) ([]PKICertificate, error)
+	ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[PKICertificate], error)
+	BoundProfile(ctx context.Context, p authz.Proof, name string) (PKIProfile, error)
 	BoundProfiles(ctx context.Context, p authz.Proof) ([]PKIProfile, error)
 	IssuerPublic(ctx context.Context, p authz.Proof, id string) (PKIIssuer, error)
 	ActiveIssuerPublic(ctx context.Context, p authz.Proof, name string) (PKIIssuer, error)
@@ -204,7 +205,6 @@ type PKIRepo interface {
 	CreateBinding(ctx context.Context, p authz.Proof, m PKIProfileBinding) error
 	DeleteBinding(ctx context.Context, p authz.Proof, profileID, bindingID string) (bool, error)
 	// Certificates (environment operations).
-	BoundProfile(ctx context.Context, p authz.Proof, name string) (PKIProfile, error)
 	FenceIssuance(ctx context.Context, p authz.Proof, issuerID string) (bool, error)
 	CreateCertificate(ctx context.Context, p authz.Proof, m PKICertificateCreate) error
 	FinishCertificate(ctx context.Context, p authz.Proof, id string, der []byte, at time.Time) (bool, error)
@@ -547,16 +547,37 @@ func (r pkiQueries) GetCertificate(ctx context.Context, p authz.Proof, id string
 	return r.db.pkiStoreQueries().pkiGetCertificate(ctx, chain, id)
 }
 
-// ListCertificates returns at most 500 rows in the proof's environment, ordered
-// by creation time and ID descending. Proof, database, and timestamp errors
-// are propagated.
-func (r pkiQueries) ListCertificates(ctx context.Context, p authz.Proof) ([]PKICertificate, error) {
+// ListCertificates returns one page of the environment's certificates.
+func (r pkiQueries) ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[PKICertificate], error) {
 	chain, err := authz.Verify(p, authz.StorePKICertificatesList, r.tok)
 	if err != nil {
-		return nil, err
+		return CertificatePage[PKICertificate]{}, err
 	}
 
-	return r.db.pkiStoreQueries().pkiListCertificates(ctx, chain)
+	return readCertificatePage(req, pkiCertificateReads(ctx, r.db.pkiStoreQueries(), chain, req.Now))
+}
+
+func pkiCertificateReads(ctx context.Context, q pkiStoreQueries, chain domain.Scope, now time.Time) certificateReads[PKICertificate] {
+	return certificateReads[PKICertificate]{
+		older: func(at time.Time, limit int) ([]PKICertificate, error) {
+			return q.pkiListCertificates(ctx, chain, now, at, limit)
+		},
+		ties: func(at time.Time, beforeID string, limit int) ([]PKICertificate, error) {
+			return q.pkiListCertificateTies(ctx, chain, now, at, beforeID, limit)
+		},
+		ended:  func(limit int) ([]PKICertificate, error) { return q.pkiListEndedCertificates(ctx, chain, limit) },
+		lapsed: func(limit int) ([]PKICertificate, error) { return q.pkiListLapsedCertificates(ctx, chain, now, limit) },
+		key:    func(c PKICertificate) (time.Time, string) { return c.CreatedAt, c.ID },
+		endedAt: func(c PKICertificate) time.Time {
+			switch {
+			case !c.RevokedAt.IsZero():
+				return c.RevokedAt
+			case c.State == "failed":
+				return c.UpdatedAt
+			}
+			return c.NotAfter
+		},
+	}
 }
 
 // IssuerPublic reads an issuer's public surface from an environment operation

@@ -167,3 +167,90 @@ func TestMachineGatesCountStoredReach(t *testing.T) {
 		}
 	})
 }
+
+// Config values need only `read`, so a caller without it may not hand them to a
+// machine either. The gate counts stored access for them as for secrets: what an
+// account that is not reconciled gets back later is asked for when it is given,
+// and not a second time. An open incident holds the same changes.
+func TestMachineGatesCountStoredConfigReach(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		ctx := t.Context()
+		admin := service.LocalPrincipal(identAdmin)
+		// Manages members, machines and environments, and reads nothing.
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('usr_blind', 'human', "+ts+")")
+		execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_blind_mm', 'usr_blind', 'manage-members', 'org_a', "+ts+")")
+		for _, c := range []string{"manage-identities", "definitions-edit"} {
+			execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, created_at) VALUES ('g_blind_"+c+"', 'usr_blind', '"+c+"', 'org_a', 'prj_a1', "+ts+")")
+		}
+		seedOrigins(t, db)
+		blind := service.LocalPrincipal("usr_blind")
+		rules := &service.Rules{DB: db, Auth: authWithWindow(db)}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db), Auth: authWithWindow(db)}
+		readOn := func(p domain.PrincipalID, where domain.Where) service.RuleSpec {
+			where.Projects, where.EnvMode, where.KeyMode = []domain.ProjectID{prjA1}, domain.AxisOnly, domain.AxisAll
+			return service.RuleSpec{Target: p, Capability: domain.CapRead, Org: orgA, Where: where}
+		}
+		onA1 := domain.Where{Envs: map[domain.ProjectID][]domain.EnvID{prjA1: {envA1}}}
+		grant := func(sa service.ServiceAccountView) error {
+			_, err := grantSvcWithAuth(db).Create(ctx, blind, service.GrantSpec{Target: sa.Principal, Capability: domain.CapRead, Scope: envScope(envA1)})
+			return err
+		}
+		rule := func(sa service.ServiceAccountView) error {
+			_, err := rules.Create(ctx, blind, readOn(sa.Principal, onA1))
+			return err
+		}
+		named := func(sa service.ServiceAccountView) error {
+			_, err := rules.Create(ctx, admin, readOn(sa.Principal, domain.Where{EnvNames: []string{"reach-" + sa.Name}}))
+			return err
+		}
+		rename := func(sa service.ServiceAccountView) error {
+			_, err := envs.RenameConfirming(ctx, blind, envScope(envA1), "reach-"+sa.Name, nil, []domain.PrincipalID{sa.Principal})
+			return err
+		}
+		for _, test := range []struct {
+			name    string
+			stored  bool // the account already holds read there, as a grant
+			prepare func(service.ServiceAccountView) error
+			attempt func(service.ServiceAccountView) error
+		}{
+			{name: "grant", attempt: grant},
+			{name: "rule", attempt: rule},
+			{name: "rename", prepare: named, attempt: rename},
+			{name: "rule-over-stored-read", stored: true, attempt: rule},
+			{name: "rename-over-stored-read", stored: true, prepare: named, attempt: rename},
+		} {
+			for _, reconciled := range []bool{true, false} {
+				name := test.name + map[bool]string{true: "-reconciled", false: "-restored"}[reconciled]
+				sa, err := identitySvc(db).CreateServiceAccount(ctx, admin, prjScope(), name, domain.ClassAutomation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if test.stored {
+					execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_"+name+"', '"+string(sa.Principal)+"', 'read', 'org_a', 'prj_a1', 'env_a1', "+ts+")")
+					seedOrigins(t, db)
+				}
+				if test.prepare != nil {
+					if err := test.prepare(sa); err != nil {
+						t.Fatalf("%s: prepare: %v", name, err)
+					}
+				}
+				if !reconciled {
+					execRaw(t, db, "UPDATE principals SET reconciled_epoch = reconciled_epoch - 1 WHERE id = '"+string(sa.Principal)+"'")
+				}
+				openIncidentRow(t, db, domain.IncidentScopeProject, string(prjA1), string(orgA))
+				if err := test.attempt(sa); !errors.Is(err, service.ErrIncidentHold) {
+					t.Errorf("%s under an open incident = %v, want ErrIncidentHold", name, err)
+				}
+				closeIncidentRows(t, db)
+				err = test.attempt(sa)
+				if test.stored && err != nil {
+					t.Errorf("%s = %v, want it accepted: it gives the machine nothing new", name, err)
+				}
+				if !test.stored && (!errors.Is(err, service.ErrDisclosureAuthority) || !strings.Contains(err.Error(), "read over")) {
+					t.Errorf("%s = %v, want the read refusal", name, err)
+				}
+			}
+		}
+	})
+}

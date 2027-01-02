@@ -50,8 +50,14 @@ hikyo scim user list <binding-id> --org <org-id>
 hikyo scim group list <binding-id> --org <org-id>
 ```
 
-Use the server-minted SCIM group ID from this view when defining a mapping. Do
-not substitute a display name.
+A mapping names a group by the identity provider's own group ID (the `IDP ID`
+column, SCIM `externalId`) or by the server-minted SCIM group ID. A display name
+is not accepted. A provider that sends no `externalId` for groups needs the SCIM
+group ID.
+
+A new account is shown under the user's `displayName`, or `userName` when the
+provider sends no display name. A later rename at the provider updates the SCIM
+resource, not the account name.
 
 ## 4. Map a group to a role
 
@@ -60,7 +66,7 @@ Project scope is explicit:
 ```bash
 hikyo scim mapping add <binding-id> \
   --org <org-id> \
-  --group <scim-group-id> \
+  --group <idp-group-id> \
   --template <role-template> \
   --project <project-id> \
   --env <environment-id>
@@ -71,6 +77,54 @@ that widest scope. `--org-scope` and project or environment flags conflict.
 
 Adding or updating a mapping applies its grants and reports affected members.
 Removing a row releases grants created from that mapping in the same transaction.
+
+## What deactivating a user does
+
+`active: false` and DELETE act on this organisation only:
+
+- Grants that this binding created are released at once.
+- Access given by hand ends too: grants, access rules and temporary access. Open
+  access requests are cancelled, and email invitations to this organisation no
+  longer work for the person. They stay in the pending list until they expire.
+- The person's developer credentials for this organisation are revoked.
+- The account and its sign-in sessions stay, and so does all access in other
+  organisations.
+
+Some access is kept:
+
+- The organisation's last `manage-members` grant, whoever gave it. The binding
+  flags it, and it ends once another person has `manage-members`.
+- Grants that a second binding created, until that binding releases them.
+- Grants for the whole instance, which are not this organisation's to remove.
+- A database credential from a [dynamic provider](/docs/dynamic-secrets/) works
+  until its lease expires. Renewing checks again whether the person has access
+  to the environment. Revoke the lease to end it now.
+- Everything given by hand, while another active SCIM user in the same binding
+  belongs to the same account. The grants that user's groups justify stay as
+  well, and only developer credentials that no longer have access are revoked.
+  An active user in a second binding does not count.
+
+A user that the provider creates as already inactive is treated the same way.
+
+Reactivation recreates grants from the current group memberships and mappings.
+Access given by hand and developer credentials do not come back.
+
+### Users deactivated by an earlier version
+
+Earlier versions kept access given by hand. They flagged a user who still had
+grants with "deprovisioned, manual grants remain", but not one who had only
+access rules, temporary access, open access requests or email invitations. So
+check every inactive user. Upgrading does not end that access.
+To end it, delete the user at the identity provider. If the account has another
+active SCIM user in the same binding, deactivate or delete that one too, or the
+access stays. Or remove the member. Someone who also belongs to an organisation
+you do not administer stays signed in, without access here:
+`hikyo access member remove --principal <id> --org <org-id>`. Hikyo refuses that
+while a SCIM binding or the last-manager rule holds one of their grants.
+
+Removing the member does not clear the flag. It goes away when the provider
+reactivates or deletes the user, when the account's last active user in the
+binding is deactivated, or when you delete the binding.
 
 ## Identity providers without hybrid TLS
 

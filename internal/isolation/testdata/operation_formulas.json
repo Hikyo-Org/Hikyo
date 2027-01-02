@@ -1259,6 +1259,22 @@
     ]
   },
   {
+    "operation": "mcp.read-record-environment",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "read@environment"
+    ]
+  },
+  {
+    "operation": "mcp.read-record-project",
+    "class": "tenant",
+    "level": "project",
+    "formula": [
+      "read@project"
+    ]
+  },
+  {
     "operation": "member.cancel-access-request",
     "class": "tenant",
     "level": "environment",
@@ -2410,6 +2426,14 @@
     "operation": "scim-user.delete",
     "class": "tenant",
     "level": "org",
+    "formula": [
+      "scim-provision@org"
+    ]
+  },
+  {
+    "operation": "scim-user.end-access",
+    "class": "tenant",
+    "level": "environment",
     "formula": [
       "scim-provision@org"
     ]

@@ -41,9 +41,17 @@ recusal quorum; disclosure in the permanent record is the control.
 
 A locked architecture decision record (ADR), including the OSS mechanics
 decision that governs this document,
-may be amended only by reopening its originating ticket, running the same
-adversarial cross-model review that locked it, and recording the amendment in
-the ADR itself. Amendments to this governance document follow that procedure.
+may be amended only by reopening its originating ticket, running an independent
+adversarial review, and recording the amendment in the ADR itself. Amendments to
+this governance document follow that procedure.
+
+**Independent review.** Independent means a reviewer that took no part in
+deciding or writing the amendment and starts with fresh context. The reviewer gets
+the text and the spec, not the author's conclusions. An AI reviewer may be the same
+model as the author. The record names the author and the reviewer, with the model of
+each that is an AI. It says "same-model" when the reviewer is the author's model, and
+"same-provider" when it is another model of the author's provider. Review by another
+model or another provider is optional.
 
 Repository branch and tag protections are enforced and auditable. Organization-wide
 2FA enforcement and repository ownership are operational controls whose current

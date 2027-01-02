@@ -61,3 +61,10 @@ func TestUnknownRuleTypeCarriesItsReason(t *testing.T) {
 		t.Errorf("detail = %q", d)
 	}
 }
+
+func TestKeyCapacityRefusalNamesTheSetting(t *testing.T) {
+	err := checkProjectKeyGrowth(2, 3, 2)
+	if !errors.Is(err, ErrKeyCapacity) || !strings.Contains(safeDetail(t, err), "at most 2 keys") || !strings.Contains(safeDetail(t, err), "hikyo project capacity set") {
+		t.Errorf("key capacity refusal = %v", err)
+	}
+}

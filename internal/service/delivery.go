@@ -592,6 +592,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				audit.Object{Type: "environment", ID: string(scope.Env)}, audit.OutcomeSuccess,
 				fetchEvent.ID, audit.Payload{
 					"key":             k.Name,
+					"key_id":          k.KeyID,
 					"classification":  k.Classification,
 					"revision":        snapshotRevision,
 					"credential_id":   caller.CredentialID,

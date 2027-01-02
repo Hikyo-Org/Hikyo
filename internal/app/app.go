@@ -574,11 +574,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	srv.publicHandler = owner.handler(false)
 	srv.operationalHandler = owner.handler(true)
 	selfConfig.Installer = owner
-	if missingNode || sourcesPending {
-		if err := selfConfig.RecordRepairOrigin(ctx, cfg.ExternalOrigin); err != nil {
-			return nil, err
-		}
-	}
 	diagnostics.Printf(ctx, 1, "Activating managed runtime configuration")
 	if err := selfConfig.LoadRuntime(ctx); err != nil && !(missingNode && errors.Is(err, runtimeconfig.ErrNodeNotConfigured)) {
 		if !sourcesPending {

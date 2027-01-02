@@ -2155,7 +2155,8 @@ test.describe('temporary access', () => {
 
       const queue = await fixtureApiCall(adminToken, 'GET', `${envBase}/access-requests`, zAccessQueue);
       const mine = queue.items.filter((item) => item.requester === invitation.principal_id);
-      expect(mine.map((item) => item.state).sort()).toEqual(['granted', 'revoked']);
+      // The short grant reads as expired as soon as its time is up.
+      expect(mine.map((item) => item.state).sort()).toEqual(['expired', 'revoked']);
     } finally {
       await requesterContext.close();
       await browserApi(adminPage, 'DELETE', `${projectBase}/access-policies/${policy.id}`, z.null()).catch(

@@ -386,12 +386,12 @@ func TestNewAdmissionDiscoveryRefusesARevokedBridge(t *testing.T) {
 	inspection := &automaticTestInspection{state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(pinned.Root), Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
 	prepared := selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}
 	state := t.TempDir()
-	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil, true); err != nil || len(result.Plan.BridgeDigests()) != 1 {
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil); err != nil || len(result.Plan.BridgeDigests()) != 1 {
 		t.Fatalf("with nothing revoked the bridge route is admitted: %v", err)
 	}
 	// Another recorded root is a manual transition: the unattended path refuses it up front.
 	inspection.state.ReleaseRootDigest = releaseidentity.Hash([]byte("another root"))
-	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil, true); !errors.Is(err, errManualRootTransition) || result.Plan.Valid() {
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil); !errors.Is(err, errManualRootTransition) || result.Plan.Valid() {
 		t.Fatalf("an unattended upgrade must not change the release root: %v", err)
 	}
 	inspection.state.ReleaseRootDigest = releaseidentity.Hash(pinned.Root)
@@ -406,7 +406,7 @@ func TestNewAdmissionDiscoveryRefusesARevokedBridge(t *testing.T) {
 	}
 	// With the bridge revoked there is no route; discovery then looks for older
 	// releases, which this fixture does not have.
-	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil, true); err == nil || result.Plan.Valid() {
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil); err == nil || result.Plan.Valid() {
 		t.Fatalf("a revoked bridge must not be admitted by discovery: %v", err)
 	}
 }
@@ -438,7 +438,7 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 	digest, _ := installed.Migrations.Digest()
 	inspection := &automaticTestInspection{state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(pinned.Root), Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
 	prepared := selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}
-	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous, true)
+	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous)
 	if err != nil || result.Plan.Digest() != previous.Route {
 		t.Fatalf("an upgrade admitted before not_after must resume after it: %v", err)
 	}
@@ -447,15 +447,15 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 	// still runs.
 	preparing := *previous
 	preparing.Phase = "preparing"
-	if result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing, true); err == nil || result.Plan.Valid() {
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing); err == nil || result.Plan.Valid() {
 		t.Fatalf("a preparing journal must not carry an expired bridge into the upgrade: %v", err)
 	}
 	preparing.Target.Version = "9.9.9"
-	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing, true); err == nil || !strings.Contains(err.Error(), "pins a different exact target") {
+	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, &preparing); err == nil || !strings.Contains(err.Error(), "pins a different exact target") {
 		t.Fatalf("a preparing journal still pins its target: %v", err)
 	}
 	previous.Route = releaseidentity.Hash([]byte("another route"))
-	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous, true); err == nil {
+	if _, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous); err == nil {
 		t.Fatalf("a resume whose recomputed route differs from the journaled one must be refused: %v", err)
 	}
 }

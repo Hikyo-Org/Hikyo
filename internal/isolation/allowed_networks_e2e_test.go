@@ -506,6 +506,43 @@ func runAllowedNetworksRefusalSummaryBounds(t *testing.T, db *store.DB) {
 		t.Fatalf("no summary says its address list is cut off: %s", payloads)
 	}
 
+	// A summarised window keeps no count, so a clock that steps back into its
+	// minute cannot summarise the same refusals again.
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE credential_id = '"+token.Credential.ID+"' AND window_total = 0 AND window_events = 0"); got != 1 {
+		t.Fatal("a summarised window kept its counts")
+	}
+
+	// A window ahead of the clock (it stepped back) moves to the current minute
+	// with its counts, by the sweep or by the credential's next refusal, and is
+	// summarised once, when that minute ends.
+	const ahead = "4102444800"
+	summaries := func(credential string) int64 {
+		return queryInt(t, db, "SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.network_refusals_summarized' AND object_id = '"+credential+"'")
+	}
+	sweep := func() {
+		t.Helper()
+		if err := rig.signals.SealNetworkRefusals(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execRaw(t, db, `INSERT INTO network_refusals VALUES ('mcr_ahead', 'msa_gone', 'org_a', 'prj_a1', '', `+ts+`, `+ahead+`, 0, 2, '')`)
+	sweep()
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE credential_id = 'mcr_ahead' AND window_start < "+ahead+" AND window_total = 2 AND window_events = 0"); got != 1 || summaries("mcr_ahead") != 0 {
+		t.Fatalf("ahead window: moved %d, summaries %d; want it moved and not yet summarised", got, summaries("mcr_ahead"))
+	}
+	execRaw(t, db, "UPDATE network_refusals SET window_start = window_start - 120 WHERE credential_id = 'mcr_ahead'")
+	sweep()
+	if got := summaries("mcr_ahead"); got != 1 {
+		t.Fatalf("summaries of the moved window = %d, want 1", got)
+	}
+	own := " WHERE credential_id = '" + token.Credential.ID + "'"
+	execRaw(t, db, "UPDATE network_refusals SET window_start = "+ahead+", window_total = window_events + 5"+own)
+	total, before := queryInt(t, db, "SELECT window_total FROM network_refusals"+own), summaries(token.Credential.ID)
+	rig.fetch(token.Value, "203.0.113.1:1")
+	if got := queryInt(t, db, "SELECT window_total FROM network_refusals"+own+" AND window_start < "+ahead); got != total+1 || summaries(token.Credential.ID) != before {
+		t.Fatalf("next refusal: total %d, summaries %d; want %d and %d", got, summaries(token.Credential.ID), total+1, before)
+	}
+
 	// A sweep that cannot run is unhealthy, whatever the other sweep says.
 	execRaw(t, db, "DROP TABLE network_refusals")
 	ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)

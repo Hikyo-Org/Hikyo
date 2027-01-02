@@ -10,7 +10,7 @@ criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
     mode: manual
-    reason: "needs a disposable run of a documented install path (install.sh downloads about 900 MB) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
+    reason: "needs a disposable run of a documented install path (install.sh downloads about 75 MB from 1.2.0) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
     mode: auto
@@ -54,7 +54,7 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
 
 ## Executable result (2026-12-16)
 
-- AC1: manual: the suite does not run the 900 MB install, so documentation alone cannot pass it. A unit test
+- AC1: manual: the suite does not run the install, so documentation alone cannot pass it. A unit test
   (`install-docs.test.ts`) guards the documentation half: `installation.mdx` names `install.sh` with its prerequisites
   (curl, jq, cosign) and download size, a Cosign command with the release workflow's signer identity and the standalone
   verifier binaries, and no unpublished `hikyo@nightly` cask, which is what #1809 found missing for this criterion.

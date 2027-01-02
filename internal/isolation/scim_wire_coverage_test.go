@@ -504,9 +504,10 @@ func samlLoginAsFormat(t *testing.T, auth *service.Auth, idp *samltest.IdP, name
 	return res
 }
 
-// TestSCIMManualRemainderWording is SC2.i's other half: the attention state is
-// not enough — the surface must carry the HONEST wording the ADR insists on,
-// that the manual grants remain usable including after a fresh login.
+// TestSCIMManualRemainderWording is SC2.i's other half: a person deactivated
+// before deactivation removed hand grants can still have them, and the warning must
+// say HONESTLY that they are usable, including after a fresh login. The warning is
+// seeded, because this version raises none.
 func TestSCIMManualRemainderWording(t *testing.T) {
 	forEngines(t, runSCIMManualRemainderWording)
 }
@@ -523,27 +524,10 @@ func runSCIMManualRemainderWording(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := principalOf(t, db, accountOf(t, db, user.ID))
-	scope := domain.Scope{Org: orgA, Project: prjA1}
-	if _, err := grantSvc(db).Create(ctx, service.LocalPrincipal(orgAdmin), service.GrantSpec{
-		Target: principal, Capability: domain.CapEdit, Scope: scope,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seedManualRemains(t, db, bindingID, user.ID)
 
-	off := false
-	if _, err := s.PatchUser(ctx, wire, orgA, bindingID, user.ID,
-		[]service.UserPatchCommand{service.UserPatchSetActive{Active: off}}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The authority genuinely REMAINS — the flag is about a real thing.
-	if !held(t, db, principal, domain.CapEdit, scope) {
-		t.Fatal("a manual grant must survive deprovisioning: the IdP was not its source")
-	}
-
-	// And the surface says so, in the ADR's own honest terms: they remain
-	// usable, INCLUDING after a fresh login, and a human must decide.
+	// The surface says so in the ADR's own honest terms: the grants remain
+	// usable, INCLUDING after a fresh login.
 	users, err := s.DirectoryUsers(ctx, service.LocalPrincipal(orgAdmin), orgA, bindingID)
 	if err != nil {
 		t.Fatal(err)

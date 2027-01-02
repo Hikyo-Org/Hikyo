@@ -183,9 +183,9 @@ export function errorClassText(cause: AdapterTarget['last_error_class']): string
     case 'provider_limit':
       return 'the provider is rate limiting';
     case 'provider_ambiguous':
-      return 'the provider gave an indeterminate answer or the destination moved';
+      return 'the provider gave an unclear or unproven answer, its version is too old, or the destination moved';
     case 'refused':
-      return 'the recorded authority or generation no longer holds';
+      return 'the recorded authority or generation no longer holds, the route has no keys left, the receiver rejected the request, or the destination or credential can never be accepted';
   }
 }
 
@@ -522,7 +522,7 @@ export function moveStateText(state: AdapterMove['state']): string {
     case 'activating':
       return 'Activating the new route. The first converge is running.';
     case 'attention_required':
-      return 'Activation was refused at the new origin. Resume with a working credential, or cancel to reconverge the old route.';
+      return 'The move stopped. The server log names the cause. Cancel the move to reconverge the old route. An origin change can also be resumed, when the cause is solved and no old names are left.';
     case 'completed':
       return 'Completed. The adapter now serves the new origin.';
     case 'canceled':

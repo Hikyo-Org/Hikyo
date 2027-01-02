@@ -3,21 +3,16 @@
 ## Result
 
 - The owner decided on 2026-12-24: two people are needed only for `recovery-2` and recovery bridges.
-- [#2235](https://github.com/Hikyo-Org/Hikyo/pull/2235) (draft) writes that into the stable signing ADR, the honest statement and the bridge ceremony runbook. It replaces #2184, which is closed.
-- The [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-8028634854) closes on 2027-01-07 10:00 UTC. Both earlier comments on #1422 point to it.
+- [#2235](https://github.com/Hikyo-Org/Hikyo/pull/2235) writes that into the stable signing ADR, the honest statement and the bridge ceremony runbook. It replaces #2184, which is closed.
+- The [public notice](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-8028634854) was to close on 2027-01-07 10:00 UTC. The owner ended it early. Both earlier comments on #1422 point to it.
 
 ## Evidence
 
 - Two independent same-provider reviews by `claude-opus-5-5` classified the amendment as weakening. Their findings are fixed. Review by another provider did not run, not CLEAN.
 
-## Before the merge
+## How it merged
 
-1. The owner accepts the text of #2235. Record the time and the commit in the ADR banner, where it says that the acceptance is still open.
-2. #2057 and #2156 are merged, in that order.
-3. The notice has closed and every substantive objection on #1422 is answered.
-4. Merge `dev` into the branch, mark it ready, and merge it once the required check is green.
-
-A material change to the text restarts the 14 days.
+The owner had accepted the text on 2026-12-24 and waived the rest of the notice on 2027-01-01, so that 1.2.0 can be tagged. It merged after #2156 and without #2057. The ADR banner has the record.
 
 ## After the merge
 

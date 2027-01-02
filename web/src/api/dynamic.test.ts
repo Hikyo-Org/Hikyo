@@ -50,6 +50,12 @@ describe('deleteProviderRefusalText', () => {
 });
 
 describe('leaseMintRefusalText', () => {
+  it('names the cause the server gives for a conflict instead of guessing one', () => {
+    const text = leaseMintRefusalText(new ApiError(409, 'conflict', 'an incident is open'));
+    expect(text).toBe('The mint could not be completed: an incident is open. No credential was issued.');
+    expect(leaseMintRefusalText(new ApiError(409, 'conflict'))).toContain('the provider refused it');
+  });
+
   it('explains both the human and machine gates on a 403', () => {
     const text = leaseMintRefusalText(new ApiError(403, 'forbidden'));
     expect(text).toContain('reauthentication');

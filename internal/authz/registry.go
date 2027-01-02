@@ -233,7 +233,13 @@ const (
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
 	// change it validates, and it is audited: an authority-bearing action,
 	// not a pure read whose result the trail would duplicate.
-	OpValueValidate   Operation = "value.validate"
+	OpValueValidate Operation = "value.validate"
+
+	// The audit row of a successful MCP read (#1825). The reads themselves stay
+	// pure; these two hold only the right to record one at their scope.
+	OpMCPReadRecordProject     Operation = "mcp.read-record-project"
+	OpMCPReadRecordEnvironment Operation = "mcp.read-record-environment"
+
 	OpValuePublish    Operation = "value.publish"
 	OpValueInitialize Operation = "value.initialize"
 	// The one bulk-disclosure verb and its two material halves. `values export`
@@ -643,6 +649,9 @@ const (
 	OpSCIMUserReplace Operation = "scim-user.replace"
 	OpSCIMUserPatch   Operation = "scim-user.patch"
 	OpSCIMUserDelete  Operation = "scim-user.delete"
+	// OpSCIMUserEndAccess ends one environment's access request or temporary
+	// access while a deactivation ends everything the person holds (#1831).
+	OpSCIMUserEndAccess Operation = "scim-user.end-access"
 
 	OpSCIMGroupCreate  Operation = "scim-group.create"
 	OpSCIMGroupGet     Operation = "scim-group.get"
@@ -1454,6 +1463,8 @@ const (
 	StoreAccessPolicyInsert       StoreOp = "access.InsertPolicy"
 	StoreAccessPolicyGet          StoreOp = "access.GetPolicy"
 	StoreAccessPolicyCovering     StoreOp = "access.CoveringPolicy"
+	StoreAccessPolicyRead         StoreOp = "access.ReadPolicy"
+	StoreAccessPolicyReadCovering StoreOp = "access.ReadCoveringPolicy"
 	StoreAccessPolicyList         StoreOp = "access.ListPolicies"
 	StoreAccessPolicyUpdate       StoreOp = "access.UpdatePolicy"
 	StoreAccessPolicyDelete       StoreOp = "access.DeletePolicy"
@@ -1476,6 +1487,7 @@ const (
 	StoreAccessVoteInsert         StoreOp = "access.InsertVote"
 	StoreAccessVoteGet            StoreOp = "access.GetVote"
 	StoreAccessVoteList           StoreOp = "access.ListVotes"
+	StoreAccessVoteListBatch      StoreOp = "access.ListVotesForRequests"
 
 	// Audit trails (#45). INSERT and SELECT only — the append-only invariant
 	// lives at the query layer; these are the only store doors to it. The
@@ -1779,6 +1791,8 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessPolicyGet:          true,
 	StoreAccessPolicyList:         true,
 	StoreAccessPolicyCovering:     true,
+	StoreAccessPolicyRead:         true,
+	StoreAccessPolicyReadCovering: true,
 	StoreAccessApproverList:       true,
 	StoreAccessBypasserList:       true,
 	StoreAccessBypasserGet:        true,
@@ -1787,6 +1801,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessRequestActiveInOrg: true,
 	StoreAccessVoteGet:            true,
 	StoreAccessVoteList:           true,
+	StoreAccessVoteListBatch:      true,
 	StoreAccessRequestSelectDue:   true,
 	StoreAccessRequestCounts:      true,
 }
@@ -3519,6 +3534,22 @@ var operationTable = map[Operation]opSpec{
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
+	// The audit row of a successful MCP read (#1825), at the reads' own formula
+	// and, like the project metadata reads, reachable by metadata navigation.
+	OpMCPReadRecordProject: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
+	},
+	OpMCPReadRecordEnvironment: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventMCPRead},
+	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports
 	// the verdict; it stages nothing, mints no acknowledgement, and records no
@@ -3809,7 +3840,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true,
 			StoreAccessRequestGet: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3825,8 +3856,8 @@ var operationTable = map[Operation]opSpec{
 		auditedNone: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestList: true,
-			StoreAccessVoteList: true, StoreAccessPolicyGet: true,
-			StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessVoteListBatch: true, StoreAccessPolicyRead: true,
+			StoreAccessPolicyReadCovering: true, StoreAccessApproverList: true,
 			StoreAccessBypasserGet: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 		},
@@ -3844,7 +3875,7 @@ var operationTable = map[Operation]opSpec{
 			StoreAccessRequestGet: true, StoreAccessRequestGrant: true,
 			StoreAccessRequestResolve: true, StoreAccessVoteGet: true,
 			StoreAccessVoteInsert: true, StoreAccessVoteList: true,
-			StoreAccessPolicyGet: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessPolicyCovering: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3874,7 +3905,7 @@ var operationTable = map[Operation]opSpec{
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestGet: true, StoreAccessRequestResolve: true,
-			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
+			StoreAccessPolicyRead: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
 			StoreAuditTenantInsert: true,
 		},
@@ -3889,7 +3920,7 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
+			StoreAccessPolicyCovering: true, StoreAccessPolicyReadCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,
 			StoreAuditTenantInsert: true,
@@ -5254,8 +5285,11 @@ var operationTable = map[Operation]opSpec{
 		level:    domain.LevelOrg,
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
+		// A create with `active:false` also deactivates.
 		events: []audit.EventType{
-			audit.EventSCIMUserProvisioned, audit.EventSCIMAccountLinked, audit.EventGrantCreated, audit.EventGrantModified,
+			audit.EventSCIMUserProvisioned, audit.EventSCIMAccountLinked, audit.EventSCIMUserDeprovisioned,
+			audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
+			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
 	},
@@ -5293,10 +5327,17 @@ var operationTable = map[Operation]opSpec{
 		formula:  scimWireFormula,
 		storeOps: scimOps(scimBase, scimWireBase, scimDirectoryOps, scimUserWriteOps),
 		events: []audit.EventType{
-			audit.EventSCIMUserDeleted, audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified,
+			audit.EventSCIMUserDeleted, audit.EventDeveloperCredentialRevoked, audit.EventGrantRevoked, audit.EventGrantModified, audit.EventRuleRevoked,
 			audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 			audit.EventSCIMAttentionCleared,
 		},
+	},
+	OpSCIMUserEndAccess: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  scimWireFormula,
+		storeOps: map[StoreOp]bool{StoreAccessRequestResolve: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAccessCancelled, audit.EventAccessRevoked},
 	},
 
 	OpSCIMGroupCreate: {
@@ -6091,7 +6132,7 @@ func withCure(base map[StoreOp]bool) map[StoreOp]bool {
 
 var scimUserMutationEvents = []audit.EventType{
 	audit.EventSCIMUserUpdated, audit.EventSCIMUserDeprovisioned,
-	audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked,
+	audit.EventDeveloperCredentialRevoked, audit.EventGrantCreated, audit.EventGrantModified, audit.EventGrantRevoked, audit.EventRuleRevoked,
 	audit.EventSCIMLockoutRetention, audit.EventSCIMAttentionEntered,
 	audit.EventSCIMAttentionCleared,
 }
@@ -6223,7 +6264,7 @@ var systemSiteEvents = map[SystemSite][]audit.EventType{
 	// name, recording each in the tenant trail.
 	SiteMigration:          {audit.EventSelfConfigMigrated, audit.EventRuleSplit, audit.EventRuleDisabled},
 	SiteBoot:               {audit.EventConfigRolloutAuthorityCompat},
-	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered},
+	SiteSelfConfigRecovery: {audit.EventSelfConfigRecovered, audit.EventTransportTLSDowngraded},
 	SiteSelfConfigRuntime:  {audit.EventSelfConfigApplied, audit.EventSelfConfigRecoveryFenced, audit.EventSelfConfigTestCompleted},
 	SiteEscrow:             {audit.EventRootEscrowVerified},
 	SiteBreakGlass:         {audit.EventUnusedProjectKeysDeleted},
@@ -6512,6 +6553,7 @@ var scimUserWriteOps = map[StoreOp]bool{
 	StoreSCIMUpdateUser:               true,
 	StoreSCIMDeleteUser:               true,
 	StoreSCIMRemoveMembershipsForUser: true,
+	StoreAccessRequestActiveInOrg:     true,
 }
 
 var scimGroupWriteOps = map[StoreOp]bool{

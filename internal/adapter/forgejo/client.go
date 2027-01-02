@@ -187,16 +187,16 @@ func destinationPath(d adapter.Destination) (string, error) {
 	switch d.Kind {
 	case adapter.Repository:
 		if d.Owner == "" || d.Name == "" {
-			return "", errors.New("forgejo: repository destination requires owner and repository")
+			return "", adapter.InputError("forgejo: repository destination requires owner and repository")
 		}
 		return "repos/" + url.PathEscape(d.Owner) + "/" + url.PathEscape(d.Name), nil
 	case adapter.Organization:
 		if d.Owner == "" || d.Name != "" {
-			return "", errors.New("forgejo: organization destination requires only organization name")
+			return "", adapter.InputError("forgejo: organization destination requires only organization name")
 		}
 		return "orgs/" + url.PathEscape(d.Owner), nil
 	default:
-		return "", errors.New("forgejo: unknown destination kind")
+		return "", adapter.InputError("forgejo: unknown destination kind")
 	}
 }
 

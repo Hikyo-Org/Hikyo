@@ -55,23 +55,30 @@ INSERT INTO adapter_outbox (id,org_id,project_id,environment_id,target_id,kind,a
 -- name: AdapterWorkerTryEnqueueUpdate :execrows
 UPDATE adapter_targets SET generation=sqlc.arg(generation),state=sqlc.arg(state),sync_status='converging',active_job_id=sqlc.arg(job_id),provider_lease_job_id=NULL,provider_lease_effect_id=NULL,provider_lease_expires_at=NULL WHERE id=sqlc.arg(target_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND generation=sqlc.arg(expected_generation) AND (provider_lease_job_id IS NULL OR provider_lease_expires_at<=sqlc.arg(at));
 
--- hikyo:reason Closed adapter worker claim authority selects one due or expired leased job installation-wide, enforcing per-org concurrency and same-target exclusion under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
+-- hikyo:reason Closed adapter worker claim authority shares sync capacity between orgs (fewest running, then longest unserved) by selecting one due or expired leased job installation-wide, enforcing per-org concurrency, same-target and same-GitHub-adapter exclusion and the provider write lease under the PostgreSQL row lock; the claimed row supplies the downstream tenant chain.
 -- hikyo:instance-scoped
 -- name: AdapterWorkerClaimDueSelectQuery :one
 SELECT j.id,j.org_id,j.project_id,j.environment_id,j.target_id,j.kind,COALESCE(j.route_move_id,'') AS route_move_id,j.authority_principal_id,j.generation,j.attempt_count,j.created_at
              FROM adapter_outbox j
              JOIN adapter_targets t ON t.id=j.target_id AND t.org_id=j.org_id AND t.project_id=j.project_id AND t.environment_id=j.environment_id AND (t.paused_at IS NULL OR (j.kind='scrub' AND t.state='tombstoned'))
              JOIN adapters a ON a.id=t.adapter_id AND a.org_id=t.org_id AND a.project_id=t.project_id
+             LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM adapter_outbox x WHERE x.state='running' AND x.lease_expires_at>sqlc.arg(now) GROUP BY x.org_id) busy ON busy.org_id=j.org_id
+             LEFT JOIN (SELECT s.org_id,MAX(s.last_attempted_at) AS last_at FROM adapter_targets s GROUP BY s.org_id) served ON served.org_id=j.org_id
              WHERE ((j.state='queued' AND j.next_attempt_at<=sqlc.arg(now)) OR (j.state='running' AND j.lease_expires_at<=sqlc.arg(now)))
-               AND (SELECT COUNT(*) FROM adapter_outbox x WHERE x.org_id=j.org_id AND x.state='running' AND x.lease_expires_at>sqlc.arg(now)) < 4
+               AND COALESCE(busy.running,0) < 4
                AND NOT EXISTS (SELECT 1 FROM adapter_outbox x WHERE x.target_id=j.target_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>sqlc.arg(now))
+               AND (t.provider_lease_job_id IS NULL OR t.provider_lease_expires_at<=sqlc.arg(now))
+               AND (a.provider<>'github-actions' OR NOT EXISTS (SELECT 1 FROM adapter_outbox x JOIN adapter_targets s ON s.id=x.target_id AND s.org_id=x.org_id AND s.project_id=x.project_id AND s.environment_id=x.environment_id WHERE s.adapter_id=a.id AND x.org_id=a.org_id AND x.project_id=a.project_id AND x.id<>j.id AND x.state='running' AND x.lease_expires_at>sqlc.arg(now)))
                AND ((j.kind='converge' AND t.state='active' AND a.state='active' AND t.paused_at IS NULL) OR (j.kind='activate' AND t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL) OR (j.kind='scrub' AND (t.state='tombstoned' OR (t.state='moving' AND a.state IN ('active','moving') AND t.paused_at IS NULL AND j.route_move_id IS NOT NULL))))
-             ORDER BY j.next_attempt_at,j.id LIMIT 1;
+             ORDER BY COALESCE(busy.running,0),served.last_at,j.next_attempt_at,j.id LIMIT 1;
 
 -- hikyo:reason Closed adapter worker claim transaction updates only the globally unique outbox row selected and locked immediately above, setting its incremented attempt and new owner/deadline before scoped effect settlement.
 -- hikyo:instance-scoped
 -- name: AdapterWorkerClaimDueUpdate :execrows
 UPDATE adapter_outbox SET state='running',attempt_count=sqlc.arg(attempt),lease_owner=sqlc.arg(worker),lease_expires_at=sqlc.arg(lease_until) WHERE id=sqlc.arg(job_id);
+
+-- name: AdapterWorkerClaimDueStampTarget :execrows
+UPDATE adapter_targets SET last_attempted_at=sqlc.arg(at) WHERE id=sqlc.arg(target_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env);
 
 -- name: AdapterWorkerCloseIndeterminateEffectsQuery :many
 SELECT e.id,e.job_id,e.surface,e.effective_name,e.disposition,o.authority_principal_id FROM adapter_effects e JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id WHERE e.target_id=sqlc.arg(target_id) AND e.org_id=sqlc.arg(chain_org) AND e.project_id=sqlc.arg(chain_project) AND e.environment_id=sqlc.arg(chain_env) AND e.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM adapter_targets t WHERE t.id=e.target_id AND t.org_id=e.org_id AND t.project_id=e.project_id AND t.environment_id=e.environment_id AND t.provider_lease_effect_id=e.id AND t.provider_lease_expires_at>sqlc.arg(at)) ORDER BY e.created_at,e.id;
@@ -145,6 +152,16 @@ DELETE FROM adapter_ledger WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.
 
 -- name: AdapterWorkerFinishUpdate :execrows
 UPDATE adapter_ledger SET state=CASE WHEN state='released' THEN 'released' ELSE sqlc.arg(state) END,missing=sqlc.arg(missing),updated_at=sqlc.arg(now) WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND target_id=sqlc.arg(target_id) AND surface=sqlc.arg(surface) AND normalized_name=sqlc.arg(normalized_name) AND NOT (state='released' AND sqlc.arg(missing));
+
+-- hikyo:reason The floor belongs to the receiver origin in the operator registry, which every tenant shares; the origin and protocol come from the activated registry entry, never from a tenant.
+-- hikyo:instance-scoped
+-- name: AdapterWorkerRaiseWebhookProtocolFloor :exec
+INSERT INTO encrypted_webhook_protocol_floors (origin,protocol) VALUES (sqlc.arg(origin),sqlc.arg(protocol)) ON CONFLICT DO NOTHING;
+
+-- hikyo:reason Boot and each prepared change of the managed owner or node settings read every floor to check the operator registry; it addresses no tenant.
+-- hikyo:instance-scoped
+-- name: WebhookProtocolFloors :many
+SELECT origin,CAST(MAX(protocol) AS INTEGER) AS protocol FROM encrypted_webhook_protocol_floors GROUP BY origin ORDER BY origin;
 
 -- name: AdapterWorkerFinishReleaseLease :execrows
 UPDATE adapter_targets SET provider_lease_job_id=NULL,provider_lease_effect_id=NULL,provider_lease_expires_at=NULL WHERE id=sqlc.arg(target_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND provider_lease_job_id=sqlc.arg(job_id) AND provider_lease_effect_id=sqlc.arg(effect_i_d);

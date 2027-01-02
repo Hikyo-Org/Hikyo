@@ -2,6 +2,12 @@
 
 > **Worst-case amendments (2026-12-04):** the owner added DEC-21 to DEC-28 and amended DEC-02, DEC-05, DEC-13 and DEC-14 on the assumption that 256-bit curves and RSA are broken now and lattices may be weakened; see [worst-case amendments](#worst-case-amendments-2026-12-04). Not operative until each implementing pull request merges.
 
+> **Owner decisions (2026-12-30):** DEC-07, DEC-05 (protocol 1 only), DEC-23 and DEC-25 are amended or confirmed as built; see [owner decisions of 2026-12-30](#owner-decisions-of-2026-12-30).
+
+> **Owner decision (2026-12-31):** DEC-05 is applied to the Kubernetes operator through an optional setting; see [owner decision of 2026-12-31](#owner-decision-of-2026-12-31).
+
+> **Owner decision (2026-12-31, NIST schedule):** generated private PKI and SSH keys no longer default to P-256 and Ed25519, and E-02 and E-16 get an end date; see [NIST transition schedule and classical defaults](#nist-transition-schedule-and-classical-defaults-2026-12-31).
+
 > **Terminology amendment (2026-11-27, [#1334](https://github.com/Hikyo-Org/Hikyo/issues/1334)):** wording aligned to [GLOSSARY.md](../../GLOSSARY.md) (the spec path to `docs/spec/encrypted-webhook.md`); no decision changed. Owner-authorized in place of the cross-model review in GOVERNANCE.md; see the governance ticket.
 
 > **Status: Proposed. Not operative. Nothing here is locked or authorized.** The
@@ -52,19 +58,23 @@ review for one decision (#807) and says the waiver is task-specific, whereas the
 
 ## Governance route
 
-The [amendment procedure](../../GOVERNANCE.md#amendment-procedure) says a locked
-ADR "may be amended only by reopening its originating ticket, running the same
+Until the owner's amendment of 2026-12-31
+([#2056](https://github.com/Hikyo-Org/Hikyo/issues/2056)), the
+[amendment procedure](../../GOVERNANCE.md#amendment-procedure) said a locked ADR
+"may be amended only by reopening its originating ticket, running the same
 adversarial cross-model review that locked it, and recording the amendment in
 the ADR itself". For each ADR below: (1) owner decision in this register, (2)
 reopen the originating ticket, (3) independent adversarial review, with
 cross-provider review waived as above, (4) banner and body update inside that
 ADR, (5) operative when the implementing PR merges, matching the banner
 convention. Step 2 applies to the existing ADRs below; this proposed ADR itself
-locks under #1124, which is still open. Whether adversarial review by models of one provider satisfies "the
-same cross-model review" after the waiver is not settled by GOVERNANCE; under
-DEC-18 the owner accepts it for this program. Marc Went is owner and sole maintainer, so
-owner approval and maintainer security approval come from one person and are not
-independent human review; adversarial review compensates (see
+locks under #1124, which is still open. Whether adversarial review by models of
+one provider satisfied "the same cross-model review" after the waiver was not
+settled by GOVERNANCE; under DEC-18 the owner accepted it for this program. Since
+that amendment the procedure asks for an independent adversarial review, by a
+fresh reviewer, which may be the same model as the author. Marc Went is owner and
+sole maintainer, so owner approval and maintainer security approval come from one
+person and are not independent human review; adversarial review compensates (see
 [CONTRIBUTING](../../CONTRIBUTING.md#security-sensitive-contributions)).
 
 Neither GOVERNANCE nor #1123 states that a reopened ticket covers only its
@@ -196,10 +206,14 @@ maintainer), and the rows above carry the confirmed text:
 10. DEC-02: SLH-DSA also covers every offline-signed release manifest signature set, and the private PKI, including the DEC-19 offline root, does not use it. The recommendation said roots only.
 11. DEC-22: replacement secrets need recipient or channel authentication that survives Tier A, not only a hybrid hop.
 
-### Review-derived choices from #1654, pending owner confirmation
+<a id="review-derived-choices-from-1654-pending-owner-confirmation"></a>
 
-The #1654 review added these. They were not in the list confirmed on 2026-12-05,
-and the owner has not confirmed them:
+### Review-derived choices from #1654, confirmed 2026-12-30
+
+The #1654 review added these. They were not in the list confirmed on 2026-12-05.
+The owner confirmed all four on 2026-12-30
+([amendment 3](#owner-decisions-of-2026-12-30)); wherever this file still marks
+one of them "pending owner confirmation", that mark is replaced:
 
 1. DEC-23 (#1654): an SPKI pin on an ML-DSA-65 leaf key authenticates the server, as a third route beside the private CA and WireGuard.
 2. DEC-23 (#1654): chain selection also requires TLS 1.3 and coverage of the requested server name, or of the local address when no name is sent.
@@ -207,6 +221,122 @@ and the owner has not confirmed them:
 4. DEC-23 (#1654): the confirmed refusal of a classical chain is narrowed to owned clients with ML-DSA trust, which is what allows classical `system-ca` clients under strict. This matches the shipped behaviour.
 
 The exception register reconciliation is in [migration](../security/pqc/migration.md#worst-case-reconciliation-2026-12-04).
+
+## Owner decisions of 2026-12-30
+
+Decided by the owner, 2026-12-30, accepting the recommendation on each open
+issue. These amend this register only; no locked ADR text changes. No
+cross-model review was done; an independent review by a model of one provider
+reads these amendments with the change that records them.
+
+1. **Key identifiers stay as built, per surface (#1124, packet C-01).**
+   Replaces the DEC-07 (a) requirement of new algorithm-bearing namespaces and
+   labels wherever a surface spells them differently, including the #1133
+   `sha256:` fingerprint over the SPKI. #1129's signed bytes were already
+   accepted on 2026-11-04. Reason: the algorithm is carried by the prefix, the
+   hashed label or the hashed key encoding, and changing a spelling would
+   reinterpret identities that operators have already confirmed and pinned.
+   A new surface still follows DEC-07.
+2. **Exception terms stay as written, per surface (#1124).** The
+   [exception register](../security/pqc/migration.md#exception-register), its
+   companion registers and their separate ID spaces are accepted as built.
+   This makes no further row effective: DEC-10 still needs an exact peer and
+   version, so E-02 to E-05, E-07 and E-13 stay accepted in principle only.
+3. **DEC-23 is confirmed (#1654).** The four
+   [#1654 choices](#review-derived-choices-from-1654-confirmed-2026-12-30) are
+   accepted as built, including classical `system-ca` trust and classical
+   operator bundles under strict, registered in E-20 until 2027-06-02. Replaces
+   "pending owner confirmation". Reason: refusing public or classical private
+   CA chains would break every such install, and the clients report the hop as
+   degraded.
+4. **Protocol 3 is accepted as built (#1128).** The seven choices of the
+   [protocol 3 handoff](../handoff/1128-webhook-v3.md#owner-decisions) stand:
+   one deadline date, a 30-day rotation overlap cap, file-reference key custody
+   only, associated data bound as endpoint id and instance id, a fingerprint
+   that excludes the pre-shared key, the primitive allowlist entry and the
+   store lint exceptions. Narrows DEC-25, which also allowed a managed secret
+   sealed under the project DEK and bound "destination and sender".
+5. **The protocol 1 deadline is 2027-06-02 (#1128).** Replaces, for protocol 1
+   only, the DEC-05 count of 180 days from the first release that contains the
+   rule. The date no longer moves when that release is cut. It is never later
+   than DEC-05 allows as long as that release is cut after 2026-12-04. The
+   other surfaces that share the date keep the DEC-05 rule.
+6. **ML-DSA private certificates stay off (#1133)** until the relying-party
+   matrix has been run. Replaces the recommendation in the #1133 handoff to
+   confirm the five choices and enable on the Go and OpenSSL matrix. The
+   `sha256:` fingerprint spelling, one of the five, is accepted by amendment 1;
+   the other four stay deferred.
+
+## Owner decision of 2026-12-31
+
+Decided by the owner on the open items of #1127. Cross-model review did not run
+and is not CLEAN; the owner's standing review policy of 2026-10-29, outside this
+repository, makes it optional. An independent review by a model of one provider
+reads this with the change that records it.
+
+1. **Operator instances (#1127, DEC-05).** New instances use strict through a new
+   optional setting, `HikyoInstance.spec.tlsProfile`, and existing instances do
+   not change. Manifests for new instances set `strict`. Kubernetes cannot tell a
+   new object that omits the field from a stored one, so an omitted field is
+   `compat` in both cases. This is narrower than the DEC-05 default: such a new
+   instance is `compat` without an explicit choice. The operator logs a warning;
+   there is no audit event and no dated diagnostic for this hop.
+2. **Host-authority recovery (#1127, E-21).** Lowering the listener profile from
+   the server itself is recorded as `transport.tls_profile_downgraded`.
+
+## NIST transition schedule and classical defaults (2026-12-31)
+
+**Trigger.** On 2026-12-30 NIST replaced the transition dates of SP 800-131A and
+IR 8547 with a [status page](https://csrc.nist.gov/projects/crypto-transitions/timelines).
+The question came from a follow-up joint statement by United States agencies, which
+was not read directly (see the [handoff](../handoff/nist-schedule-2026-12-30.md#sources)).
+The dates here are NIST's:
+
+| Algorithms | Status |
+| --- | --- |
+| ECDSA, EdDSA and ECDH on curves below 384 bits, P-256 and Ed25519 included | Deprecated now. Disallowed after 2027-12-31, except to verify signatures and recompute keys for data already protected |
+| RSA of at least 2048 bits, and curves of 384 bits or more | Acceptable through 2028-12-31, then deprecated. Planned to be disallowed after 2032-12-31 |
+| ML-KEM, ML-DSA, SLH-DSA, AES, SHA-256 and stronger | Acceptable |
+
+A disallowed algorithm may stay one input of a hybrid key exchange, or one
+component of a dual signature, when another component is approved. DEC-01 and
+DEC-03 therefore stand. The page has no row for X25519; this register treats it
+like P-256. Hikyo makes no NIST or CNSA compliance claim.
+
+**Owner decision, 2026-12-31.** The owner chose option A of the assessment of
+that schedule. Cross-model review did not run and is not CLEAN.
+
+1. **Defaults.** A key Hikyo generates without a named algorithm is ECDSA P-384
+   for private PKI issuers and certificates, and RSA-3072 for SSH CAs and SSH
+   user keys. RSA-3072 is the only member of the closed SSH set without a 2027
+   end date: DEC-02 and DEC-03 rule out the ML-DSA composite OpenSSH has (F-04).
+   A certificate or SSH profile that does not allow the new default falls back to
+   the old one, because a certificate profile can only be narrowed; a
+   profile that allows neither still needs the algorithm named. A PKI issuer
+   rotation keeps the algorithm of the issuer's newest version unless the operator
+   names another. The web form for a generated certificate key always names one,
+   and starts on an allowed algorithm without a 2027 end date if there is one.
+   The web forms for new profiles start with the new default as the only allowed
+   algorithm. That list also limits supplied keys, so a profile saved with it
+   refuses a P-256 request or an Ed25519 public key. An SSH profile can add an
+   algorithm later; a certificate profile must list it before its first save.
+2. **Notice.** The CLI warns when a private PKI, SSH or Transit key it creates,
+   rotates or imports, a certificate it issues or renews, or a profile it saves
+   uses P-256 or Ed25519. The web shows a note when one is picked and when a
+   rotation or renewal keeps one, but not for a key or request the user supplies.
+   Neither looks at the CA key behind a certificate. Nothing is refused. The
+   `/api/v1` contract gains only descriptions of these defaults.
+3. **End dates.** E-02 and E-16 get 2027-12-31 as their latest end for P-256 and
+   Ed25519, in the [exception register](../security/pqc/migration.md#worst-case-reconciliation-2026-12-04).
+   Neither row becomes effective by this: DEC-10 still needs an exact peer and
+   version.
+
+Not decided here: ML-DSA recovery custody (#1132), moving the operator pin to
+ML-DSA (#1126), and enabling ML-DSA private certificates, which stay off under
+decision 6 of 2026-12-30 (#1133). Also open: whether the other rows that rest on
+X25519 or Ed25519 alone, such as the compat hops of E-08 (#1127) and the compat
+rollout enrollments of E-14 (#1131), get the same end date. Today E-08 names no end
+date, and E-14 lasts until re-enrollment.
 
 ## Proposed amendments to locked ADRs
 

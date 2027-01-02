@@ -67,9 +67,11 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 				{"first start", func() error { return gate(upgradegate.Boot) }},
 				{"migrate", func() error { return gate(upgradegate.Migrate) }},
 			}
+			// The seeded row names another incarnation, as a restore leaves it.
+			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET incarnation=(SELECT incarnation FROM upgrade_control)")
 			for _, unapplied := range []struct{ want, make, undo string }{
 				{"has a published revision awaiting Apply", publishAhead, "DELETE FROM snapshots WHERE id='ahead'"},
-				{"start the source release, Apply", "UPDATE self_config_binding SET suspended=TRUE,incarnation=(SELECT incarnation FROM upgrade_control)", "UPDATE self_config_binding SET suspended=FALSE,incarnation='stale'"},
+				{"start the source release, Apply", "UPDATE self_config_binding SET suspended=TRUE", "UPDATE self_config_binding SET suspended=FALSE"},
 			} {
 				upgradegate.ExecForTest(t, x.cfg, unapplied.make)
 				for _, way := range ways {
@@ -90,8 +92,8 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 				upgradegate.ExecForTest(t, x.cfg, unapplied.undo)
 			}
 
-			// The seeded row names another incarnation, as a restore leaves it.
-			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET suspended=TRUE")
+			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'")
+			upgradegate.ExecForTest(t, x.cfg, publishAhead)
 			for _, way := range ways[:3] {
 				if err := way.run(); err != nil {
 					t.Fatalf("%s refused a restored configuration: %v", way.name, err)
@@ -157,6 +159,24 @@ func TestRestoredStoreAndStartedUpgradeAreNotAskedForAnApply(t *testing.T) {
 				request.Target, request.Evidence = x.b.Identity, x.evidence(t)
 				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err == nil || strings.Contains(err.Error(), "Apply") {
 					t.Fatalf("a restored store was asked for an Apply: %v", err)
+				}
+				// Its proof reads the saved configuration, asks for no Apply either, and
+				// changes nothing.
+				binding := upgradegate.ConfigurationBindingForTest(t, x.cfg)
+				read := false
+				seen := func(_ context.Context, projection *upgrade.CandidateConfiguration, _ map[string]string) error {
+					read = projection != nil
+					return nil
+				}
+				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, seen); err != nil || !read {
+					t.Fatalf("proof of a backup with a pending Apply: %v, saved configuration read: %t", err, read)
+				}
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(restored) || upgradegate.ConfigurationBindingForTest(t, x.cfg) != binding {
+					t.Fatalf("the check changed the restored store: %v", err)
+				}
+				hybrid := errors.New("saved policy refused")
+				if err := upgradegate.CheckRestoredConfiguration(t.Context(), x.cfg, x.request.RootKey, func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error { return hybrid }); !errors.Is(err, hybrid) {
+					t.Fatalf("the check of the saved policy was ignored: %v", err)
 				}
 				// The shared check never read a restored store, and still says only that.
 				if _, err := upgradegate.CheckSourceConfiguration(t.Context(), x.cfg, bytes.Clone(x.request.RootKey), nil); err == nil || !strings.Contains(err.Error(), "unavailable in the current upgrade phase") {

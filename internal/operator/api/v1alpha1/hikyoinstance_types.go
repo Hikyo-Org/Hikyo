@@ -7,11 +7,11 @@ import (
 // HikyoInstanceSpec is non-secret connection configuration only: where the
 // Hikyo server is and how to trust it. It NEVER carries a credential, and there
 // is deliberately no field that could hold one (ADR § The API objects). The
-// whole spec is immutable — changing the URL or CA means creating a new
+// whole spec is immutable: changing any field means creating a new
 // HikyoInstance, so "where do credentials and trust point" has an audit-visible
 // identity and a mutated object cannot silently redirect every referencing CR.
 //
-// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="HikyoInstance spec is immutable; create a new HikyoInstance to change the endpoint or trust anchors"
+// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="HikyoInstance spec is immutable; create a new HikyoInstance to change the endpoint, trust anchors, audience or TLS profile"
 type HikyoInstanceSpec struct {
 	// URL is the Hikyo server origin. HTTPS is mandatory and unconditional —
 	// there is no insecure-skip-verify field and never will be (ADR § The API
@@ -39,6 +39,17 @@ type HikyoInstanceSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=512
 	Audience string `json:"audience,omitempty"`
+
+	// TLSProfile is the key-exchange policy of the operator's connection to URL.
+	// strict requires TLS 1.3 with the hybrid X25519MLKEM768 group and refuses
+	// any other server before a credential is sent. compat also allows TLS 1.2
+	// and classical groups. Absent means compat, so an instance stored before
+	// this field keeps its behaviour. Set strict on every new instance. It does
+	// not change how the server certificate is verified.
+	//
+	// +optional
+	// +kubebuilder:validation:Enum=compat;strict
+	TLSProfile string `json:"tlsProfile,omitempty"`
 }
 
 // HikyoInstanceStatus is intentionally minimal: HikyoInstance has an immutable

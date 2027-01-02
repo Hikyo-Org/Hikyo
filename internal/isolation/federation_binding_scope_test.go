@@ -80,7 +80,7 @@ func secondOrgAccount(t *testing.T, r *fedRig) service.ServiceAccountView {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := grantSvcWithAuth(r.db).Create(t.Context(), service.LocalPrincipal(scopeAdmin), service.GrantSpec{
+	if _, err := grantSvcWithAuth(r.db).Create(t.Context(), windowedActor(t, r.db), service.GrantSpec{
 		Target: sa.Principal, Capability: domain.CapRead, Scope: scopeEnv(scopeOrg, scopeProj, scopeEnvID),
 	}); err != nil {
 		t.Fatal(err)

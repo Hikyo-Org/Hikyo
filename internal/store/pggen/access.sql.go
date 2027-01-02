@@ -161,7 +161,7 @@ SELECT id, org_id, project_id, environment_id, capabilities, max_duration_second
 FROM access_policies
 WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
 ORDER BY environment_id DESC LIMIT 1
-FOR UPDATE
+FOR SHARE
 `
 
 type GetAccessPolicyForEnvironmentParams struct {
@@ -173,6 +173,11 @@ type GetAccessPolicyForEnvironmentParams struct {
 // GetAccessPolicyForEnvironment is the coverage lookup: the concrete
 // environment's policy, else the project-wide ” one (DESC sorts ” last).
 // Disabled policies are returned too; the service refuses on them by name.
+// The row lock is shared: it holds off a policy change until the caller commits
+// without letting one stalled filing hold up another, emergency access included.
+// A stalled policy update or delete, or a stalled holder of the bypasser's own
+// principal lock, does still block emergency access, on purpose: it must not
+// commit past a policy being disabled or a grant being changed.
 func (q *Queries) GetAccessPolicyForEnvironment(ctx context.Context, arg GetAccessPolicyForEnvironmentParams) (AccessPolicy, error) {
 	row := q.db.QueryRow(ctx, getAccessPolicyForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
 	var i AccessPolicy
@@ -688,6 +693,55 @@ func (q *Queries) ListAccessVotes(ctx context.Context, arg ListAccessVotesParams
 	return items, nil
 }
 
+const listAccessVotesForRequests = `-- name: ListAccessVotesForRequests :many
+SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
+FROM access_votes
+WHERE org_id = $1 AND project_id = $2 AND environment_id = $3
+  AND request_id = ANY($4::text[])
+ORDER BY created_at, id
+`
+
+type ListAccessVotesForRequestsParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	RequestIds     []string
+}
+
+func (q *Queries) ListAccessVotesForRequests(ctx context.Context, arg ListAccessVotesForRequestsParams) ([]AccessVote, error) {
+	rows, err := q.db.Query(ctx, listAccessVotesForRequests,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.RequestIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccessVote
+	for rows.Next() {
+		var i AccessVote
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.RequestID,
+			&i.PrincipalID,
+			&i.Decision,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActiveAccessRequestsInOrg = `-- name: ListActiveAccessRequestsInOrg :many
 SELECT id, project_id, environment_id, capabilities, state, expires_at
 FROM access_requests
@@ -711,7 +765,7 @@ type ListActiveAccessRequestsInOrgRow struct {
 }
 
 // ListActiveAccessRequestsInOrg finds what one member still has requested or
-// granted anywhere in the org, for their removal (#1832).
+// granted anywhere in the org, for ending all their access there (#1831, #1832).
 func (q *Queries) ListActiveAccessRequestsInOrg(ctx context.Context, arg ListActiveAccessRequestsInOrgParams) ([]ListActiveAccessRequestsInOrgRow, error) {
 	rows, err := q.db.Query(ctx, listActiveAccessRequestsInOrg, arg.ChainOrgID, arg.Requester)
 	if err != nil {
@@ -886,6 +940,81 @@ func (q *Queries) MarkAccessRequestExpired(ctx context.Context, arg MarkAccessRe
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const readAccessPolicy = `-- name: ReadAccessPolicy :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND id = $3
+`
+
+type ReadAccessPolicyParams struct {
+	OrgID     string
+	ProjectID string
+	ID        string
+}
+
+// ReadAccessPolicy is GetAccessPolicy without the row lock, for read transactions.
+func (q *Queries) ReadAccessPolicy(ctx context.Context, arg ReadAccessPolicyParams) (AccessPolicy, error) {
+	row := q.db.QueryRow(ctx, readAccessPolicy, arg.OrgID, arg.ProjectID, arg.ID)
+	var i AccessPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.Capabilities,
+		&i.MaxDurationSeconds,
+		&i.MinApprovals,
+		&i.AllowSelfApproval,
+		&i.RequestTtlSeconds,
+		&i.Enabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const readAccessPolicyForEnvironment = `-- name: ReadAccessPolicyForEnvironment :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = $1 AND project_id = $2 AND environment_id IN ($3, '')
+ORDER BY environment_id DESC LIMIT 1
+`
+
+type ReadAccessPolicyForEnvironmentParams struct {
+	OrgID         string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// ReadAccessPolicyForEnvironment is GetAccessPolicyForEnvironment without the row lock, for read transactions.
+func (q *Queries) ReadAccessPolicyForEnvironment(ctx context.Context, arg ReadAccessPolicyForEnvironmentParams) (AccessPolicy, error) {
+	row := q.db.QueryRow(ctx, readAccessPolicyForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
+	var i AccessPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.Capabilities,
+		&i.MaxDurationSeconds,
+		&i.MinApprovals,
+		&i.AllowSelfApproval,
+		&i.RequestTtlSeconds,
+		&i.Enabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const resolveAccessRequest = `-- name: ResolveAccessRequest :execrows

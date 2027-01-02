@@ -73,7 +73,7 @@ trust="$repo_root/release/trust"
 # its helpers, the hooks, the signature check, the verifiers, and the Go packages
 # the verifiers build from (scripts/ci checks this list against `go list -deps`, so
 # a new dependency cannot slip out of it).
-tool_paths='scripts/release/security-patch-plan.sh scripts/release/require-green-main.sh scripts/release/require-synced-trust.sh scripts/release/check-compatibility-unchanged.sh scripts/lib/release.sh scripts/git .githooks scripts/ci/check-commit-signatures.sh scripts/ci/check-fallback-channel-test.sh scripts/ci/source-proof scripts/release/stable go.mod go.sum internal/definitions internal/domain internal/filedurability internal/jsonwire internal/releaseidentity internal/releasetrust internal/schema'
+tool_paths='scripts/release/security-patch-plan.sh scripts/release/require-green-main.sh scripts/release/require-synced-trust.sh scripts/release/check-compatibility-unchanged.sh scripts/lib/release.sh scripts/git .githooks scripts/ci/check-commit-signatures.sh scripts/ci/check-fallback-channel-test.sh scripts/ci/source-proof scripts/release/stable go.mod go.sum internal/definitions internal/domain internal/filedurability internal/jsonwire internal/releaseidentity internal/releasetrust internal/schema internal/upgradecompat'
 # The fallback-channel gate release.yml asserts before it builds (a tag whose
 # build dies on it is burned). scripts/ci checks these against release.yml.
 fallback_record=release/repository/fallback-channel-test.json
@@ -326,16 +326,17 @@ is_burned() {
 	[ "$run_state" = failed ]
 }
 
-# When Re-run all jobs is needed and safe, and how to see whether the image was pushed. The build inputs
-# are kept for one day, and notarization refuses new bytes once it has run.
-rerun_all_rule="If the failed jobs lost their inputs because more than a day passed, use Re-run all jobs instead. That is safe only while the image was not pushed and \`apple-notarize\` has never run; after that it loses the version. It also builds the desktop draft again: if only that part fails, re-run the failed jobs. To see whether the image was pushed, run \`scripts/release/check-oci-unused.sh ghcr.io/$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]'):VERSION\`: it prints \`already exists\` or \`is unused\`, and any other output proves nothing."
+# When a failed build has lost its version, and when Re-run all jobs is needed and safe. The build inputs are kept for one day, and
+# notarization refuses new bytes once it has run.
+lost_rule="The version is burned when no re-run can finish it: the cause is in the tagged commit, so every re-run fails the same way; the registry already holds the version (\`already exists\`), which a tag from before the late version tags can leave; or the run is older than 30 days."
+rerun_all_rule="If the failed jobs lost their inputs because more than a day passed, use Re-run all jobs instead. That is safe only while \`apple-notarize\` has never run; after that it loses the version. It also builds the desktop draft again: if only that part fails, re-run the failed jobs."
 
-# The exact, checked deletion of the draft a failed run may have left, per burned tag. The
+# The exact, checked deletion of the draft a failed run may have left, per skipped tag. The
 # tags passed the stable tag pattern, so they are safe in markdown and in a command line.
 # The backticks are markdown.
 # shellcheck disable=SC2016
 draft_delete_commands() {
-	printf '**Only if the version is already lost:** `build-signed-draft` failed after it pushed the image, or the run is older than 30 days. In every other case, deleting the draft is what loses the version. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. '
+	printf '**Only if `build-signed-draft` failed or the version is burned:** in every other case the draft is complete, so keep it. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. '
 	for tag in $burned_tags; do
 		printf 'For %s: check that `gh release view %s --repo %s --json isDraft,assets -q '"'"'.isDraft, (.assets[].name | select(. == "metadata.json"))'"'"'` prints only `true`, then run `gh release delete %s --repo %s --yes`. ' "$tag" "$tag" "$GH_REPO" "$tag" "$GH_REPO"
 	done
@@ -435,8 +436,16 @@ tag_checks() {
 	# created with O_EXCL, and the patch attempt and the minor attempt run in one workspace.
 	attempt_dir="$work/attempt-$checks_version"
 	mkdir -p "$attempt_dir" || die "cannot create $attempt_dir"
+	rc=0
 	go_stable candidate --trust "$trust" --version "$checks_version" --commit "$checks_commit" \
-		--out "$attempt_dir/candidate.json" || refuse "v$checks_version is not a valid successor of the signed latest stable release"
+		--out "$attempt_dir/candidate.json" 2>"$attempt_dir/candidate.err" || rc=$?
+	cat "$attempt_dir/candidate.err" >&2
+	if [ "$rc" != 0 ]; then
+		# go run adds its own exit line, so take the tool's.
+		reason=$(sed -n 's/^stable release: //p' "$attempt_dir/candidate.err" | tail -n 1)
+		case $reason in 'nightly tag lookup: '*) die "cannot decide v$checks_version: $reason" ;; esac
+		refuse "v$checks_version is not a valid successor of the signed latest stable release${reason:+: $reason}"
+	fi
 	git_ cat-file -e "$checks_commit^{commit}" 2>/dev/null || refuse 'the commit is not on main history'
 	is_ancestor "$checks_commit" "$main_tip" || refuse 'the commit is not on main history'
 	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof with a passed macOS run ($(tail -n 1 "$work/green.out"))"
@@ -585,7 +594,7 @@ plan_inner() {
 	read_open_security
 	skip_burned
 	if [ -n "$burned_note" ] && [ -s "$work/pending" ]; then
-		raise "the release-build run of $burned_runs failed and no published release exists for it, so this plan skips that version. Inspect the run first. If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs. If the image was not pushed yet, also re-run the failed jobs: a failure before the build (validation, docs, floor-bench, everything build-artifacts needs) or a job that got no runner is almost always rerunnable, and the skip clears once a re-run succeeds. If build-signed-draft failed after it pushed the image, no re-run can build that draft again: use the next version this issue plans (a pushed tag is never moved or recreated), and first delete a draft the run left, because it stops the trust synchronization check and this plan cannot see drafts. $rerun_all_rule $(draft_delete_commands)"
+		raise "the release-build run of $burned_runs failed and no published release exists for it, so this plan skips that version. Inspect the run first. If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs. Otherwise also re-run the failed jobs: the image and the chart get their version only after publication, so a failed build alone does not use the version up, and the skip clears once a re-run succeeds. If build-signed-draft failed, first delete a draft it left, because it refuses to build a second one and this plan cannot see drafts. $lost_rule For a burned version, use the next version this issue plans (a pushed tag is never moved or recreated), and first delete a draft the run left, because it stops the trust synchronization check. $rerun_all_rule $(draft_delete_commands)"
 	fi
 	version=$next kind=patch
 	if [ -n "$placement_blocked" ]; then
@@ -783,7 +792,7 @@ ceremony_block() {
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh homebrew $1"
 }
 
-burned_tag_hint="A pushed tag is never moved or recreated. If \`release-build\` fails, inspect the run first. If \`build-signed-draft\` succeeded, keep the draft and re-run only the failed jobs. If the image was not pushed yet, also re-run the failed jobs: a failure before the build (validation, docs, floor-bench, everything \`build-artifacts\` needs) or a job that got no runner is almost always rerunnable. If \`build-signed-draft\` failed after it pushed the image, the version is burned, because it refuses a version that is already in the registry: use a new version (the ceremony's own rule) and delete the draft the run may have left, because an outstanding stable draft stops the trust synchronization check. $rerun_all_rule To delete the draft of a burned version, check that \`gh release view vVERSION --repo $GH_REPO --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete vVERSION --repo $GH_REPO --yes\`. A draft that holds \`metadata.json\` is authorized and counts as released: never delete it. Never pass \`--cleanup-tag\`, which would delete the tag."
+burned_tag_hint="A pushed tag is never moved or recreated. If \`release-build\` fails, inspect the run first. If \`build-signed-draft\` succeeded, keep the draft and re-run only the failed jobs. Otherwise also re-run the failed jobs: the image and the chart get their version only after publication, so a failed build alone does not use the version up. If \`build-signed-draft\` failed, first delete a draft it left, because it refuses to build a second one. $lost_rule For a burned version, use a new version (the ceremony's own rule) and delete the draft the run may have left, because an outstanding stable draft stops the trust synchronization check. $rerun_all_rule To delete such a draft, check that \`gh release view vVERSION --repo $GH_REPO --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete vVERSION --repo $GH_REPO --yes\`. A draft that holds \`metadata.json\` is authorized and counts as released: never delete it. Never pass \`--cleanup-tag\`, which would delete the tag."
 
 # What a person needs when a tag exists without a staged release: the run, what to try and
 # the way out the planner cannot take for them.
@@ -793,7 +802,7 @@ $burned_tag_hint
 
 ${run_url:+Release-build run: $run_url
 
-}If the run cannot be completed, treat the version as burned. The plan then skips it once its run has failed and no published release is attached (a draft the failed run left does not count; delete it only once the version is lost, as described above, and never after \`authorize\`); a tag with no run at all is never skipped by this plan, so the next version is tagged by hand through the ceremony after your own checks of the commit.
+}If the run cannot be completed, treat the version as burned. The plan then skips it once its run has failed and no published release is attached (a draft the failed run left does not count; delete it only as described above, and never after \`authorize\`); a tag with no run at all is never skipped by this plan, so the next version is tagged by hand through the ceremony after your own checks of the commit.
 EOF
 }
 
@@ -892,7 +901,7 @@ render_ready() {
 	# A skipped version changes what step 1 tags, so it is said where the commands are, not only
 	# under "Also needs a person".
 	if [ -n "$burned_note" ]; then
-		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. If its build-signed-draft job succeeded, or stopped before it pushed the image, the version is not lost while the run is younger than 30 days: keep a draft it left, re-run the failed jobs and do not start the version planned here. $rerun_all_rule If the version is lost, delete a draft the run left before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
+		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. $lost_rule In every other case, re-run the failed jobs and do not start the version planned here. If its build-signed-draft job succeeded, keep the draft. If that job failed, first delete a draft it left. $rerun_all_rule If the version is burned, delete a draft the run left before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
 	fi
 	if [ "$kind" = minor ]; then
 		prerequisites=$(minor_prerequisites)
@@ -1159,6 +1168,11 @@ recheck() {
 			($old[0] | shaped) and ($new[0] | shaped) and ($new[0] | lookalikes) <= 1 and ($old[0] | plain) == ($new[0] | plain)' >/dev/null ||
 			refuse "$commit changes release/compatibility/sources.json beyond adding the release-source edge from $latest_tag, which a patch must not carry; the issue will propose a minor release"
 	fi
+	# The release sequence comes from the nightly tags, which "git fetch origin main" may not bring.
+	nightlies=$(git_ ls-remote --refs --tags origin 'refs/tags/v*-nightly.*') || die 'cannot list the nightly tags on origin'
+	# Without refspecs, fetch would take the default ones.
+	[ -z "$nightlies" ] || printf '%s\n' "$nightlies" | awk '{ print $2 ":" $2 }' |
+		git_ fetch --quiet --no-tags --stdin origin || die 'cannot fetch the nightly tags from origin'
 	tag_checks "$version" "$commit"
 	printf 'security-patch-plan: ok to tag v%s at %s (%s release)\n' "$version" "$commit" "$kind"
 }

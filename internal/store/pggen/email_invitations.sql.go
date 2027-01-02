@@ -224,6 +224,22 @@ func (q *Queries) PruneExpiredOrgEmailInvitations(ctx context.Context, expiresAt
 	return result.RowsAffected(), nil
 }
 
+const unbindOrgEmailInvitationsForPrincipal = `-- name: UnbindOrgEmailInvitationsForPrincipal :exec
+UPDATE org_email_invitations SET account_id = NULL WHERE org_id = $1 AND account_id = (SELECT accounts.id FROM accounts WHERE accounts.principal_id = $2)
+`
+
+type UnbindOrgEmailInvitationsForPrincipalParams struct {
+	OrgID       string
+	PrincipalID string
+}
+
+// hikyo:reason SCIM deactivation and the removal of a member unbind that person's account from its own invitations to the org after authorizing scim-provision or manage-members there; the rows stay listed until they expire and can never validate.
+// hikyo:authn-resolution
+func (q *Queries) UnbindOrgEmailInvitationsForPrincipal(ctx context.Context, arg UnbindOrgEmailInvitationsForPrincipalParams) error {
+	_, err := q.db.Exec(ctx, unbindOrgEmailInvitationsForPrincipal, arg.OrgID, arg.PrincipalID)
+	return err
+}
+
 const upsertOrgEmailInvitation = `-- name: UpsertOrgEmailInvitation :one
 
 INSERT INTO org_email_invitations

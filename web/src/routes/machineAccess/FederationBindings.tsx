@@ -249,7 +249,7 @@ export function BindingDialog({
   replaces,
   reachFor,
   readableFor,
-  rulesUnread = false,
+  rulesUnread,
   onClose,
   onCreated,
 }: {
@@ -277,7 +277,7 @@ export function BindingDialog({
   /** The environments the selected account can read, to warn about protected ones. */
   readableFor: (accountId: string) => readonly { id: string; name: string }[];
   /** Access rules are unread, so `readableFor` covers grants only. */
-  rulesUnread?: boolean;
+  rulesUnread: boolean;
   onClose: () => void;
   onCreated: (message: string) => void;
 }) {

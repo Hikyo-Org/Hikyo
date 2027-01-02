@@ -170,6 +170,23 @@ func (r sqliteAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (
 	return accessPolicyFromSqlite(row)
 }
 
+func (r sqliteAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	row, err := r.q.ReadAccessPolicy(ctx, sqlitegen.ReadAccessPolicyParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), ID: id,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccessPolicy{}, ErrNotFound
+	}
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	return accessPolicyFromSqlite(row)
+}
+
 // CoveringPolicy prefers the exact environment policy, including a disabled
 // one, over the project-wide policy. No match returns false without an error;
 // proof verification, query, and decoding errors propagate.
@@ -179,6 +196,24 @@ func (r sqliteAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID s
 		return AccessPolicy{}, false, err
 	}
 	row, err := r.q.GetAccessPolicyForEnvironment(ctx, sqlitegen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return AccessPolicy{}, false, nil
+	}
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromSqlite(row)
+	return policy, cErr == nil, cErr
+}
+
+func (r sqliteAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	row, err := r.q.ReadAccessPolicyForEnvironment(ctx, sqlitegen.ReadAccessPolicyForEnvironmentParams{
 		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -676,6 +711,28 @@ func (r sqliteAccess) ListVotes(ctx context.Context, p authz.Proof, requestID st
 	return out, nil
 }
 
+func (r sqliteAccess) ListVotesForRequests(ctx context.Context, p authz.Proof, requestIDs []string) (map[string][]AccessVote, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessVoteListBatch, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListAccessVotesForRequests(ctx, sqlitegen.ListAccessVotesForRequestsParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: string(chain.Env), RequestIds: requestIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]AccessVote)
+	for _, row := range rows {
+		v, err := accessVoteFromSqlite(row)
+		if err != nil {
+			return nil, err
+		}
+		out[v.RequestID] = append(out[v.RequestID], v)
+	}
+	return out, nil
+}
+
 // SelectDue returns at most 100 open or granted requests across the installation,
 // ordered by ID, whose review or grant expiry is at or before now. It requires the
 // scheduler proof; proof verification and query errors propagate.
@@ -797,6 +854,23 @@ func (r pgAccess) GetPolicy(ctx context.Context, p authz.Proof, id string) (Acce
 	return accessPolicyFromPg(row)
 }
 
+func (r pgAccess) ReadPolicy(ctx context.Context, p authz.Proof, id string) (AccessPolicy, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyRead, r.tok)
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	row, err := r.q.ReadAccessPolicy(ctx, pggen.ReadAccessPolicyParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), ID: id,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccessPolicy{}, ErrNotFound
+	}
+	if err != nil {
+		return AccessPolicy{}, err
+	}
+	return accessPolicyFromPg(row)
+}
+
 // CoveringPolicy prefers the exact environment policy, including a disabled
 // one, over the project-wide policy. No match returns false without an error;
 // proof verification, query, and decoding errors propagate.
@@ -806,6 +880,24 @@ func (r pgAccess) CoveringPolicy(ctx context.Context, p authz.Proof, envID strin
 		return AccessPolicy{}, false, err
 	}
 	row, err := r.q.GetAccessPolicyForEnvironment(ctx, pggen.GetAccessPolicyForEnvironmentParams{
+		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AccessPolicy{}, false, nil
+	}
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	policy, cErr := accessPolicyFromPg(row)
+	return policy, cErr == nil, cErr
+}
+
+func (r pgAccess) ReadCoveringPolicy(ctx context.Context, p authz.Proof, envID string) (AccessPolicy, bool, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessPolicyReadCovering, r.tok)
+	if err != nil {
+		return AccessPolicy{}, false, err
+	}
+	row, err := r.q.ReadAccessPolicyForEnvironment(ctx, pggen.ReadAccessPolicyForEnvironmentParams{
 		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: envID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1220,6 +1312,28 @@ func (r pgAccess) ListVotes(ctx context.Context, p authz.Proof, requestID string
 			return nil, err
 		}
 		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (r pgAccess) ListVotesForRequests(ctx context.Context, p authz.Proof, requestIDs []string) (map[string][]AccessVote, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessVoteListBatch, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListAccessVotesForRequests(ctx, pggen.ListAccessVotesForRequestsParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: string(chain.Env), RequestIds: requestIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]AccessVote)
+	for _, row := range rows {
+		v, err := accessVoteFromPg(row)
+		if err != nil {
+			return nil, err
+		}
+		out[v.RequestID] = append(out[v.RequestID], v)
 	}
 	return out, nil
 }

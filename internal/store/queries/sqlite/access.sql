@@ -133,7 +133,7 @@ ORDER BY CASE WHEN state = 'expired' THEN COALESCE(expires_at, review_expires_at
 LIMIT sqlc.arg(page_limit);
 
 -- ListActiveAccessRequestsInOrg finds what one member still has requested or
--- granted anywhere in the org, for their removal (#1832).
+-- granted anywhere in the org, for ending all their access there (#1831, #1832).
 -- name: ListActiveAccessRequestsInOrg :many
 SELECT id, project_id, environment_id, capabilities, state, expires_at
 FROM access_requests
@@ -171,10 +171,33 @@ SELECT id, org_id, project_id, environment_id, request_id, principal_id, decisio
 FROM access_votes
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND request_id = ? AND principal_id = ?;
 
+-- ReadAccessPolicy is GetAccessPolicy without the row lock, for read transactions.
+-- name: ReadAccessPolicy :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = ? AND project_id = ? AND id = ?;
+
+-- ReadAccessPolicyForEnvironment is GetAccessPolicyForEnvironment without the row lock, for read transactions.
+-- name: ReadAccessPolicyForEnvironment :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = ? AND project_id = ? AND environment_id IN (?, '')
+ORDER BY environment_id DESC LIMIT 1;
+
 -- name: ListAccessVotes :many
 SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
 FROM access_votes
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND request_id = ?
+ORDER BY created_at, id;
+
+-- name: ListAccessVotesForRequests :many
+SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
+FROM access_votes
+WHERE org_id = ? AND project_id = ? AND environment_id = ? AND request_id IN (sqlc.slice('request_ids'))
 ORDER BY created_at, id;
 
 -- SelectDueAccessRequests is one bounded installation-wide sweep batch: open

@@ -18,7 +18,7 @@ func TestRegistryRefusesInvalidDuplicateAndLateRows(t *testing.T) {
 	registry := NewRegistry()
 	valid := ToolSpec{
 		Name: "echo", Description: "Echo one value.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "echo"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "echo"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}
 	handler := func(context.Context, Bearer, echoInput) (echoOutput, error) { return echoOutput{}, nil }
 	if err := Register(registry, valid, handler); err != nil {
@@ -43,7 +43,7 @@ func TestRegistryRefusesInvalidDuplicateAndLateRows(t *testing.T) {
 	}
 	if err := Register(NewRegistry(), ToolSpec{
 		Name: "human", Description: "Invalid human tool.", ServiceOperation: "service.Keys.List",
-		Contract: humanContract, AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: humanContract, AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, handler); err == nil || !strings.Contains(err.Error(), "only machine credentials") {
 		t.Fatalf("human registration error = %v", err)
 	}
@@ -99,14 +99,14 @@ func TestRegistryGateKeysOffDeclaredToolClass(t *testing.T) {
 		readOnly    bool
 		destructive bool
 	}{
-		{name: "read tool on audited-none read", class: ToolClassRead, audit: AuditDispositionNone, contract: readContract, readOnly: true},
-		{name: "undeclared class defaults to read", class: "", audit: AuditDispositionNone, contract: readContract, readOnly: true},
+		{name: "read tool on audited-none read", class: ToolClassRead, audit: AuditDispositionRead, contract: readContract, readOnly: true},
+		{name: "undeclared class defaults to read", class: "", audit: AuditDispositionRead, contract: readContract, readOnly: true},
 		{name: "write-surface tool on events-emitting mutation", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: stageContract, destructive: true},
 		{name: "write-surface tool on events-emitting validate", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: validateContract},
 		{name: "write-surface tool on audited-none read", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: readContract, want: "audited-none"},
-		{name: "read tool on events-emitting mutation", class: ToolClassRead, audit: AuditDispositionNone, contract: stageContract, want: "not an audited-none read"},
-		{name: "read tool declaring events", class: ToolClassRead, audit: AuditDispositionEvents, contract: readContract, want: "audited-none disposition"},
-		{name: "write-surface tool declaring audited-none", class: ToolClassWriteSurface, audit: AuditDispositionNone, contract: stageContract, want: "events disposition"},
+		{name: "read tool on events-emitting mutation", class: ToolClassRead, audit: AuditDispositionRead, contract: stageContract, want: "not an audited-none read"},
+		{name: "read tool declaring events", class: ToolClassRead, audit: AuditDispositionEvents, contract: readContract, want: "mcp.read disposition"},
+		{name: "write-surface tool declaring audited-none", class: ToolClassWriteSurface, audit: AuditDispositionRead, contract: stageContract, want: "events disposition"},
 		{name: "unknown class", class: "mutating", audit: AuditDispositionEvents, contract: stageContract, want: "unsupported tool class"},
 		{name: "write-surface tool on an unadmitted mutation", class: ToolClassWriteSurface, audit: AuditDispositionEvents, contract: publishContract, want: "outside the admitted write operations"},
 	} {
@@ -153,7 +153,7 @@ func TestRegistryRowsAreDeterministicAndImmutable(t *testing.T) {
 		t.Fatalf("rows = %#v", rows)
 	}
 	if rows[0].ServiceOperation != "service.Keys.List" || rows[0].AuthorizationOperation != "key.list" ||
-		rows[0].AuditDisposition != AuditDispositionNone || !rows[0].ReadOnly ||
+		rows[0].AuditDisposition != AuditDispositionRead || !rows[0].ReadOnly ||
 		rows[0].ResultBytes != MaxStructuredContentBytes || rows[0].SecretPolicy != SecretPolicyNoSecretMaterial ||
 		!rows[0].InputSchema.IsValid() || !rows[0].OutputSchema.IsValid() {
 		t.Fatalf("incomplete registry projection: %#v", rows[0])
@@ -173,7 +173,7 @@ func TestEncodedToolResultBoundFailsClosed(t *testing.T) {
 	registry := NewRegistry()
 	if err := Register(registry, ToolSpec{
 		Name: "large", Description: "Return an oversized result.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "large"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "large"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (echoOutput, error) {
 		return echoOutput{Value: strings.Repeat("x", MaxStructuredContentBytes)}, nil
 	}); err != nil {
@@ -198,7 +198,7 @@ func TestOutputSchemaMismatchIsAnInternalError(t *testing.T) {
 	registry := NewRegistry()
 	if err := Register(registry, ToolSpec{
 		Name: "mismatch", Description: "Return output its schema refuses.", ServiceOperation: "service.Keys.List",
-		Contract: testContract(t, "mismatch"), AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		Contract: testContract(t, "mismatch"), AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, func(context.Context, Bearer, echoInput) (mismatchedOutput, error) {
 		return mismatchedOutput{}, nil
 	}); err != nil {

@@ -106,6 +106,20 @@ but it is not a substitute for this signature.
   `clients/ts/`). Install its browser once with `pnpm --dir web run e2e:install`.
   For WIP pushes only, set `HIKYO_PREPUSH_STORYBOOK=skip`; CI still runs the suite.
   Signatures are never skippable.
+- The hook runs `scripts/ci/review-lint.sh <merge base> <commit>` on the lines a
+  push adds: text rules from findings that kept recurring in review, such as em
+  dashes, a request number multiplied into a `time.Duration` unchecked, a pipeline
+  that hides a failing `gh` or `git`, and dead Markdown links. When a line is right
+  as it stands, put `review-lint: allow RULE: reason` on it or in a comment above it.
+  For a file whose trailing spaces matter, set `-whitespace` in `.gitattributes`. It
+  has no skip variable.
+- It then refuses a branch whose changes have no local review score of at least 9/10. The
+  [coderabbit-preflight skill](./.agents/skills/coderabbit-preflight/SKILL.md) does
+  the review, and `scripts/git/review-score.sh` records the score. Rewording a commit
+  keeps it, and so does a rebase that leaves the lines around your change alone. Set
+  `HIKYO_PREPUSH_REVIEW=skip` for WIP pushes, for a back-merge once its conflict
+  resolutions are reviewed, or without an agent to review with; CodeRabbit still reviews
+  the PR.
 - The hook checks import grouping of the Go files a push changes with
   `scripts/ci/check-go-imports.sh` in a temporary worktree at the pushed commit.
 - The hook also runs `scripts/ci/golangci-lint-new.sh <base>` when a push changes
@@ -131,7 +145,11 @@ but it is not a substitute for this signature.
   are never run by the hook, so only CI catches breaks in them. A cold run of a
   widely depended-on change takes about 25 minutes. PostgreSQL tests need
   `HIKYO_TEST_POSTGRES_DSN`. For WIP pushes only, set
-  `HIKYO_PREPUSH_GOTEST=skip`; CI still runs the suites.
+  `HIKYO_PREPUSH_GOTEST=skip`; CI still runs the suites. A golangci-lint or Go
+  test pass is recorded per commit, merge base, local Go, `CI` and `HIKYO_*`
+  settings (not `HIKYO_PREPUSH_*`) and hook version, so if the connection drops
+  during the hook, push the same commit again: it skips what passed. A check whose
+  script the commit does not have always runs.
 - For `web/` changes, also run the affected flow specs before requesting review and
   list them in the PR Evidence:
   `pnpm --dir web run build && pnpm --dir web exec playwright test --project=desktop e2e/flows/<spec>.spec.ts`
@@ -201,9 +219,12 @@ the final trailer block next to `Signed-off-by`.
 
 ## Reviewing changes
 
-- Before requesting human review, have a fresh-context agent review the complete
-  PR diff against its issue or decision record and this guide.
-- Tag each finding Important (breaks or risks behaviour), Nit (style or
+- Before pushing a PR branch, have fresh-context agents review the complete diff
+  against its issue or decision record and this guide, with the
+  [coderabbit-preflight skill](./.agents/skills/coderabbit-preflight/SKILL.md). Codex
+  invokes it as `$coderabbit-preflight`, Claude Code as `/coderabbit-preflight`.
+- That skill has its own severities and report format. In any other review, tag
+  each finding Important (breaks or risks behaviour), Nit (style or
   preference) or Pre-existing (present before this PR, so not the author's
   regression). Cite a file and line as evidence. Start the report with the count,
   and say plainly when nothing needs fixing.
@@ -219,25 +240,7 @@ the final trailer block next to `Signed-off-by`.
   without a clean result, stop and reconsider the approach, or ask the
   maintainer, instead of starting a fourth round.
 - When the same finding recurs across PRs, fix it at the source: the code first,
-  then a check in `internal/lint` or `scripts/ci`, and this guide last.
+  then a check in `internal/lint` or `scripts/ci/review-lint`, then a question in the
+  coderabbit-preflight references, and this guide last.
 - When a `Dev integration is red` issue closes, add its regression to the
   [review eval corpus](docs/development/review-evals.md).
-
-## graphify
-
-Use `rg`, `rg --files`, and focused source reads by default. Graphify is optional
-for explicit requests or scoped relationship and impact exploration; an existing
-graph does not make graph queries a prerequisite for codebase work.
-
-- When the user invokes `/graphify`, follow the installed Graphify skill.
-- Use `graphify query "<terms>"`, `graphify path "<A>" "<B>"`, or
-  `graphify explain "<concept>"` when graph navigation helps the task. Respect
-  truncation and verify important relationships against source.
-- Check `built_at_commit` and account for uncommitted changes before relying on
-  graph output. Treat it as navigation, with current source and runtime evidence
-  governing correctness claims.
-- Build or refresh a graph when requested or needed for an active graph task.
-  Ordinary source reads and code edits do not require a graph rebuild. Follow
-  [graphify-out/README.md](graphify-out/README.md) for setup and refresh details.
-- Generated graphs are local; only `graphify-out/README.md` is committed. Read
-  the wiki or `GRAPH_REPORT.md` when useful for the current investigation.

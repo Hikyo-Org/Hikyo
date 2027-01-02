@@ -54,6 +54,10 @@ type AdapterAuthorizer func(context.Context, adapter.Job, adapter.Effect) error
 type AdapterRuntime struct {
 	db        *DB
 	authorize AdapterAuthorizer
+	// writing holds one token: the write transaction that runs now. Only its holder
+	// touches skipLockUntil.
+	writing       chan struct{}
+	skipLockUntil time.Time
 }
 
 type AdapterSnapshotEntry struct {
@@ -104,7 +108,7 @@ func adapterJobScope(job adapter.Job) domain.Scope {
 }
 
 func NewAdapterRuntime(db *DB, authorize AdapterAuthorizer) *AdapterRuntime {
-	return &AdapterRuntime{db: db, authorize: authorize}
+	return &AdapterRuntime{db: db, authorize: authorize, writing: make(chan struct{}, 1)}
 }
 
 // CheckProviderSwitch is a host-runtime safety predicate, not a tenant data
@@ -230,7 +234,8 @@ func (r *AdapterRuntime) LoadActivation(ctx context.Context, job adapter.Job) (A
 		}
 		metadata, err := db.adapterRuntimeQueries().adapterWorkerLoadActivationQuery(ctx, job.ID, job.RouteMoveID, job.TargetID, job.OrgID, job.ProjectID, job.EnvironmentID, job.Generation, job.LeaseOwner)
 		if isNoRows(err) {
-			return AdapterActivation{}, ErrNotFound
+			// The move closed first, so no retry finds it.
+			return AdapterActivation{}, fmt.Errorf("%w: %w", adapter.ErrSuperseded, ErrNotFound)
 		}
 		if err != nil {
 			return AdapterActivation{}, err
@@ -255,8 +260,65 @@ type pgAdapterTx struct{ tx postgresTransaction }
 func (p pgAdapterTx) Commit(ctx context.Context) error   { return p.tx.Commit(ctx) }
 func (p pgAdapterTx) Rollback(ctx context.Context) error { return p.tx.Rollback(ctx) }
 
+const (
+	// adapterWriteLock names the PostgreSQL advisory lock of the adapter outbox ("ADPT").
+	adapterWriteLock = 0x41445054
+	// adapterWriteLockWait bounds the wait for a node that holds the lock and hangs. The
+	// time to get a free connection counts too, but is not bounded by it. This node then
+	// writes without the lock for adapterWriteLockSkip, so that it does not wait again for
+	// every write. The lock only avoids aborts, SERIALIZABLE still decides what may commit.
+	adapterWriteLockWait = 2 * time.Second
+	adapterWriteLockSkip = time.Minute
+	// adapterWriteTurnWait bounds the wait for another write of this node, which can hang
+	// on a row that somebody else holds. Both waits together stay inside the 5 seconds in
+	// which an attempt can still record what the provider did.
+	adapterWriteTurnWait = time.Second
+)
+
+// transaction runs fn while no other write of an adapter worker runs, first on this node
+// and then on the others, and replays it after a PostgreSQL serialization failure. Most
+// of these writes add audit rows, which share index pages across orgs, so two that
+// overlap can conflict, and a conflict would send the sync into the outbox retry curve
+// (#2217). Waiting on this node first keeps its writes to one database connection, but
+// a write whose turn does not come, or whose waits are used up, runs beside the others.
+//
+// shortcut: one worker write at a time per instance, provider calls run beside it. Drop
+// the lock when audit writes no longer conflict across orgs (hosted-service ADR,
+// decision 10).
 func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) error) error {
-	return dbTransaction(ctx, r.db, fn)
+	// All tries share the two waits: a replay must not use up the time to record a result.
+	waitUntil := time.Now().Add(adapterWriteTurnWait + adapterWriteLockWait)
+	return retryPostgresSerialization(ctx, func() error {
+		turn := time.NewTimer(min(adapterWriteTurnWait, time.Until(waitUntil)))
+		defer turn.Stop()
+		select {
+		case r.writing <- struct{}{}:
+			defer func() { <-r.writing }()
+		case <-turn.C:
+			return dbTransaction(ctx, r.db, fn)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if r.db.Engine() != EnginePostgres || time.Now().Before(r.skipLockUntil) {
+			return dbTransaction(ctx, r.db, fn)
+		}
+		lockWait := min(adapterWriteLockWait, time.Until(waitUntil))
+		lockCtx, cancel := context.WithTimeout(ctx, lockWait)
+		tx, err := r.db.BeginPostgresSerialized(lockCtx, adapterWriteLock, 0)
+		waitedOut := lockCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err != nil && waitedOut {
+			// A short rest of the shared wait does not show that the holder hangs.
+			if lockWait >= adapterWriteLockWait/2 {
+				r.skipLockUntil = time.Now().Add(adapterWriteLockSkip)
+			}
+			return dbTransaction(ctx, r.db, fn)
+		}
+		if err != nil {
+			return err
+		}
+		return runAdapterTx(ctx, pgAdapterTx{tx: tx}, fn)
+	})
 }
 
 // dbTransaction runs fn in one engine-appropriate write transaction wrapped in
@@ -265,34 +327,29 @@ func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) e
 // publish-class operations are serializable; #147's handoff pins the dynamic
 // worker as "the adapter-outbox composition, verbatim"). A 40001 surfaces to the
 // caller, because not every fn can run twice: SignAndPublishCRL sets state outside
-// the transaction. DynamicRuntime, RotationRuntime and SSHRuntime.RevokeForAuthority
-// wrap this call in retryPostgresSerialization; the adapter outbox does not, and its
-// worker loop re-drives the job on a later pass.
+// the transaction. AdapterRuntime.transaction, DynamicRuntime, RotationRuntime and
+// SSHRuntime.RevokeForAuthority wrap this call in retryPostgresSerialization.
 func dbTransaction(ctx context.Context, db *DB, fn func(adapterDBTX) error) error {
 	if db.Engine() == EnginePostgres {
 		tx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 		if err != nil {
 			return err
 		}
-		wrapped := pgAdapterTx{tx: tx}
-		defer wrapped.Rollback(ctx)
-		if err := fn(wrapped); err != nil {
-			_ = wrapped.Rollback(ctx)
-			return err
-		}
-		return wrapped.Commit(ctx)
+		return runAdapterTx(ctx, pgAdapterTx{tx: tx}, fn)
 	}
 	tx, err := db.BeginSQLite(ctx, false)
 	if err != nil {
 		return err
 	}
-	wrapped := sqliteAdapterTx{tx: tx}
-	defer wrapped.Rollback(ctx)
-	if err := fn(wrapped); err != nil {
-		_ = wrapped.Rollback(ctx)
+	return runAdapterTx(ctx, sqliteAdapterTx{tx: tx}, fn)
+}
+
+func runAdapterTx(ctx context.Context, tx adapterDBTX, fn func(adapterDBTX) error) error {
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
 		return err
 	}
-	return wrapped.Commit(ctx)
+	return tx.Commit(ctx)
 }
 
 // Enqueue fences the previous goal and installs the newest target goal in one
@@ -392,6 +449,12 @@ func (r *AdapterRuntime) ClaimDue(ctx context.Context, worker string, now, lease
 	err := r.transaction(ctx, func(tx adapterDBTX) error {
 		q := tx.adapterRuntimeQueries()
 		// Paused targets remain queued; claim retains per-org and same-target concurrency fences.
+		// A superseded attempt no longer runs, but its provider write may still be open, and a
+		// new one waits for it. The syncs of one GitHub adapter share a credential that allows
+		// one change per second, so side by side they would only run into their deadlines.
+		// The org with the fewest running syncs goes first, then the one that was served
+		// longest ago, so no org waits behind another's backlog (#2217). The row locks skip
+		// a target or job that another write holds: a publish takes them in this order too.
 		row, err := q.adapterWorkerClaimDueSelectQuery(ctx, now)
 		if isNoRows(err) {
 			return ErrNotFound
@@ -402,6 +465,11 @@ func (r *AdapterRuntime) ClaimDue(ctx context.Context, worker string, now, lease
 		created, _ := time.Parse(timeFormat, row.CreatedAt)
 		out = adapter.Job{ID: row.ID, OrgID: row.OrgID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID, TargetID: row.TargetID, Kind: adapter.JobKind(row.Kind), RouteMoveID: row.RouteMoveID, AuthorityPrincipal: row.AuthorityPrincipalID, Generation: row.Generation, Attempt: int(row.AttemptCount) + 1, CreatedAt: created, LeaseOwner: worker}
 		if _, err := q.adapterWorkerClaimDueUpdate(ctx, int64(out.Attempt), worker, leaseUntil, out.ID); err != nil {
+			return err
+		}
+		// The next claims order organizations by this stamp. Most settlements stamp it
+		// again, but some do not, and a replaced or crashed attempt never settles.
+		if _, err := q.adapterWorkerClaimDueStampTarget(ctx, out, now); err != nil {
 			return err
 		}
 		return closeIndeterminateAdapterEffects(ctx, tx, out, now)
@@ -692,7 +760,10 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 		}
 
 		rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishUpdateEffect(ctx, outcomeID, string(completion.Outcome), completion.Finding, now, effectID)
-		if err != nil || rows != 1 {
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
 			return errors.New("store: adapter effect OUTCOME was not recorded exactly once")
 		}
 		if completion.Conflict {
@@ -719,6 +790,13 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 				return err
 			}
 		}
+		// A floor that is there already takes no row lock. The nodes share that row, and
+		// they can get here at the same time when the shared write lock is skipped.
+		if completion.ProtocolFloor.Origin != "" {
+			if err := tx.adapterRuntimeQueries().adapterWorkerRaiseWebhookProtocolFloor(ctx, completion.ProtocolFloor); err != nil {
+				return err
+			}
+		}
 
 		rows, err = tx.adapterRuntimeQueries().adapterWorkerFinishReleaseLease(ctx, j.job.TargetID, j.job.OrgID, j.job.ProjectID, j.job.EnvironmentID, j.job.ID, effectID)
 		if err != nil {
@@ -735,6 +813,15 @@ func (j *adapterJournal) Finish(ctx context.Context, effect adapter.Effect, comp
 		j.mu.Unlock()
 	}
 	return err
+}
+
+// WebhookProtocolFloors reads the lowest protocol version of every encrypted webhook origin
+// that has one. Boot and each prepared change of the managed owner or node settings read it, and it
+// addresses no tenant.
+func (r *AdapterRuntime) WebhookProtocolFloors(ctx context.Context) ([]adapter.ProtocolFloor, error) {
+	return dbReadResult(ctx, r.db, func(db adapterDB) ([]adapter.ProtocolFloor, error) {
+		return db.adapterRuntimeQueries().webhookProtocolFloors(ctx)
+	})
 }
 
 func (j *adapterJournal) Refuse(ctx context.Context, effect adapter.Effect) error {
@@ -913,7 +1000,7 @@ func (r *AdapterRuntime) Activate(ctx context.Context, job adapter.Job, connecti
 			return err
 		}
 		if inserted == 0 {
-			return ErrConflict
+			return pendingKeysGone(job.TargetID)
 		}
 		convergeID := newAdapterID("job")
 		generation := job.Generation + 1
@@ -1030,7 +1117,7 @@ func (r *AdapterRuntime) activateOriginRouteMove(ctx context.Context, tx adapter
 			return err
 		}
 		if inserted == 0 {
-			return ErrConflict
+			return pendingKeysGone(target.ID)
 		}
 		convergeID := newAdapterID("job")
 		generation := target.Generation + 1
@@ -1078,6 +1165,12 @@ func (r *AdapterRuntime) activateOriginRouteMove(ctx context.Context, tx adapter
 	return nil
 }
 
+// pendingKeysGone names the target, because the job of an origin move that finds it can
+// belong to another target.
+func pendingKeysGone(targetID string) error {
+	return adapter.InputError("every key of the pending route of target " + targetID + " was deleted")
+}
+
 func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state string, due, finished time.Time, targetStatus string, revision int64, failed []adapter.Change, warnings []string, terminalErr error) error {
 	return r.transaction(ctx, func(tx adapterDBTX) error {
 		if state == "queued" {
@@ -1106,6 +1199,12 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 			payload, _ := json.Marshal(map[string]string{"cause": "generation"}, jsonwire.Stable)
 			if err := insertAdapterJobAudit(ctx, tx, job, "adapter.abort", "failure", finished, payload); err != nil {
 				return err
+			}
+			// This job was still ours, so nobody replaced it: the move lost what it needs.
+			if job.MovesRoute() {
+				if err := r.stopRouteMove(ctx, tx, job, terminalErr, finished); err != nil {
+					return err
+				}
 			}
 			if job.Kind == adapter.Scrub {
 				orphaned, err := adapterOrphans(ctx, tx, adapterJobScope(job), job.TargetID, job.EnvironmentID)
@@ -1147,21 +1246,10 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 			payload, _ := json.Marshal(map[string][]string{"orphaned": {}}, jsonwire.Stable)
 			return insertAdapterJobAudit(ctx, tx, job, "adapter.scrub", "success", finished, payload)
 		}
-		if job.Kind == adapter.Activate && state == "failed" && (errors.Is(terminalErr, adapter.ErrProviderAuth) || errors.Is(terminalErr, adapter.ErrConflict) || errors.Is(terminalErr, adapter.ErrOperatorReview) || errors.Is(terminalErr, adapter.ErrUnauthorized)) {
-
-			rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
-			if err != nil {
-				return err
-			}
-			if rows != 1 {
-				return adapter.ErrSuperseded
-			}
-
-			if _, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobSupersede(ctx, finished, job.RouteMoveID, job.OrgID, job.ProjectID, job.ID); err != nil {
-				return err
-			}
-
-			if _, err := tx.adapterRuntimeQueries().adapterWorkerFinishJobMarkTargets(ctx, job.OrgID, job.ProjectID, job.RouteMoveID, adapter.ClassifyError(terminalErr), finished); err != nil {
+		// The worker decides which failures are final. Each leaves the move open to a
+		// replacement or a cancel; without that its targets could never move again.
+		if job.Kind == adapter.Activate && state == "failed" {
+			if err := r.stopRouteMove(ctx, tx, job, terminalErr, finished); err != nil {
 				return err
 			}
 			// Recovery changes no push authority. Preserve the opening job's
@@ -1203,7 +1291,7 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 				attentionMode = 1
 			}
 		}
-		// last_attempted_at is stamped at settlement. A terminal outcome
+		// last_attempted_at is stamped at claim and again here. A terminal outcome
 		// carries its own `finished`; the retry path settles with a zero
 		// `finished` (its argument is the future due-time), so the attempt's
 		// completion instant is now. This is the settlement clock the whole
@@ -1231,7 +1319,13 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 		if rows != 1 {
 			return adapter.ErrSuperseded
 		}
-		if job.Kind == adapter.Scrub && state == "failed" && errors.Is(terminalErr, adapter.ErrOperatorReview) {
+		switch {
+		case job.Kind != adapter.Scrub || state != "failed":
+		case job.MovesRoute():
+			if err := r.stopRouteMove(ctx, tx, job, terminalErr, finished); err != nil {
+				return err
+			}
+		case errors.Is(terminalErr, adapter.ErrOperatorReview):
 			if err := r.restoreReviewHeldScrub(ctx, tx, job, finished); err != nil {
 				return err
 			}
@@ -1256,25 +1350,30 @@ func (r *AdapterRuntime) finishJob(ctx context.Context, job adapter.Job, state s
 	})
 }
 
-// restoreReviewHeldScrub preserves supported operator recovery without granting
-// another provider write. Removals reappear paused; route moves stop for a
-// cancel/review decision on the old route. Claims and credentials stay intact.
-func (r *AdapterRuntime) restoreReviewHeldScrub(ctx context.Context, tx adapterDBTX, job adapter.Job, at time.Time) error {
+// stopRouteMove leaves a move whose job failed for good to its operator, who can cancel
+// it or replace the pending route. Claims and credentials stay intact.
+func (r *AdapterRuntime) stopRouteMove(ctx context.Context, tx adapterDBTX, job adapter.Job, cause error, at time.Time) error {
 	q := tx.adapterRuntimeQueries()
-	if job.RouteMoveID != "" {
-		rows, err := q.adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
-		if err != nil {
-			return err
-		}
-		if rows != 1 {
-			return adapter.ErrSuperseded
-		}
-		if _, err := q.adapterWorkerFinishJobSupersede(ctx, at, job.RouteMoveID, job.OrgID, job.ProjectID, job.ID); err != nil {
-			return err
-		}
-		_, err = q.adapterWorkerFinishJobMarkTargets(ctx, job.OrgID, job.ProjectID, job.RouteMoveID, adapter.ErrorClassProviderAmbiguous, at)
+	rows, err := q.adapterWorkerFinishJobAttention(ctx, job.RouteMoveID, job.OrgID, job.ProjectID)
+	if err != nil {
 		return err
 	}
+	if rows != 1 {
+		// A restore by an older release closed every move and left its jobs. A closed move needs no decision.
+		_, err := q.adapterWorkerDetachSupersededJob(ctx, job)
+		return err
+	}
+	if _, err := q.adapterWorkerFinishJobSupersede(ctx, at, job.RouteMoveID, job.OrgID, job.ProjectID, job.ID); err != nil {
+		return err
+	}
+	_, err = q.adapterWorkerFinishJobMarkTargets(ctx, job.OrgID, job.ProjectID, job.RouteMoveID, adapter.ClassifyError(cause), at)
+	return err
+}
+
+// restoreReviewHeldScrub preserves supported operator recovery of a removal without
+// granting another provider write: the target reappears paused.
+func (r *AdapterRuntime) restoreReviewHeldScrub(ctx context.Context, tx adapterDBTX, job adapter.Job, at time.Time) error {
+	q := tx.adapterRuntimeQueries()
 	rows, err := q.adapterWorkerRestoreHeldScrubTarget(ctx, job, at)
 	if err != nil {
 		return err
@@ -1302,12 +1401,41 @@ func raiseDriftAttention(ctx context.Context, tx adapterDBTX, chain domain.Scope
 	return err
 }
 
+// recordRouteOrphans shows the names left behind on the old route. They are the operator's
+// to clean up.
+func recordRouteOrphans(ctx context.Context, tx adapterDBTX, job adapter.Job, orphaned []string) error {
+	if len(orphaned) == 0 {
+		return nil
+	}
+	names, _ := json.Marshal(orphaned, jsonwire.Stable)
+	rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishRouteMoveScrubPersistOrphans(ctx, names, job.RouteMoveID, job.TargetID, job.OrgID, job.ProjectID, job.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return adapter.ErrSuperseded
+	}
+	return raiseDriftAttention(ctx, tx, adapterJobScope(job), job.TargetID, job.EnvironmentID)
+}
+
 func (r *AdapterRuntime) finishRouteMoveScrub(ctx context.Context, tx adapterDBTX, job adapter.Job, finished time.Time, orphaned []string) error {
+	payload, _ := json.Marshal(map[string][]string{"orphaned": orphaned}, jsonwire.Stable)
+	outcome := "success"
+	if len(orphaned) != 0 {
+		outcome = "failure"
+	}
 	var moveKind string
 
 	if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerFinishRouteMoveScrubLookupMove(ctx, job.RouteMoveID, job.OrgID, job.ProjectID, job.TargetID, job.EnvironmentID); err != nil {
 		if isNoRows(err) {
-			return adapter.ErrSuperseded
+			// The move closed first, as after a restore by an older release, so nothing follows this scrub.
+			if _, err := tx.adapterRuntimeQueries().adapterWorkerDetachSupersededJob(ctx, job); err != nil {
+				return err
+			}
+			if err := recordRouteOrphans(ctx, tx, job, orphaned); err != nil {
+				return err
+			}
+			return insertAdapterJobAudit(ctx, tx, job, "adapter.scrub", outcome, finished, payload)
 		}
 		return err
 	} else {
@@ -1323,23 +1451,8 @@ func (r *AdapterRuntime) finishRouteMoveScrub(ctx context.Context, tx adapterDBT
 	if activeLedger != 0 {
 		return fmt.Errorf("%w: route move scrub retained active custody", adapter.ErrSuperseded)
 	}
-	payload, _ := json.Marshal(map[string][]string{"orphaned": orphaned}, jsonwire.Stable)
-	outcome := "success"
-	if len(orphaned) != 0 {
-		outcome = "failure"
-		orphanJSON, _ := json.Marshal(orphaned, jsonwire.Stable)
-
-		rows, err := tx.adapterRuntimeQueries().adapterWorkerFinishRouteMoveScrubPersistOrphans(ctx, orphanJSON, job.RouteMoveID, job.TargetID, job.OrgID, job.ProjectID, job.EnvironmentID)
-		if err != nil {
-			return err
-		}
-		if rows != 1 {
-			return adapter.ErrSuperseded
-		}
-		// Names left behind on the old route are the operator's to clean up.
-		if err := raiseDriftAttention(ctx, tx, adapterJobScope(job), job.TargetID, job.EnvironmentID); err != nil {
-			return err
-		}
+	if err := recordRouteOrphans(ctx, tx, job, orphaned); err != nil {
+		return err
 	}
 	if moveKind == "origin" {
 		return r.finishOriginRouteMoveScrub(ctx, tx, job, finished, orphaned, payload, outcome)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,37 @@ func pkiProfileTable(list apigen.PkiProfileList) Table {
 	}
 }
 
+// latestByID drops the earlier copy of a row two pages both held: one that
+// ended between the reads comes back among the ended rows.
+func latestByID[T any](rows []T, id func(T) string) []T {
+	at := make(map[string]int, len(rows))
+	out := rows[:0]
+	for _, row := range rows {
+		if i, seen := at[id(row)]; seen {
+			out[i] = row
+			continue
+		}
+		at[id(row)] = len(out)
+		out = append(out, row)
+	}
+	return out
+}
+
+// followCertificatePages reads a certificate list to its end: get reads one
+// page and returns its next_after.
+func followCertificatePages(base string, get func(path string) (*string, error)) error {
+	// Small pages: rows carry their chains, ML-DSA ones tens of kilobytes, and
+	// a response is read up to a fixed size.
+	query := url.Values{"limit": {"100"}}
+	for {
+		next, err := get(base + "?" + query.Encode())
+		if err != nil || next == nil {
+			return err
+		}
+		query.Set("after", *next)
+	}
+}
+
 func certificateTable(list apigen.CertificateList) Table {
 	rows := make([][]string, 0, len(list.Certificates))
 	for _, c := range list.Certificates {
@@ -75,9 +107,9 @@ func certificateTable(list apigen.CertificateList) Table {
 	}
 	return Table{
 		// No key column: a private key is never stored, so never listed.
-		Columns: []string{"ID", "SERIAL", "PROFILE", "ISSUER", "STATE", "NAMES", "NOT AFTER"},
-		Rows:    rows,
-		JSON:    list,
+		Columns: []string{"ID", "SERIAL", "PROFILE", "ISSUER", "STATE", "NAMES", "NOT AFTER"}, KeepBackslashes: []string{"NAMES"},
+		Rows: rows,
+		JSON: list,
 	}
 }
 
@@ -164,7 +196,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		}
 		switch sub {
 		case "create-root", "create-intermediate", "rotate":
-			fs.StringVar(&alg, "key-algorithm", "", "ecdsa-p256 (default), ecdsa-p384, rsa-3072 or rsa-4096")
+			fs.StringVar(&alg, "key-algorithm", "", "ecdsa-p384, rsa-3072, rsa-4096 or ecdsa-p256 (default: ecdsa-p384; a rotation keeps the newest version's)")
 			fs.StringVar(&ttl, "ttl", "", "CA certificate lifetime, e.g. 8760h")
 		}
 		if sub == "create-intermediate" {
@@ -290,6 +322,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, pkiBase()+"/issuers", body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "ecdsa-p384", out.KeyAlgorithm)
 		return one(out)
 	case "rotate":
 		body := apigen.PkiIssuerRotateRequest{TtlSeconds: ttlSecs, CrlDistributionUrl: optional(crlURL),
@@ -306,6 +339,7 @@ func runPKIIssuer(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodPost, issuerPath+"/rotate", body, &out); err != nil {
 			return err
 		}
+		warnRetiring(ios, "ecdsa-p384", out.KeyAlgorithm)
 		return one(out)
 	case "install":
 		if certPEM == "" || chainPEM == "" {
@@ -485,6 +519,14 @@ func runPKIProfile(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	if sub == "create" || sub == "update" {
+		// A profile only narrows: one without P-384 can never gain it.
+		replacement := "ecdsa-p384 in a new profile"
+		if slices.Contains(out.Policy.KeyAlgorithms, apigen.PkiPolicyKeyAlgorithmsEcdsaP384) {
+			replacement = "ecdsa-p384"
+		}
+		warnRetiring(ios, replacement, out.Policy.KeyAlgorithms...)
+	}
 	return one(out)
 }
 
@@ -508,7 +550,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			fs.StringVar(&issuer, "issuer", "", "issuer the profile allows (default: the first with an active version)")
 			fs.StringVar(&csrFile, "csr-file", "", "PEM CSR (only its public key is used)")
 			fs.BoolVar(&generate, "generate-key", false, "generate a display-once key (machine credentials only; humans use the web UI or --csr-file)")
-			fs.StringVar(&alg, "key-algorithm", "", "algorithm for --generate-key (default ecdsa-p256)")
+			fs.StringVar(&alg, "key-algorithm", "", "algorithm for --generate-key (default: ecdsa-p384, or ecdsa-p256 if the profile does not allow it)")
 			fs.StringVar(&cn, "common-name", "", "subject common name (must be one of the --dns names)")
 			fs.Var(&dns, "dns", "DNS subject alternative name (repeatable)")
 			fs.Var(&ips, "ip", "IP subject alternative name (repeatable)")
@@ -614,12 +656,30 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 			patterns := append(append(append([]string{}, p.Policy.DnsPatterns...), p.Policy.IpRanges...), p.Policy.UriPatterns...)
 			rows = append(rows, []string{p.Name, strings.Join(patterns, ","), (time.Duration(p.Policy.MaxTtlSeconds) * time.Second).String()})
 		}
-		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, Rows: rows, JSON: out})
+		return Render(ios.Stdout, f, Table{Columns: []string{"PROFILE", "NAMES", "MAX TTL"}, KeepBackslashes: []string{"NAMES"}, Rows: rows, JSON: out})
 	case "list":
 		var out apigen.CertificateList
-		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
+		err := followCertificatePages(base, func(path string) (*string, error) {
+			var page apigen.CertificateList
+			if err := client.Do(ctx, http.MethodGet, path, nil, &page); err != nil {
+				return nil, err
+			}
+			if out.Certificates == nil {
+				out.Certificates = []apigen.Certificate{}
+			}
+			if page.HistoryTruncated != nil {
+				out.HistoryTruncated = page.HistoryTruncated
+			}
+			out.Certificates = append(out.Certificates, page.Certificates...)
+			return page.NextAfter, nil
+		})
+		if err != nil {
 			return err
 		}
+		out.Certificates = latestByID(out.Certificates, func(c apigen.Certificate) string { return c.Id })
+		// The last page's ended rows may be newer than earlier pages' valid ones.
+		slices.SortStableFunc(out.Certificates, func(a, b apigen.Certificate) int { return b.CreatedAt.Compare(a.CreatedAt) })
+		noteHistoryTruncated(ios, out.HistoryTruncated, "ended certificates")
 		return Render(ios.Stdout, f, certificateTable(out))
 	case "show":
 		var out apigen.Certificate
@@ -647,6 +707,9 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 		var out apigen.Certificate
 		if err := client.Do(ctx, http.MethodPost, base+"/"+url.PathEscape(id)+"/"+sub, body, &out); err != nil {
 			return err
+		}
+		if sub == "renew" {
+			warnRetiring(ios, "a new certificate on ecdsa-p384, through a profile that allows it", out.KeyAlgorithm)
 		}
 		return one(out)
 	case "crl":
@@ -702,6 +765,7 @@ func runCert(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return failf(ExitRefused, "disclosing the private key: %v", err)
 			}
 		}
+		warnRetiring(ios, "ecdsa-p384, through a profile that allows it", out.Certificate.KeyAlgorithm)
 		return one(out.Certificate)
 	}
 	return failf(ExitUsage, "unknown cert verb %q", sub)

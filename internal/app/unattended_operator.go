@@ -28,7 +28,11 @@ import (
 // asserts no evidence, legacy-writer or recovery authority. Every existing root,
 // build, migration and custody check still runs afterward in the ordinary gate.
 // A manual installation (HIKYO_UPGRADE_UNATTENDED unset) is untouched.
-func ResolveUnattendedOperator(ctx context.Context, cfg *config.Config) error {
+//
+// command is the command and its arguments. `restore run` and `restore prove` work on
+// a database that is empty or not admitted yet, also after an upgrade that failed,
+// and check that state themselves.
+func ResolveUnattendedOperator(ctx context.Context, cfg *config.Config, command ...string) error {
 	if !cfg.Upgrade.Unattended {
 		return nil
 	}
@@ -36,10 +40,11 @@ func ResolveUnattendedOperator(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	return resolveUnattendedOperator(ctx, cfg, executable)
+	restoring := len(command) > 1 && command[0] == "restore" && (command[1] == "run" || command[1] == "prove")
+	return resolveUnattendedOperator(ctx, cfg, executable, restoring)
 }
 
-func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executable string) error {
+func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executable string, restoring bool) error {
 	if cfg.Dev || !filepath.IsAbs(cfg.Upgrade.StateDirectory) {
 		return errors.New("unattended operator commands require a signed production release and an absolute HIKYO_UPGRADE_STATE_DIR")
 	}
@@ -59,10 +64,14 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	if cfg.Upgrade.LegacyWritersStopped {
 		return errors.New("HIKYO_UPGRADE_LEGACY_WRITERS_STOPPED belongs to manual installations; an unattended installation asserts no legacy-writer claim")
 	}
+	notEnrolled := errUnattendedNotEnrolled
+	if restoring {
+		notEnrolled = errRestoreNotEnrolled
+	}
 	directory := filepath.Join(cfg.Upgrade.StateDirectory, "unattended")
 	info, err := os.Lstat(directory)
 	if errors.Is(err, os.ErrNotExist) {
-		return errUnattendedNotEnrolled
+		return notEnrolled
 	}
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
 		return errors.New("unattended state directory must be a private real directory")
@@ -72,7 +81,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 		return err
 	}
 	if !enrolled {
-		return errUnattendedNotEnrolled
+		return notEnrolled
 	}
 	if enrollment.Instance == "" {
 		return errors.New("unattended enrollment is unfinished; let the server finish its first start before running operator commands")
@@ -81,8 +90,11 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	if err != nil {
 		return err
 	}
-	if journal != nil && journal.Phase != "complete" {
-		return fmt.Errorf("an unattended upgrade is unfinished (phase %q); operator commands wait until the server completes or recovers it", journal.Phase)
+	if err := refuseRollingBack(journal); err != nil {
+		return err
+	}
+	if journal != nil && journal.Phase != "complete" && !restoring {
+		return fmt.Errorf("an unattended upgrade is unfinished (phase %q); operator commands wait until the server completes or recovers it. If you restored a backup since, run hikyo restore prove first", journal.Phase)
 	}
 	image, err := readUnattendedImage(directory)
 	if err != nil {
@@ -92,7 +104,7 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 	// the real binding is the signed build claim matched against the bundle below.
 	digest, err := fileDigest(executable)
 	if err != nil || strings.TrimPrefix(digest, "sha256:") != string(image.BinarySHA256) {
-		return errors.Join(err, errors.New("this executable differs from the image the installation last admitted"))
+		return errors.Join(err, fmt.Errorf("this executable differs from the image the installation last admitted, which is release %s", image.Identity.Version))
 	}
 	claim, _, err := buildcompat.Current()
 	if err != nil {
@@ -103,14 +115,20 @@ func resolveUnattendedOperator(ctx context.Context, cfg *config.Config, executab
 		return err
 	}
 	state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), Path: cfg.Store.Path, DSN: cfg.Store.DSN})
-	if err != nil {
+	empty := restoring && errors.Is(err, upgrade.ErrAbsent)
+	if err != nil && !empty {
 		return fmt.Errorf("unattended installation has no readable database: %w", err)
 	}
-	if state.InstanceID != enrollment.Instance {
+	if !empty && state.InstanceID != enrollment.Instance {
 		return errors.New("unattended enrollment differs from installed database")
 	}
-	if err := requireHealthyAdmittedState(state); err != nil {
-		return err
+	if !restoring {
+		if err := requireHealthyAdmittedState(state); err != nil {
+			if restoreUnfinished(state, journal) {
+				return errors.Join(err, restoredRefusal(state, directory))
+			}
+			return err
+		}
 	}
 	bundle, err := upgradebundle.Load(ctx, image.BundleDirectory, pinned, state.Floor)
 	if err != nil {
@@ -151,3 +169,6 @@ func requireHealthyAdmittedState(state upgrade.State) error {
 }
 
 var errUnattendedNotEnrolled = errors.New("this installation is not enrolled for unattended upgrades; operator commands never enroll, so start the server on a fresh installation to enroll it")
+
+// A fresh installation has another instance ID, and would refuse the backup.
+var errRestoreNotEnrolled = errors.New("the upgrade state directory holds no enrolled installation. Use the installation's own state directory; if it is lost, restore as a manual installation, see \"Restore an unattended container\" in the guide Backup and restore")

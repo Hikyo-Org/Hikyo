@@ -34,6 +34,7 @@ type adapterRuntimeQueries interface {
 	adapterWorkerTryEnqueueUpdate(ctx context.Context, generation int64, state string, jobID string, targetID string, chainOrg string, chainProject string, chainEnv string, expectedGeneration int64, at time.Time) (int64, error)
 	adapterWorkerClaimDueSelectQuery(ctx context.Context, now time.Time) (adapterWorkerClaimDueSelectQueryRow, error)
 	adapterWorkerClaimDueUpdate(ctx context.Context, attempt int64, worker string, leaseUntil time.Time, jobID string) (int64, error)
+	adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error)
 	adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error)
 	adapterWorkerCloseIndeterminateEffectsUpdate(ctx context.Context, outcomeAuditID string, at time.Time, effectID string, chainOrg string, chainProject string, chainEnv string, targetID string) (int64, error)
 	adapterWorkerCloseIndeterminateEffectsRelease(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, effectID string) (int64, error)
@@ -52,6 +53,8 @@ type adapterRuntimeQueries interface {
 	adapterWorkerFinishUpdateEffect(ctx context.Context, outcomeAuditID string, outcome string, finding string, now time.Time, effectID string) (int64, error)
 	adapterWorkerFinishRemove(ctx context.Context, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string) (int64, error)
 	adapterWorkerFinishUpdate(ctx context.Context, state string, missing bool, now time.Time, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string) (int64, error)
+	adapterWorkerRaiseWebhookProtocolFloor(ctx context.Context, floor adapter.ProtocolFloor) error
+	webhookProtocolFloors(ctx context.Context) ([]adapter.ProtocolFloor, error)
 	adapterWorkerFinishReleaseLease(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, jobID string, effectID string) (int64, error)
 	adapterWorkerRefuseRemove(ctx context.Context, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string) (int64, error)
 	adapterWorkerReleaseReservationRemove(ctx context.Context, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string, generation int64, jobID string, leaseOwner string, now time.Time) (int64, error)
@@ -379,7 +382,7 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerTryEnqueueUpdate(ctx context.C
 	return q.queries.AdapterWorkerTryEnqueueUpdate(ctx, sqlitegen.AdapterWorkerTryEnqueueUpdateParams{Generation: generation, State: state, JobID: sql.NullString{String: jobID, Valid: true}, TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, ExpectedGeneration: expectedGeneration, At: runtimeSQLiteStamp(at)})
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueSelectQuery(ctx context.Context, now time.Time) (adapterWorkerClaimDueSelectQueryRow, error) {
-	value, err := q.queries.AdapterWorkerClaimDueSelectQuery(ctx, fixedStamp(now))
+	value, err := q.queries.AdapterWorkerClaimDueSelectQuery(ctx, runtimeSQLiteStamp(now))
 	if err != nil {
 		return adapterWorkerClaimDueSelectQueryRow{}, err
 	}
@@ -387,6 +390,9 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueSelectQuery(ctx contex
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueUpdate(ctx context.Context, attempt int64, worker string, leaseUntil time.Time, jobID string) (int64, error) {
 	return q.queries.AdapterWorkerClaimDueUpdate(ctx, sqlitegen.AdapterWorkerClaimDueUpdateParams{Attempt: attempt, Worker: sql.NullString{String: worker, Valid: true}, LeaseUntil: runtimeSQLiteStamp(leaseUntil), JobID: jobID})
+}
+func (q sqliteAdapterRuntimeQueries) adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error) {
+	return q.queries.AdapterWorkerClaimDueStampTarget(ctx, sqlitegen.AdapterWorkerClaimDueStampTargetParams{At: runtimeSQLiteStamp(at), TargetID: job.TargetID, ChainOrg: job.OrgID, ChainProject: job.ProjectID, ChainEnv: job.EnvironmentID})
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error) {
 	value, err := q.queries.AdapterWorkerCloseIndeterminateEffectsQuery(ctx, sqlitegen.AdapterWorkerCloseIndeterminateEffectsQueryParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, At: runtimeSQLiteStamp(at)})
@@ -455,6 +461,17 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerFinishRemove(ctx context.Conte
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerFinishUpdate(ctx context.Context, state string, missing bool, now time.Time, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string) (int64, error) {
 	return q.queries.AdapterWorkerFinishUpdate(ctx, sqlitegen.AdapterWorkerFinishUpdateParams{State: state, Missing: boolInt(missing), Now: fixedStamp(now), ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, TargetID: targetID, Surface: surface, NormalizedName: normalizedName})
+}
+func (q sqliteAdapterRuntimeQueries) adapterWorkerRaiseWebhookProtocolFloor(ctx context.Context, floor adapter.ProtocolFloor) error {
+	return q.queries.AdapterWorkerRaiseWebhookProtocolFloor(ctx, sqlitegen.AdapterWorkerRaiseWebhookProtocolFloorParams{Origin: floor.Origin, Protocol: int64(floor.Protocol)})
+}
+func (q sqliteAdapterRuntimeQueries) webhookProtocolFloors(ctx context.Context) ([]adapter.ProtocolFloor, error) {
+	rows, err := q.queries.WebhookProtocolFloors(ctx)
+	floors := make([]adapter.ProtocolFloor, len(rows))
+	for i, row := range rows {
+		floors[i] = adapter.ProtocolFloor{Origin: row.Origin, Protocol: int(row.Protocol)}
+	}
+	return floors, err
 }
 func (q sqliteAdapterRuntimeQueries) adapterWorkerFinishReleaseLease(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, jobID string, effectID string) (int64, error) {
 	return q.queries.AdapterWorkerFinishReleaseLease(ctx, sqlitegen.AdapterWorkerFinishReleaseLeaseParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, JobID: sql.NullString{String: jobID, Valid: true}, EffectID: sql.NullString{String: effectID, Valid: true}})
@@ -741,6 +758,9 @@ func (q pgAdapterRuntimeQueries) adapterWorkerClaimDueUpdate(ctx context.Context
 	}
 	return q.queries.AdapterWorkerClaimDueUpdate(ctx, pggen.AdapterWorkerClaimDueUpdateParams{Attempt: checkedAttempt, Worker: pgtype.Text{String: worker, Valid: true}, LeaseUntil: pgRequiredTime(leaseUntil), JobID: jobID})
 }
+func (q pgAdapterRuntimeQueries) adapterWorkerClaimDueStampTarget(ctx context.Context, job adapter.Job, at time.Time) (int64, error) {
+	return q.queries.AdapterWorkerClaimDueStampTarget(ctx, pggen.AdapterWorkerClaimDueStampTargetParams{At: pgRequiredTime(at), TargetID: job.TargetID, ChainOrg: job.OrgID, ChainProject: job.ProjectID, ChainEnv: job.EnvironmentID})
+}
 func (q pgAdapterRuntimeQueries) adapterWorkerCloseIndeterminateEffectsQuery(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, at time.Time) ([]adapterWorkerCloseIndeterminateEffectsQueryRow, error) {
 	value, err := q.queries.AdapterWorkerCloseIndeterminateEffectsQuery(ctx, pggen.AdapterWorkerCloseIndeterminateEffectsQueryParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, At: pgRequiredTime(at)})
 	if err != nil {
@@ -808,6 +828,17 @@ func (q pgAdapterRuntimeQueries) adapterWorkerFinishRemove(ctx context.Context, 
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerFinishUpdate(ctx context.Context, state string, missing bool, now time.Time, chainOrg string, chainProject string, chainEnv string, targetID string, surface string, normalizedName string) (int64, error) {
 	return q.queries.AdapterWorkerFinishUpdate(ctx, pggen.AdapterWorkerFinishUpdateParams{State: state, Missing: missing, Now: pgRequiredTime(now), ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, TargetID: targetID, Surface: surface, NormalizedName: normalizedName})
+}
+func (q pgAdapterRuntimeQueries) adapterWorkerRaiseWebhookProtocolFloor(ctx context.Context, floor adapter.ProtocolFloor) error {
+	return q.queries.AdapterWorkerRaiseWebhookProtocolFloor(ctx, pggen.AdapterWorkerRaiseWebhookProtocolFloorParams{Origin: floor.Origin, Protocol: int64(floor.Protocol)})
+}
+func (q pgAdapterRuntimeQueries) webhookProtocolFloors(ctx context.Context) ([]adapter.ProtocolFloor, error) {
+	rows, err := q.queries.WebhookProtocolFloors(ctx)
+	floors := make([]adapter.ProtocolFloor, len(rows))
+	for i, row := range rows {
+		floors[i] = adapter.ProtocolFloor{Origin: row.Origin, Protocol: int(row.Protocol)}
+	}
+	return floors, err
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerFinishReleaseLease(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string, jobID string, effectID string) (int64, error) {
 	return q.queries.AdapterWorkerFinishReleaseLease(ctx, pggen.AdapterWorkerFinishReleaseLeaseParams{TargetID: targetID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, JobID: pgtype.Text{String: jobID, Valid: true}, EffectID: pgtype.Text{String: effectID, Valid: true}})

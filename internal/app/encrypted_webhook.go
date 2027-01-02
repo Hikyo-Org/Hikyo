@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/encryptedwebhook"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/webhookenvelope"
@@ -45,6 +46,7 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 			endpointConfig.SignerPQ = signerPQ
 		}
 		endpointConfig.PreSharedKey = target.PreSharedKey
+		endpointConfig.CABundlePEM = target.CABundlePEM
 		endpoint, err := encryptedwebhook.NewEndpoint(endpointConfig)
 		if err != nil {
 			return nil, fmt.Errorf("encrypted webhook: %w", err)
@@ -52,6 +54,30 @@ func activateEncryptedWebhookEndpoints(cfg *config.EncryptedWebhookConfig) (encr
 		out[endpoint.Origin()] = endpoint
 	}
 	return out, nil
+}
+
+// protocolFloorError lists the targets whose origin has a newer floor.
+type protocolFloorError struct{ targets string }
+
+func (e protocolFloorError) Error() string {
+	return "encrypted webhook: an origin that confirmed a delivery with a newer protocol cannot go back to an older one: raise the protocol of targets " + e.targets
+}
+
+// checkWebhookProtocolFloors refuses a registry that goes back to an older protocol than
+// the one an origin has already confirmed a delivery with (R-1128-B). The registry is read
+// at start, so after boot this refuses a node when something else raised the floor: another
+// replica, or a row that was added by hand.
+func checkWebhookProtocolFloors(endpoints encryptedWebhookEndpoints, floors []adapter.ProtocolFloor) error {
+	var refused []string
+	for _, floor := range floors {
+		if endpoint := endpoints[floor.Origin]; endpoint != nil && endpoint.Protocol() < floor.Protocol {
+			refused = append(refused, fmt.Sprintf("%s (%s, protocol %d, needs at least %d)", endpoint.ID(), floor.Origin, endpoint.Protocol(), floor.Protocol))
+		}
+	}
+	if len(refused) > 0 {
+		return protocolFloorError{targets: strings.Join(refused, ", ")}
+	}
+	return nil
 }
 
 // checkProtocol1Webhooks applies the protocol 1 deprecation (DEC-25) to an
@@ -77,7 +103,7 @@ func checkProtocol1Webhooks(ctx context.Context, cfg *config.EncryptedWebhookCon
 	if profile.Fresh {
 		return nil, fmt.Errorf("encrypted webhook: protocol 1 is deprecated and a new installation refuses it: set protocol 2 or 3 on targets %s", strings.Join(ids, ", "))
 	}
-	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: domain.PQCompatDegradedFrom}
+	legacy := &service.Protocol1Webhooks{Targets: len(ids), DegradedAfter: domain.Protocol1DegradedFrom}
 	log.Warn("encrypted webhook protocol 1 is deprecated; move these targets to protocol 3",
 		"targets", ids, "degraded_after", legacy.DegradedAfter.UTC().Format(time.DateOnly))
 	return legacy, nil

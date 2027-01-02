@@ -272,7 +272,11 @@ func nightlyProcessInputs(t *testing.T) (string, releasetrust.PinnedTrust, []str
 	}
 	declaration.Profile, declaration.Version, declaration.Sequence, declaration.Commit = releaseidentity.NightlyV1, "1.1.0-nightly.1", 2, strings.Repeat("a", 40)
 	first := trustfixture.JSON(t, declaration)
-	f, material, _ := trustfixture.Nightly(t, first, false)
+	// The source is signed under an older policy and the target does not name it, as for an
+	// installation from before a policy rotation.
+	older, material, _ := trustfixture.Nightly(t, first, false)
+	f, _, _ := trustfixture.Nightly(t, first, false)
+	f.Catalog.NightlyPolicies = append(f.Catalog.NightlyPolicies, releaseidentity.Hash(older.NightlyPolicy))
 	snapshot := f.Snapshot(t)
 	write := func(material releasetrust.NightlyMaterial) releasetrust.VerifiedRelease {
 		t.Helper()
@@ -293,10 +297,20 @@ func nightlyProcessInputs(t *testing.T) (string, releasetrust.PinnedTrust, []str
 		return release
 	}
 	source := write(material)
-	for i, engine := range declaration.Engines {
-		declaration.Engines[i].Sources = append(engine.Sources, upgradecompat.SourceEdge{Source: releaseidentity.Source{Release: source.Identity()}, Migrations: engine.Migrations, SchemaSHA256: engine.SchemaSHA256, Mode: upgradecompat.Maintenance})
+	var reviewed struct {
+		Engines map[releaseidentity.Engine][]upgradecompat.SourceEdge `json:"engines"`
 	}
-	declaration.Version, declaration.Sequence = "1.1.0-nightly.2", 3
+	if err := json.Unmarshal(readNightly(t, "../../release/compatibility/sources.json"), &reviewed); err != nil {
+		t.Fatal(err)
+	}
+	for i, engine := range declaration.Engines {
+		for _, edge := range reviewed.Engines[engine.Migrations.Engine] {
+			if edge.Source.Genesis == releaseidentity.LegacyGenesisV1 {
+				declaration.Engines[i].Sources = append(declaration.Engines[i].Sources, edge)
+			}
+		}
+	}
+	declaration.Version, declaration.Sequence = "1.1.0-nightly.2", upgradecompat.FirstSpanSequence
 	second := trustfixture.JSON(t, declaration)
 	target := write(f.SignNightly(second, declaration.Version, declaration.Sequence))
 	directory := filepath.Join(work, "bundle")
@@ -309,7 +323,8 @@ func nightlyProcessInputs(t *testing.T) (string, releasetrust.PinnedTrust, []str
 	binaries, claims := []string{}, [][]byte{first, second}
 	for i, claim := range claims {
 		binary := filepath.Join(work, fmt.Sprintf("hikyo-%d", i))
-		flags := "-X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
+		// -w as in .goreleaser.yaml: debug data doubles the cost of the link.
+		flags := "-w -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedTrustRoot=" + base64.StdEncoding.EncodeToString(f.Pinned.Root) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedRecoveryPublicKey=" + base64.StdEncoding.EncodeToString(f.Pinned.RecoveryPublicKey) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.encodedDeclaration=" + base64.StdEncoding.EncodeToString(claim) +
 			" -X github.com/Hikyo-Org/hikyo/internal/buildcompat.declarationSHA256=" + string(releaseidentity.Hash(claim))

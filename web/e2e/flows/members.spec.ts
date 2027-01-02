@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   zAuthMethods,
   zInvitationResult,
@@ -11,6 +11,7 @@ import {
 } from '@hikyo/zod';
 import { z } from 'zod';
 
+import { test } from '../fixtures/passkey.ts';
 import { expectPinnedAssertionSet, expectStatusIsTextAndAria, expectTouchTargets } from '../fixtures/assertions.ts';
 import { browserApi, fixtureApiCall } from '../fixtures/api.ts';
 import {
@@ -115,7 +116,7 @@ async function freshPage(browser: Browser): Promise<{ context: BrowserContext; p
 }
 
 test.describe('members and grants', () => {
-  test.use({ storageState: STORAGE_STATE });
+  test.use({ storageState: STORAGE_STATE, sharedSession: true });
 
   test.beforeEach(async ({ page }) => {
     await page.goto(PATH);
@@ -377,7 +378,7 @@ test.describe('members and grants', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('reports a real later-capability refusal while keeping the earlier grant live', async ({ page }) => {
+  test('reports a real later-capability refusal while keeping the earlier grant live', async ({ passkeyPage: page }) => {
     const principal = await automationPrincipal(page);
     const attempted: string[] = [];
     const grantPath = `/api/v1/orgs/${seed.org}/projects/${seed.project}/environments/${seed.dev}/grants`;
@@ -407,13 +408,14 @@ test.describe('members and grants', () => {
       await expect(row.locator('.member-name')).toHaveText(seed.machine.automation);
       await expect(row).toContainText('read');
       await expect(row).toContainText('edit');
-      expect(attempted).toEqual(['read', 'edit', 'pin']);
+      // The first `read` is refused until the passkey confirms it (#1630).
+      expect(attempted).toEqual(['read', 'read', 'edit', 'pin']);
     } finally {
       await revokeAll(page, principal, ['read', 'edit', 'pin']);
     }
   });
 
-  test('grants each capability as its own line and revokes one back', async ({ page }) => {
+  test('grants each capability as its own line and revokes one back', async ({ passkeyPage: page }) => {
     const principal = await automationPrincipal(page);
     try {
       await page.getByRole('button', { name: 'Add access' }).click();

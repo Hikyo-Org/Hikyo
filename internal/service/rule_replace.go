@@ -76,6 +76,15 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 				return err
 			}
 		}
+		held, err := incidentOpenFor(ctx, az, spec.Org)
+		if err != nil {
+			return err
+		}
+		if held {
+			if err := refuseAddsUnderIncident(ctx, az, adds, revoked); err != nil {
+				return err
+			}
+		}
 		// A machine card change is judged whole: what the removals take away
 		// offsets what the additions bring, so a narrowing edit widens nothing.
 		var widened [][]audit.Payload
@@ -130,4 +139,26 @@ func (s *Rules) Replace(ctx context.Context, actor Actor, spec ReplaceRulesSpec)
 		return settleAccessChange(ctx, az, caller, spec.Target, spec.Org)
 	})
 	return out, err
+}
+
+// refuseAddsUnderIncident asks the hold for every added rule that gives more than a
+// removed one. Narrowing a rule takes access away, which an incident never holds.
+func refuseAddsUnderIncident(ctx context.Context, az *authz.TxAuthorizer, adds []preparedRule, revoked []domain.Rule) error {
+	rules := slices.Clone(revoked)
+	for _, add := range adds {
+		rules = append(rules, add.rule)
+	}
+	folders, err := readRuleKeyFolders(ctx, az, rules...)
+	if err != nil {
+		return err
+	}
+	for _, add := range adds {
+		if slices.ContainsFunc(revoked, func(old domain.Rule) bool { return narrows(old, add.rule, folders) }) {
+			continue
+		}
+		if err := refuseRuleUnderIncident(ctx, az, add.caller, add.rule); err != nil {
+			return err
+		}
+	}
+	return nil
 }

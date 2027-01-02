@@ -14,7 +14,8 @@ whether plaintext may exist briefly in a runtime filesystem.
 ## Five-step journey
 
 1. Create a workload service account with `hikyo sa create`.
-2. Grant it `read` at the project/environment. A full delivery containing
+2. Grant it `read` at the project/environment, which needs a
+   [reauthentication](/docs/machine-identities/#create-and-grant). A full delivery containing
    secrets still refuses and names every unavailable secret.
 3. Enable the project's machine-reveal policy, acknowledging that the workload
    credential becomes a standing decryption capability, then grant `reveal`.
@@ -183,7 +184,8 @@ values, and membership in the Docker group is effectively root-equivalent.
 
 This build does not include `compose adopt`; author the project file by hand.
 To start from an existing `.env`, run `hikyo definitions scaffold --from .env`
-to draft the key declarations, apply them, then run
+to draft the key declarations, review each one (`plan` refuses unreviewed
+keys), apply them, then run
 `hikyo values import --from-dotenv .env`. The import publishes the values
 immediately (see [value workflows](/docs/values-workflows/)).
 `render` and `sync` are machine-credential-only; `run --use-human-session` is

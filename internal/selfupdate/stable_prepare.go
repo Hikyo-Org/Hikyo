@@ -30,7 +30,8 @@ func (i *Installer) PrepareRelease(ctx context.Context, status updatecheck.Statu
 }
 
 // PrepareReleaseSource permits historical evidence only for an exact identity
-// already selected from authenticated compatibility declarations.
+// already selected from authenticated compatibility declarations, or admitted
+// before: the installed release, or the target of an unfinished upgrade or first start.
 func (i *Installer) PrepareReleaseSource(ctx context.Context, status updatecheck.Status, expected releaseidentity.Identity) (PreparedNightly, error) {
 	if expected.Validate() != nil {
 		return PreparedNightly{}, errors.New("selfupdate: exact source identity is required")
@@ -97,7 +98,10 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 	if identity.Version != status.LatestVersion || (expected != nil && identity != *expected) {
 		return PreparedNightly{}, errors.New("selfupdate: stable manifest differs from selected exact release")
 	}
-	if (expected == nil && known.Release.Sequence > identity.Sequence) || (known.Release.Sequence == identity.Sequence && known.Release != identity) {
+	if expected == nil && known.Release.Sequence > identity.Sequence {
+		return PreparedNightly{}, fmt.Errorf("selfupdate: stable rollback or equivocation refused: %[1]s is older than %[2]s, which was already recorded here; on an upgrade host, sudo hikyo upgrade --release-identity JSON installs %[1]s", identity.Version, known.Release.Version)
+	}
+	if known.Release.Sequence == identity.Sequence && known.Release != identity {
 		return PreparedNightly{}, errors.New("selfupdate: stable rollback or equivocation refused")
 	}
 	if err := i.admitStaged(stage, snapshot, material, release); err != nil {

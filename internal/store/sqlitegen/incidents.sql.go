@@ -176,6 +176,32 @@ func (q *Queries) GetOpenIncidentForScope(ctx context.Context, arg GetOpenIncide
 	return i, err
 }
 
+const incidentItemsForObject = `-- name: IncidentItemsForObject :one
+SELECT COUNT(*) FROM incident_items
+WHERE incident_id = ?1 AND owner_function = ?2 AND object_kind = ?3 AND object_id = ?4
+`
+
+type IncidentItemsForObjectParams struct {
+	IncidentID    string
+	OwnerFunction string
+	ObjectKind    string
+	ObjectID      string
+}
+
+// hikyo:reason Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) IncidentItemsForObject(ctx context.Context, arg IncidentItemsForObjectParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, incidentItemsForObject,
+		arg.IncidentID,
+		arg.OwnerFunction,
+		arg.ObjectKind,
+		arg.ObjectID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertIncident = `-- name: InsertIncident :execrows
 
 INSERT INTO incidents (id, scope_kind, scope_id, org_id, status, opened_by, opened_at, row_version)
@@ -220,7 +246,7 @@ const insertIncidentItem = `-- name: InsertIncidentItem :execrows
 INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at)
 SELECT ?1, incidents.id, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8
 FROM incidents WHERE incidents.id = ?9 AND incidents.status = 'open'
-ON CONFLICT DO NOTHING
+ON CONFLICT (incident_id, owner_function, object_kind, object_id) DO NOTHING
 `
 
 type InsertIncidentItemParams struct {
@@ -404,6 +430,119 @@ func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOp
 	return items, nil
 }
 
+const listOpenIncidentsOfOrg = `-- name: ListOpenIncidentsOfOrg :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND incidents.id > ?1
+  AND (incidents.org_id = ?2 OR (CAST(?2 AS TEXT) = '' AND NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id)))
+ORDER BY incidents.id
+LIMIT ?3
+`
+
+type ListOpenIncidentsOfOrgParams struct {
+	AfterID  string
+	OrgID    string
+	RowLimit int64
+}
+
+// hikyo:reason The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit.
+// hikyo:authn-resolution
+func (q *Queries) ListOpenIncidentsOfOrg(ctx context.Context, arg ListOpenIncidentsOfOrgParams) ([]Incident, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenIncidentsOfOrg, arg.AfterID, arg.OrgID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Incident
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.OrgID,
+			&i.Status,
+			&i.OpenedBy,
+			&i.OpenedAt,
+			&i.ClosedBy,
+			&i.ClosedAt,
+			&i.RowVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openIncidentsCovering = `-- name: OpenIncidentsCovering :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND (
+    (incidents.scope_kind = 'org' AND (CAST(?1 AS TEXT) = '' OR incidents.org_id = ?1))
+    OR (incidents.scope_kind = 'project' AND (CAST(?1 AS TEXT) = '' OR (incidents.org_id = ?1
+        AND (CAST(?2 AS TEXT) = '' OR incidents.scope_id = ?2))))
+    OR (incidents.scope_kind = 'account' AND (CAST(?1 AS TEXT) = '' OR incidents.org_id IN ('', ?1)
+            OR NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id))
+        AND incidents.scope_id IN (?3, ?4))
+)
+ORDER BY incidents.id
+`
+
+type OpenIncidentsCoveringParams struct {
+	OrgID     string
+	ProjectID string
+	Maker     string
+	Holder    string
+}
+
+// hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active. Two reads ask as well, to answer as the write would: the preview of an email invitation, for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
+// hikyo:authn-resolution
+func (q *Queries) OpenIncidentsCovering(ctx context.Context, arg OpenIncidentsCoveringParams) ([]Incident, error) {
+	rows, err := q.db.QueryContext(ctx, openIncidentsCovering,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.Maker,
+		arg.Holder,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Incident
+	for rows.Next() {
+		var i Incident
+		if err := rows.Scan(
+			&i.ID,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.OrgID,
+			&i.Status,
+			&i.OpenedBy,
+			&i.OpenedAt,
+			&i.ClosedBy,
+			&i.ClosedAt,
+			&i.RowVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
 UPDATE incident_items SET id = CASE WHEN outcome = 'attested' THEN CAST(?1 AS TEXT) ELSE substr(id, 1, 28) || substr(CAST(?1 AS TEXT), 29) END, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = ?2
 WHERE incident_id = ?3 AND owner_function = 'cleanup.abandoned' AND object_kind = ?4 AND object_id = ?5
@@ -481,6 +620,50 @@ func (q *Queries) ReopenHandedOverIncidentItems(ctx context.Context, arg ReopenH
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const responderGrantsAt = `-- name: ResponderGrantsAt :one
+SELECT COUNT(*) FROM grants
+WHERE grants.principal_id = ?1 AND grants.capability = 'credential-reset' AND grants.created_at < ?2
+  AND (grants.org_id IS NULL OR (grants.org_id = ?3 AND grants.project_id IS NULL))
+`
+
+type ResponderGrantsAtParams struct {
+	PrincipalID string
+	At          string
+	OrgID       sql.NullString
+}
+
+// hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+// hikyo:authn-resolution
+func (q *Queries) ResponderGrantsAt(ctx context.Context, arg ResponderGrantsAtParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, responderGrantsAt, arg.PrincipalID, arg.At, arg.OrgID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const suspicionsSince = `-- name: SuspicionsSince :one
+SELECT COUNT(*) FROM incidents
+WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= CAST(?1 AS TEXT)) AND (
+    (incidents.scope_kind = 'account' AND incidents.scope_id = ?2)
+    OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
+        AND incident_items.object_kind = 'account' AND incident_items.object_id = ?2 AND incident_items.outcome = 'done')
+)
+`
+
+type SuspicionsSinceParams struct {
+	MadeAt      string
+	PrincipalID string
+}
+
+// hikyo:reason Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count.
+// hikyo:authn-resolution
+func (q *Queries) SuspicionsSince(ctx context.Context, arg SuspicionsSinceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, suspicionsSince, arg.MadeAt, arg.PrincipalID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const transitionIncidentItem = `-- name: TransitionIncidentItem :execrows

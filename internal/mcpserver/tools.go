@@ -68,6 +68,7 @@ type (
 	// shared rate/concurrency capacity; the page service authorizes again.
 	AdmissionService interface {
 		Acquire(context.Context, service.Actor, authz.Operation, domain.Scope) (func() error, error)
+		RecordRead(ctx context.Context, actor service.Actor, scope domain.Scope, tool string, keyCount int) error
 	}
 	// DefinitionsService is service.Keys.
 	DefinitionsService interface {
@@ -295,7 +296,7 @@ func toolSpec(name, title, description, serviceOperation, authorizationOperation
 	return ToolSpec{
 		Name: name, Title: title, Description: description,
 		ServiceOperation: serviceOperation, Contract: contract, Class: ToolClassRead,
-		AuditDisposition: AuditDispositionNone, SecretPolicy: SecretPolicyNoSecretMaterial,
+		AuditDisposition: AuditDispositionRead, SecretPolicy: SecretPolicyNoSecretMaterial,
 	}, nil
 }
 
@@ -308,7 +309,9 @@ type toolPageSpec[Row, Elem, Out any] struct {
 	fetch       func(context.Context, service.Actor, string, int) ([]Row, error)
 	mapRow      func(Row) (Elem, error)
 	key         func(Row) string
-	output      func([]Elem, string) Out
+	// keyCount is how many keys the returned page names, for the audit row.
+	keyCount func([]Elem) int
+	output   func([]Elem, string) Out
 }
 
 func executeToolPage[Row, Elem, Out any](ctx context.Context, bearer Bearer, admissionService AdmissionService, spec toolPageSpec[Row, Elem, Out]) (Out, error) {
@@ -331,6 +334,11 @@ func executeToolPage[Row, Elem, Out any](ctx context.Context, bearer Bearer, adm
 			},
 		})
 		if err != nil {
+			return err
+		}
+		// Fail closed: a page whose audit row did not commit is not returned.
+		if err := admissionService.RecordRead(ctx, actor, spec.scope, spec.cursorScope.Tool, spec.keyCount(elements)); err != nil {
+			markRecordFailed(ctx, spec.cursorScope.Tool, err)
 			return err
 		}
 		out = spec.output(elements, next)
@@ -357,7 +365,7 @@ func registerListDefinitions(registry *Registry, services ProductionServices) er
 				revision = rev
 				return keys, err
 			},
-			mapRow: mapDefinition, key: func(k service.Key) string { return k.Name },
+			keyCount: countElements[definitionElement], mapRow: mapDefinition, key: func(k service.Key) string { return k.Name },
 			output: func(items []definitionElement, next string) definitionsOutput {
 				return definitionsOutput{OrgID: in.OrgID, ProjectID: in.ProjectID, SchemaRevision: revision, Definitions: items, NextCursor: next}
 			},
@@ -384,7 +392,8 @@ func registerListEnvironments(registry *Registry, services ProductionServices) e
 				}
 				return services.Environments.ListPage(ctx, actor, scope, afterOrder, afterName, limit)
 			},
-			mapRow: mapEnvironment, key: environmentPosition,
+			keyCount: func([]environmentElement) int { return 0 }, // environments name no keys
+			mapRow:   mapEnvironment, key: environmentPosition,
 			output: func(items []environmentElement, next string) environmentsOutput {
 				return environmentsOutput{OrgID: in.OrgID, ProjectID: in.ProjectID, Environments: items, NextCursor: next}
 			},
@@ -407,7 +416,7 @@ func registerInspectConfiguration(registry *Registry, services ProductionService
 			fetch: func(ctx context.Context, actor service.Actor, after string, limit int) ([]service.ValueCell, error) {
 				return services.Configuration.ListPage(ctx, actor, scope, after, limit)
 			},
-			mapRow: mapConfiguration, key: func(c service.ValueCell) string { return c.Name },
+			keyCount: countElements[configurationElement], mapRow: mapConfiguration, key: func(c service.ValueCell) string { return c.Name },
 			output: func(items []configurationElement, next string) configurationOutput {
 				return configurationOutput{OrgID: in.OrgID, ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, Configuration: items, NextCursor: next}
 			},
@@ -430,7 +439,7 @@ func registerListPendingChanges(registry *Registry, services ProductionServices)
 			fetch: func(ctx context.Context, actor service.Actor, after string, limit int) ([]service.PendingDraft, error) {
 				return services.Pending.PendingDraftsPage(ctx, actor, scope, after, limit)
 			},
-			mapRow: mapPending, key: func(d service.PendingDraft) string { return d.KeyID },
+			keyCount: countElements[pendingElement], mapRow: mapPending, key: func(d service.PendingDraft) string { return d.KeyID },
 			output: func(items []pendingElement, next string) pendingOutput {
 				return pendingOutput{OrgID: in.OrgID, ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, PendingChanges: items, NextCursor: next}
 			},
@@ -453,12 +462,25 @@ func registerListRevisions(registry *Registry, services ProductionServices) erro
 			fetch: func(ctx context.Context, actor service.Actor, after string, limit int) ([]service.RevisionView, error) {
 				return services.Revisions.HistoryPage(ctx, actor, scope, beforeRevisionFrom(after), limit)
 			},
-			mapRow: mapRevision, key: func(v service.RevisionView) string { return strconv.FormatInt(v.Revision, 10) },
+			keyCount: countChangedKeys, mapRow: mapRevision, key: func(v service.RevisionView) string { return strconv.FormatInt(v.Revision, 10) },
 			output: func(items []revisionElement, next string) revisionsOutput {
 				return revisionsOutput{OrgID: in.OrgID, ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, Revisions: items, NextCursor: next}
 			},
 		})
 	})
+}
+
+func countElements[Elem any](items []Elem) int { return len(items) }
+
+// countChangedKeys counts each key a page of revisions names once.
+func countChangedKeys(revisions []revisionElement) int {
+	names := map[string]bool{}
+	for _, revision := range revisions {
+		for _, key := range revision.ChangedKeys {
+			names[key.Name] = true
+		}
+	}
+	return len(names)
 }
 
 func encodedSize(value any) (int, error) {

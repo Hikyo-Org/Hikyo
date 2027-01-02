@@ -231,7 +231,7 @@ func (r nativeRollback) run(ctx context.Context) (served, snapshotRestored bool,
 	report, err := rollbackFencedSnapshot(ctx, cfg, securityRollbackRun{database: r.database, scratch: c.StateDirectory, operatorDirectory: c.InstallationDirectory, operatorOwner: r.host.RuntimeUID(),
 		journalPath: r.journalPath, journal: journal, public: public, unlock: vault.BackupUnlock(),
 		beforeRelease: func(ctx context.Context) error {
-			if err := r.reinstallSource(ctx, c, *record); err != nil {
+			if err := r.reinstallSource(ctx, c, *record, journal); err != nil {
 				return err
 			}
 			return chownSQLiteFiles(r.database.Path, r.host.RuntimeUID())
@@ -303,14 +303,22 @@ func (r nativeRollback) restartTarget(ctx context.Context, c hostupgrade.Config,
 
 // reinstallSource puts the exact source binary and its runtime evidence back. It is
 // repeatable: a crash here leaves the journal at "rolling-back" and the next run does it again.
-func (r nativeRollback) reinstallSource(ctx context.Context, c hostupgrade.Config, record nativeSourceRecord) error {
+func (r nativeRollback) reinstallSource(ctx context.Context, c hostupgrade.Config, record nativeSourceRecord, journal *automaticJournal) error {
 	state, err := upgrade.InspectControl(ctx, r.database)
 	if err != nil {
 		return err
 	}
-	source, err := r.verifySource(ctx, nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: record.Runtime.BundleDirectory, SourceCache: downloadCache(c.StateDirectory)}, state)
+	// The bundle of the update holds the source under the newer trust list that the update
+	// brought, so it needs no network. A route from a signed bridge leaves the source out:
+	// then the source's own bundle is next, which can need the current list.
+	installation := nativeSecurityInstallation{Host: r.host, Database: r.database, SourceBundle: journal.Runtime.BundleDirectory, SourceCache: downloadCache(c.StateDirectory)}
+	source, err := r.verifySource(ctx, installation, state)
 	if err != nil {
-		return err
+		installation.SourceBundle = record.Runtime.BundleDirectory
+		var ownErr error
+		if source, ownErr = r.verifySource(ctx, installation, state); ownErr != nil {
+			return errors.Join(err, ownErr)
+		}
 	}
 	if source.Target.Identity != record.Source || source.Target.BinarySHA256 != record.BinarySHA256 || state.Applied != (releaseidentity.Source{Release: record.Source}) {
 		return errors.New("the authenticated source binary differs from the one journaled before the stop")
@@ -342,8 +350,10 @@ const defaultNativeRollbackTimeout = 30 * time.Minute
 // runNativeSecurityRollback is `hikyo upgrade --security-rollback`: the coordinator's
 // answer, on a later run, to a guarded update that never finished. It resolves the
 // target from the local signed cache, never from the release API, so a host without
-// network can still be put back. The current build hands off to the target's own
-// executable first, exactly as an update does.
+// network can still be put back. Only when this host accepted a newer trust list since,
+// for example because a person prepared the source again, strict trust wants the target
+// under that list too, and the list is read. The current build hands off to the target's
+// own executable first, exactly as an update does.
 func runNativeSecurityRollback(ctx context.Context, host *hostupgrade.Host, c hostupgrade.Config, configuration, journalPath string, previous *automaticJournal, expected *releaseidentity.Identity, handoff bool) error {
 	if expected == nil || previous == nil || previous.Phase == "complete" || previous.Target != *expected {
 		return errors.New("--security-rollback needs an unfinished host operation for the exact release it names")
@@ -381,7 +391,7 @@ func runNativeSecurityRollback(ctx context.Context, host *hostupgrade.Host, c ho
 		if handoff {
 			return errors.New("verified target binary does not match its signed compatibility declaration")
 		}
-		target, err := installer.VerifyCachedRelease(ctx, selfupdate.PreparedNightly{Identity: previous.Target, Directory: selfupdate.CachedReleaseDirectory(cache, previous.Target), BundleDirectory: previous.Runtime.BundleDirectory}, floor)
+		target, err := installer.VerifyInstalledRelease(ctx, selfupdate.PreparedNightly{Identity: previous.Target, Directory: selfupdate.CachedReleaseDirectory(cache, previous.Target), BundleDirectory: previous.Runtime.BundleDirectory}, floor)
 		if err != nil {
 			return fmt.Errorf("the target release is not in the local verified cache: %w", err)
 		}

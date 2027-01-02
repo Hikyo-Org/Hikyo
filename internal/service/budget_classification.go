@@ -173,7 +173,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpDefinitionsSettingsGet, authz.OpDefinitionsSettingsSet,
 		// values (non-export, non-copy, non-import, non-publish): single-cell reads/writes
 		authz.OpValueRead, authz.OpValueList, authz.OpValueSet, authz.OpValueClear,
-		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpValuePendingList, authz.OpRevealWindowRead, authz.OpRevealWindowReadReveal, authz.OpRevealWindowReadHistory,
+		authz.OpValueStage, authz.OpValueInitialize, authz.OpValueValidate, authz.OpMCPReadRecordProject, authz.OpMCPReadRecordEnvironment, authz.OpValuePendingList, authz.OpRevealWindowRead, authz.OpRevealWindowReadReveal, authz.OpRevealWindowReadHistory,
 		// personal values: the caller's own names, one own cell, or one key's holder metadata
 		authz.OpPersonalValueList, authz.OpPersonalValueDelete, authz.OpPersonalValueMembers, authz.OpPersonalValueDeleteMember,
 		// personal counts: one environment's per-key counts; offboarding report: one person's retained audit trail in one project
@@ -236,7 +236,7 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		authz.OpSCIMCredentialMint, authz.OpSCIMCredentialGet, authz.OpSCIMCredentialList, authz.OpSCIMCredentialRevoke,
 		authz.OpSCIMMappingCreate, authz.OpSCIMMappingList, authz.OpSCIMMappingUpdate, authz.OpSCIMMappingDelete,
 		authz.OpSCIMUserCreate, authz.OpSCIMUserGet, authz.OpSCIMUserList, authz.OpSCIMUserPatch,
-		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete,
+		authz.OpSCIMUserReplace, authz.OpSCIMUserDelete, authz.OpSCIMUserEndAccess,
 		authz.OpSCIMGroupCreate, authz.OpSCIMGroupGet, authz.OpSCIMGroupList, authz.OpSCIMGroupPatch,
 		authz.OpSCIMGroupReplace, authz.OpSCIMGroupDelete,
 		authz.OpSCIMDirectoryUsers, authz.OpSCIMDirectoryGroups, authz.OpSCIMDiscovery, authz.OpSCIMUnsupported,

@@ -4,8 +4,9 @@
 # and one that changes Go inputs runs the golangci-lint ratchet.
 # The signature check, the suite and the ratchet are stubs in a throwaway repository.
 set -eu
-# The hook reads these opt-outs; a developer's exported values must not leak in.
-unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOTEST_WAIT
+# The hook reads these; a developer's exported values must not leak in.
+# shellcheck disable=SC2046 # a list of variable names
+unset CI GOFLAGS GOFIPS140 $(env | LC_ALL=C sed -n 's/^\(HIKYO_[A-Z0-9_]*\)=.*/\1/p')
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
@@ -35,7 +36,7 @@ cd "$repo"
 git config user.name 'Fixture Author'
 git config user.email 'fixture@example.com'
 git config commit.gpgsign false
-mkdir -p .githooks scripts/ci docs/site/scripts web clients/ts internal
+mkdir -p .githooks scripts/ci scripts/git docs/site/scripts web clients/ts internal
 cp "$hook" .githooks/pre-push
 # The stubs record each call, and take their switches, in $logs outside the repository.
 logs=$root/logs
@@ -116,7 +117,20 @@ cat >scripts/ci/go-affected-test.sh <<STUB
 echo "\$1 \$(git rev-parse HEAD) \$(pwd -P)" >>"$logs/gotest.log"
 [ ! -f "$logs/gotest-fail" ] || exit "\$(cat "$logs/gotest-fail")"
 STUB
-chmod +x .githooks/pre-push scripts/ci/*.sh
+# The text-rule stub records its arguments and fails when review-lint-fail exists.
+# The score stub does the same with review-score-fail; its real script has its
+# own cases at the end.
+cat >scripts/ci/review-lint.sh <<STUB
+#!/bin/sh
+echo "\$*" >>"$logs/review-lint.log"
+[ ! -f "$logs/review-lint-fail" ] || { echo 'stub: em-dash' >&2; exit 1; }
+STUB
+cat >scripts/git/review-score.sh <<STUB
+#!/bin/sh
+echo "\$*" >>"$logs/review-score.log"
+[ ! -f "$logs/review-score-fail" ] || { echo 'stub: no score' >&2; exit 1; }
+STUB
+chmod +x .githooks/pre-push scripts/ci/*.sh scripts/git/*.sh
 echo 26.0.0 >.nvmrc
 echo one >web/a.txt
 echo one >clients/ts/b.txt
@@ -138,7 +152,12 @@ commit_change() { # FILE: make the commit that touches FILE with unique content
 	git add "$1"
 	git commit -q -m "change $1"
 }
+# The cases push one commit many times to reach the Go checks, so recorded passes
+# are dropped before each push; the case about them (19b) sets keep_passes.
+keep_passes=
+drop_passes() { [ -n "$keep_passes" ] || rm -f "$gitdir/hikyo-go-passes" 2>/dev/null || :; } # case 14 makes it unwritable
 push() { # BRANCH [dir]: feed the hook like git does; capture output in $out
+	drop_passes
 	oid=$(git rev-parse "$1")
 	printf 'refs/heads/%s %s refs/heads/%s %s\n' "$1" "$oid" "$1" "$zero" | (cd "${2:-$repo}" && sh .githooks/pre-push origin url) >"$out" 2>&1
 }
@@ -417,6 +436,7 @@ git switch -q -c gl-two gl
 commit_change internal/x.go
 oid_a=$(git rev-parse gl-two)
 oid_b=$(git rev-parse gl)
+drop_passes
 printf 'refs/heads/gl-two %s refs/heads/gl-two %s\nrefs/heads/gl %s refs/heads/gl %s\n' "$oid_a" "$zero" "$oid_b" "$zero" |
 	sh .githooks/pre-push origin url >"$out" 2>&1 || fail 'two-branch push was refused'
 expect_count golangci $((before + 2))
@@ -449,7 +469,7 @@ echo BAD >>internal/x.go
 git add internal/x.go
 git commit -q -m 'bad'
 git switch -q go
-lw_push() { (cd "$root/lw" && git push -q bare "$@") >"$out" 2>&1; }
+lw_push() { drop_passes; (cd "$root/lw" && git push -q bare "$@") >"$out" 2>&1; }
 last() { tail -n 1 "$logs/golangci.log" | cut -d' ' -f"$1"; }
 good_oid=$(git rev-parse other-good)
 if lw_push other-bad:other-bad; then fail 'bad commit pushed from a linked worktree was accepted'; fi
@@ -650,6 +670,167 @@ expect_refused 'go-affected-test.sh as an executable file' gt-runner-mode
 expect_count gotest "$before"
 git switch -q gt
 
+# 19b. A passed Go check is not repeated for the same commit and merge base. Only
+# a pass is recorded, each check on its own, and signatures are always checked.
+keep_passes=1
+rm -f "$gitdir/hikyo-go-passes"
+lint_before=$(count golangci)
+test_before=$(count gotest)
+expect_runs() { # LINT TEST: runs since the start of this case
+	expect_count golangci $((lint_before + $1))
+	expect_count gotest $((test_before + $2))
+}
+echo 1 >"$logs/gotest-fail"
+expect_refused 'Go tests failed' gt
+expect_runs 1 1
+rm "$logs/gotest-fail"
+expect_ok gt
+grep -F "golangci-lint already passed for $(git rev-parse gt)" "$out" >/dev/null || fail 'the recorded lint pass was not reported'
+expect_runs 1 2
+expect_ok gt
+expect_runs 1 2
+: >"$logs/sig-fail"
+expect_refused 'unsigned commit' gt
+rm "$logs/sig-fail"
+: >"$logs/review-lint-fail"
+expect_refused 'em-dash' gt
+rm "$logs/review-lint-fail"
+# Tests that skipped PostgreSQL say nothing about a run with it.
+(HIKYO_TEST_POSTGRES_DSN=postgres://fixture.invalid && export HIKYO_TEST_POSTGRES_DSN && push gt) || fail 'push with a DSN was refused'
+# The lint shares the key, so it runs again too.
+expect_runs 2 3
+push_with() { # NAME=VALUE...: push gt with these variables
+	drop_passes
+	oid=$(git rev-parse gt)
+	printf 'refs/heads/gt %s refs/heads/gt %s\n' "$oid" "$zero" | env "$@" sh .githooks/pre-push origin url >"$out" 2>&1 || fail "push with $* was refused"
+}
+# The value counts, not only the name, and so does any other HIKYO_ variable.
+push_with HIKYO_TEST_POSTGRES_DSN=postgres://other.invalid
+expect_runs 3 4
+push_with HIKYO_DYNAMIC_PG_REQUIRED=1
+expect_runs 4 5
+push_with HIKYO_DYNAMIC_PG_REQUIRED=1 HIKYO_PREPUSH_GOTEST_WAIT=60
+expect_runs 4 5
+# A byte that is not UTF-8 elsewhere in the environment hides no variable.
+push_with LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 "AAA=$(printf 'caf\351')" HIKYO_DYNAMIC_PG_REQUIRED=2
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a byte that is not UTF-8 made the environment unreadable'
+expect_runs 5 6
+push_with GOFLAGS=-race
+expect_runs 6 7
+! grep -F fixture.invalid "$gitdir/hikyo-go-passes" >/dev/null || fail 'a DSN was stored with the pass'
+# Without a readable Go setup the checks run every time and nothing is recorded.
+mkdir "$root/nogo"
+printf '#!/bin/sh\nexit 1\n' >"$root/nogo/go"
+chmod +x "$root/nogo/go"
+push_with "PATH=$root/nogo:$PATH"
+grep -F 'could not be recorded' "$out" >/dev/null || fail 'a pass without a readable Go setup gave no warning'
+push_with "PATH=$root/nogo:$PATH"
+expect_runs 8 9
+# Another Go toolchain, FIPS mode and CI count too.
+printf '#!/bin/sh\necho GOVERSION=other\n' >"$root/nogo/go"
+push_with "PATH=$root/nogo:$PATH"
+expect_runs 9 10
+push_with GOFIPS140=latest
+expect_runs 10 11
+push_with CI=fixture
+expect_runs 11 12
+# So does a change to the hook. Its pass is recorded like any other, and undoing the
+# change brings the earlier pass back.
+cp -p .githooks/pre-push "$root/saved"
+echo '# changed' >>.githooks/pre-push
+expect_ok gt
+expect_runs 12 13
+expect_ok gt
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a changed hook made the state unreadable'
+expect_runs 12 13
+mv "$root/saved" .githooks/pre-push
+expect_ok gt
+expect_runs 12 13
+# The commit's own scripts run, so edited, new or deleted ones here change nothing.
+echo '# changed' >>scripts/ci/golangci-lint-new.sh
+echo '# new' >scripts/ci/run-go-tool.sh
+rm scripts/ci/go-affected-test.sh
+expect_ok gt
+! grep -F 'WARNING' "$out" >/dev/null || fail 'a changed check script in the checkout made the state unreadable'
+expect_runs 12 13
+rm scripts/ci/run-go-tool.sh
+git checkout -q -- scripts/ci
+# A commit without a check's script runs this checkout's copy, so that check runs
+# every time and still refuses. The other check is recorded as usual.
+without() { # SCRIPT: a branch gt-no-SCRIPT, pushed from the checkout of gt
+	git switch -q -c "gt-no-$1" gt
+	git rm -q "scripts/ci/$1"
+	git commit -q -m "without $1"
+	git switch -q gt
+}
+without golangci-lint-new.sh
+expect_ok gt-no-golangci-lint-new.sh
+expect_runs 13 14
+expect_ok gt-no-golangci-lint-new.sh
+expect_runs 14 14
+echo 1 >"$logs/golangci-fail"
+expect_refused 'golangci-lint reported issues' gt-no-golangci-lint-new.sh
+rm "$logs/golangci-fail"
+expect_runs 15 14
+! grep -F "golangci-lint $(git rev-parse gt-no-golangci-lint-new.sh) " "$gitdir/hikyo-go-passes" >/dev/null || fail 'a pass of a script the commit does not have was recorded: golangci-lint'
+without go-affected-test.sh
+expect_ok gt-no-go-affected-test.sh
+expect_runs 16 15
+expect_ok gt-no-go-affected-test.sh
+expect_runs 16 16
+echo 1 >"$logs/gotest-fail"
+expect_refused 'Go tests failed' gt-no-go-affected-test.sh
+rm "$logs/gotest-fail"
+expect_runs 16 17
+! grep -F "affected Go tests $(git rev-parse gt-no-go-affected-test.sh) " "$gitdir/hikyo-go-passes" >/dev/null || fail 'a pass of a script the commit does not have was recorded: affected Go tests'
+# Another commit, and another merge base for the same commit, are checked.
+expect_ok gt2
+expect_runs 17 18
+git update-ref refs/remotes/hikyo-upstream/main gt
+expect_ok gt2
+expect_runs 18 19
+git update-ref refs/remotes/hikyo-upstream/main "$base"
+# An opt-out records nothing.
+git switch -q -c gt3 gt
+commit_change internal/x.go
+(HIKYO_PREPUSH_GOTEST=skip HIKYO_PREPUSH_GOLANGCI=skip && export HIKYO_PREPUSH_GOTEST HIKYO_PREPUSH_GOLANGCI && push gt3) || fail 'skip push was refused'
+expect_runs 18 19
+expect_ok gt3
+expect_runs 19 20
+# A pass that cannot be recorded does not refuse the push.
+rm -f "$gitdir/hikyo-go-passes"
+mkdir "$gitdir/hikyo-go-passes"
+expect_ok gt3
+grep -F 'could not be recorded' "$out" >/dev/null || fail 'an unwritable pass file gave no warning'
+rm -rf "$gitdir/hikyo-go-passes"
+# Neither a failed write nor a failed rename of the pass file leaves a temporary file.
+for tool in tail mv; do
+	mkdir "$root/no$tool"
+	# Only for the pass file: the Go test lock needs mv too.
+	cat >"$root/no$tool/$tool" <<STUB
+#!/bin/sh
+case "\$*" in '-n 50' | *hikyo-go-passes*) exit 1 ;; esac
+exec "$(command -v "$tool")" "\$@"
+STUB
+	chmod +x "$root/no$tool/$tool"
+	push_with "PATH=$root/no$tool:$PATH"
+	grep -F 'could not be recorded' "$out" >/dev/null || fail "a pass file that $tool could not write gave no warning"
+	for left in "$gitdir"/hikyo-go-passes*; do
+		[ ! -e "$left" ] || fail "a pass that $tool could not record left $left"
+	done
+done
+# A failed lint is not recorded either.
+git switch -q -c gt-bad gt
+echo BAD >>internal/x.go
+git add internal/x.go
+git commit -q -m 'bad'
+lint_before=$(count golangci)
+expect_refused 'stub: new issue' gt-bad
+expect_refused 'stub: new issue' gt-bad
+expect_count golangci $((lint_before + 2))
+keep_passes=
+git switch -q gt
+
 # 20. The import check gets exactly the changed Go files at the pushed commit,
 # never runs without them, and blocks the push.
 git switch -q -c gi "$base"
@@ -765,4 +946,89 @@ done
 expect_ok fe-new
 expect_count suite $((before + interrupted + 1))
 
-printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite leaves no process behind; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
+# Text rules and the review score: both run on the pushed range, before the slow
+# checks, and only the score can be skipped.
+git switch -q -c review "$base"
+commit_change internal/x.go
+rm -f "$logs/review-lint.log" "$logs/review-score.log"
+before=$(count golangci)
+expect_ok review
+oid=$(git rev-parse review)
+[ "$(cat "$logs/review-lint.log")" = "$base $oid" ] || fail 'review-lint was not given the merge base and the pushed commit'
+[ "$(cat "$logs/review-score.log")" = "check $base $oid" ] || fail 'the score check was not given the merge base and the pushed commit'
+expect_count golangci $((before + 1))
+: >"$logs/review-score-fail"
+expect_refused 'coderabbit-preflight skill' review
+expect_count golangci $((before + 1))
+(HIKYO_PREPUSH_REVIEW=skip && export HIKYO_PREPUSH_REVIEW && push review) || fail 'review skip push was refused'
+grep -F 'skipping the review score' "$out" >/dev/null || fail 'review skip warning missing'
+if (HIKYO_PREPUSH_REVIEW=1 && export HIKYO_PREPUSH_REVIEW && push review); then fail 'invalid HIKYO_PREPUSH_REVIEW accepted'; fi
+grep -F 'HIKYO_PREPUSH_REVIEW must be unset or "skip"' "$out" >/dev/null || fail 'invalid review value message missing'
+: >"$logs/review-lint-fail"
+if (HIKYO_PREPUSH_REVIEW=skip && export HIKYO_PREPUSH_REVIEW && push review); then fail 'review skip bypassed review-lint'; fi
+grep -F 'review-lint refused' "$out" >/dev/null || fail 'review-lint refusal missing'
+expect_count golangci $((before + 2))
+rm "$logs/review-lint-fail" "$logs/review-score-fail"
+
+# The real score script: any edit to the change needs a new score, while a reworded
+# commit and a rebase that leaves the lines around it alone keep it.
+score=$(dirname "$hook")/../scripts/git/review-score.sh
+scored() { "$score" check "$1" HEAD >"$out" 2>&1; }
+git switch -q -c long "$base"
+numbers() { awk 'BEGIN { for (i = 1; i <= 40; i++) print i }'; }
+numbers >long.txt
+git add long.txt
+git commit -q -m long
+git switch -q -c scored
+# \351 is not UTF-8: macOS awk refuses it in a UTF-8 locale.
+numbers | awk '{ print } $1 == 20 { print "guard" }' >long.txt
+printf 'caf\351\n' >latin.txt
+git add latin.txt
+git commit -q -am scored
+if scored long; then fail 'an unreviewed branch passed'; fi
+grep -F 'no recorded review score' "$out" >/dev/null || fail 'missing score message'
+"$score" record long HEAD 0 0 1 >"$out" 2>&1 || fail 'one trivial (9/10) was refused'
+scored long || fail 'a recorded 9/10 did not pass'
+git commit -q --amend -m reworded
+scored long || fail 'rewording a commit lost the score'
+git switch -q -c moved long
+{ echo 0; numbers; } >long.txt
+echo two >unrelated.txt
+git add -A
+git commit -q -m moved
+git cherry-pick scored >/dev/null 2>&1 || fail 'the clean rebase of the fixture conflicted'
+scored moved~1 || fail 'a clean rebase lost the score'
+git branch rebased-base moved~1
+# The same line somewhere else in the file is a different change.
+{ echo 0; numbers | awk '{ print } $1 == 22 { print "guard" }'; } >long.txt
+git commit -q -am 'guard after the work'
+if scored rebased-base; then fail 'a moved line kept its score'; fi
+git switch -q -c edited moved~1
+echo '   ' >>long.txt
+git commit -q -am whitespace
+if scored rebased-base; then fail 'an edited diff kept its score'; fi
+git branch -f moved rebased-base
+for counts in '0 1 0' '1 0 0' '0 0 2'; do
+	# shellcheck disable=SC2086 # three separate counts
+	if "$score" record moved HEAD $counts >"$out" 2>&1; then fail "counts $counts were accepted"; fi
+	if scored moved; then fail "a score below 9 passed ($counts)"; fi
+done
+grep -F 'a recorded score of 8/10' "$out" >/dev/null || fail 'low score message missing'
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail '10/10 was refused'
+scored moved || fail 'the newest score did not decide'
+if "$score" record moved HEAD 0 0 -1 >"$out" 2>&1; then fail 'a negative count was accepted'; fi
+if "$score" check absent HEAD >"$out" 2>&1; then fail 'an unknown base passed'; fi
+printf 'x\0y' >blob.bin
+git add blob.bin
+git commit -q -m binary
+if scored moved; then fail 'a new binary file kept the old score'; fi
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail 'binary diff was not recorded'
+printf 'x\0z' >blob.bin
+git commit -q -am 'binary edit'
+if scored moved; then fail 'a changed binary file kept its score'; fi
+"$score" record moved HEAD 0 0 0 >"$out" 2>&1 || fail 'the binary edit was not recorded'
+chmod +x blob.bin
+git commit -q -am 'mode change'
+if scored moved; then fail 'a changed file mode kept the score'; fi
+
+printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite leaves no process behind; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit; the text rules and the review score run before the slow checks\n'

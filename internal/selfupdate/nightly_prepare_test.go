@@ -156,8 +156,8 @@ func TestPrepareExactOlderNightlyPreservesHighestAndChecksIdentity(t *testing.T)
 	if err := saveNightlyState(statePath, known); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := installer.PrepareNightly(t.Context(), status); err == nil {
-		t.Fatal("older target accepted")
+	if _, err := installer.PrepareNightly(t.Context(), status); err == nil || !strings.Contains(err.Error(), "--release-identity") {
+		t.Fatalf("older target: %v", err)
 	}
 	status.Available = false // Historical discovery need not claim a new update.
 	prepared, err := installer.PrepareNightlySource(t.Context(), status, expected)
@@ -180,6 +180,16 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 		t.Run(fmt.Sprintf("transient=%t", transient), func(t *testing.T) {
 			installer, status, _, trust, _, _ := preparedNightlyFixture(t, nil)
 			installer.config.TransientBundles = transient
+			installed := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("1", 64)+"-"+strings.Repeat("a", 64))
+			resumed := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("3", 64)+"-"+strings.Repeat("a", 64))
+			abandoned := filepath.Join(installer.config.StateDir, "bundle-"+strings.Repeat("2", 64)+"-"+strings.Repeat("a", 64))
+			for _, directory := range []string{installed, resumed, abandoned} {
+				if err := os.MkdirAll(directory, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			installer.RetainBundle(installed)
+			installer.RetainBundle(resumed)
 			trustFetches := map[string]int{}
 			transport := installer.client.Transport
 			installer.client.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {
@@ -216,7 +226,7 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			directory, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{source})
+			directory, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,6 +241,14 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 			if _, err := os.Stat(target.BundleDirectory); transient != os.IsNotExist(err) {
 				t.Fatalf("superseded bundle retention: transient=%t err=%v", transient, err)
 			}
+			for _, retained := range []string{installed, resumed} {
+				if _, err := os.Stat(retained); err != nil {
+					t.Fatalf("a retained bundle was removed: %v", err)
+				}
+			}
+			if _, err := os.Stat(abandoned); transient != os.IsNotExist(err) {
+				t.Fatalf("abandoned bundle retention: transient=%t err=%v", transient, err)
+			}
 			bundle, err := upgradebundle.Load(t.Context(), directory, trust.Pinned, releaseidentity.SnapshotFloor{})
 			if err != nil {
 				t.Fatal(err)
@@ -240,16 +258,21 @@ func TestNightlyRouteReauthenticatesAllExactEvidence(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{target}); err == nil {
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{target}); err == nil {
 				t.Fatal("duplicate route inventory accepted")
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, make([]PreparedNightly, upgradecompat.MaxReleases)); err == nil {
+			twin := source
+			twin.Identity.ManifestSHA256 = releaseidentity.Hash([]byte("another release at this sequence"))
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source, twin}); err == nil || !strings.Contains(err.Error(), "nightly equivocation") {
+				t.Fatalf("two releases at one sequence: %v", err)
+			}
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, make([]PreparedNightly, upgradecompat.MaxReleases)); err == nil {
 				t.Fatal("unbounded route accepted")
 			}
 			if err := os.WriteFile(filepath.Join(source.Directory, "checksums.txt"), []byte("tampered"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := installer.AssembleNightlyRoute(t.Context(), target, []PreparedNightly{source}); err == nil {
+			if _, err := installer.AssembleReleaseRoute(t.Context(), target, []PreparedNightly{source}); err == nil {
 				t.Fatal("modified source accepted through cached route")
 			}
 		})

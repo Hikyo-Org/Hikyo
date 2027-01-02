@@ -156,8 +156,9 @@ type Auth struct {
 	// OIDCDiscover replaces go-oidc discovery in tests, so a fixture can point an
 	// httptest IdP's discovery at a byte-variant issuer. Nil means oidcrp.Discover.
 	OIDCDiscover func(ctx context.Context, issuer string) (*oidcrp.Provider, error)
-	// WebAuthn is the relying party: RP ID + expected origins are immutable
-	// instance config derived from ExternalOrigin, never a request header (§5).
+	// WebAuthn is the relying party: RP ID + expected origins are instance config
+	// derived from ExternalOrigin, never a request header (§5). They do not change
+	// here: a managed apply that changes the origin builds a new Auth.
 	// Nil means WebAuthn routes refuse (the RP could not be configured at boot).
 	WebAuthn *webauthnrp.RP
 	// ReauthWindow is the effective reauthentication window (default 0). OIDC

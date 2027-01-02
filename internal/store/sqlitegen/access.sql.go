@@ -8,6 +8,7 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const countActiveAccessGrants = `-- name: CountActiveAccessGrants :one
@@ -694,6 +695,65 @@ func (q *Queries) ListAccessVotes(ctx context.Context, arg ListAccessVotesParams
 	return items, nil
 }
 
+const listAccessVotesForRequests = `-- name: ListAccessVotesForRequests :many
+SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
+FROM access_votes
+WHERE org_id = ? AND project_id = ? AND environment_id = ? AND request_id IN (/*SLICE:request_ids*/?)
+ORDER BY created_at, id
+`
+
+type ListAccessVotesForRequestsParams struct {
+	OrgID         string
+	ProjectID     string
+	EnvironmentID string
+	RequestIds    []string
+}
+
+func (q *Queries) ListAccessVotesForRequests(ctx context.Context, arg ListAccessVotesForRequestsParams) ([]AccessVote, error) {
+	query := listAccessVotesForRequests
+	var queryParams []any
+	queryParams = append(queryParams, arg.OrgID)
+	queryParams = append(queryParams, arg.ProjectID)
+	queryParams = append(queryParams, arg.EnvironmentID)
+	if len(arg.RequestIds) > 0 {
+		for _, v := range arg.RequestIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:request_ids*/?", strings.Repeat(",?", len(arg.RequestIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:request_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AccessVote
+	for rows.Next() {
+		var i AccessVote
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.RequestID,
+			&i.PrincipalID,
+			&i.Decision,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listActiveAccessRequestsInOrg = `-- name: ListActiveAccessRequestsInOrg :many
 SELECT id, project_id, environment_id, capabilities, state, expires_at
 FROM access_requests
@@ -717,7 +777,7 @@ type ListActiveAccessRequestsInOrgRow struct {
 }
 
 // ListActiveAccessRequestsInOrg finds what one member still has requested or
-// granted anywhere in the org, for their removal (#1832).
+// granted anywhere in the org, for ending all their access there (#1831, #1832).
 func (q *Queries) ListActiveAccessRequestsInOrg(ctx context.Context, arg ListActiveAccessRequestsInOrgParams) ([]ListActiveAccessRequestsInOrgRow, error) {
 	rows, err := q.db.QueryContext(ctx, listActiveAccessRequestsInOrg, arg.ChainOrgID, arg.Requester)
 	if err != nil {
@@ -901,6 +961,81 @@ func (q *Queries) MarkAccessRequestExpired(ctx context.Context, arg MarkAccessRe
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const readAccessPolicy = `-- name: ReadAccessPolicy :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = ? AND project_id = ? AND id = ?
+`
+
+type ReadAccessPolicyParams struct {
+	OrgID     string
+	ProjectID string
+	ID        string
+}
+
+// ReadAccessPolicy is GetAccessPolicy without the row lock, for read transactions.
+func (q *Queries) ReadAccessPolicy(ctx context.Context, arg ReadAccessPolicyParams) (AccessPolicy, error) {
+	row := q.db.QueryRowContext(ctx, readAccessPolicy, arg.OrgID, arg.ProjectID, arg.ID)
+	var i AccessPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.Capabilities,
+		&i.MaxDurationSeconds,
+		&i.MinApprovals,
+		&i.AllowSelfApproval,
+		&i.RequestTtlSeconds,
+		&i.Enabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const readAccessPolicyForEnvironment = `-- name: ReadAccessPolicyForEnvironment :one
+SELECT id, org_id, project_id, environment_id, capabilities, max_duration_seconds,
+    min_approvals, allow_self_approval, request_ttl_seconds, enabled, version,
+    created_by, created_at, updated_at
+FROM access_policies
+WHERE org_id = ? AND project_id = ? AND environment_id IN (?, '')
+ORDER BY environment_id DESC LIMIT 1
+`
+
+type ReadAccessPolicyForEnvironmentParams struct {
+	OrgID         string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// ReadAccessPolicyForEnvironment is GetAccessPolicyForEnvironment without the row lock, for read transactions.
+func (q *Queries) ReadAccessPolicyForEnvironment(ctx context.Context, arg ReadAccessPolicyForEnvironmentParams) (AccessPolicy, error) {
+	row := q.db.QueryRowContext(ctx, readAccessPolicyForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
+	var i AccessPolicy
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.EnvironmentID,
+		&i.Capabilities,
+		&i.MaxDurationSeconds,
+		&i.MinApprovals,
+		&i.AllowSelfApproval,
+		&i.RequestTtlSeconds,
+		&i.Enabled,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const resolveAccessRequest = `-- name: ResolveAccessRequest :execrows

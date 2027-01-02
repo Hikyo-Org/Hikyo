@@ -378,8 +378,9 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 	// Only authenticated historical recovery before schema64 lacks PKI storage.
 	// Ordinary resolvers and recovery at schema64 or newer always enforce retention.
 	if !r.historicalRecoveryBeforePKI {
-		// The locked principal serializes issuance's foreign-key reference with
-		// deletion. Keep historical and revoked certificates, never cascade them.
+		// Keep historical and revoked certificates, never cascade them. The
+		// principal lock does not hold off issuance's foreign-key reference: a
+		// certificate issued meanwhile is caught by that foreign key or retried.
 		var certificates int64
 		if r.sq != nil {
 			certificates, err = r.sq.CountServiceAccountPKICertificates(ctx, sqlitegen.CountServiceAccountPKICertificatesParams{

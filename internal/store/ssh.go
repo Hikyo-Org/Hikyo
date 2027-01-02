@@ -174,9 +174,10 @@ type SSHReader interface {
 	GetCA(ctx context.Context, p authz.Proof, caID string) (SSHCA, error)
 	ListCAs(ctx context.Context, p authz.Proof) ([]SSHCA, error)
 	GetProfile(ctx context.Context, p authz.Proof, profileID string) (SSHProfile, error)
+	IsRequester(ctx context.Context, p authz.Proof, profileID, principalID string) (bool, error)
 	ListProfiles(ctx context.Context, p authz.Proof) ([]SSHProfile, error)
 	GetCertificate(ctx context.Context, p authz.Proof, certID string) (SSHCertificate, error)
-	ListCertificates(ctx context.Context, p authz.Proof, limit int) ([]SSHCertificate, error)
+	ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[SSHCertificate], error)
 	RevokedSerials(ctx context.Context, p authz.Proof, caID string, now time.Time, limit int) ([]SSHRevokedSerial, error)
 	ListCAKeysForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptFieldRow, error)
 }
@@ -195,7 +196,6 @@ type SSHRepo interface {
 	CreateProfile(ctx context.Context, p authz.Proof, m SSHProfileWrite) error
 	UpdateProfile(ctx context.Context, p authz.Proof, m SSHProfileWrite) error
 	DeleteProfile(ctx context.Context, p authz.Proof, profileID string, at time.Time) error
-	IsRequester(ctx context.Context, p authz.Proof, profileID, principalID string) (bool, error)
 	InsertCertificate(ctx context.Context, p authz.Proof, m SSHCertificateCreate) error
 	RevokeCertificate(ctx context.Context, p authz.Proof, certID, reason string, at time.Time) (bool, error)
 	RevokeProfileCertificates(ctx context.Context, p authz.Proof, profileID, reason string, keepRequesters []string, all bool, at time.Time) ([]SSHRevokedCertificate, error)
@@ -611,12 +611,37 @@ func (r sshQueries) GetCertificate(ctx context.Context, p authz.Proof, certID st
 	return r.queries.sshGetCertificate(ctx, chain, certID)
 }
 
-func (r sshQueries) ListCertificates(ctx context.Context, p authz.Proof, limit int) ([]SSHCertificate, error) {
+func (r sshQueries) ListCertificates(ctx context.Context, p authz.Proof, req CertificatePageRequest) (CertificatePage[SSHCertificate], error) {
 	chain, err := r.envChain(p, authz.StoreSSHListCertificates)
 	if err != nil {
-		return nil, err
+		return CertificatePage[SSHCertificate]{}, err
 	}
-	return r.queries.sshListCertificates(ctx, chain, limit)
+	return readCertificatePage(req, sshCertificateReads(ctx, r.queries, chain, req.Now))
+}
+
+func sshCertificateReads(ctx context.Context, q sshStoreQueries, chain domain.Scope, now time.Time) certificateReads[SSHCertificate] {
+	// The rows carry stored stamps; one that does not parse sorts as oldest.
+	stamp := func(s string) time.Time {
+		at, _ := parseStamp(s)
+		return at
+	}
+	return certificateReads[SSHCertificate]{
+		older: func(at time.Time, limit int) ([]SSHCertificate, error) {
+			return q.sshListCertificates(ctx, chain, now, at, limit)
+		},
+		ties: func(at time.Time, beforeID string, limit int) ([]SSHCertificate, error) {
+			return q.sshListCertificateTies(ctx, chain, now, at, beforeID, limit)
+		},
+		ended:  func(limit int) ([]SSHCertificate, error) { return q.sshListEndedCertificates(ctx, chain, limit) },
+		lapsed: func(limit int) ([]SSHCertificate, error) { return q.sshListLapsedCertificates(ctx, chain, now, limit) },
+		key:    func(c SSHCertificate) (time.Time, string) { return stamp(c.CreatedAt), c.ID },
+		endedAt: func(c SSHCertificate) time.Time {
+			if c.RevokedAt != "" {
+				return stamp(c.RevokedAt)
+			}
+			return stamp(c.ValidBefore)
+		},
+	}
 }
 
 func (r sshQueries) RevokeCertificate(ctx context.Context, p authz.Proof, certID, reason string, at time.Time) (bool, error) {

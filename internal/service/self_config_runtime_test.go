@@ -119,8 +119,9 @@ func selfConfigReauthenticate(t *testing.T, s *SelfConfig, sessionID string, tar
 		t.Fatal(err)
 	}
 	now := time.Now()
+	// The proof is a second old, so a small backward clock step cannot date it in the future.
 	err = tx.Write(t.Context(), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		return az.OpenReauthWindow(ctx, authz.NewReauthWindow{ID: id, SessionID: sessionID, EnvironmentID: intent.environmentID, CeremonyID: "test-ceremony", FactorClass: "totp", SingleDecision: true, AuthenticatedAt: now, WindowExpiresAt: now.Add(time.Minute), HardExpiresAt: now.Add(time.Minute), CredentialEpoch: 1, CreatedAt: now, BoundPurpose: string(binding.purpose), BoundOperation: string(binding.operation), BoundKeySet: binding.keySet, BoundEnvironmentSet: binding.environmentSet})
+		return az.OpenReauthWindow(ctx, authz.NewReauthWindow{ID: id, SessionID: sessionID, EnvironmentID: intent.environmentID, CeremonyID: "test-ceremony", FactorClass: "totp", SingleDecision: true, AuthenticatedAt: now.Add(-time.Second), WindowExpiresAt: now.Add(time.Minute), HardExpiresAt: now.Add(time.Minute), CredentialEpoch: 1, CreatedAt: now, BoundPurpose: string(binding.purpose), BoundOperation: string(binding.operation), BoundKeySet: binding.keySet, BoundEnvironmentSet: binding.environmentSet})
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -175,8 +176,21 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	runSelfConfig(t, s)
 	req := SelfConfigApplyRequest{Revision: 2, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, IdempotencyKey: "test-apply"}
+	// A lookup of a key that created nothing creates nothing (#2320).
+	lookup := req
+	lookup.LookupOnly = true
+	for range 2 {
+		if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("lookup of an unknown key = %v, want not found", err)
+		}
+	}
 	if _, err := s.Apply(t.Context(), actor, req); !errors.Is(err, ErrNoReauthWindow) {
 		t.Fatalf("got %v, want exact reauthentication requirement", err)
+	}
+	// A lookup of the unfinished job answers for it and advances nothing.
+	unfinished, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || unfinished.Job == nil || unfinished.Job.State != "preparing" || unfinished.Generation != 1 {
+		t.Fatalf("lookup of an unfinished apply = %+v, %v", unfinished.Job, err)
 	}
 	selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 2, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
 	if _, err := s.Apply(t.Context(), actor, req); err != nil {
@@ -204,6 +218,15 @@ func testSelfConfigLifecycle(t *testing.T, s *SelfConfig, local Actor) {
 	}
 	if status.Generation != 2 || status.Job == nil || status.Job.State != "completed" {
 		t.Fatalf("idempotent retry changed activation: %+v", status)
+	}
+	// The lookup answers for the finished job, under the same matching rules.
+	found, err := s.Apply(t.Context(), actor, lookup)
+	if err != nil || found.Job == nil || found.Job.ID != status.Job.ID || found.Job.State != "completed" {
+		t.Fatalf("lookup of a finished apply = %+v, %v", found.Job, err)
+	}
+	lookup.Revision = 3
+	if _, err := s.Apply(t.Context(), actor, lookup); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("lookup with another revision = %v, want conflict", err)
 	}
 }
 

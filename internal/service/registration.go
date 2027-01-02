@@ -243,9 +243,9 @@ type RegistrationPolicyView struct {
 
 // SignupDoor is the public sign-up door of one scope (`/auth/methods`).
 // Closed (no policy, or an unknown org) and paused (a policy that is
-// inactive) are both not open; paused is the one fact the public page may
-// show ("Sign-up is paused.", #587 d3). The cause never leaves the Members
-// panel.
+// inactive or whose sign-ups are held, #1835) are both not open; paused is the
+// one fact the public page may show ("Sign-up is paused.", #587 d3), never the
+// cause.
 type SignupDoor struct {
 	Open    bool
 	Paused  bool
@@ -839,7 +839,11 @@ func (s *Registration) SignupDoor(ctx context.Context, scope RegistrationScope) 
 		if err != nil {
 			return err
 		}
-		if !view.Active {
+		held, err := signupHeld(ctx, az, policy)
+		if err != nil {
+			return err
+		}
+		if !view.Active || held {
 			door.Paused = true
 			return nil
 		}

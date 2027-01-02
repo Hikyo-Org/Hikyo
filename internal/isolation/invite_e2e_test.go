@@ -19,7 +19,7 @@ func TestMemberInvite(t *testing.T) {
 // holder invites a human at organisation or instance scope; the account, the
 // optional template grants and the credential-establishment authority commit
 // in ONE transaction; the invitee establishes a password with the authority
-// and signs in like anyone else; and both trails carry the fact — member.invited on the
+// and signs in like anyone else; and both trails carry the fact: member.invited on the
 // scope's trail, the mint on the instance trail with issuer `invitation`.
 func runMemberInvite(t *testing.T, db *store.DB) {
 	factorAdmin := bootstrapFactorAdmin(t, db)

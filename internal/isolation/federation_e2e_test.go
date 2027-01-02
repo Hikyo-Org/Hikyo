@@ -206,7 +206,7 @@ func revisionSvc(t *testing.T, db *store.DB) *service.Revisions {
 // depth, which is exactly the shape #55 requires of a workload grant.
 func grantMachineRead(t *testing.T, db *store.DB, p domain.PrincipalID, env domain.EnvID) {
 	t.Helper()
-	if _, err := grantSvcWithAuth(db).Create(t.Context(), service.LocalPrincipal(identAdmin),
+	if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db),
 		service.GrantSpec{Target: p, Capability: domain.CapRead, Scope: envScope(env)}); err != nil {
 		t.Fatalf("grant read(%s) to %s: %v", env, p, err)
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/delivery"
 	hikyov1 "github.com/Hikyo-Org/hikyo/internal/operator/api/v1alpha1"
 	opclient "github.com/Hikyo-Org/hikyo/internal/operator/client"
+	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 )
 
 // credentialExpiryHorizon is the ahead-of-time credential-expiry warning window
@@ -55,7 +56,7 @@ type HikyoSecretReconciler struct {
 
 	// NewClientForURL builds the delivery client for an instance; nil defaults to
 	// the real HTTPS client. Tests inject a stub.
-	NewClientForURL func(rawURL string, caBundlePEM []byte) (deliveryClient, error)
+	NewClientForURL func(rawURL string, caBundlePEM []byte, profile tlspolicy.Profile) (deliveryClient, error)
 	// TokenMinter mints federation tokens; nil is a hard error on the SA path.
 	TokenMinter tokenMinter
 
@@ -76,6 +77,8 @@ type HikyoSecretReconciler struct {
 
 	// classicalWarned holds the instances (name and URL) reported as degraded.
 	classicalWarned sync.Map
+	// compatWarned holds the instance UIDs reported as using the compat profile.
+	compatWarned sync.Map
 }
 
 // markTrust keeps the TrustDegraded condition in step with how the instance is
@@ -102,7 +105,19 @@ func (r *HikyoSecretReconciler) markTrust(cr *hikyov1.HikyoSecret, instance, url
 	}
 }
 
-func (r *HikyoSecretReconciler) clientFactory() func(string, []byte) (deliveryClient, error) {
+// warnCompat logs once per instance in this process that its connection may use
+// a classical key exchange (#1127). The spec is immutable, so the UID is enough.
+func (r *HikyoSecretReconciler) warnCompat(inst *hikyov1.HikyoInstance) {
+	if r.Log == nil || inst.Spec.TLSProfile == string(tlspolicy.ProfileStrict) {
+		return
+	}
+	if _, seen := r.compatWarned.LoadOrStore(inst.UID, true); !seen {
+		r.Log.Warn("HikyoInstance uses the compat TLS profile, which allows a classical key exchange; create an instance with spec.tlsProfile strict",
+			"instance", inst.Name, "url", inst.Spec.URL)
+	}
+}
+
+func (r *HikyoSecretReconciler) clientFactory() func(string, []byte, tlspolicy.Profile) (deliveryClient, error) {
 	if r.NewClientForURL != nil {
 		return r.NewClientForURL
 	}
@@ -157,6 +172,7 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 	case instErr == nil:
 		dc, dcErr = r.instanceClient(&inst)
 		r.markTrust(cr, client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
+		r.warnCompat(&inst)
 	case apierrors.IsNotFound(instErr):
 		meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
 	}

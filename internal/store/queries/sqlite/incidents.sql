@@ -19,6 +19,54 @@ ON CONFLICT DO NOTHING;
 SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
 FROM incidents WHERE id = sqlc.arg(id);
 
+-- hikyo:reason The incident list reads one owning org's open incidents, or with an empty org those no org owns or whose org is gone (read under instance authority, as by id), after the operation authorized credential-reset there, bounded by the limit.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsOfOrg :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND incidents.id > sqlc.arg(after_id)
+  AND (incidents.org_id = sqlc.arg(org_id) OR (CAST(sqlc.arg(org_id) AS TEXT) = '' AND NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id)))
+ORDER BY incidents.id
+LIMIT sqlc.arg(row_limit);
+
+-- hikyo:reason The incident hold reads the open incidents covering one write of access or a credential, after that write's own operation authorized at the scope. A sign-up asks after its policy was found active. Two reads ask as well, to answer as the write would: the preview of an email invitation, for the person it is bound to, and the public sign-up door, which shows only that sign-up is paused. A write in an org sees only that org's incidents and, for the accounts involved, the instance's and those whose org is gone; an instance-wide write sees every org's, because it gives access there.
+-- hikyo:authn-resolution
+-- name: OpenIncidentsCovering :many
+SELECT id, scope_kind, scope_id, org_id, status, opened_by, opened_at, closed_by, closed_at, row_version
+FROM incidents
+WHERE incidents.status = 'open' AND (
+    (incidents.scope_kind = 'org' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR incidents.org_id = sqlc.arg(org_id)))
+    OR (incidents.scope_kind = 'project' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR (incidents.org_id = sqlc.arg(org_id)
+        AND (CAST(sqlc.arg(project_id) AS TEXT) = '' OR incidents.scope_id = sqlc.arg(project_id)))))
+    OR (incidents.scope_kind = 'account' AND (CAST(sqlc.arg(org_id) AS TEXT) = '' OR incidents.org_id IN ('', sqlc.arg(org_id))
+            OR NOT EXISTS (SELECT 1 FROM orgs WHERE orgs.id = incidents.org_id))
+        AND incidents.scope_id IN (sqlc.arg(maker), sqlc.arg(holder)))
+)
+ORDER BY incidents.id;
+
+-- hikyo:reason Incident enumeration asks whether the maker of a credential held credential-reset at the incident's owning org or at the instance before the incident was opened, after the operation authorized credential-reset there; only a count is returned.
+-- hikyo:authn-resolution
+-- name: ResponderGrantsAt :one
+SELECT COUNT(*) FROM grants
+WHERE grants.principal_id = sqlc.arg(principal_id) AND grants.capability = 'credential-reset' AND grants.created_at < sqlc.arg(at)
+  AND (grants.org_id IS NULL OR (grants.org_id = sqlc.arg(org_id) AND grants.project_id IS NULL));
+
+-- hikyo:reason Incident enumeration asks whether the maker of a credential was the subject of an account incident, or was contained by any incident, that is open or closed after the credential was made; it runs after the operation authorized credential-reset at the incident's org, spans orgs because containment does, and returns only a count.
+-- hikyo:authn-resolution
+-- name: SuspicionsSince :one
+SELECT COUNT(*) FROM incidents
+WHERE (incidents.closed_at IS NULL OR incidents.closed_at >= CAST(sqlc.arg(made_at) AS TEXT)) AND (
+    (incidents.scope_kind = 'account' AND incidents.scope_id = sqlc.arg(principal_id))
+    OR EXISTS (SELECT 1 FROM incident_items WHERE incident_items.incident_id = incidents.id AND incident_items.owner_function = 'account.contain'
+        AND incident_items.object_kind = 'account' AND incident_items.object_id = sqlc.arg(principal_id) AND incident_items.outcome = 'done')
+);
+
+-- hikyo:reason Incident enumeration asks whether one incident's ledger already has an owner's item for one object or truncation marker, after the operation authorized credential-reset at the incident scope; only a count is returned.
+-- hikyo:authn-resolution
+-- name: IncidentItemsForObject :one
+SELECT COUNT(*) FROM incident_items
+WHERE incident_id = sqlc.arg(incident_id) AND owner_function = sqlc.arg(owner_function) AND object_kind = sqlc.arg(object_kind) AND object_id = sqlc.arg(object_id);
+
 -- hikyo:reason Re-opening an incident reads the one open row of the addressed scope and owning org after the operation authorized credential-reset at that scope.
 -- hikyo:authn-resolution
 -- name: GetOpenIncidentForScope :one
@@ -40,7 +88,7 @@ WHERE id = sqlc.arg(id) AND row_version = sqlc.arg(expected_version) AND status 
 INSERT INTO incident_items (id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, row_version, created_at, updated_at)
 SELECT sqlc.arg(id), incidents.id, sqlc.arg(owner_function), sqlc.arg(object_kind), sqlc.arg(object_id), sqlc.arg(scope), sqlc.arg(outcome), sqlc.arg(reason), 1, sqlc.arg(at), sqlc.arg(at)
 FROM incidents WHERE incidents.id = sqlc.arg(incident_id) AND incidents.status = 'open'
-ON CONFLICT DO NOTHING;
+ON CONFLICT (incident_id, owner_function, object_kind, object_id) DO NOTHING;
 
 -- Keyset paging in id order keeps every read bounded and stable. The key is the
 -- first 28 characters of the id, which stay when an open item is renewed, so a

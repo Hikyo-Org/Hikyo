@@ -84,6 +84,10 @@ type Options struct {
 	// (MCP secret boundary, internal/boundary); the app routes this to its
 	// logger. Nil drops the notice, and the lease still expires on its TTL.
 	OnReleaseFailure func(operation string, err error)
+	// OnRecordFailure is told when a read was refused because its mcp.read
+	// event could not be written. It receives the tool and the error, never a
+	// bearer. Nil drops the notice.
+	OnRecordFailure func(tool string, err error)
 	// RecordMachineUse stamps a service-account credential's last use after a
 	// call it authenticated. Nil records nothing.
 	RecordMachineUse func(ctx context.Context, presented string, activity service.CallerActivity)
@@ -103,6 +107,7 @@ type handler struct {
 	slots            chan struct{}
 	cursorSealer     CursorSealer
 	onReleaseFail    func(operation string, err error)
+	onRecordFail     func(string, error)
 }
 
 type bearerContextKey struct{}
@@ -113,11 +118,23 @@ type callState struct {
 	unauthenticated atomic.Bool
 	mu              sync.Mutex
 	// writeBy is set once the call holds an admission lease.
-	writeBy   time.Time
-	written   bool
-	releaseOp authz.Operation
-	release   func() error
-	onFailure func(operation string, err error)
+	writeBy    time.Time
+	written    bool
+	releaseOp  authz.Operation
+	release    func() error
+	onFailure  func(operation string, err error)
+	recordTool string
+	recordErr  error
+}
+
+// markRecordFailed keeps why a read could not be recorded, for
+// Options.OnRecordFailure: the caller only sees the safe refusal.
+func markRecordFailed(ctx context.Context, tool string, err error) {
+	if state, ok := ctx.Value(callStateContextKey{}).(*callState); ok {
+		state.mu.Lock()
+		state.recordTool, state.recordErr = tool, err
+		state.mu.Unlock()
+	}
 }
 
 // admit records that the call holds an admission lease claimed at or after
@@ -249,6 +266,7 @@ func New(options Options) (http.Handler, error) {
 		adminChannel:     localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
 		admission:        options.Admission, refusals: options.Refusals, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
+		onRecordFail: options.OnRecordFailure,
 	}, nil
 }
 
@@ -318,7 +336,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(headerVersions) != 1 || (requestedVersion != "" && headerVersions[0] != requestedVersion) {
 		message := "protocol mirror headers do not match request"
 		if envelope.Method == "initialize" {
-			message += "; native Codex clients must use /mcp/codex"
+			message += "; clients that start with initialize, such as Codex and Claude Code, must use /mcp/codex"
 		}
 		writeRPCError(w, http.StatusBadRequest, envelope.ID, -32020, message, nil)
 		return
@@ -497,6 +515,12 @@ func (h *handler) serveSDK(w http.ResponseWriter, r *http.Request, method string
 	var writeBy time.Time
 	if state != nil {
 		writeBy = state.admittedUntil()
+		state.mu.Lock()
+		recordTool, recordErr := state.recordTool, state.recordErr
+		state.mu.Unlock()
+		if recordErr != nil && h.onRecordFail != nil {
+			h.onRecordFail(recordTool, recordErr)
+		}
 	}
 	if !writeBy.IsZero() {
 		// The lease is held until the write returns, so the write must not

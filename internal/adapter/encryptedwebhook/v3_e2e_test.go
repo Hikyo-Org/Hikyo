@@ -1,9 +1,11 @@
 package encryptedwebhook
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
@@ -48,6 +50,7 @@ func newHarnessV3(t *testing.T, receiverKeys ...webhookenvelope.PinnedPSK) *harn
 	t.Helper()
 	h := newHarnessV2(t, servesV2)
 	text, psk := newPSK(t)
+	h.k.psk = psk
 	if receiverKeys == nil {
 		receiverKeys = []webhookenvelope.PinnedPSK{{PSK: psk}}
 	}
@@ -127,6 +130,68 @@ func TestV3NeverDowngrades(t *testing.T) {
 				t.Fatal("the receiver applied something")
 			}
 		})
+	}
+}
+
+// h.sync checks the protocol floor of every completion. A signed refusal of the first
+// delivery, and a teardown without a confirmation, leave the way back open.
+func TestPostQuantumProtocolsSetNoFloorWithoutAConfirmation(t *testing.T) {
+	builds := map[string]func(*testing.T) *harness{
+		"protocol 2": func(t *testing.T) *harness { return newHarnessV2(t, servesV2) },
+		"protocol 3": func(t *testing.T) *harness { return newHarnessV3(t) },
+	}
+	refuseBinding := func(h *harness) { h.module.Binding = "not-the-binding" }
+	for name, build := range builds {
+		t.Run(name+"/refused delivery", func(t *testing.T) {
+			h := build(t)
+			refuseBinding(h)
+			j := newJournal()
+			if _, err := h.sync(j, 1, manifest(marker), false); !errors.Is(err, adapter.ErrProviderAuth) || len(j.completions) != 1 || j.last().Outcome != adapter.OutcomeFailure {
+				t.Fatalf("sync = %v, completions %+v, want one refused delivery", err, j.completions)
+			}
+		})
+	}
+	for name, test := range map[string]struct {
+		breaks  func(*harness)
+		want    error
+		outcome adapter.Outcome
+	}{
+		"refused": {refuseBinding, adapter.ErrProviderAuth, adapter.OutcomeFailure},
+		"forged": {func(h *harness) {
+			h.override = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answer := httptest.NewRecorder()
+				h.receiver.ServeHTTP(answer, r)
+				forged := bytes.Replace(answer.Body.Bytes(), []byte(`"status":"applied"`), []byte(`"status":"already_applied"`), 1)
+				// Protocol 3 wraps the status, so there one letter of the authentication code changes.
+				if mac := bytes.Index(forged, []byte(`"mac":"`)); mac >= 0 {
+					if letter := &forged[mac+len(`"mac":"`)]; *letter == 'A' {
+						*letter = 'B'
+					} else {
+						*letter = 'A'
+					}
+				}
+				w.Header().Set("Content-Type", answer.Header().Get("Content-Type"))
+				_, _ = w.Write(forged)
+			})
+		}, adapter.ErrAckForged, adapter.OutcomeFailure},
+		"missing": {func(h *harness) {
+			h.override = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+		}, adapter.ErrIndeterminate, adapter.OutcomeUnknown},
+	} {
+		for protocol, build := range builds {
+			t.Run(protocol+"/teardown "+name, func(t *testing.T) {
+				h := build(t)
+				j := newJournal()
+				if _, err := h.sync(j, 1, manifest(marker), false); err != nil {
+					t.Fatal(err)
+				}
+				delivered := len(j.completions)
+				test.breaks(h)
+				if _, err := h.sync(j, 1, nil, true); !errors.Is(err, test.want) || len(j.completions) != delivered+1 || j.last().Outcome != test.outcome {
+					t.Fatalf("teardown = %v, completions %+v, want one more with outcome %s", err, j.completions[delivered:], test.outcome)
+				}
+			})
+		}
 	}
 }
 

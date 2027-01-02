@@ -26,9 +26,21 @@ func TestSanitizeDefinitionsProvenance(t *testing.T) {
 		{"too long", strings.Repeat("x ", MaxProvenanceBytes), false},
 		{"bearer shaped", strings.Repeat("a", 32), false},
 		{"embedded bearer shaped", "build:" + strings.Repeat("a", 32) + ":label", false},
+		{"full sha1 commit", "0123456789abcdef0123456789abcdef01234567", true},
+		{"full sha256 commit", strings.Repeat("0123456789abcdef", 4), true},
+		{"uppercase sha", "0123456789ABCDEF0123456789ABCDEF01234567", false},
+		{"41 hex", strings.Repeat("a", 41), false},
+		{"labelled sha", "sha1:0123456789abcdef0123456789abcdef01234567", false},
 		{"hikyo token grammar short body", "merged by hik_1_ci_" + strings.Repeat("a9", 8), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			for _, field := range []string{"ref", "actor"} {
+				if strings.HasPrefix(tc.name, "full sha") {
+					if _, err := sanitizeProvenance(field, tc.value); !errors.Is(err, domain.ErrInvalid) {
+						t.Fatalf("%s error = %v, want ErrInvalid", field, err)
+					}
+				}
+			}
 			got, err := sanitizeProvenance("commit", tc.value)
 			if tc.valid && (err != nil || got != tc.value) {
 				t.Fatalf("sanitize = %q, %v; want unchanged", got, err)
@@ -112,5 +124,16 @@ func TestDefinitionsRevisionPinsSeparateTopologyFromValueDrift(t *testing.T) {
 	}
 	if id, changed := changedRevision(pinned, map[string]int64{"env_a": 3, "env_b": 9}); !changed || id != "env_a" {
 		t.Fatalf("first stable changed revision = %q, %v; want env_a, true", id, changed)
+	}
+}
+
+func TestPlanRefusesUnreviewedNewKeys(t *testing.T) {
+	reviewed := definitions.Key{Name: "DONE", Description: "the database password"}
+	if err := refuseUnreviewedKeys([]definitions.Key{reviewed}); err != nil {
+		t.Fatalf("reviewed key refused: %v", err)
+	}
+	err := refuseUnreviewedKeys([]definitions.Key{reviewed, {Name: "NEW_ONE", Description: definitions.UnreviewedMarker + " later"}})
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(safeDetail(t, err), "NEW_ONE") || strings.Contains(safeDetail(t, err), "DONE") {
+		t.Fatalf("err = %v", err)
 	}
 }

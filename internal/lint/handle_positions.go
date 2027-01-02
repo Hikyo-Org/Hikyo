@@ -15,7 +15,7 @@ const mcpFixtureDirectory = "scripts/acceptance/mcp-fixture/"
 
 var driverFiles = map[string]bool{
 	"internal/store/migrate/authorization_pending_indexes_test.go": true, // exact historical-schema fixture measures complete query plans and unchanged row/uniqueness behavior
-	"internal/service/transport_policy_test.go":                    true, // one write-pool UPDATE records the fixture instance as a new or existing TLS install before adoption
+	"internal/service/transport_policy_test.go":                    true, // write-pool UPDATEs record the fixture instance as a new or existing TLS install; one PG() read counts the attempts of a retried downgrade event
 	"internal/service/advisory_benchmark_test.go":                  true, // signed-admitted benchmark seeds isolated session/grant fixtures and counts actual driver transactions
 
 	artifactHarnessRuntimeFile:                                   true, // blackbox fixture creates/drops its owned disposable PostgreSQL database only
@@ -87,6 +87,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/migrate.go":                          true,
 	"internal/store/migrate/pre_freeze_migration_test.go":        true,
 	"internal/store/migrate/principal_delete_indexes_test.go":    true, // migration-fixture handle reads plans to prove the 00114 principal delete indexes, both engines
+	"internal/store/migrate/incident_credential_indexes_test.go": true, // migration-fixture handle reads plans and inserts a colliding item to prove the 00120 indexes, both engines
 	"internal/store/migrate/saml_migration_test.go":              true,
 	"internal/store/migrate/upgrade_test.go":                     true,
 	"internal/store/pool_test.go":                                true,
@@ -148,6 +149,7 @@ var driverFiles = map[string]bool{
 	"internal/app/backup_upgrade_auto_drill_test.go":                     true, // raw SQLite/pgx connections seed and observe disposable upgrade-drill fixtures for automatic credential-authority selection
 	"internal/app/backup_upgrade_drill_test.go":                          true, // reads untouched rows back through the store handles and builds legacy-drill fixtures with a pgx admin connection on disposable databases
 	"internal/app/catalogue_limits_test.go":                              true, // one read-only SQLiteRead count of keys to assert the project key limit survives owner-runtime reload
+	"internal/app/encrypted_webhook_floor_test.go":                       true, // the write pool renames the floor table to prove that a managed change fails when the floors cannot be read
 	"internal/app/owner_runtime_test.go":                                 true, // pings the read pool and bumps self_config_binding generation on the write pool to drive owner-runtime reload and refusal paths
 	"internal/app/releasecompat_test.go":                                 true, // pgx admin connection creates disposable databases to check both-engine release-compatibility schemas
 	"internal/app/runtime_cleanup_settlement_test.go":                    true, // holds raw SQLite pool connections and transactions to prove shutdown joins a canceled settlement and leaves none in use
@@ -165,6 +167,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/adapter_configuration_fence_test.go":             true, // holds raw Postgres FOR UPDATE locks on adapters to prove addition rechecks authority after parent lock waits
 	"internal/isolation/adapter_core_scope_test.go":                      true, // binds generated adapter-core queries to the raw pools to prove they refuse foreign chains
 	"internal/isolation/adapter_durable_progress_test.go":                true, // binds generated queries to the raw pools to seed and observe durable-progress rows
+	"internal/isolation/adapter_fair_capacity_test.go":                   true, // opens peer pools as extra nodes, and holds a raw Postgres target lock and the adapter write lock to prove claims pass them by
 	"internal/isolation/adapter_generated_read_scope_test.go":            true, // binds generated read queries to the raw pools to prove they bind the owning chain
 	"internal/isolation/adapter_origin_custody_test.go":                  true, // holds LOCK TABLE adapter_ledger in a raw Postgres transaction to prove origin-custody guards under contention
 	"internal/isolation/adapter_preparation_timeout_test.go":             true, // holds blocking raw Postgres transactions so preparation deadlines roll back and queue a retry
@@ -192,6 +195,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/pki_generated_queries_test.go":                   true, // binds generated PKI queries to the raw pools to prove scope, binding membership and state CAS
 	"internal/isolation/pki_restore_crl_hold_test.go":                    true, // holds a raw Postgres maintenance transaction to prove a restore hold blocks fresh CRL signing
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
+	"internal/isolation/postgres_tls_group_test.go":                      true, // admin connections set and reset ssl_groups on the disposable TLS target, and a query tracer reads the negotiated group; only a fixture database is opened
 	"internal/isolation/recovery_fixture_test.go":                        true, // VACUUM INTO and pgxpool connections snapshot the datastore into recovery fixtures; no tenant data is written
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
 	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
@@ -220,10 +224,11 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
-	"internal/service/sealer_test.go":                                    true, // pool statements delete a project's key row to recreate a first use and read denial rows
+	"internal/service/sealer_test.go":                                    true, // pool statements delete a project's key row to recreate a first use and read denial rows; the shared execService helper also sets up the host recovery test (install default, stopped nodes, refusal triggers)
 	"internal/service/tx_meter_test.go":                                  true, // SQLite driver wrapper and Postgres wire trace count the transactions and statements an operation sends
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors
+	"internal/store/adapter_write_lock_test.go":                          true, // one owner connection holds the adapter write lock to prove a node waits for it once a minute
 	"internal/store/admission_serialized_test.go":                        true, // holds serialized Postgres admission transactions on pool connections to prove the lock persists until settlement
 	"internal/store/admission_settlement_driver_test.go":                 true, // wraps a fake SQL driver connector to prove SQLite settlement preserves driver errors and survives automatic discard
 	"internal/store/admission_settlement_test.go":                        true, // opens store transactions and inspects the raw pools to prove SQLite settlement, cancellation and in-use accounting
@@ -257,6 +262,7 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/schema_postgres_scope_test.go":               true, // raw pgx transactions and connections prove the catalog scope, cancellation and cleanup-failure invalidation
 	"internal/store/upgrade/schema_postgres_test.go":                     true, // pooled database/sql connections prove canonical catalog rendering and caller-transaction preservation
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
+	"internal/store/webhook_protocol_floor_test.go":                      true, // two Postgres transactions act as two nodes that record one floor, and the owner pool reads the locks of its row
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
 	"internal/upgradegate/testfixture/prepare_postgres.go":               true, // owned PostgreSQL schema templates: holds each template's owner session, creates and migrates one per test binary, clones it into the fixture's own database per PrepareTemplate call and drops that database on cleanup, and drops only this role's marked templates without an owner session; reads only catalogs

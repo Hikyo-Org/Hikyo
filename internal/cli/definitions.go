@@ -18,6 +18,8 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/dotenv"
+	"github.com/Hikyo-Org/hikyo/internal/importer"
+	"github.com/Hikyo-Org/hikyo/internal/scanning"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 )
 
@@ -76,7 +78,7 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 			fs.StringVar(&ref, "ref", "", "source ref label")
 			fs.StringVar(&actor, "actor", "", "source automation actor label")
 			fs.Var(&confirmWidening, "confirm-widening",
-				"repeatable: a principal id the plan's folder moves give access through their access rules; name exactly the refusal's set")
+				"repeatable: a principal id the plan's folder moves or environment changes give access through their access rules; name exactly the refusal's set")
 		}
 	})
 	if err != nil {
@@ -116,15 +118,15 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
-	base, err := projectBase(resolved)
+	project, err := projectBase(resolved)
 	if err != nil {
 		return err
 	}
-	base += "/definitions"
+	base := project + "/definitions"
 
 	switch sub {
 	case "export":
@@ -196,7 +198,11 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 			body.Digest = &digest
 		}
 		var result apigen.ApplyDefinitionsPlanResult
-		if err := client.Do(ctx, http.MethodPost, base+"/plans/"+url.PathEscape(planID)+"/apply", body, &result); err != nil {
+		attempt := func() error {
+			return client.Do(ctx, http.MethodPost, base+"/plans/"+url.PathEscape(planID)+"/apply", body, &result)
+		}
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, project, disclosure{authorized: true,
+			browser: "give the machine `read` on it first in the browser's Machine access page, which asks for a passkey, then apply again"}, attempt); err != nil {
 			return err
 		}
 		return renderDefinitionsApply(ios, f, result)
@@ -204,21 +210,15 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 	return failf(ExitInternal, "hikyo definitions: unhandled subverb %q", sub)
 }
 
-// scaffoldTODO is the reviewer marker every scaffolded key carries. It rides
-// the key's `description` because a bundle is JSON — there is no comment channel
-// — and it is echoed to stderr per run so the marker cannot pass silently
-// (source-of-truth ADR: scaffold "refuses to be silent about it").
-const scaffoldTODO = "TODO: classify"
-
 // runDefinitionsScaffold turns a plaintext `.env` into an ADDITIVE definitions
 // bundle on stdout or in --output-file, offline. Every key is emitted as
-// `config` with a
-// string-typed declaration and a `# TODO: classify` marker: scaffold never
-// contacted a server, so it cannot know classification and must not guess
-// (source-of-truth ADR § Onboarding under a closed schema). The output is
-// additive (no base_revision), so the user reviews it, commits it, and applies
-// it, after which `values import` runs strict against an already-declared
-// schema.
+// `secret` with a string-typed declaration and the unreviewed marker in its
+// description, which `definitions plan` refuses until a person removes it
+// (source-of-truth ADR § Onboarding under a closed schema). The secret scanner
+// only recognises credential formats, so it names those keys and never suggests
+// `config`. The output is additive (no base_revision), so the user reviews it,
+// commits it, and applies it, after which `values import` runs strict against
+// an already-declared schema.
 func runDefinitionsScaffold(ios IO, args []string) error {
 	fs := flag.NewFlagSet("definitions scaffold", flag.ContinueOnError)
 	fs.SetOutput(ios.Stderr)
@@ -243,6 +243,11 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		return failf(ExitRefused, "%v", err)
 	}
 
+	rules, err := scanning.Load()
+	if err != nil {
+		return failf(ExitRefused, "the embedded secret-scanning ruleset failed to load: %v", err)
+	}
+	var credentials, settings []string
 	bundle := definitions.Bundle{FormatVersion: definitions.FormatVersion, Keys: make([]definitions.Key, 0, len(entries))}
 	for _, e := range entries {
 		rule := &schema.Rule{Type: schema.TypeString}
@@ -251,10 +256,19 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 			rule.AllowEmpty = true
 		}
 		noteDotenvEntry(ios, e)
+		findings, err := rules.Scan(context.Background(), []byte(schema.Normalize(e.Value)))
+		if err != nil {
+			return failf(ExitRefused, "scanning %s: %v", e.Key, err)
+		}
+		if len(findings) > 0 {
+			credentials = append(credentials, fmt.Sprintf("%s (%s)", e.Key, findings[0].RuleID))
+		} else if hint := importer.ClassificationHint(e.Key); hint != "" && !carriesCredential(e.Value) {
+			settings = append(settings, fmt.Sprintf("%s (%s)", e.Key, hint))
+		}
 		bundle.Keys = append(bundle.Keys, definitions.Key{
 			Name:           e.Key,
-			Classification: string(schema.Config),
-			Description:    scaffoldTODO,
+			Classification: string(schema.Secret),
+			Description:    definitions.UnreviewedMarker,
 			Declaration:    schema.Declaration{Rule: rule},
 			RequiredIn:     definitions.Presence{Mode: string(schema.PresenceNone)},
 			ForbiddenIn:    definitions.Presence{Mode: string(schema.PresenceNone)},
@@ -281,9 +295,24 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		}
 	}
 	fmt.Fprintf(ios.Stderr,
-		"scaffold: %d keys emitted as config — review and classify before apply (# %s)\n",
-		len(entries), scaffoldTODO)
+		"scaffold: %d keys emitted as secret. For each, set the classification and remove %q from its description; plan refuses the bundle until then\n",
+		len(entries), definitions.UnreviewedMarker)
+	if len(credentials) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "scaffold: these values look like credentials, keep them secret: %s\n", strings.Join(credentials, ", "))
+	}
+	// A hint never applies: the key stays secret until a person changes it.
+	if len(settings) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "scaffold: these names look like settings, consider config after checking the value: %s\n", strings.Join(settings, ", "))
+	}
 	return nil
+}
+
+// carriesCredential reports a URL with user info or a query, which the scanner's
+// token rules do not match and a name such as DATABASE_URL would call a setting.
+func carriesCredential(value string) bool {
+	u, err := url.Parse(schema.Normalize(value))
+	// A password holding "%" or "#" makes the URL unparseable: no hint then.
+	return err != nil || u.User != nil || u.RawQuery != ""
 }
 
 func readDefinitionsBundle(path string) ([]byte, string, error) {

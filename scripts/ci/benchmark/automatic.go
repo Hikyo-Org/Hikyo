@@ -2,6 +2,7 @@ package benchmark
 
 import (
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -16,19 +17,15 @@ func performanceChanges(repository string, pr pull) (bool, error) {
 	return selected != 0, err
 }
 
-func skipAutomatic(repository string, pr pull, c comment, reason string) error {
-	latest, err := currentPull(repository, pr.Number)
-	if err != nil || latest.State != "open" || latest.Draft || latest.Head.SHA != pr.Head.SHA {
-		return err
+// skipAutomatic records the reason on the job, not in the comment: an edit is
+// new PR activity that wakes agents and tools watching it, although nothing ran.
+func skipAutomatic(pr pull, reason string) error {
+	message := fmt.Sprintf("Automatic benchmark not run for PR #%d at %s: %s. Manual requests remain subject to the budget.\n", pr.Number, pr.Head.SHA, reason)
+	fmt.Print(message)
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
+		return appendFile(path, message)
 	}
-	current, err := botComment(repository, pr.Number)
-	if err != nil {
-		return err
-	}
-	if current.ID != c.ID || current.Body != c.Body || checked(current.Body, checkbox) {
-		return nil // A newer head or a maintainer request owns the comment now.
-	}
-	return updateComment(repository, current, commentBody(pr, request{head: pr.Head.SHA}, "Automatic benchmark **not run**: "+reason+". Manual requests remain subject to the budget."))
+	return nil
 }
 
 func automaticRequest(repository string, e controlEvent) (pull, comment, bool, error) {
@@ -70,8 +67,9 @@ func automaticRequest(repository string, e controlEvent) (pull, comment, bool, e
 	if err != nil {
 		return pr, c, false, err
 	}
-	if identity.head != pr.Head.SHA || identity.run != 0 || checked(c.Body, checkbox) {
-		return pr, c, false, nil // Another request already claimed this head.
+	// An idle comment may still show an older head; the claim moves it here.
+	if identity.run != 0 || checked(c.Body, checkbox) {
+		return pr, c, false, nil // Another request already owns the comment.
 	}
 	relevant, err := performanceChanges(repository, pr)
 	if err != nil {
@@ -82,7 +80,7 @@ func automaticRequest(repository string, e controlEvent) (pull, comment, bool, e
 		return pr, c, false, err
 	}
 	if !relevant {
-		return pr, c, false, skipAutomatic(repository, pr, c, "no performance-relevant changes")
+		return pr, c, false, skipAutomatic(pr, "no performance-relevant changes")
 	}
 	return pr, c, true, nil
 }

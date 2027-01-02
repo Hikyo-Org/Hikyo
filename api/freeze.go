@@ -81,7 +81,7 @@ var PermittedChanges = map[string]bool{
 	// AccessReauthEnumGrowth, the one-time amendment of the same date for
 	// emergency temporary access. The two non-enum exceptions, a frozen
 	// x-hikyo-class change and a frozen x-hikyo-formula change, are
-	// DynamicClassAmendment and SCIMBindingFormulaAmendment in
+	// ProbeClassAmendments and SCIMBindingFormulaAmendment in
 	// freeze_contract.go.
 
 	// Documentation-only movement. It changes no wire behaviour, and refusing

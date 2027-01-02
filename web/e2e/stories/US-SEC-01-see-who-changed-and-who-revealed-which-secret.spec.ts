@@ -75,16 +75,16 @@ test.beforeAll(async ({ browser, setupOnce }) => {
 
     // A machine credential, as a CI job holds one, with the project's machine-reveal opt-in on.
     const account = await orgApi(revealer, 'POST', `${project.path}/service-accounts`, zAccount, { name: MACHINE, kind: 'workload' });
-    await orgApi(revealer, 'POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
-    const minted = await orgApi(revealer, 'POST', `${project.path}/service-accounts/${account.id}/credentials`, zMinted, {});
-    await orgApi(revealer, 'PUT', `${project.path}/machine-reveal`, zAny, { enabled: true });
-
-    // A person opens a reveal window with a fresh code, then reveals the secret, exports with reveal,
-    // and lets the machine reveal too. The window replaces the session, so every call below uses its token.
+    // A person opens a reauthentication window with a fresh code, which the machine `read` grant needs
+    // too (#1630), then reveals the secret, exports with reveal, and lets the machine reveal too. The window replaces the session, so every call below uses its token.
     const window = await orgApi(revealer, 'POST', '/api/v1/auth/reauth/totp', zReauth,
       { environment_id: project.env, code: await revealer.ledger.next() });
     const underWindow = <T>(method: string, path: string, schema: z.ZodType<T>, body?: Record<string, unknown>) =>
       fixtureApiCall(window.session_token, method, path, schema, body);
+    await underWindow('POST', `${project.path}/environments/${project.env}/grants`, zAny, { principal: account.principal_id, capability: 'read' });
+    const minted = await underWindow('POST', `${project.path}/service-accounts/${account.id}/credentials`, zMinted, {});
+    await underWindow('PUT', `${project.path}/machine-reveal`, zAny, { enabled: true });
+
     const revealed = await underWindow('POST', `${project.path}/environments/${project.env}/values/${SECRET}/reveal`, zAny);
     expect(revealed['revealed']).toBe(true);
     const exported = await underWindow('POST', `${project.path}/environments/${project.env}/values/export`, zAny, { reveal: true });
@@ -228,5 +228,5 @@ criterion('US-SEC-01/AC8', async ({ browser }) => {
 });
 
 criterion('US-SEC-01/AC4', async () => {
-  expect(developerDeliveries[0]?.actor_name ?? '', 'known gap #1828: the delivery names only the credential, not the person').toContain(developer.displayName);
+  expect(developerDeliveries[0]?.actor_name ?? '', 'the delivery names the person behind the developer credential').toContain(developer.displayName);
 });

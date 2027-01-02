@@ -112,6 +112,11 @@ an ADR amendment, not an implementation refactor.
 
 ## Per-release ceremony
 
+`scripts/release/ceremony.sh --offline` refuses step 1 since nightlies exist: the
+release sequence now comes from the nightly tags, which this ceremony does not
+read. Release with `scripts/release/ceremony.sh build VERSION` instead, see
+[online signing](online-signing.md).
+
 1. For every release after the bootstrap release, before tagging, increment the
    trust-metadata `sequence`, set `event.type` to `release-candidate`, and add
    `pending_release` with the exact version, monotonic release sequence, and 64

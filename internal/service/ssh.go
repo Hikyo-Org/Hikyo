@@ -41,8 +41,6 @@ const (
 	sshMaxOverlap = 30 * 24 * time.Hour
 	// sshMaxRequesters bounds one profile's requester list.
 	sshMaxRequesters = 256
-	// sshCertificateListLimit bounds one certificate listing.
-	sshCertificateListLimit = 500
 	// sshSweepPage is the sweeper's page size.
 	sshSweepPage     = 200
 	maxSSHNameLength = 64
@@ -199,7 +197,7 @@ func newCAKeyMaterial(algorithm string, imported []byte) (material sshKeyMateria
 			return sshKeyMaterial{}, nil, fmt.Errorf("%w: imported key is %s, not %s", domain.ErrInvalid, alg, algorithm)
 		}
 	} else {
-		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
+		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmRSA3072))
 		if alg, err = sshca.ParseAlgorithm(algorithm); err != nil {
 			return sshKeyMaterial{}, nil, sshInvalid(err)
 		}
@@ -900,8 +898,9 @@ func (s *SSH) DeleteProfile(ctx context.Context, actor Actor, scope domain.Scope
 
 // IssueSSHCertificateRequest asks for one certificate. Exactly one of
 // PublicKey (sign the caller's key) or a generated key (PublicKey empty,
-// KeyAlgorithm naming the algorithm, default ed25519) applies. Extensions nil
-// takes the profile's default; an empty non-nil slice asks for none.
+// KeyAlgorithm naming the algorithm, see defaultUserAlgorithm) applies.
+// Extensions nil takes the profile's default; an empty non-nil slice asks for
+// none.
 type IssueSSHCertificateRequest struct {
 	ProfileID       string
 	PublicKey       string
@@ -910,6 +909,40 @@ type IssueSSHCertificateRequest struct {
 	SourceAddresses []string
 	Extensions      []string
 	TTLSeconds      int64
+}
+
+// defaultUserAlgorithm picks the algorithm of a generated key the request does
+// not name: rsa-3072, or ed25519 when the profile does not admit rsa-3072. NIST
+// disallows new Ed25519 signatures after 2027-12-31. A caller off the requester
+// list and a disabled profile are refused here, before a slow RSA key is made.
+// The issuing transaction checks both again.
+func (s *SSH) defaultUserAlgorithm(ctx context.Context, actor Actor, scope domain.Scope, profileID string) (sshca.Algorithm, error) {
+	algorithm := sshca.AlgorithmEd25519
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCertIssue, scope, s.now())
+		if err != nil {
+			return err
+		}
+		listed, err := r.SSH().IsRequester(ctx, proof, profileID, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		if !listed {
+			return domain.ErrNotFound
+		}
+		profile, err := r.SSH().GetProfile(ctx, proof, profileID)
+		if err != nil {
+			return err
+		}
+		if profile.State != "enabled" {
+			return ErrSSHProfileDisabled
+		}
+		if slices.Contains(profile.KeyAlgorithms, string(sshca.AlgorithmRSA3072)) {
+			algorithm = sshca.AlgorithmRSA3072
+		}
+		return nil
+	})
+	return algorithm, err
 }
 
 func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req IssueSSHCertificateRequest) (SSHIssueResult, error) {
@@ -958,9 +991,11 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		}
 	} else {
 		keyOrigin = "generated"
-		algorithm := req.KeyAlgorithm
-		algorithm = cmp.Or(algorithm, string(sshca.AlgorithmEd25519))
-		if userAlg, err = sshca.ParseAlgorithm(algorithm); err != nil {
+		if req.KeyAlgorithm == "" {
+			if userAlg, err = s.defaultUserAlgorithm(ctx, actor, scope, req.ProfileID); err != nil {
+				return SSHIssueResult{}, err
+			}
+		} else if userAlg, err = sshca.ParseAlgorithm(req.KeyAlgorithm); err != nil {
 			return SSHIssueResult{}, sshInvalid(err)
 		}
 		if userPrivate, err = sshca.GenerateKey(userAlg); err != nil {
@@ -1010,6 +1045,10 @@ func (s *SSH) Issue(ctx context.Context, actor Actor, scope domain.Scope, req Is
 		}
 		if profile.State != "enabled" {
 			return issued{}, ErrSSHProfileDisabled
+		}
+		// Before the reauthentication, so that nobody does one for a held certificate.
+		if err := refuseUnderIncident(ctx, az, caller, caller.Principal, scope); err != nil {
+			return issued{}, err
 		}
 		if err := s.issueCeremony(ctx, az, caller, scope, now); err != nil {
 			return issued{}, err
@@ -1110,29 +1149,34 @@ func (s *SSH) issueCeremony(ctx context.Context, az *authz.TxAuthorizer, caller 
 	return nil
 }
 
-func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope) ([]SSHCertificateView, error) {
+// ListCertificates returns one page of an environment's certificates, newest
+// first: after is a previous page's NextAfter, limit the most valid ones wanted.
+// The most recently ended certificates come after the valid ones.
+func (s *SSH) ListCertificates(ctx context.Context, actor Actor, scope domain.Scope, after string, limit int) (store.CertificatePage[SSHCertificateView], error) {
 	if err := requireEnvScope(scope, "ssh certificate list requires environment scope"); err != nil {
-		return nil, err
+		return store.CertificatePage[SSHCertificateView]{}, err
 	}
 	now := s.now()
-	var out []SSHCertificateView
+	var out store.CertificatePage[SSHCertificateView]
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		_, proof, err := authorize(ctx, az, actor, authz.OpSSHCertInspect, scope, now)
 		if err != nil {
 			return err
 		}
-		rows, err := r.SSH().ListCertificates(ctx, proof, sshCertificateListLimit)
+		rows, err := r.SSH().ListCertificates(ctx, proof, store.CertificatePageRequest{Now: now, After: after, Limit: limit})
 		if err != nil {
 			return err
 		}
-		out = make([]SSHCertificateView, 0, len(rows))
+		out = store.CertificatePage[SSHCertificateView]{
+			Items: make([]SSHCertificateView, 0, len(rows.Items)), NextAfter: rows.NextAfter, HistoryTruncated: rows.HistoryTruncated,
+		}
 		names := newPrincipalNames()
-		for _, c := range rows {
+		for _, c := range rows.Items {
 			view := certificateView(c, now)
 			if view.RequesterPrincipalName, err = names.label(ctx, az, domain.PrincipalID(c.RequesterPrincipalID)); err != nil {
 				return err
 			}
-			out = append(out, view)
+			out.Items = append(out.Items, view)
 		}
 		return nil
 	})

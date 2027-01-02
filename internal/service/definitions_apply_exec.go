@@ -140,10 +140,17 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 		if err := s.executeResolution(ctx, r, az, caller, p, scope, res, cur, compiledBundle, cur.SchemaRevision+1); err != nil {
 			return err
 		}
+		planned := make([]keyMove, 0, len(moves))
+		for _, m := range moves {
+			planned = append(planned, keyMove{m.id, m.from, m.to})
+		}
 		if moves, err = movedGains(ctx, r, az, p, scope, moves); err != nil {
 			return err
 		}
 		if err := s.confirmWidenings(ctx, r, az, caller, p, scope, res, moves, envs, opts.ConfirmWidening); err != nil {
+			return err
+		}
+		if err := refuseMovesUnderIncident(ctx, az, caller, scope, planned); err != nil {
 			return err
 		}
 		// § 151 schema-revision rate: charged only for a non-empty plan (the
@@ -845,6 +852,9 @@ func (s *Definitions) confirmWidenings(ctx context.Context, r store.Repos, az *a
 		return err
 	} else if !ok {
 		return refuse()
+	}
+	if err := refuseGainsUnderIncident(ctx, az, caller, gainedPrincipals(union), scope); err != nil {
+		return err
 	}
 	for _, m := range moves {
 		if err := confirmMoveWidening(ctx, r, az, p, caller, scope, m.id, m.from, m.to, m.gains, gainedPrincipals(m.gains)); err != nil {

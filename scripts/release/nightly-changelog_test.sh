@@ -109,7 +109,7 @@ pr 'feat(api)!: drop the old route'
 last=$(git rev-parse HEAD)
 actual=$(notes "$base" "$last" | bullets)
 expected=$(cat <<'NOTES'
-Suggested SemVer bump from pull request titles: **major**. The nightly version itself stays on the latest stable base.
+Suggested SemVer bump from pull request titles: **major**. The nightly itself always gets the next patch version.
 ### Breaking changes (major)
 - **api:** drop the old route
 - build-v2!: a hyphenated type can still break
@@ -158,7 +158,7 @@ expected=$(cat <<NOTES
 
 Merged pull requests: 2. Commits: 2.
 
-Suggested SemVer bump from pull request titles: **minor**. The nightly version itself stays on the latest stable base.
+Suggested SemVer bump from pull request titles: **minor**. The nightly itself always gets the next patch version.
 
 ### Features (minor)
 

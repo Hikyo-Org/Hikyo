@@ -40,7 +40,7 @@ func TestMachineRefusalsAreBoundedPerPrincipal(t *testing.T) {
 		}
 		refused, refusedToken := mint("refused")
 		granted, grantedToken := mint("granted")
-		if _, err := (&service.Grants{DB: db, Auth: e.auth}).Create(t.Context(), service.Bearer(e.token), service.GrantSpec{
+		if _, err := grantSvcWithAuth(db).Create(t.Context(), windowedActor(t, db), service.GrantSpec{
 			Target: granted, Capability: domain.CapRead, Scope: domain.Scope{Org: project.Org, Project: project.Project, Env: domain.EnvID(e.env)},
 		}); err != nil {
 			t.Fatal(err)

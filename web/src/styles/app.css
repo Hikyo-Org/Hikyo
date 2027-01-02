@@ -5508,6 +5508,11 @@ label.chk:has(input:disabled) {
   max-width: var(--measure);
 }
 
+/* A status hint stays mounted while empty, so it must not add the field's gap. */
+.field > .field__hint:has(> [role='status']:only-child:empty) {
+  margin-top: calc(-1 * var(--space-1));
+}
+
 /* Finalized app-chrome settings measure and card treatment. The column keeps
    its measure but starts at the well's left edge, like every other surface
    (Remotes, the matrix): centred, it floated in the middle of a wide window. */
@@ -7293,6 +7298,20 @@ label.chk:has(input:disabled) {
 .incident__resume-items {
   margin: 0;
   padding-left: var(--space-4);
+}
+
+/* An incident's button carries a full id, which must wrap on a narrow screen. */
+.incident__resume-items .btn {
+  flex-wrap: wrap;
+  justify-content: start;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+
+.incident__resume-items .btn .mono {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Temporary access (#152). Same layout vocabulary as change approvals; the

@@ -55,10 +55,16 @@ func independentVerify(t *testing.T, publicKey []byte, message []byte, value str
 
 // transitAuditProbes collects every public key and signature the run produced,
 // in each textual form a payload could carry, so the audit check can search for
-// them rather than assume their absence. Subtests run sequentially.
-var transitAuditProbes []string
+// them rather than assume their absence. The lock is for the parallel operational
+// tests, which sign through the same helpers.
+var (
+	transitAuditProbes   []string
+	transitAuditProbesMu sync.Mutex
+)
 
 func noteTransitProbes(public []byte, signatures ...string) {
+	transitAuditProbesMu.Lock()
+	defer transitAuditProbesMu.Unlock()
 	if len(public) > 0 {
 		transitAuditProbes = append(transitAuditProbes,
 			base64.StdEncoding.EncodeToString(public[:48]), base64.RawURLEncoding.EncodeToString(public[:48]),

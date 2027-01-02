@@ -85,8 +85,15 @@ func TestSCIMOperationsCarryTheirFormula(t *testing.T) {
 		if class != authz.ClassTenant {
 			t.Errorf("%s: class = %v, want tenant", name, class)
 		}
-		if depth, tenant := facts.TenantOperations()[op]; !tenant || depth != domain.LevelOrg {
-			t.Errorf("%s: addressed depth = %v (tenant=%v), want org", name, depth, tenant)
+		// One exception: ending an access request needs a proof for its own
+		// environment. No route addresses it, and a deactivation authorizes it only
+		// after its own org-depth operation, for rows of that org.
+		want := domain.LevelOrg
+		if op == authz.OpSCIMUserEndAccess {
+			want = domain.LevelEnv
+		}
+		if depth, tenant := facts.TenantOperations()[op]; !tenant || depth != want {
+			t.Errorf("%s: addressed depth = %v (tenant=%v), want %v", name, depth, tenant, want)
 		}
 	}
 	// Guard against the whole check passing vacuously if the prefix ever moves.

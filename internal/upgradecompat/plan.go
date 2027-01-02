@@ -283,7 +283,7 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 					}
 					sourcePolicy = from.state.release.PolicyDigest()
 					if sourcePolicy != node.state.release.PolicyDigest() {
-						continue // trust-policy transitions require a recovery bridge
+						continue // crossing a trust policy takes a span edge or a recovery bridge
 					}
 				} else if edge.Source != source.Identity || edge.SchemaSHA256 != source.SchemaSHA256 {
 					continue
@@ -294,6 +294,12 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 				step := Step{Source: edge.Source, Target: node.Identity(), Mode: edge.Mode, SourceMigrations: edge.Migrations.Clone(), TargetMigrations: declaration.Migrations.Clone(), SourceSchemaSHA256: edge.SchemaSHA256, TargetSchemaSHA256: declaration.SchemaSHA256, SourcePolicySHA256: sourcePolicy, TargetPolicySHA256: node.state.release.PolicyDigest(), Artifacts: node.state.release.Artifacts()}
 				adjacency[nodeKey(edge.Source)] = append(adjacency[nodeKey(edge.Source)], step)
 			}
+		}
+	}
+	for _, step := range spanEdges(source, nodes) {
+		key := nodeKey(source.Identity)
+		if !slices.ContainsFunc(adjacency[key], func(declared Step) bool { return declared.Target == step.Target }) {
+			adjacency[key] = append(adjacency[key], step)
 		}
 	}
 	// A verified bridge controls its exact pair whether it is live, lapsed or revoked: the

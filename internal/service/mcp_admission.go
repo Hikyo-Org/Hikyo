@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -72,4 +73,26 @@ func (s *MCPAdmission) Acquire(ctx context.Context, actor Actor, op authz.Operat
 		defer cancel()
 		return s.DB.Coordination().ReleaseMCP(cleanupCtx, callID)
 	}, nil
+}
+
+// RecordRead writes the mcp.read event of one successful MCP read (#1825): the
+// tool, the addressed scope and how many keys the page named, never a value or
+// a key's content. It authorizes again in its own write transaction.
+func (s *MCPAdmission) RecordRead(ctx context.Context, actor Actor, scope domain.Scope, tool string, keyCount int) error {
+	op, object := authz.OpMCPReadRecordProject, audit.Object{Type: "project", ID: string(scope.Project)}
+	if scope.Env != "" {
+		op, object = authz.OpMCPReadRecordEnvironment, audit.Object{Type: "environment", ID: string(scope.Env)}
+	}
+	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, op, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		ev, err := domainEvent(ctx, audit.EventMCPRead, caller.Principal, object,
+			audit.Payload{"tool": tool, "key_count": keyCount})
+		if err != nil {
+			return err
+		}
+		return r.Audit().InsertTenant(ctx, p, ev)
+	})
 }

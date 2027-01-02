@@ -608,7 +608,7 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 			published, err := materialize(ctx, r, ep, sealer, s.Keyring, envScope,
 				caller.Principal, now, applies, s.storageLimit(), groupIndex, nil)
 			if err != nil {
-				return err
+				return nameRefusedEnvironment(ctx, r, az, caller, envScope, err)
 			}
 			versions := make([]string, 0, len(applies))
 			for _, apply := range applies {
@@ -959,7 +959,7 @@ func republishAuthorized(ctx context.Context, r store.Repos, az *authz.TxAuthori
 	// production high-water — only the direct publish path is conformance-tunable.
 	published, err := materialize(ctx, r, p, sealer, kr, scope, caller.Principal, now, nil, MaxProjectStorageBytes, groupIndex, storage)
 	if err != nil {
-		return PublishedEnvironment{}, err
+		return PublishedEnvironment{}, nameRefusedEnvironment(ctx, r, az, caller, scope, err)
 	}
 	if err := recordPublish(ctx, r, p, caller.Principal, string(scope.Env), published, 0, trigger, now); err != nil {
 		return PublishedEnvironment{}, err
