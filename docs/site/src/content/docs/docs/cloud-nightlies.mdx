@@ -66,8 +66,9 @@ sudo install -m 0600 -o 65532 -g 65532 ./tls.key /srv/hikyo/tls/tls.key
 > the digest in the release file `image-index.digest`.
 > In the `cosign verify` command below, use this identity:
 > `https://github.com/Hikyo-Org/Hikyo/.github/workflows/release.yml@refs/tags/v%STABLE_VERSION%`.
-> The other steps are the same. Choose before the first start: a nightly can only
-> move to a stable release with a higher number.
+> The other steps are the same. Choose before the first start: from a nightly, you
+> can go only to a newer nightly, or to a stable release with a higher number that was
+> made after it.
 
 Choose an exact signed nightly from
 [GitHub releases](https://github.com/Hikyo-Org/Hikyo/releases) and its matching
@@ -187,7 +188,8 @@ use your platform's equivalent storage ordering policy.
 
 For a digest-pinned instance, select and verify the new release as above. A nightly
 instance takes a newer nightly, or a higher-numbered stable release made after it. A
-stable instance takes a higher stable release. Then edit **only** `HIKYO_SERVER_IMAGE` in `/etc/hikyo/compose.env`. Retain the
+stable instance takes a higher stable release, or a newer nightly. See
+[which upgrades work](/docs/upgrades/#which-upgrades-work). Then edit **only** `HIKYO_SERVER_IMAGE` in `/etc/hikyo/compose.env`. Retain the
 same root key, data, upgrade state, TLS inputs, and Compose project name.
 Ensure sufficient free space for downloaded route artifacts, backup, and scratch
 restore. Preserve an off-host recovery copy before the maintenance window.

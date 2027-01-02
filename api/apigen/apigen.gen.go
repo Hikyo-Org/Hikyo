@@ -11343,7 +11343,7 @@ type RetentionHealth struct {
 	// RotationRunsQuarantined Scheduled-rotation runs closed as quarantine that still owe a drop (#148). Absent when not measured.
 	RotationRunsQuarantined *int `json:"rotation_runs_quarantined,omitzero"`
 
-	// RotationRunsRevokeRefused Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a key serves a value that neither its run nor a later run published (#148). Absent when not measured.
+	// RotationRunsRevokeRefused Scheduled-rotation runs in phase revoke_refused. Their superseded role was not dropped, and Hikyo tries again (#148). Absent when not measured.
 	RotationRunsRevokeRefused *int `json:"rotation_runs_revoke_refused,omitzero"`
 
 	// RotationRunsUnknownOutcome Scheduled-rotation runs not yet settled that recorded an effect of unknown outcome, so a possibly live credential exists (#148). Absent when not measured.

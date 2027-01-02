@@ -882,7 +882,7 @@ the next patch version after the latest stable release: after stable `1.2.0` it 
 recovery-authorized `nightly/v1` keyless signing policy. They remain prereleases.
 
 A nightly may contain migrations that a stable release with the same number lacks.
-It can therefore only move to a stable release with a higher number than its own:
+The stable releases it can move to therefore need a higher number than its own:
 `1.2.1-nightly...` cannot move to `1.2.1`, only to `1.2.2` or higher. When
 `hikyo update check` finds only a stable release that your nightly must skip, it
 names that release: wait for a stable release with a higher number, or stay on
@@ -919,8 +919,8 @@ A refused upgrade does not change the database. `sudo hikyo upgrade` then also l
 release in place. If you replaced the binary or image yourself, the new release does not start:
 put the old one back to start Hikyo again. Each upgrade still needs its backup and restore proof.
 
-Think twice before you go from a stable release to a nightly. After it, only a stable
-release with a higher number than the nightly can replace it. `sudo hikyo upgrade` asks
+Think twice before you go from a stable release to a nightly. After it, only a newer
+nightly, or a later stable release with a higher number than the nightly, can replace it. `sudo hikyo upgrade` asks
 before it does this, so run it from a terminal. In a container, the image that you choose
 is your answer.
 

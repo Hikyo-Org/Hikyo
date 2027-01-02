@@ -5575,7 +5575,7 @@ export type RetentionHealth = {
      */
     rotation_runs_unknown_outcome?: number;
     /**
-     * Scheduled-rotation runs whose superseded role could not be dropped, because it owns objects or a key serves a value that neither its run nor a later run published (#148). Absent when not measured.
+     * Scheduled-rotation runs in phase revoke_refused. Their superseded role was not dropped, and Hikyo tries again (#148). Absent when not measured.
      */
     rotation_runs_revoke_refused?: number;
     /**

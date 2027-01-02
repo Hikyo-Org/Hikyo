@@ -225,8 +225,8 @@ cd /srv/hikyo/compose
 sudo docker compose exec server /usr/local/bin/hikyo --version
 ```
 
-A nightly can only move to a stable release with a higher number, made after that
-nightly. A `1.1.0-nightly` can move to 1.2.0: go on with **Updates** above. A
+A nightly can move to a newer nightly, or to a stable release with a higher number that
+was made after it. A `1.1.0-nightly` can move to 1.2.0: go on with **Updates** above. A
 `1.2.1-nightly` cannot move to 1.2.0 or 1.2.1, so keep the `nightly` tag until a higher
 stable release is published. To update until then, follow **Updates** above but leave
 `HIKYO_SERVER_IMAGE` unchanged.
