@@ -1440,6 +1440,7 @@ export const zEstablishCredentialRequest = z.object({
 });
 
 export const zLocalLoginRequest = z.object({
+    totp_code: z.string().min(6).max(10).optional(),
     username: z.string().min(1).max(256),
     password: z.string().min(1).max(1024),
     artifact: z.enum(['cli', 'browser']).optional().default('cli')

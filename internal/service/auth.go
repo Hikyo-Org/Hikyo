@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -335,8 +336,17 @@ type LoginChallengeIssued struct {
 // bounded dummy-verifier derivation, so neither the response nor the timing
 // distinguishes it from a wrong password on a real account. Credential refusals
 // answer domain.ErrUnauthenticated. A verified password on an enrolled account
-// requesting a CLI artifact instead receives browser sign-in guidance.
+// requesting a CLI artifact is refused with guidance; LocalLoginWithCode is the
+// terminal path that presents the authenticator code.
 func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifact Artifact) (LoginResult, error) {
+	return s.LocalLoginWithCode(ctx, username, password, artifact, "")
+}
+
+// LocalLoginWithCode is LocalLogin carrying an authenticator code for a CLI
+// session (`hikyo login --local`, #1783). On an account with a confirmed TOTP
+// factor a correct, unused code mints a session with password+totp assurance.
+// A browser artifact keeps its login challenge and refuses a code.
+func (s *Auth) LocalLoginWithCode(ctx context.Context, username, password string, artifact Artifact, totpCode string) (LoginResult, error) {
 	// The caller states which artifact it wants; the server never infers it
 	// from a header. An unrecognised value is a caller error, refused before
 	// any credential work happens rather than silently downgraded to CLI — a
@@ -345,6 +355,9 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	artifact = cmp.Or(artifact, ArtifactCLI)
 	if !artifact.Valid() {
 		return LoginResult{}, fmt.Errorf("%w: unknown session artifact %q", domain.ErrInvalid, artifact)
+	}
+	if totpCode != "" && artifact != ArtifactCLI {
+		return LoginResult{}, invalidDetail("totp_code is accepted for the cli artifact only")
 	}
 
 	// Email login and its failure bucket use the same canonical identifier.
@@ -368,7 +381,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	defer release()
 
 	var throttle attemptThrottle
-	out, err := s.attemptLogin(ctx, username, password, artifact, &throttle)
+	out, err := s.attemptLogin(ctx, username, password, artifact, totpCode, &throttle)
 	switch {
 	case err == nil:
 		s.recordAttemptSuccess(identifier, throttle)
@@ -381,6 +394,13 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 		}
 		return LoginResult{}, err
 	default:
+		// The refusal itself was not written. A budget reports its crossing only
+		// once, so it is recorded here or never.
+		if throttle.factorCrossed {
+			detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			s.recordThrottleCrossing(detached, throttle.accountID)
+		}
 		return LoginResult{}, err
 	}
 }
@@ -460,6 +480,9 @@ type attemptThrottle struct {
 	// the one subject every record of the attempt names, the crossing audit
 	// included, so none of them re-resolves the identifier.
 	accountID string
+	// factorCrossed means that a wrong authenticator code in this attempt took the
+	// account's factor budget over its threshold.
+	factorCrossed bool
 }
 
 // recordAttemptFailure charges a refused attempt: the account (or stand-in)
@@ -467,16 +490,18 @@ type attemptThrottle struct {
 // the presented identifier's own. A held attempt tested no guess, so it only
 // touches the bucket: the same shared-store write as a tested failure, so its
 // timing does not reveal the hold, but no renewal of it. The result reports
-// whether the identifier's own bucket crossed the audit threshold, so the
-// response work depends on this identifier's history alone and not on failures
-// through another sign-in name of the same account.
+// whether the identifier's own bucket crossed the audit threshold, so for a wrong
+// password the response work depends on this identifier's history alone and not on
+// failures through another sign-in name of the same account. A wrong authenticator
+// code, which needs the right password first, also reports the crossing of the
+// account's factor budget.
 func (s *Auth) recordAttemptFailure(identifier string, t attemptThrottle) bool {
 	if t.held {
 		s.Admission.RecordHeldFailure(t.bucket)
 	} else {
 		s.Admission.RecordFailure(t.bucket)
 	}
-	return s.Admission.RecordFailure(identifier)
+	return s.Admission.RecordFailure(identifier) || t.factorCrossed
 }
 
 // recordAttemptSuccess resets exactly the two buckets the attempt used: the
@@ -503,7 +528,7 @@ func (s *Auth) recordAttemptSuccess(identifier string, t attemptThrottle) {
 // change between the read and the write. The write phase therefore re-reads
 // the row and refuses if its version counter or the instance epoch moved,
 // so a password changed mid-login cannot be used to mint a session.
-func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, throttle *attemptThrottle) (LoginResult, error) {
+func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, totpCode string, throttle *attemptThrottle) (LoginResult, error) {
 	// Phase 1 — read. A read transaction, so it does not queue behind the
 	// single writer.
 	var (
@@ -606,6 +631,23 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 		}
 	}
 
+	// The code is checked only once the password has verified, so it discloses
+	// nothing to a caller without it. A wrong one counts against the account's
+	// factor backoff, the same budget as the browser challenge.
+	var factor authz.TOTPCredential
+	var step int64
+	if cause == "" && totpCode != "" {
+		factor, step, err = s.checkCLILoginCode(ctx, account, totpCode, throttle)
+		switch {
+		case errors.Is(err, errTOTPSeedUnreadable):
+			cause = "second-factor-unreadable"
+		case errors.Is(err, domain.ErrUnauthenticated):
+			cause = "bad-second-factor"
+		case err != nil:
+			return LoginResult{}, err
+		}
+	}
+
 	// Phase 3 — write. The refusal travels out of the closure beside the
 	// return value, because returning it would roll the transaction back —
 	// and the transaction is what makes the failure event durable.
@@ -648,19 +690,39 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 			return nil
 		}
 		// A standing local factor is required at sign-in for both artifacts.
-		// Browser challenges remain browser-bound. CLI users complete the same
-		// browser ceremonies through the existing loopback or device handoff.
+		// Browser challenges remain browser-bound. A CLI sign-in presents an
+		// authenticator code here, or completes the browser ceremonies through
+		// the loopback or device handoff (the only path for a passkey).
 		factors, err := enrolledFactors(ctx, az, account.ID)
 		if err != nil {
 			return err
 		}
 		if len(factors) > 0 {
 			if artifact == ArtifactCLI {
-				if err := s.failLogin(ctx, az, now, account.ID, true, artifact, "second-factor-required"); err != nil {
+				switch {
+				case !slices.Contains(factors, "totp"):
+					attempt.refused = sessionRefusedCLIPasskeyRequired
+				case factor.ID == "":
+					attempt.refused = sessionRefusedCLIFactorRequired
+				default:
+					// Single use, on the very row whose seed was verified.
+					consumed, err := az.AdvanceTOTPStep(ctx, factor.ID, factor.RowVersion, step)
+					if err != nil {
+						return err
+					}
+					if !consumed {
+						// Refused outside the closure, so the failure row commits.
+						cause, refused := "second-factor-changed", sessionRefusedUnauthenticated
+						if s.totpStepConsumed(ctx, az, account.ID, factor.ID, step) {
+							cause, refused = "second-factor-replayed", sessionRefusedCodeReplayed
+						}
+						attempt.refused = refused
+						return s.failLogin(ctx, az, now, account.ID, true, artifact, cause)
+					}
+					attempt.result, err = s.mintSession(ctx, az, account, artifact, []string{"password", "totp"}, "", now)
 					return err
 				}
-				attempt.refused = sessionRefusedCLIFactorRequired
-				return nil
+				return s.failLogin(ctx, az, now, account.ID, true, artifact, "second-factor-required")
 			}
 			issued, err := s.issueLoginChallenge(ctx, az, account, factors, now)
 			if err != nil {
@@ -678,7 +740,49 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	if refused := committed.refusal(); refused != nil {
 		return LoginResult{}, refused
 	}
+	if factor.ID != "" {
+		s.Admission.RecordSuccess(account.ID)
+	}
 	return committed.result, nil
+}
+
+// checkCLILoginCode verifies an authenticator code against the account's
+// confirmed factor at the live epoch. With no such factor it returns a zero
+// credential and no error: the write phase decides what the account needs.
+func (s *Auth) checkCLILoginCode(ctx context.Context, account authz.Account, code string, throttle *attemptThrottle) (authz.TOTPCredential, int64, error) {
+	var factor authz.TOTPCredential
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		confirmed, err := az.ConfirmedTOTP(ctx, account.ID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		epoch, err := az.CredentialEpoch(ctx)
+		if err != nil {
+			return err
+		}
+		if confirmed.CredentialEpoch == epoch {
+			factor = confirmed
+		}
+		return nil
+	})
+	if err != nil || factor.ID == "" {
+		return authz.TOTPCredential{}, 0, err
+	}
+	if s.Admission.AccountInBackoff(ctx, account.ID) {
+		return authz.TOTPCredential{}, 0, admission.ErrOverloaded
+	}
+	step, err := s.matchTOTP(ctx, account, factor.ID, factor.Seed, code)
+	if errors.Is(err, errWrongTOTP) {
+		// The refused sign-in records its own crossing: one attempt, one event.
+		throttle.factorCrossed = s.Admission.RecordFailure(account.ID)
+	}
+	if err != nil {
+		return authz.TOTPCredential{}, 0, err
+	}
+	return factor, step, nil
 }
 
 // logFault records a server-side fault. Nothing about it reaches the caller.
@@ -703,10 +807,11 @@ func (s *Auth) secondFactorRequired() bool { return s.SecondFactorRequired }
 
 // mintSession creates a local-password session artifact and its two audit
 // events, carrying the factor set the caller proved. LocalLogin mints
-// `[password]`; a login-challenge finish mints `[password, totp]` or
-// `[password, webauthn]`. The assurance method is always local-password — the
-// factors, not the method, record what was presented — and the assurance label
-// follows the factor count, truthfully, because the chokepoint later acts on it.
+// `[password]`, or `[password, totp]` when a CLI sign-in presented its code; a
+// login-challenge finish mints `[password, totp]` or `[password, webauthn]`. The
+// assurance method is always local-password: the factors, not the method, record
+// what was presented. The assurance label follows the factor count, truthfully,
+// because the chokepoint later acts on it.
 func (s *Auth) mintSession(ctx context.Context, az *authz.TxAuthorizer, account authz.Account, artifact Artifact, factors []string, ceremonyID string, now time.Time) (LoginResult, error) {
 	csrf := sessionWithoutCSRF
 	if artifact == ArtifactBrowser {

@@ -9540,7 +9540,18 @@ type LocalLoginRequest struct {
 	// than the server guessing from a header.
 	Artifact *LocalLoginRequestArtifact `json:"artifact,omitzero"`
 	Password string                     `json:"password"`
-	Username string                     `json:"username"`
+
+	// TotpCode A code from the enrolled authenticator, for a `cli` session on an
+	// account with a confirmed TOTP factor. The server asks for it with
+	// `cli_login_factor_required` after the password verifies. Each code
+	// is accepted once (`409` after that). A wrong code counts against the
+	// same per-account factor budget as a login challenge and, like a
+	// wrong password, against the sign-in throttle. Without any enrolled
+	// factor the code is ignored and the session has password assurance
+	// only; an account with only passkeys gets `400` with `bad_request`.
+	// Refused with `browser`.
+	TotpCode *string `json:"totp_code,omitzero"`
+	Username string  `json:"username"`
 }
 
 // LocalLoginRequestArtifact Which session artifact to mint. Omitted or `cli` mints a CLI
@@ -42162,6 +42173,20 @@ func (response LocalLogin401JSONResponse) VisitLocalLoginResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LocalLogin409JSONResponse Error
+
+func (response LocalLogin409JSONResponse) VisitLocalLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

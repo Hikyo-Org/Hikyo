@@ -60,6 +60,8 @@ const (
 	// of a federated sign-up (#607).
 	sessionRefusedOverloaded
 	sessionRefusedCLIFactorRequired
+	sessionRefusedCLIPasskeyRequired
+	sessionRefusedCodeReplayed
 )
 
 // err turns a committed refusal into the error returned to the caller. A
@@ -77,7 +79,11 @@ func (r sessionRefusal) err() error {
 	case sessionRefusedOverloaded:
 		return admission.ErrOverloaded
 	case sessionRefusedCLIFactorRequired:
-		return cliLoginFactorRequired{}
+		return ErrCLILoginCodeRequired
+	case sessionRefusedCLIPasskeyRequired:
+		return errCLILoginPasskeyOnly
+	case sessionRefusedCodeReplayed:
+		return totpStepAlreadyUsed()
 	default:
 		return fmt.Errorf("%w: unknown committed session refusal", domain.ErrInvalid)
 	}

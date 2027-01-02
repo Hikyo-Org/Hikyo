@@ -510,10 +510,27 @@ unambiguous. If the signed-in browser session lacks the second factor the
 account has enrolled, the consent page asks you to sign out and sign in again
 with it, then approve again.
 
-The terminal-native `--local --as USER|EMAIL` login prompts for the password on the
-controlling terminal and never accepts it on argv. It is only for accounts with
-no enrolled factor: once an account has TOTP or a passkey, the server refuses
-`--local` after the password is verified and points to browser or device login.
+The terminal-native `--local --as USER|EMAIL` login prompts for the password on
+the controlling terminal and never accepts it on argv. On an account with an
+authenticator, it then prompts for the current code, also without echo and never
+on argv, and signs in with password and authenticator assurance. Each code works
+once, and wrong codes are throttled per account. An account whose only factor is
+a passkey is refused after the password is verified: use `--device`. An older
+server refuses every account with a factor, and an older CLI shows the refusal
+instead of asking for the code: update it, or use `--device`. The CLI first sends
+the password alone, so in the audit log each sign-in with a code also has one
+failed `auth.login` with cause `second-factor-required` just before the successful
+one. That is normal. Without a successful sign-in after it, somebody had the right
+password but gave no valid code. That can be you: you cancelled the prompt or mistyped the
+code, the account has only passkeys, or the CLI is too old to ask. If it was not you, somebody knows the password:
+change it.
+
+With `--local` you type the password and the code on the machine that runs the CLI, so
+use it only on a machine you trust. For an instance administrator the code is also the
+[step-up](#instance-admin-step-up), where the instance requires one: the
+session then has instance-wide permissions for two hours from the start, unless the
+operator refuses administration over the network. On another machine, use `--device`,
+approve on your own device, and do not step up there.
 `--local` cannot be combined with `--device` or `--provider`.
 
 ```bash

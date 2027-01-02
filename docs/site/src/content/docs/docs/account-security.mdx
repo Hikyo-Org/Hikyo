@@ -36,8 +36,9 @@ An account with an enrolled authenticator app or passkey must present it when it
 signs in with its password in the browser: the password step ends in a challenge
 and no session exists until the factor is accepted. This is not skippable and
 does not depend on policy. CLI sign-in follows the same rule: browser and device
-login run the ceremony in the browser, and `hikyo login --local` is refused for
-an account that has a factor (see [Identity and access](/docs/identity-and-access/#human-sessions)).
+login run the ceremony in the browser, and `hikyo login --local` asks for an
+authenticator code in the terminal; it is refused for an account whose only
+factor is a passkey (see [Identity and access](/docs/identity-and-access/#human-sessions)).
 
 `HIKYO_SECOND_FACTOR` sets the instance policy for accounts that have no factor
 yet. With `required`, a password sign-in succeeds only into a restricted session

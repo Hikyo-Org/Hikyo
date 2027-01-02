@@ -112,7 +112,7 @@ func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
 	got := adminCreateNextSteps("https://hikyo.example", "ada")
 	for _, want := range []string{
 		"`hikyo login https://hikyo.example --device --tls-mode MODE`, which also works from another machine",
-		"`hikyo login https://hikyo.example --local --as ada --tls-mode MODE` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor",
+		"`hikyo login https://hikyo.example --local --as ada --tls-mode MODE` signs in with the account password over HTTPS, in containers too, asking for an authenticator code once one is enrolled. An account with only passkeys uses --device.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("next steps lack %q:\n%s", want, got)

@@ -196,3 +196,10 @@ Temporary fixture accounts, local checks, and source review do not establish
 real external-provider, hardware-authenticator, hosted-CI, merge, or production
 acceptance. Evidence logs and the offline HTML companion are local chat
 artifacts, not repository dependencies.
+
+## Changed later
+
+2027-01-01: [#1783](https://github.com/Hikyo-Org/Hikyo/issues/1783) changes one
+behavior above. With a confirmed authenticator, `--local` now asks for its code
+instead of being refused. The refusal still applies to an account with only passkeys.
+See [Identity and access](../site/src/content/docs/docs/identity-and-access.mdx#human-sessions).

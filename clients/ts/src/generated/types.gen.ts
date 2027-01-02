@@ -1856,6 +1856,19 @@ export type EstablishCredentialRequest = {
 };
 
 export type LocalLoginRequest = {
+    /**
+     * A code from the enrolled authenticator, for a `cli` session on an
+     * account with a confirmed TOTP factor. The server asks for it with
+     * `cli_login_factor_required` after the password verifies. Each code
+     * is accepted once (`409` after that). A wrong code counts against the
+     * same per-account factor budget as a login challenge and, like a
+     * wrong password, against the sign-in throttle. Without any enrolled
+     * factor the code is ignored and the session has password assurance
+     * only; an account with only passkeys gets `400` with `bad_request`.
+     * Refused with `browser`.
+     *
+     */
+    totp_code?: string;
     username: string;
     password: string;
     /**
@@ -8442,6 +8455,12 @@ export type LocalLoginErrors = {
      */
     401: Error;
     /**
+     * The authenticator code in `totp_code` was already used. The password
+     * verified and no session is minted; wait for the next code.
+     *
+     */
+    409: Error;
+    /**
      * The instance-wide admission budget or a per-source limit is
      * exhausted. Uniform on every path, with no unbounded work performed.
      *
@@ -8471,8 +8490,8 @@ export type LocalLoginResponses = {
      * satisfied at `/api/v1/auth/login/challenge/{id}/...` before a
      * session exists. The factor is never skippable (human-auth ADR
      * § Assurance). Only a `browser` artifact request receives this;
-     * an enrolled account's `cli` request is refused with guidance to
-     * use browser or device CLI login and complete the enrolled factor.
+     * an enrolled account's `cli` request presents `totp_code` instead,
+     * or is refused with guidance to use device CLI login.
      *
      */
     202: LoginChallenge;

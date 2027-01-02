@@ -85,10 +85,10 @@ export const establishCredential = <ThrowOnError extends boolean = false>(option
  * their own storage, lifetime, audit identity and revocation surface,
  * and neither value is ever re-retrievable:
  *
- * - **CLI session** (default): for an unenrolled account, a replayable
- * bearer credential returned in the response body, presented on
- * `Authorization: Bearer`. An enrolled account is refused with `400`
- * and guidance to complete the existing browser or device CLI login.
+ * - **CLI session** (default): a replayable bearer credential returned in
+ * the response body, presented on `Authorization: Bearer`. An account
+ * with a confirmed authenticator also sends `totp_code`; without it, or
+ * with only passkeys, it is refused with `400` and guidance.
  * - **Browser session**: delivered ONLY on the `__Host-hikyo` HttpOnly
  * cookie, never in the body, so injected same-origin script cannot
  * read it. Its synchronizer token rides the `__Host-hikyo-csrf`

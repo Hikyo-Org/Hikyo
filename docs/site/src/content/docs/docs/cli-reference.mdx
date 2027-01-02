@@ -123,9 +123,10 @@ it sees it, and record that choice in the local trust store. The
 | `--trust-file` | Path to a trust bundle (also `HIKYO_TRUST_BUNDLE`) | None | Establishes trust without a terminal, for automation. The bundle carries `name`, `origin`, `tls_mode`, `spki_pin` or `ca_pem`, `cli_socket` and `tls_profile`. |
 | `--socket` | The path the server was started with (`--cli-socket` or `HIKYO_CLI_SOCKET`) | None | Same-user local socket. Plaintext `http` is accepted only for a loopback origin with a socket. Refused with `https`. |
 
-`login` also takes `--local` (terminal password login, for accounts without a
-second factor; it needs `--as <username-or-email>` and excludes `--device` and
-`--provider`) and `--name` (the local reference, by default the host). `--local`
+`login` also takes `--local` (terminal password login, which then asks for an
+authenticator code when one is enrolled and is refused for an account with only
+passkeys; it needs `--as <username-or-email>` and
+excludes `--device` and `--provider`) and `--name` (the local reference, by default the host). `--local`
 changes how you sign in, not how the server is verified.
 
 The flags establish trust. On an entry that exists, or beside a trust bundle,
@@ -692,7 +693,8 @@ with the 60 seconds counted per upload of at most 60 records.
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share
 a per-source-IP allowance of **10 attempts per sliding minute**. Starting a CLI
-login and approving one spend the same allowance. A CLI waiting on
+login and approving one spend the same allowance. A `login --local` that asks
+for an authenticator code spends two attempts. A CLI waiting on
 `login --device` polls on a separate allowance of 30 per minute (a higher
 development override of the per-IP allowance raises it too), so it does not
 use up the attempts its own sign-in and approval need. The discovery

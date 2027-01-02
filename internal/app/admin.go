@@ -443,8 +443,8 @@ func adminHintOrigin(attested string, cfg *config.Config) string {
 }
 
 // adminCreateNextSteps is right for containers and systemd hosts alike: --device
-// works anywhere, --local signs in with the password over HTTPS (containers
-// included) but only while the account has no enrolled factor.
+// works anywhere, --local signs in with the password, and an authenticator code
+// once enrolled, over HTTPS (containers included), but not with only passkeys.
 func adminCreateNextSteps(origin, username string) string {
 	// A CLI that has not trusted an https origin refuses to log in without a
 	// verification choice; http is loopback development and takes none.
@@ -460,6 +460,6 @@ func adminCreateNextSteps(origin, username string) string {
 	}
 	return fmt.Sprintf("next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
 		"in the browser at %s or run `hikyo login %s --device%s`, which also works from another machine.\n"+
-		"`hikyo login %s --local --as %s%s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n"+
+		"`hikyo login %s --local --as %s%s` signs in with the account password over HTTPS, in containers too, asking for an authenticator code once one is enrolled. An account with only passkeys uses --device.\n"+
 		"%s", origin, origin, mode, origin, username, mode, note)
 }

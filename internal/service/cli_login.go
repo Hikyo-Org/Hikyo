@@ -25,15 +25,19 @@ const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 var ErrCLILoginInvalid = fmt.Errorf("%w: invalid or spent CLI login transaction", domain.ErrUnauthorized)
 
 // A successful password proof may disclose the remedy, but may never mint a
-// password-only CLI session for an enrolled account. Keep the existing browser
-// challenge artifact fixed instead of letting a finish request choose it.
-type cliLoginFactorRequired struct{}
+// password-only CLI session for an enrolled account.
+type cliLoginFactorRequired struct{ detail string }
 
-func (e cliLoginFactorRequired) Error() string { return "service: " + e.SafeDetail() }
-func (cliLoginFactorRequired) Unwrap() error   { return domain.ErrInvalid }
-func (cliLoginFactorRequired) SafeDetail() string {
-	return "an enrolled factor is required; use hikyo login <instance-url> or hikyo login <instance-url> --device and complete browser sign-in"
-}
+func (e cliLoginFactorRequired) Error() string      { return "service: " + e.detail }
+func (cliLoginFactorRequired) Unwrap() error        { return domain.ErrInvalid }
+func (e cliLoginFactorRequired) SafeDetail() string { return e.detail }
+
+// ErrCLILoginCodeRequired asks for the authenticator code. Clients branch on its
+// `cli_login_factor_required` code; the detail serves those that cannot ask.
+var ErrCLILoginCodeRequired = cliLoginFactorRequired{"an enrolled factor is required; use hikyo login <instance-url> --device, or hikyo login <instance-url> --local --as <username-or-email> with a CLI newer than 1.1.0, which asks for the authenticator code"}
+
+// errCLILoginPasskeyOnly stays `bad_request`: no code can satisfy it.
+var errCLILoginPasskeyOnly = cliLoginFactorRequired{"an enrolled factor is required and this account has only passkeys; use hikyo login <instance-url> --device and complete browser sign-in"}
 
 type cliLoginBrowserFactorRequired struct{}
 

@@ -31,7 +31,7 @@ const REST = [
   'hikyo values get LOG_LEVEL --context checkout-dev',
   'hikyo values diff --context checkout-dev --left <development-env-id> --right <production-env-id>',
 ];
-/** The page on dev today: a `--local` re-login that the server refuses once a factor is enrolled. */
+/** The older page: a `--local` re-login, which now asks for a code that this walk does not type. */
 const CURRENT = [LOGIN, ...TAIL, LOGIN, ...REST];
 /** The corrected page (branch `stories/fixes-cli-server-ops-docs`): `localhost`, a PATH line and a device re-login. */
 const CORRECTED = [

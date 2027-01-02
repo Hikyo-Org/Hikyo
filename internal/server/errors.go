@@ -28,9 +28,9 @@ import (
 // differ.
 //
 // Caller-safe details are explicit exceptions to the fixed-message rule.
-// `cli_login_factor_required` carries sign-in guidance only after identity and
-// the pending transaction have been validated. Its code, not that guidance,
-// identifies the recovery path.
+// `cli_login_factor_required` carries sign-in guidance only after the password
+// has verified, or after identity and the pending transaction have been
+// validated. Its code, not that guidance, identifies the recovery path.
 // `bad_request` may also vary only its `detail` member.
 // Request-shape validation runs before any tenant resolution, so naming the
 // offending member reveals nothing about what exists or who may reach it —
@@ -200,6 +200,7 @@ var wireErrorRules = []struct {
 	code  apigen.ErrorCode
 }{
 	{service.ErrCLILoginBrowserFactorRequired, apigen.ErrorCodeCliLoginFactorRequired},
+	{service.ErrCLILoginCodeRequired, apigen.ErrorCodeCliLoginFactorRequired},
 	{service.ErrSelfConfigUnavailable, apigen.ErrorCodeServiceUnavailable},
 	{service.ErrLifecycleRetry, apigen.ErrorCodeServiceUnavailable},
 	// Explicit operator sends may find mail disabled or an unreachable relay.

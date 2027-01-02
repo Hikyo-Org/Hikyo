@@ -50,7 +50,7 @@ type AuthService interface {
 	VerifySignup(ctx context.Context, in service.SignupVerification) error
 	MyProfile(ctx context.Context, presented string) (service.AccountProfile, error)
 	UpdateMyProfile(ctx context.Context, presented string, profile service.ProfileUpdate, proof string) (service.AccountProfile, error)
-	LocalLogin(ctx context.Context, username, password string, artifact service.Artifact) (service.LoginResult, error)
+	LocalLoginWithCode(ctx context.Context, username, password string, artifact service.Artifact, totpCode string) (service.LoginResult, error)
 	LoginChallengeTOTP(ctx context.Context, challengeID, code string) (service.LoginResult, error)
 	LoginChallengeWebauthnStart(ctx context.Context, challengeID string) ([]byte, error)
 	LoginChallengeWebauthnFinish(ctx context.Context, challengeID string, responseJSON []byte) (service.LoginResult, error)
@@ -361,7 +361,11 @@ func (a *API) LocalLogin(ctx context.Context, req apigen.LocalLoginRequestObject
 	if req.Body.Artifact != nil {
 		artifact = service.Artifact(*req.Body.Artifact)
 	}
-	result, err := a.Auth.LocalLogin(ctx, req.Body.Username, req.Body.Password, artifact)
+	var code string
+	if req.Body.TotpCode != nil {
+		code = *req.Body.TotpCode
+	}
+	result, err := a.Auth.LocalLoginWithCode(ctx, req.Body.Username, req.Body.Password, artifact, code)
 	if err != nil {
 		return nil, err
 	}

@@ -385,7 +385,7 @@ func refusalFromResponse(status int, header http.Header, payload []byte) error {
 	switch code {
 	case apigen.ErrorCodeUnauthenticated:
 		return failf(ExitAuth, "%s", message)
-	case apigen.ErrorCodeForbidden, apigen.ErrorCodeBadRequest,
+	case apigen.ErrorCodeForbidden, apigen.ErrorCodeBadRequest, apigen.ErrorCodeCliLoginFactorRequired,
 		// A conflict and a structural bound are both refusals under the exit-code
 		// taxonomy's own wording ("refused: validation, policy, ceremony
 		// declined"). Left to the default they landed on ExitInternal, which told
@@ -393,7 +393,7 @@ func refusalFromResponse(status int, header http.Header, payload []byte) error {
 		apigen.ErrorCodeConflict, apigen.ErrorCodeLimitExceeded,
 		// A vocabulary or size refusal is the same: the server answered.
 		apigen.ErrorCodeUnprocessable, apigen.ErrorCodePayloadTooLarge:
-		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), Status: status}
+		refusal := &Error{Code: ExitRefused, Err: fmt.Errorf("%s", message), APICode: string(code), Status: status}
 		if at, err := http.ParseTime(header.Get("Date")); err == nil {
 			refusal.ServerTime = at
 		}

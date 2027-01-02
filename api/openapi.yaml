@@ -259,10 +259,10 @@ paths:
         their own storage, lifetime, audit identity and revocation surface,
         and neither value is ever re-retrievable:
 
-        - **CLI session** (default): for an unenrolled account, a replayable
-          bearer credential returned in the response body, presented on
-          `Authorization: Bearer`. An enrolled account is refused with `400`
-          and guidance to complete the existing browser or device CLI login.
+        - **CLI session** (default): a replayable bearer credential returned in
+          the response body, presented on `Authorization: Bearer`. An account
+          with a confirmed authenticator also sends `totp_code`; without it, or
+          with only passkeys, it is refused with `400` and guidance.
         - **Browser session**: delivered ONLY on the `__Host-hikyo` HttpOnly
           cookie, never in the body, so injected same-origin script cannot
           read it. Its synchronizer token rides the `__Host-hikyo-csrf`
@@ -298,8 +298,8 @@ paths:
             satisfied at `/api/v1/auth/login/challenge/{id}/...` before a
             session exists. The factor is never skippable (human-auth ADR
             § Assurance). Only a `browser` artifact request receives this;
-            an enrolled account's `cli` request is refused with guidance to
-            use browser or device CLI login and complete the enrolled factor.
+            an enrolled account's `cli` request presents `totp_code` instead,
+            or is refused with guidance to use device CLI login.
           content:
             application/json:
               schema:
@@ -308,6 +308,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "409":
+          description: |
+            The authenticator code in `totp_code` was already used. The password
+            verified and no session is minted; wait for the next code.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -21002,6 +21010,20 @@ components:
       additionalProperties: false
       required: [username, password]
       properties:
+        totp_code:
+          type: string
+          minLength: 6
+          maxLength: 10
+          description: |
+            A code from the enrolled authenticator, for a `cli` session on an
+            account with a confirmed TOTP factor. The server asks for it with
+            `cli_login_factor_required` after the password verifies. Each code
+            is accepted once (`409` after that). A wrong code counts against the
+            same per-account factor budget as a login challenge and, like a
+            wrong password, against the sign-in throttle. Without any enrolled
+            factor the code is ignored and the session has password assurance
+            only; an account with only passkeys gets `400` with `bad_request`.
+            Refused with `browser`.
         username:
           type: string
           minLength: 1
