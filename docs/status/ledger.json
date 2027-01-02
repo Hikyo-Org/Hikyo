@@ -257,7 +257,7 @@
       "kind": "capability",
       "title": "Public release and distribution",
       "status": "partial",
-      "implemented": "Latest stable v1.1.0 published 2026-11-08 from source c56b8b44820a6e088920759f974aabc456d737ef with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim.",
+      "implemented": "Latest stable v1.2.0 published 2027-01-02 from source 8ce89999d682a4d6333fa5abc3bf9a85db647bba with 80 public assets, signed manifest, SBOMs, published image and chart, trust sync recorded in release/trust and a Homebrew cask. Stable v1.1.0 (2026-11-08, source c56b8b44820a6e088920759f974aabc456d737ef) came before it. Immutable stable v1.0.0 (2026-11-01, source 2ac7bb36633d3ae0a99d7724968ca8c3cbf18334) established the API/CLI freeze; its canonical publication and public-manifest readback passed within the bounded software claim.",
       "remaining": "Wider normative acceptance remains partial: separate clean-Mac/Intel/Homebrew qualification; GitHub #1116 and owner-skipped GitLab #1119; MCP #651, collector #1037, alerts #1038 and per-installation #1055; PVR/acknowledgment receipts #1117. Each stable trust sync updates this entry. Existing result levels and future targets remain; publication alone does not close #79.",
       "evidence": [
         {
@@ -267,6 +267,10 @@
         {
           "label": "1.0 blockers",
           "path": "docs/handoff/v1-launch-blockers.md"
+        },
+        {
+          "label": "Published v1.2.0",
+          "url": "https://github.com/Hikyo-Org/Hikyo/releases/tag/v1.2.0"
         },
         {
           "label": "Published v1.1.0",
