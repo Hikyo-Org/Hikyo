@@ -143,8 +143,9 @@ Selecting hybrid is configuring a hybrid recipient: `HIKYO_BACKUP_RECIPIENTS`
 
 An archive written to hybrid recipients needs a Hikyo binary that understands
 them. An older binary refuses the hybrid identity and the `backup-receipt/v2`
-receipt. Upgrade every host that may restore (the minimum capable reader is 1.1.0) before the first hybrid export, and keep the
-X25519 identity: archives already written for it stay readable only with it.
+receipt. Before the first hybrid export, upgrade every host that may restore to 1.2.0
+or later: 1.1.0 reads the archive but cannot start a restored server. Keep the X25519
+identity: archives already written for it stay readable only with it.
 
 ### Migrating retained archives without deleting anything
 

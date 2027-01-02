@@ -23,8 +23,9 @@ time.
 > refused drop again by itself. Otherwise the role expires at the time the line prints, or you drop
 > it at the provider after checking that neither key serves that role, because a revision
 > restore can put it back. A run refused as `published_versions_changed` is the case where
-> a restore already did: leave it until the keys have moved off it. Watch `hikyo rotation list` (state), `hikyo
-> doctor` and the audit log while rotations are enabled.
+> a restore already did: leave it until the keys have moved off it. Watch
+> `hikyo rotation list` (state), `hikyo doctor` and the audit log while rotations
+> are enabled.
 
 ## What a rotation records
 
@@ -129,9 +130,9 @@ cleanly:
 3. `published`, then `overlap`: the superseded role stays valid for the
    revocation delay so consumers can pick up the new pair.
 4. `revoking`, then `done`: the superseded role is dropped on the provider that
-   minted it. Before it, the server confirms that neither key serves a value the
-   revoke would break (for example after `revision restore`). If one does, the run
-   is held in `revoke_refused` and nothing is dropped.
+   minted it. Before it, the server confirms that each key has no value or serves
+   one that this run or a later run published. If not (for example after
+   `revision restore`), the run is held in `revoke_refused` and nothing is dropped.
 
 A failed step before the publish attempts to drop the new role and leaves the keys
 unchanged. If that drop fails or its result is unknown, the run stays tracked
@@ -165,11 +166,13 @@ the delivered credential nears its expiry, the server extends its `VALID UNTIL`
 while the rotation is active and the gate still holds; once the rotation is halted,
 it is not extended again.
 
-If a publish succeeded but the keys later serve the old value again, the revoke
-is held (`revoke_refused`) while either key serves an older value. Hikyo checks
-again with backoff, at most six hours apart. Once the keys have moved off the old
-role, it drops the role. Otherwise the run ends when the role expires. The server
-never drops a role that a key may be using.
+The revoke is held (`revoke_refused`) while either key serves a value that neither
+this run nor a later run published. A restored value counts, and so does a value
+that you publish by hand. Hikyo checks again with backoff, at most six hours apart,
+and drops the role once each key has no value or serves one that such a run
+published. Otherwise the run ends when the role expires, and the rotation starts no
+new run before that. If you moved both keys off the old role by hand, drop that role
+at the provider yourself to end its access sooner.
 
 Pausing a rotation does not touch a run in flight: a run that has published
 continues to its end, and a run that has not published is rolled back by the next
@@ -318,8 +321,8 @@ Each rotation also carries a summary of its runs, so a list or a show tells you 
 glance without reading the run history: `last_run` (its id, phase, error code and last
 change) and two counts. `owed_drop_runs` is the number of runs that need your attention because they owe a
 provider role a drop: every run in the phase `revoke_refused` (the drop was refused;
-Hikyo tries again with backoff, and drops the role once neither key serves it and
-it owns no objects) or `quarantine` (Hikyo may still retry the drop, but
+Hikyo tries again with backoff, and drops the role once it owns no objects and each
+key has no value or serves one that this run or a later run published) or `quarantine` (Hikyo may still retry the drop, but
 it needs a person to look), whatever its error code (the same runs the per-run
 `ATTENTION` lines and the `hikyo_rotation_runs_{quarantined,revoke_refused}` gauges
 count). A run still in flight (`published`, `overlap` or `revoking`) also owes a drop,
@@ -456,7 +459,8 @@ to be renewed before it lapses), the first run after release halts the rotation 
 `credential_expires_at` as stated above. A release that comes sooner finds the run
 still due, and the rotation extends it as usual.
 A run held at `revoke_refused` because the keys served other values stays held
-until the keys move off the old role or that role expires, as above. An archive written before migration 00094
+until each key has no value or serves one that this run or a later run published, or
+until the old role expires, as above. An archive written before migration 00094
 has no hold column; its active rotations come back paused instead, and you resume
 them by hand (that pause advances the rotation's generation, unlike a hold). Its
 paused and halted rotations come back exactly as they were, **not held**, because

@@ -18,8 +18,8 @@ the desktop app texts.
   are listed, and statements that the code contradicts are corrected.
 - **CLI help.** `hikyo definitions scaffold` help says `every key secret + TODO`,
   which is what the command writes.
-- **API description.** It names all three declared closed-enum growths. No
-  operation or schema changed.
+- **API description.** It names all three declared closed-enum growths, and says that
+  Hikyo retries a refused credential drop. No operation or schema changed.
 
 ## Checked with the published 1.2.0 image
 
@@ -29,15 +29,18 @@ the sign-in page was served through Caddy with a verified certificate, and the
 server became ready again after a restart. Signing in with a second factor and the
 CLI sign-in were not tried. The cloud recipe was not started.
 
+The GitOps generator accepted the published 1.2.0 chart for Flux and Argo CD with
+Helm 4.2.3. No controller installed it.
+
 ## Open points for the owner
 
 1. `hikyo scim credential mint --indefinite` is always refused: nothing in
    production code sets the opt-in that the help mentions. Connect it or remove it.
-2. `docs/mcp` still lists the named-client proof as required. #651 is open, so the
+2. `docs/site/src/content/docs/docs/mcp.mdx` still lists the named-client proof as required. #651 is open, so the
    text was left alone.
 3. Root key rotation has no supported path without the Helm chart's
    `rollout.rootSources`, and no open issue tracks that.
-4. The capability ledger has no entries for rotation, dynamic secrets, transit,
+4. The capability ledger has no entries for scheduled credential rotation, dynamic secrets, transit,
    private PKI, SSH certificates and incident containment.
 5. The design prototypes under `docs/site/src/pages/prototype/` keep their wording
    from before 1.0.

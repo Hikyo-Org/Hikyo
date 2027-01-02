@@ -91,7 +91,7 @@ results and errors keep their existing formats.
 | `escrow` | Prove the separately held root escrow matches this instance. |
 | `operator`, `config-rollout` | The Kubernetes operator deployable and its in-cluster rollout authority stage. |
 | `updater` | The legacy privileged update helper; remote apply is disabled and it points at `hikyo upgrade`. |
-| `security-maintenance` | The separate coordinator that applies signed security releases: enroll, run, check and status. See [Upgrades](/docs/upgrades/). |
+| `security-maintenance` | The separate coordinator that applies signed security releases: enroll, run, check and status, with reconcile and rollback for recovery. See [Upgrades](/docs/upgrades/). |
 | `version`, `--version` | `version` prints the readable build summary; `--version` prints the version alone for scripts. |
 | `about`, `welcome` | Show Hikyo's full terminal artwork and product information. |
 

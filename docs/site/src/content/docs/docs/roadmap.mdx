@@ -29,13 +29,13 @@ onboarding, workload delivery and recovery operations. Start with
 | --- | --- | --- |
 | Values and revisions | Explicit set/absent state, private drafts, validated publication, history, protected environments and change approvals; 1.1 added personal values | [Values and secrets](/docs/values-and-secrets/), [Value workflows](/docs/values-workflows/) |
 | Human identity | Local accounts, TOTP, passkeys, recovery codes, OIDC/SAML and OAuth2 providers, verified local email registration and policy-controlled federated sign-up; 1.2 added signed Clerk directory lifecycle events | [Identity and access](/docs/identity-and-access/), [Account security](/docs/account-security/), [SAML](/docs/saml/), [OIDC providers](/docs/oidc-providers/) |
-| Provisioning and access | SCIM bindings and group mappings, scoped grants, human access rules and temporary access workflows; 1.2 added human rules over all projects, workload and automation machine rules within their own project, browser editing of machine rules, a server-side "Who can...?" check (`hikyo access who-can`), removal of a member from an organisation, browser approval for emergency access and a CLI `reauth.method` choice | [SCIM](/docs/scim/), [Identity and access](/docs/identity-and-access/), [Reauthentication method](/docs/cli-reference/#reauthentication-method) |
+| Provisioning and access | SCIM bindings and group mappings, scoped grants, human access rules and temporary access workflows; 1.2 added human rules over all projects, workload and automation machine rules within their own project, browser editing of machine rules, a server-side "Who can...?" check (`hikyo access who-can`), one-step removal of a member with everything they hold in the organisation, browser approval for emergency access and a CLI `reauth.method` choice | [SCIM](/docs/scim/), [Identity and access](/docs/identity-and-access/), [Reauthentication method](/docs/cli-reference/#reauthentication-method) |
 | Workload delivery | Service accounts, federation, Compose, Kubernetes and multiple deployment-adapter targets; 1.2 added allowed networks for service accounts, and GitHub Actions bindings must also pin `ref_protected`, `runner_environment` and `job_workflow_ref` | [Machine identities](/docs/machine-identities/), [Deployment adapters](/docs/deployment-adapters/) |
 | Dynamic secrets | PostgreSQL credentials with explicit mint, renew, revoke and settle; browser provider and lease management | [Dynamic secrets](/docs/dynamic-secrets/) |
 | Scheduled rotation | New in 1.2: one PostgreSQL role name and password pair per rotation, one provider; CLI, API and browser management, run-now, run history, pause/resume, abandon, restore hold and health metrics | [Scheduled credential rotation](/docs/rotation/) |
 | Incident containment | New in 1.2: open an incident on an account, organisation, project or adapter, list what it leaves behind, contain the items after a fresh account proof, and close it; CLI, API and browser | [Incident containment](/docs/incident-containment/) |
 | Web interface | 1.2 added resizable matrix columns, long-value tooltips with per-row secret masking, phone layouts for schema dialogs, keyboard-focusable tables and key-declaration schema advisories | [Browser operations](/docs/browser-operations/) |
-| Desktop app | After 1.1: native macOS window onto hosted instances, with its own `desktop-v` release channel | [Desktop app](/docs/desktop-app/) |
+| Desktop app | New in 1.2: native macOS window onto hosted instances, with its own `desktop-v` release channel | [Desktop app](/docs/desktop-app/) |
 | Certificates | SSH user certificates and private X.509 service certificates under bounded profiles | [SSH certificates](/docs/ssh-certificates/), [Private PKI](/docs/private-pki/) |
 | Cryptography | Software-custody transit encryption, signing and MACs; CLI, API and browser operations | [Transit](/docs/transit/) |
 | Repository scanning | Local files, staged/unstaged changes, Git history/ranges, JSON/SARIF and reviewed suppressions | [Repository scanning](/docs/repository-scanning/) |
@@ -64,8 +64,8 @@ that every API operation already has a form.
 
 ## Next release
 
-No date or scope is announced for the release after 1.2. Work that did not ship
-in 1.2.0 is still listed in the
+No date or scope is announced for the release after 1.2. Issues that were
+not finished in 1.2.0 are still listed in the
 [v1.2 milestone](https://github.com/Hikyo-Org/Hikyo/milestone/3). Changes merged
 after 1.2.0 are available in
 [nightlies](/docs/installation/#nightly-container-images) only, which are
@@ -96,6 +96,7 @@ These qualifications are still open:
 - Live intrusion alerts ([#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038)).
 - Checks of a public deployment ([#1055](https://github.com/Hikyo-Org/Hikyo/issues/1055)).
 - Private reporting and acknowledgment evidence ([#1117](https://github.com/Hikyo-Org/Hikyo/issues/1117)).
+- The 15 desktop app checks by hand, waived for 1.2.0 only and not run.
 
 Clean-Mac, Intel native and Homebrew install and upgrade acceptance also remain
 separate. Publishing a release marks none of these as passed.

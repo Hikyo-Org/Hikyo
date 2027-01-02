@@ -135,8 +135,8 @@ action is needed with 512 MiB or more, or without a container limit.
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
-These apply when you upgrade from 1.0.0 or 1.1.0 to 1.2.0 or later. 1.2.0
-requires PostgreSQL 18 and stricter GitHub Actions federation bindings. Both are
+These apply when you upgrade to 1.2.0 or later from 1.0.0, 1.1.0 or a nightly from
+before these changes. 1.2.0 requires PostgreSQL 18 and stricter GitHub Actions federation bindings. Both are
 breaking changes.
 
 - When Hikyo's own datastore is PostgreSQL, it requires PostgreSQL 18 or later
@@ -601,7 +601,7 @@ sign-in. Review these changes when your upgrade route crosses those migrations,
 even if a newer binary also contains later schema changes.
 
 For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/).
-For a fresh Docker nightly and its image replacement commands, use
+For a fresh Docker installation, stable or nightly, and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
 
 ## SCIM deactivation upgrade notes

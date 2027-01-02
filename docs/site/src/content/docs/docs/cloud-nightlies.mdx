@@ -62,7 +62,8 @@ sudo install -m 0600 -o 65532 -g 65532 ./tls.key /srv/hikyo/tls/tls.key
 ## Choose and verify the nightly
 
 > **To run the stable release instead**, use
-> `ghcr.io/hikyo-org/hikyo:%STABLE_VERSION%` or its digest from the release notes.
+> `ghcr.io/hikyo-org/hikyo:%STABLE_VERSION%`, or `ghcr.io/hikyo-org/hikyo@` followed by
+> the digest in the release file `image-index.digest`.
 > In the `cosign verify` command below, use this identity:
 > `https://github.com/Hikyo-Org/Hikyo/.github/workflows/release.yml@refs/tags/v%STABLE_VERSION%`.
 > The other steps are the same. Choose before the first start: a nightly can only

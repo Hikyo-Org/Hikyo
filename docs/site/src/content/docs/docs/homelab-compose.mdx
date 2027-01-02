@@ -28,7 +28,7 @@ sidecar for HTTPS. Run the commands on the server host, in order.
 ```sh
 sudo install -d -m 0755 /srv/hikyo/compose
 sudo curl -fsSL -o /srv/hikyo/compose/server-unattended.yaml \
-  https://raw.githubusercontent.com/Hikyo-Org/Hikyo/main/install/compose/server-unattended.yaml
+  https://raw.githubusercontent.com/Hikyo-Org/Hikyo/v%STABLE_VERSION%/install/compose/server-unattended.yaml
 ```
 
 ## 2. Create the directories and the root key
@@ -205,14 +205,28 @@ with no second factor.
 
 - **Reboot:** `restart: unless-stopped` brings both containers back, with no
   unseal step.
-- **Updates:** first stop Hikyo with
+- **Updates:** if you installed with the `nightly` tag, first
+  [check your version](#if-you-installed-a-nightly). Then stop Hikyo with
   `sudo docker compose stop` and [copy its database](/docs/container-upgrades/#before-a-newer-image). Then
   set the new version in `HIKYO_SERVER_IMAGE` in `/srv/hikyo/compose/.env` and
   run `sudo docker compose pull && sudo docker compose up -d`. The new
   image verifies its release, backs up, rehearses the restore and migrates. See
-  [container upgrades](/docs/container-upgrades/). If you installed with the
-  `nightly` tag, first check which version you run: a nightly can only move to a
-  stable release with a higher number. See
-  [which upgrades work](/docs/upgrades/#which-upgrades-work).
+  [container upgrades](/docs/container-upgrades/).
 - **Backups:** set up [encrypted backups](/docs/backup-and-restore/) and copy
   them off the host before you store anything you cannot lose.
+
+### If you installed a nightly
+
+Earlier versions of this page installed the `nightly` tag. Check which version you
+run before you change the image:
+
+```sh
+cd /srv/hikyo/compose
+sudo docker compose exec server /usr/local/bin/hikyo --version
+```
+
+A nightly can only move to a stable release with a higher number, made after that
+nightly. A `1.1.0-nightly` can move to 1.2.0. A `1.2.1-nightly` cannot move to 1.2.0 or
+1.2.1, so keep the `nightly` tag until a higher stable release is published. The
+server does not start on a release that it cannot move to, and its database stays
+unchanged. See [which upgrades work](/docs/upgrades/#which-upgrades-work).

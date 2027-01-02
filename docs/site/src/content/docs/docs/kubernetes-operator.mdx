@@ -88,7 +88,7 @@ Use [Kubernetes GitOps](/docs/kubernetes-gitops/) to install a signed chart thro
 Flux or Argo CD with the delivery operator disabled. It refuses the stable 1.0.0 chart.
 To install stable %STABLE_VERSION% manually, first
 [verify the stable bundle](/docs/installation/#verify-a-stable-bundle), then use the
-setup below with the `%STABLE_VERSION%` chart digest confirmed against the release notes.
+setup below with the `%STABLE_VERSION%` chart digest from the release file `chart-index.digest`.
 That setup is not a complete first-install runbook. The 1.0.0 chart also does not expose
 its staged root-key path to in-pod `admin` commands, so `hikyo admin create` refuses
 with `no root key configured` and the unmodified chart offers no first-administrator

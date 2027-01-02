@@ -183,8 +183,8 @@ target is saved. The refusal is one of a fixed list:
   connection was refused, it did not answer in time, or it gave no valid answer.
 
 An encrypted-webhook receiver's certificate must chain to the server's system
-roots or, when the target sets `ca_bundle_file`, to a CA in that file (see
-[server configuration](/docs/configuration/)).
+roots. When the target sets `ca_bundle_file`, it must chain to a CA in that file
+instead (see [server configuration](/docs/configuration/)).
 
 A credential with the wrong format is refused before any request to the
 provider: a classic GitHub PAT, a Cloudflare Global API Key or malformed Vault

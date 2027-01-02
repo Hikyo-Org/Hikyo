@@ -661,6 +661,10 @@ works only with approved digests.
 | `HIKYO_BACKUP_RETAIN_DAYS` | Maximum age of a kept export in days. Default and maximum `180`. |
 | `HIKYO_BACKUP_RTO_TARGET` | Recovery time target. Default `30m`. |
 
+Set the interval, the recovery point objective and the two retention variables only
+together with `HIKYO_BACKUP_RECIPIENTS` and `HIKYO_BACKUP_DIR`; otherwise startup is
+refused.
+
 Recipients without a destination are a configuration error. When neither is
 configured, migrations continue but record a loud skip with no recovery archive.
 
