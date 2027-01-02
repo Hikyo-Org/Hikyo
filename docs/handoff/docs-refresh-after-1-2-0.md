@@ -44,3 +44,7 @@ Helm 4.2.3. No controller installed it.
    private PKI, SSH certificates and incident containment.
 5. The design prototypes under `docs/site/src/pages/prototype/` keep their wording
    from before 1.0.
+6. For a run refused as `published_versions_changed`, the CLI and the browser say that
+   a restore put an earlier value back. A value published by hand gives the same
+   result. The docs now say so; the product text is unchanged
+   (`internal/cli/credential_rotation.go`, `web/src/api/rotations.ts`).
