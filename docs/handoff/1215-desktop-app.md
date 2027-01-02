@@ -124,7 +124,7 @@ fixture signatures.
 
 Hand acceptance: not run for 1.2.0, because the owner waived it
 ([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). For a later version, do this
-before the stable `publish`, which also publishes the desktop draft
+before `authorize`, because an authorized release has to be published, with the desktop draft
 ([desktop app release](../release/online-signing.md#desktop-app-release)): download the
 staged draft's DMG, verify it as the
 [desktop app page](../site/src/content/docs/docs/desktop-app.mdx) describes, open it as a

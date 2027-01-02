@@ -334,6 +334,8 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    prints the local directory and manifest SHA-256. Replace the draft's placeholder text with the release
    notes on GitHub; publish refuses the placeholder or empty notes. Inspect the notes,
    acceptance evidence and source changes. Keep that exact hash.
+   For a stable version, also finish the
+   [desktop checks by hand](#desktop-app-release) now, before you authorize.
 3. **Authorize:** run
    `scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256`. It
    repeats all checks of `review`, and refuses if a public release is missing from
@@ -597,11 +599,15 @@ the `v<version>` manifest, its inventory signature verifies, and the images matc
 it). Either command refuses while that fails, and `publish` does so before
 anything is public.
 
-Before `publish`, download the staged draft's DMG and verify it as the
+Before `authorize`, download the staged draft's DMG and verify it as the
 [desktop app page](https://hikyo.app/docs/desktop-app/#verify-the-download)
 describes. Then run the
 [checks by hand](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/desktop-app.md#acceptance-before-release)
-on it and record the results. Only the owner can waive them. `publish` retries are safe: if `v<version>` is already public it
+on it and record the results. Only the owner can waive them. Do not wait until after
+`authorize`: an authorized release has to be published, and `publish` then also
+publishes the desktop draft.
+
+`publish` retries are safe: if `v<version>` is already public it
 still publishes the desktop draft, and an already published matching desktop
 release is verified and left unchanged.
 
