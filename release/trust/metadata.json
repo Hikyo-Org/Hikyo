@@ -1,14 +1,14 @@
 {
   "schema": "hikyo.dev/trust-metadata/v1",
-  "sequence": 4,
-  "highest_release": "1.1.0",
-  "highest_release_sequence": 2,
+  "sequence": 5,
+  "highest_release": "1.2.0",
+  "highest_release_sequence": 1751,
   "recovery": {
     "id": "recovery-1",
     "sha256": "1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229"
   },
   "event": {
-    "type": "rotation",
+    "type": "release",
     "signed_by": "recovery-1"
   },
   "primary_keys": [
@@ -31,6 +31,11 @@
       "version": "1.1.0",
       "sequence": 2,
       "manifest_sha256": "c06afd918c13a5f43e57dd6d85c32075c0dacc0605f5506cdf4b564c5ecffe84"
+    },
+    {
+      "version": "1.2.0",
+      "sequence": 1751,
+      "manifest_sha256": "202c489338ee8a9c2752ac31ab1c843331938dbd90456ae03a463a3e44d71754"
     }
   ],
   "pending_release": null
