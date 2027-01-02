@@ -520,6 +520,11 @@ Settled on 2027-01-02:
 
 ## Review record
 
+- **2027-01-02, owner decision 7 (the waiver for 1.2.0):** written by Claude Opus 5.6 and
+  reviewed by a fresh Claude Opus 5.6 agent that took no part in it, so same-model. At
+  `53b6a55db` it found the waiver recorded without overstatement, and asked for this entry
+  and for corrections in other files that still called the app unpublished. Cross-provider
+  review did not run; it is optional.
 - **2026-11-20 amendment of D13 and the revised oss-mechanics banner:** three independent
   same-provider reviews by fresh Claude Opus 5.5 agents, reading source without running
   anything. The first found that the stable verifier's closed inventory blocks the app
