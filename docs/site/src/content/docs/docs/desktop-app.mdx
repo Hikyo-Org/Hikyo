@@ -210,10 +210,11 @@ will not send a token it cannot trust.
 - **Depends on Wails internals.** The app adds native navigation and download
   handling on Wails' internals, and refuses to open a window if they are not as
   expected, so a framework upgrade can break it until it is rechecked.
-- **Not verified on real hardware yet.** Only the passkey reveal has been run
+- **Not fully verified on real hardware.** Only the passkey reveal has been run
   through the browser hop, and only against a local instance. Real Touch ID, a
   hosted instance, a pinned key, OIDC and SAML sign-in, the other browser hops
-  and real downloads must be observed on a signed build before release.
+  and real downloads have no recorded check on a signed build. Version 1.2.0 was
+  released without them.
 
 Windows and Linux are not supported.
 

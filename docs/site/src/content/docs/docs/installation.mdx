@@ -38,7 +38,7 @@ manual installations on their separate upgrade path.
 For controller ownership of a signed chart, use
 [Kubernetes GitOps](/docs/kubernetes-gitops/) for Flux and Argo CD configurations
 with exact chart pins and explicit activation. These recipes refuse the stable 1.0.0
-chart; the 1.1.0 chart carries its fixes.
+chart; 1.1.0 and later carry its fixes.
 
 ## Stable downloads
 
@@ -66,8 +66,8 @@ For native installation, Compose and Helm runtime inputs, continue with
 <Callout type="info" title="Publication and qualification">
   The [1.0.0 release notes](https://github.com/Hikyo-Org/Hikyo/releases/tag/v1.0.0)
   list platform/install, provider, MCP and operational follow-ups, and the
-  [1.1.0 publication record](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/release/1.1.0.md)
-  lists that release's artifacts and digests; the
+  [%STABLE_VERSION% release notes](https://github.com/Hikyo-Org/Hikyo/releases/tag/v%STABLE_VERSION%)
+  list what to know before you install or upgrade; the
   [implementation status](/implementation-status/) tracks what remains. A published
   artifact does not establish acceptance of your deployment. The stable
   Homebrew cask is published, with a separate tap publication step after each
@@ -76,7 +76,7 @@ For native installation, Compose and Helm runtime inputs, continue with
 
 ## Install with install.sh
 
-Each stable release publishes `install.sh` (about 11 KB, with its
+Each stable release publishes `install.sh` (about 17 KB, with its
 `install.sh.sigstore.json` bundle) as a release asset. It needs `curl`, `jq` and
 `cosign` on a Linux or macOS host (x86_64 or arm64), fetches the pinned trust
 root and the signed release manifest, then downloads one archive: the one for

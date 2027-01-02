@@ -1,8 +1,7 @@
 # Encrypted webhook protocol 2: receiver and sender migration
 
 Status: **protocol 2 of [#1128](https://github.com/Hikyo-Org/Hikyo/issues/1128)
-is usable after the implementation merges, when a target is explicitly
-configured for it.** The owner authorized merge on 2026-11-04 and accepted the
+is used only when a target is explicitly configured for it.** The owner authorized merge on 2026-11-04 and accepted the
 declared-amendment revision route for the spec. That is not a claim that the
 registered limits below are closed, and cross-provider review was SKIPPED by
 owner instruction, not CLEAN. The protocol is

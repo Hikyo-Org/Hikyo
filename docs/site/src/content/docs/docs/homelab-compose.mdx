@@ -20,9 +20,8 @@ sidecar for HTTPS. Run the commands on the server host, in order.
   refuses an IP origin.
 - Outbound HTTPS from the server container to GitHub. The first start downloads
   and verifies the signed release of its own image.
-- A signed image newer than 1.1.0. Stable 1.1.0 refuses `admin create` inside an
-  unattended container, so this page uses the `nightly` tag until 1.2.0. Nightlies
-  are signed prereleases, not supported releases.
+- The signed stable image, 1.2.0 or later. Stable 1.1.0 refuses `admin create`
+  inside an unattended container.
 
 ## 1. Fetch the Compose file
 
@@ -106,7 +105,7 @@ certificate instead. Change the subnet if `172.30.99.0/24` is already in use.
 sudo tee /srv/hikyo/compose/.env >/dev/null <<'EOF'
 COMPOSE_PROJECT_NAME=hikyo
 COMPOSE_FILE=server-unattended.yaml:compose.caddy.yaml
-HIKYO_SERVER_IMAGE=ghcr.io/hikyo-org/hikyo:nightly
+HIKYO_SERVER_IMAGE=ghcr.io/hikyo-org/hikyo:%STABLE_VERSION%
 HIKYO_SERVER_DATA_DIR=/srv/hikyo/data
 HIKYO_UPGRADE_INSTALLATION_DIR=/srv/hikyo/upgrade
 HIKYO_SERVER_ROOT_KEY_FILE=/srv/hikyo/root-key
@@ -182,9 +181,6 @@ Then, in a browser:
 4. Sign out and sign in again with the second factor. A CLI sign-in cannot be
    approved from the session that enrolled it.
 
-The next-step hint of an older image may name `http://localhost:8080`; use your
-own address instead.
-
 Creating the first administrator adopts the configuration. From then on, editing
 `HIKYO_EXTERNAL_ORIGIN` or `HIKYO_TRUSTED_PROXY_CIDRS` in `.env` has no effect;
 change them through [managed configuration](/docs/managed-configuration/).
@@ -199,7 +195,7 @@ hikyo login https://hikyo.home.arpa --device --tls-mode system-ca
 
 The CLI asks you to confirm the origin, then prints an address and a code. Open
 the address in the browser where you are signed in, enter the code and authorize
-the sign-in. A CLI newer than 1.1.0 also prints a `degraded`
+the sign-in. From 1.2.0, the CLI also prints a `degraded`
 warning because Caddy's certificate is classical; see
 [server trust flags](/docs/cli-reference/#server-trust-flags).
 The `login --local` hint that `admin create` prints works only for an account
@@ -210,9 +206,13 @@ with no second factor.
 - **Reboot:** `restart: unless-stopped` brings both containers back, with no
   unseal step.
 - **Updates:** first stop Hikyo with
-  `sudo docker compose stop` and [copy its database](/docs/container-upgrades/#before-a-newer-image). Then run
-  `sudo docker compose pull && sudo docker compose up -d`. The new
+  `sudo docker compose stop` and [copy its database](/docs/container-upgrades/#before-a-newer-image). Then
+  set the new version in `HIKYO_SERVER_IMAGE` in `/srv/hikyo/compose/.env` and
+  run `sudo docker compose pull && sudo docker compose up -d`. The new
   image verifies its release, backs up, rehearses the restore and migrates. See
-  [container upgrades](/docs/container-upgrades/).
+  [container upgrades](/docs/container-upgrades/). If you installed with the
+  `nightly` tag, first check which version you run: a nightly can only move to a
+  stable release with a higher number. See
+  [which upgrades work](/docs/upgrades/#which-upgrades-work).
 - **Backups:** set up [encrypted backups](/docs/backup-and-restore/) and copy
   them off the host before you store anything you cannot lose.

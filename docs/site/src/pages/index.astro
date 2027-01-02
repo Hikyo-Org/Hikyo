@@ -520,7 +520,7 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
                 <tr>
                   <th scope="row">Dynamic secrets</th>
                   <td class="hikyo-column">
-                    <a class="comparison-status yes" href="/docs/dynamic-secrets/" aria-label="Included on main: PostgreSQL dynamic credentials">✓</a>
+                    <a class="comparison-status yes" href="/docs/dynamic-secrets/" aria-label="Included: PostgreSQL dynamic credentials">✓</a>
                   </td>
                   <td><span class="comparison-status yes" aria-label="Included">✓</span></td>
                   <td><span class="comparison-status tier" aria-label="Advanced paid tier">Adv</span></td>
@@ -529,7 +529,7 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
                 <tr>
                   <th scope="row">Automated secret rotation</th>
                   <td class="hikyo-column">
-                    <a class="comparison-status planned" href={`${repository}/issues/148`} aria-label="Planned after 1.0, issue 148"><span>◷ <small>post-1.0</small></span></a>
+                    <a class="comparison-status yes" href="/docs/rotation/" aria-label="Included: scheduled PostgreSQL credential rotation">✓</a>
                   </td>
                   <td><span class="comparison-status yes" aria-label="Included">✓</span></td>
                   <td><span class="comparison-status tier" aria-label="Paid Pro tier">Pro</span></td>
@@ -545,7 +545,7 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
                 <tr>
                   <th scope="row">Native multi-node HA</th>
                   <td class="hikyo-column">
-                    <a class="comparison-status yes" href="/docs/high-availability/" aria-label="Included on main: multi-node high availability with PostgreSQL">✓</a>
+                    <a class="comparison-status yes" href="/docs/high-availability/" aria-label="Included: multi-node high availability with PostgreSQL">✓</a>
                   </td>
                   <td><span class="comparison-status yes" aria-label="Included">✓</span></td>
                   <td><a class="comparison-status yes" href="https://infisical.com/docs/self-hosting/overview" aria-label="Documented high availability deployment">✓</a></td>
@@ -556,7 +556,7 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
                   <td class="hikyo-column"><span class="comparison-status yes" aria-label="Included">✓</span></td>
                   <td><a class="comparison-status yes" href="https://openbao.org/docs/secrets/kv/kv-v2/" aria-label="Included: versioned key value recovery">✓</a></td>
                   <td><span class="comparison-status tier" aria-label="Paid Pro tier">Pro</span></td>
-                  <td><a class="comparison-status yes" href="https://phase.dev/pricing/" aria-label="Included: previous secret version recovery; environment point-in-time recovery is Pro">✓</a></td>
+                  <td><a class="comparison-status yes" href="https://phase.dev/pricing/" aria-label="Included: point-in-time secret recovery">✓</a></td>
                 </tr>
               </tbody>
             </table>
@@ -565,9 +565,9 @@ const stackList = ['Go', 'SQLite', 'PostgreSQL', 'Helm', 'OpenAPI'];
           <div class="comparison-notes">
             <p><span class="yes">✓ included</span><span>– partial or indirect</span><span>? not established</span><span>Adv/Pro paid tier</span><span>EE enterprise tier</span></p>
             <p>
-              Hikyo entries describe main-branch capabilities; the <a href="/docs/roadmap/">release roadmap</a> records 1.0 publication and remaining follow-ups.
-              Hikyo multi-node HA requires PostgreSQL. Clocks mark post-1.0 work without a promised minor version. Other products were checked against public documentation and plan
-              availability on 9 October 2026: <a href="https://openbao.org/docs/use-cases/">OpenBao</a>,
+              Hikyo entries describe the {stableVersion} release; the <a href="/docs/roadmap/">release roadmap</a> lists the limits that remain.
+              Hikyo's multi-node HA requires PostgreSQL. Its dynamic secrets and automated rotation cover PostgreSQL credentials only. Other products were checked against public documentation and plan
+              availability on 2 January 2027: <a href="https://openbao.org/docs/use-cases/">OpenBao</a>,
               <a href="https://infisical.com/pricing">Infisical</a>, and <a href="https://phase.dev/pricing/">Phase</a>.
               Question marks mean the linked sources do not establish an equivalent capability, rather than a verified absence. Paid-tier labels describe advertised plans; self-hosted licensing can differ.
             </p>

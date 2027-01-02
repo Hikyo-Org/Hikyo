@@ -1,10 +1,10 @@
 ---
 title: Deploy on Hetzner Cloud
-description: Launch a Docker host for Hikyo nightlies, or create an Ubuntu server for a native installation.
+description: Launch a Docker host for Hikyo, or create an Ubuntu server for a native installation.
 ---
 
 Start with the [cloud deployment prerequisites](/docs/cloud-deployment/#before-provisioning).
-Choose Hetzner's Docker App for the [nightly container installation](/docs/cloud-nightlies/),
+Choose Hetzner's Docker App for the [container installation](/docs/cloud-nightlies/),
 or a plain Ubuntu 24.04 LTS amd64 server for the native installation below.
 **The launch button creates a Docker host; it does not install Hikyo.**
 
@@ -46,7 +46,7 @@ before creating resources.
    [Volume creation guide](https://docs.hetzner.com/cloud/volumes/getting-started/creating-a-volume/).
    Only format a confirmed new empty Volume. Never format an existing or
    restored Volume. Mount persistently by filesystem UUID and verify after reboot.
-5. On a Docker host, complete the [fresh nightly container installation](/docs/cloud-nightlies/).
+5. On a Docker host, complete the [fresh container installation](/docs/cloud-nightlies/).
    For a native installation, complete the [host installation](/docs/cloud-deployment/#complete-the-host-installation).
    Keep application data on the mounted Volume. Configure the root key and TLS,
    and verify the service before permitting clients.

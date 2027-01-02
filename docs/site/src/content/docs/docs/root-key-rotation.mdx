@@ -28,9 +28,8 @@ Master rotation is refused while a root rotation is in flight.
   instance counts as adopted. Once adopted, the environment variable
   `HIKYO_NEW_ROOT_KEY_FILE` is ignored, and `--prepare` fails unless the new root
   is an enrolled, mounted root source. A single-host, Compose or systemd install
-  has no supported way to enroll one yet; this is tracked in
-  [#1779](https://github.com/Hikyo-Org/Hikyo/issues/1779). Do not plan a root
-  rotation on such an instance until that issue is resolved.
+  has no supported way to enroll one yet. Do not plan a root rotation on such an
+  instance.
 </Callout>
 
 What works today applies to deployments that use

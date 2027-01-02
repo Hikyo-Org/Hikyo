@@ -43,6 +43,7 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | `HIKYO_ADMIN_PUBLIC_CHANNEL` | `allow` (default) or `refuse`: whether instance-admin authority is usable over anything but local host access. `refuse` applies in `compat` too. See [admin channels](/docs/identity-and-access/#admin-channels). |
 | `HIKYO_ADMIN_LOOPBACK_IS_HOST` | `false` (default) or `true`: also count direct loopback TCP as local host access, beside the CLI socket. Unsafe with a reverse proxy on the same host that sends no forwarding header: its remote clients then count as local. |
 | `HIKYO_ADAPTER_EGRESS_POLICY_FILE` | Optional startup-only adapter origin-to-CIDR exception policy, for any provider. |
+| `HIKYO_OIDC_EGRESS_POLICY_FILE`, `HIKYO_DYNAMIC_EGRESS_POLICY_FILE` | Optional exception policies for OIDC and dynamic-provider origins. |
 | `HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY` | `allow` lets AWS Secrets Manager adapters use this node's own AWS identity (`ambient`, `assume-role`, `web-identity`). Default `deny`: only static access keys are accepted. |
 | `HIKYO_DIRECTORY_PROXY` | Optional HTTPS forward proxy for outbound traffic to connected instances (directory-tier remotes and pairing). Must be an `https` URL naming a host; default is direct egress. Treated as a secret because the URL may carry credentials. The process environment's `HTTP_PROXY` is never consulted. A proxy that intercepts TLS breaks pairing and paired directory fetches; it must tunnel with `CONNECT`. |
 | `HIKYO_ENCRYPTED_WEBHOOK_FILE` | Optional startup-only registry of encrypted webhook receivers; see below. The deprecated name `HIKYO_SEALED_WEBHOOK_FILE` is accepted with a warning until v2; setting both to different values stops startup. |
@@ -295,7 +296,7 @@ deprecated protocol 1. A protocol 2 target never falls back to protocol 1 after 
 unused ML-DSA material refuses startup, and the fingerprint is
 algorithm-aware. A protocol 2 target needs `max_response_bytes` of at least
 5120, keeps the registry's existing Ed25519 `signing_key_file`, and keeps the
-receiver's one `generation`. Protocol 2 is usable after its implementation merges, when a
+receiver's one `generation`. Protocol 2 is used only when a
 target is explicitly configured for it; the registered limits are in the spec. The
 steps, rollback and key overlap are in the
 [receiver migration guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/encrypted-webhook-v2-migration.md).
@@ -506,7 +507,7 @@ an instance administrator opts in. See
 | CLI session, including the desktop app | 7 days idle, 30 days absolute | None |
 | Developer delegation | 8 hours | Per-credential at mint |
 | Machine credential | 30 days | `--lifetime` at mint or rotation, capped by `hikyo instance-config credential-policy` |
-| SCIM provisioning credential | 90 days | `hikyo scim credential mint --indefinite` |
+| SCIM provisioning credential | 90 days | None. `--indefinite` is refused, because this release has no setting that allows it. |
 
 A session keeps the absolute expiry it was created with, so a changed default
 does not shorten sessions that already exist. To end them, run
@@ -653,7 +654,12 @@ works only with approved digests.
 | Variable | Meaning |
 | --- | --- |
 | `HIKYO_BACKUP_RECIPIENTS` | Comma-separated age public recipients. |
-| `HIKYO_BACKUP_DIR` | Destination for automatic pre-migration exports. |
+| `HIKYO_BACKUP_DIR` | Destination for scheduled and automatic pre-migration exports. |
+| `HIKYO_BACKUP_INTERVAL` | Time between scheduled exports. Default `24h`, minimum `1h`. |
+| `HIKYO_BACKUP_RPO` | Recovery point objective. Default `26h`; must be at least the interval. |
+| `HIKYO_BACKUP_RETAIN_COUNT` | Number of exports to keep. Default `7`, from `1` to `100000`, within the 180-day ceiling. |
+| `HIKYO_BACKUP_RETAIN_DAYS` | Maximum age of a kept export in days. Default and maximum `180`. |
+| `HIKYO_BACKUP_RTO_TARGET` | Recovery time target. Default `30m`. |
 
 Recipients without a destination are a configuration error. When neither is
 configured, migrations continue but record a loud skip with no recovery archive.

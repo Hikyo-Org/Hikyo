@@ -33,7 +33,7 @@ or an OIDC federation binding.
 - Responses use one uniform error model.
 - Unauthorized and missing tenant resources have the same status and shape.
 - Responses may gain fields within `/api/v1`; clients must ignore unknown fields.
-- Open enums may gain values; closed enums do not, apart from one declared one-time growth: `mldsa65` on the Transit and PKI key-algorithm enums.
+- Open enums may gain values; closed enums do not, apart from three declared one-time growths: `mldsa65` on the Transit and PKI key-algorithm enums, and, on the CLI reauthentication `purpose` and `operation` enums, the values for credential mint (`mint`, `identity.credential-mint`) and emergency access (`access`, `access.bypass`). A client that validates those responses with a closed schema must allow them.
 
 - Five metadata reads are sent with `Content-Encoding: gzip` when the request accepts
   gzip and the body is at least 1 KiB: the lists of keys, key groups, environments and

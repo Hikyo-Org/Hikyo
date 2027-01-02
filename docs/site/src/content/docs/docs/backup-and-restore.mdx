@@ -143,8 +143,7 @@ Selecting hybrid is configuring a hybrid recipient: `HIKYO_BACKUP_RECIPIENTS`
 
 An archive written to hybrid recipients needs a Hikyo binary that understands
 them. An older binary refuses the hybrid identity and the `backup-receipt/v2`
-receipt. Upgrade every host that may restore (the minimum capable reader is the
-release that contains this change) before the first hybrid export, and keep the
+receipt. Upgrade every host that may restore (the minimum capable reader is 1.1.0) before the first hybrid export, and keep the
 X25519 identity: archives already written for it stay readable only with it.
 
 ### Migrating retained archives without deleting anything
@@ -492,8 +491,8 @@ Only then, restore on a new host with your custody bundle. Use one list of steps
 **If the lost server ran 1.0.0 or 1.1.0**, you have no bundle, but a copy of its
 state directory. Use the same list, with these differences:
 
-- **Release.** Install 1.2.0 if its
-  release notes list your release as a supported source, because
+- **Release.** Install 1.2.0, or a later release whose notes list yours as a
+  supported source, because
   [those two cannot start a restored server](#backups-from-100-and-110). Its upgrade
   bundle must then hold both releases:
   [assemble it](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline),
@@ -968,8 +967,8 @@ Until then the server does not start.
 ### Backups from 1.0.0 and 1.1.0
 
 These two releases refuse step 3 with `managed configuration recovery is
-unfinished`. Their backups are intact. Restore them with a later release that has
-this fix and lists yours as a supported source, and use that release for all steps. For a
+unfinished`. Their backups are intact. Restore them with 1.2.0, or a later release that
+lists yours as a supported source, and use that release for all steps. For a
 lost host, see [the differences for these releases](#when-the-host-is-lost).
 
 ### Backups with a pending configuration change
