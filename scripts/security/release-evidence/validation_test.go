@@ -215,6 +215,45 @@ func TestArchiveExecutableExtractionRefusesAmbiguousOrLinkedBytes(t *testing.T) 
 	}
 }
 
+func TestLinuxArchiveSelectionAcceptsStableAndNightlyManifests(t *testing.T) {
+	const version = "1.2.3"
+	linux := releasetrust.Artifact{Name: "hikyo_1.2.3_Linux_x86_64.tar.gz", Kind: "binary", SHA256: strings.Repeat("e", 64)}
+	arm := releasetrust.Artifact{Name: "hikyo_1.2.3_Linux_arm64.tar.gz", Kind: "binary", SHA256: strings.Repeat("f", 64)}
+	with := func(artifact releasetrust.Artifact, change func(*releasetrust.Artifact)) releasetrust.Artifact {
+		change(&artifact)
+		return artifact
+	}
+	platform := func(value string) func(*releasetrust.Artifact) {
+		return func(a *releasetrust.Artifact) { a.Platform = value }
+	}
+	tests := map[string]struct {
+		artifacts []releasetrust.Artifact
+		ok        bool
+	}{
+		"stable without platforms": {[]releasetrust.Artifact{arm, linux}, true},
+		"nightly with platforms":   {[]releasetrust.Artifact{with(arm, platform("linux/arm64")), with(linux, platform("linux/amd64"))}, true},
+		"missing archive":          {[]releasetrust.Artifact{arm}, false},
+		"duplicate archive":        {[]releasetrust.Artifact{linux, linux}, false},
+		"contradicting platform":   {[]releasetrust.Artifact{with(linux, platform("linux/arm64"))}, false},
+		"platform on another name": {[]releasetrust.Artifact{linux, with(arm, platform("linux/amd64"))}, false},
+		"only another name":        {[]releasetrust.Artifact{with(arm, platform("linux/amd64"))}, false},
+		"other version":            {[]releasetrust.Artifact{with(linux, func(a *releasetrust.Artifact) { a.Name = "hikyo_1.2.2_Linux_x86_64.tar.gz" })}, false},
+		"other kind":               {[]releasetrust.Artifact{with(linux, func(a *releasetrust.Artifact) { a.Kind = "package" })}, false},
+		"invalid digest":           {[]releasetrust.Artifact{with(linux, func(a *releasetrust.Artifact) { a.SHA256 = "e" })}, false},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := linuxArchive(test.artifacts, version)
+			if (err == nil) != test.ok {
+				t.Fatalf("archive %+v, error %v", got, err)
+			}
+			if test.ok && got != with(linux, platform("linux/amd64")) {
+				t.Fatalf("unexpected archive %+v", got)
+			}
+		})
+	}
+}
+
 func TestNoPassDirectoryWithoutValidatedInputs(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "pass")
 	if err := run([]string{"publish", "--out", out, "--datastore-cleaned", "--harness", strings.Repeat("a", 40), "--run-url", "https://github.com/Hikyo-Org/Hikyo/actions/runs/1/attempts/1"}); err == nil {

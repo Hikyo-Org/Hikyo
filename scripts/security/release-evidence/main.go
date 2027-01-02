@@ -19,13 +19,15 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 )
+
+const linuxPlatform = "linux/amd64"
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -95,15 +97,9 @@ func run(args []string) error {
 		if err := json.Unmarshal(manifestRaw, &manifest); err != nil {
 			return err
 		}
-		matches := 0
-		for _, artifact := range manifest.Artifacts {
-			if artifact.Kind == "binary" && artifact.Platform == "linux/amd64" {
-				p.Archive = artifact
-				matches++
-			}
-		}
-		if matches != 1 || !releaseidentity.SafeName(p.Archive.Name) || !strings.HasSuffix(p.Archive.Name, ".tar.gz") || !digestPattern.MatchString(p.Archive.SHA256) {
-			return errors.New("require exactly one authenticated linux/amd64 archive")
+		p.Archive, err = linuxArchive(manifest.Artifacts, p.Identity.Version)
+		if err != nil {
+			return err
 		}
 		archive := filepath.Join(*directory, p.Archive.Name)
 		actual, err := fileHash(archive)
@@ -126,7 +122,7 @@ func run(args []string) error {
 		if err := p.Identity.Validate(); err != nil {
 			return err
 		}
-		if p.Tag != "v"+p.Identity.Version || !digestPattern.MatchString(p.BinarySHA256) || !digestPattern.MatchString(p.Archive.SHA256) || p.Archive.Platform != "linux/amd64" {
+		if p.Tag != "v"+p.Identity.Version || !digestPattern.MatchString(p.BinarySHA256) || !digestPattern.MatchString(p.Archive.SHA256) || p.Archive.Platform != linuxPlatform {
 			return errors.New("invalid prepared subject")
 		}
 		if !*cleanup || !shaPattern.MatchString(*harness) || !regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*$`).MatchString(*runURL) {
@@ -205,6 +201,29 @@ func run(args []string) error {
 	default:
 		return errors.New("unknown command")
 	}
+}
+
+// linuxArchive selects the executed archive by its exact signed name. Nightly
+// manifests also name the platform, stable manifests do not, so a stated
+// platform must agree and the result always carries it.
+func linuxArchive(artifacts []releasetrust.Artifact, version string) (releasetrust.Artifact, error) {
+	name, err := selfupdate.ArchiveName(version, "linux", "amd64")
+	if err != nil {
+		return releasetrust.Artifact{}, err
+	}
+	var selected releasetrust.Artifact
+	matches := 0
+	for _, artifact := range artifacts {
+		if artifact.Kind == "binary" && (artifact.Name == name || artifact.Platform == linuxPlatform) {
+			selected = artifact
+			matches++
+		}
+	}
+	if matches != 1 || selected.Name != name || !releaseidentity.SafeName(name) || (selected.Platform != "" && selected.Platform != linuxPlatform) || !digestPattern.MatchString(selected.SHA256) {
+		return releasetrust.Artifact{}, errors.New("require exactly one authenticated linux/amd64 archive")
+	}
+	selected.Platform = linuxPlatform
+	return selected, nil
 }
 
 func hashBytes(raw []byte) string { digest := sha256.Sum256(raw); return hex.EncodeToString(digest[:]) }

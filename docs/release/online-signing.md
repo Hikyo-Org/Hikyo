@@ -403,6 +403,14 @@ commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and 
    refuses to start until this synchronization is complete, and it checks the
    same landing page link.
 
+   **Do this directly after `publish`.** By default, servers read the list of valid
+   releases from `main`. Until the pull request is merged, they refuse the new version with
+   `stable manifest absent from current release authorization`, and the
+   `release-security-validation` run of the release fails for the same reason. After
+   the merge, use **Re-run all jobs** on that validation run. Rerunning only the failed
+   job keeps the old commit of `main` and fails again. This is not the release run,
+   where **Re-run all jobs** is forbidden.
+
 There is one human review/publication boundary. With one maintainer it does not
 provide independent two-person approval. GitHub account security, protected
 workflow changes and careful source review remain part of release security.
@@ -578,10 +586,10 @@ complete, and a new one would need a new review. The one exception is a burned v
 example when the desktop job fails because of the tagged commit: then follow "A failed tag
 build" under [Routine releases](#routine-releases).
 
-Once, before the first stable tag, an administrator runs
-`scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the
-`desktop-v*` tag creation and immutability rulesets. The desktop publisher
-refuses to run until both are active.
+The `desktop-v*` tag creation and immutability rulesets are active since
+2027-01-02. The desktop publisher refuses to run without them. An administrator
+can restore them with `scripts/release/configure-repository.sh Hikyo-Org/Hikyo`,
+which also applies the other repository settings.
 
 `review` and `publish` both check the staged draft first
 (`publish-desktop-draft.sh --check-only`: the draft targets the same commit as
