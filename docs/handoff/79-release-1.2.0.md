@@ -1,7 +1,7 @@
 # #79 release 1.2.0 handoff, 2027-01-02
 
-Hikyo 1.2.0 was released from `main`. The desktop app of the same version is a
-verified draft and is **not** published. Refs #79, #1215.
+Hikyo 1.2.0 was released from `main`. The desktop app of the same version
+was published the same day, without its checks by hand. Refs #79, #1215.
 
 ## State
 
@@ -15,7 +15,7 @@ verified draft and is **not** published. Refs #79, #1215.
 | Release sequence | 1751 (trust metadata 5, catalog 7) |
 | Trust on `main` | [#2490](https://github.com/Hikyo-Org/Hikyo/pull/2490), back in `dev` with [#2491](https://github.com/Hikyo-Org/Hikyo/pull/2491) |
 | Homebrew | [homebrew-tap#4](https://github.com/Hikyo-Org/homebrew-tap/pull/4), merged |
-| Desktop app | draft `desktop-v1.2.0`, signed, notarized, checked against its inventory |
+| Desktop app | [desktop-v1.2.0](https://github.com/Hikyo-Org/Hikyo/releases/tag/desktop-v1.2.0), published 2027-01-02 07:28 UTC, immutable, 4 files, signed and notarized |
 
 ## Verification
 
@@ -41,20 +41,24 @@ verified draft and is **not** published. Refs #79, #1215.
   provider, and a signed upgrade of a PostgreSQL server with the published files.
   PostgreSQL upgrades were rehearsed with test keys only.
 
-## The desktop app waits for its checks by hand
+## The desktop app was published without its checks by hand
 
 The [desktop ADR](../adr/desktop-app.md#acceptance-before-release) asks for 15 checks
-by hand on a signed build. No record of them exists, so `v1.2.0` was published with
-`publish-stable-draft.sh` alone. The release notes say that the app follows
-separately. After the checks, run this in a clean checkout of current `main`:
+by hand on a signed build. No record of them exists. The owner was told this, and that a
+published release can't be replaced, and chose to publish now
+([owner decision 7](../adr/desktop-app.md#owner-decisions)). The checks are waived for
+1.2.0, not passed. A serious bug needs a new version.
+
+`v1.2.0` was published first with `publish-stable-draft.sh` alone. The app followed from a
+clean checkout of `main`:
 
 ```sh
 scripts/release/publish-desktop-draft.sh Hikyo-Org/Hikyo 1.2.0 release/trust
 ```
 
-Then change that sentence in the release notes. Publication creates the
-`desktop-v1.2.0` tag on the release commit. If workflow files on `main` have changed
-by then, GitHub asks for a login with the `workflow` scope. That case is not tested.
+It ended with `desktop-v1.2.0 public downloads verified`. Publication created the
+`desktop-v1.2.0` tag on the release commit, and `v1.2.0` is still Latest. The sentence
+about the app in the 1.2.0 release notes was corrected afterwards.
 
 ## Repository settings changed
 
@@ -65,7 +69,8 @@ The rest of `configure-repository.sh` was not run.
 
 ## Remaining work
 
-1. The desktop checks and publication, above.
+1. Run the 15 desktop checks on the published app, or waive them again for the next
+   version. The waiver covers 1.2.0 only.
 2. When the fix for the validation is on `main`, use **Re-run all jobs** on run
    53245032263. This runs the newest tests from `main` against 1.2.0 and is the first run
    on the x86_64 binary, so its result is not known yet. GitHub allows a rerun

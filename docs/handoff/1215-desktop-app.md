@@ -1,7 +1,7 @@
 # #1215: Hikyo desktop app (macOS), handoff
 
 Status: **all plan PRs are merged, and the release lane ran for the first time for 1.2.0. The signed
-and notarized `desktop-v1.2.0` is a draft that waits for the acceptance by hand**
+and notarized `desktop-v1.2.0` is published. Its acceptance by hand was waived, not run**
 ([1.2.0 handoff](79-release-1.2.0.md)). The owner authorized building the plan on 2026-11-19 ("go ahead, build
 everything") and merging the stack in order on 2026-11-20. On 2026-11-20 the owner also chose to release the app from this repository as
 `desktop-v<version>` releases instead of a separate `Hikyo-Org/hikyo-app` repository. Decisions come from
@@ -116,23 +116,25 @@ Exercised for 1.2.0 in [run 53229485528](https://github.com/Hikyo-Org/Hikyo/acti
 the macOS jobs, Apple notarization of the app and the DMG, keyless signing of the inventory, and
 creating the draft without a tag. `spctl` and `stapler` accepted both images.
 
-Never exercised: launching the x86_64 app (it is cross-compiled on an arm64 runner), publishing a
-draft that creates the `desktop-v<version>` tag (and the creation ruleset admitting the publisher),
-the post-publication latest and tag checks, and the rerun path over an earlier draft. Exercised
-locally: the shell fixtures with fake `gh`, `go` and `cosign`, and the Go verifier with real
+Never exercised: launching the x86_64 app (it is cross-compiled on an arm64 runner), and
+the rerun path over an earlier draft. Exercised by the 1.2.0 publication: publishing a draft that
+creates the `desktop-v<version>` tag with the creation ruleset active, and the post-publication
+latest and tag checks. Exercised locally: the shell fixtures with fake `gh`, `go` and `cosign`, and the Go verifier with real
 fixture signatures.
 
-Hand acceptance: download the staged draft's DMG, verify it as the
+Hand acceptance: not run for 1.2.0, because the owner waived it
+([ADR, owner decision 7](../adr/desktop-app.md#owner-decisions)). For a later version, download the
+staged draft's DMG, verify it as the
 [desktop app page](../site/src/content/docs/docs/desktop-app.mdx) describes, open it as a
 quarantined download, and run the plan's acceptance list. Only after that, publish it with the
-command in the [1.2.0 handoff](79-release-1.2.0.md#the-desktop-app-waits-for-its-checks-by-hand).
+command in the [1.2.0 handoff](79-release-1.2.0.md#the-desktop-app-was-published-without-its-checks-by-hand).
 
 ## Remaining work
 
 1. Owner: decide whether one `apple-signing` approval per matrix job is acceptable.
 2. Plan PR 5 merged in #1497, so the desktop app no longer keeps #33 open. Close it only when its
    other amendments are done too.
-3. Hand acceptance on the staged `desktop-v1.2.0` draft: first launch from Downloads, move to
-   Applications, relaunch, connections still open; plus the plan's acceptance list and the two
+3. Hand acceptance, on the published `desktop-v1.2.0` or on the next staged draft: first launch
+   from Downloads, move to Applications, relaunch, connections still open; plus the plan's acceptance list and the two
    unexercised cases under Evidence.
 4. Upload the screenshot sets to #1458, #1459 and #1460.

@@ -26,7 +26,7 @@
   <tr><th align="left">Model</th><td>Every environment records each value as <code>set</code> or <code>absent</code>; nothing is inherited</td></tr>
   <tr><th align="left">Server</th><td>One Go binary with an embedded web UI, CLI and API</td></tr>
   <tr><th align="left">Storage</th><td>SQLite or PostgreSQL, encrypted under your own root key</td></tr>
-  <tr><th align="left">Clients</th><td>Web UI, CLI, API, and a macOS <a href="https://hikyo.app/docs/desktop-app/">desktop app</a> (not published yet)</td></tr>
+  <tr><th align="left">Clients</th><td>Web UI, CLI, API, and a macOS <a href="https://hikyo.app/docs/desktop-app/">desktop app</a></td></tr>
   <tr><th align="left">Delivery</th><td><code>hikyo run</code>, Compose, Kubernetes operator, Forgejo, GitHub Actions, GitLab, Vault/OpenBao, encrypted webhook; Cloudflare and AWS Secrets Manager are implemented but not production-qualified (<a href="https://hikyo.app/docs/deployment-adapters/#release-qualification">details</a>)</td></tr>
   <tr><th align="left">License</th><td><a href="./LICENSE">MPL-2.0</a>, with no enterprise edition</td></tr>
 </table>
