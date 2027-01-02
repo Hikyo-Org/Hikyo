@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -380,6 +381,34 @@ func TestVetDriverFixtures(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A package that does not compile fails the run, and the findings of the other
+// packages are still reported with it.
+func TestVetDriverReportsFindingsBesideACompileError(t *testing.T) {
+	bin := buildVetTool(t)
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.go")
+	if err := os.WriteFile(broken, []byte("package badtxresult\n\nvar _ int = \"does not compile\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(moduleRoot(), "internal/lint/testdata/badtxresult/broken.go")
+	raw, err := json.Marshal(map[string]map[string]string{"Replace": {target: broken}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := vetOnce(t, bin, Contexts[0], []string{"-overlay=" + overlay}, []string{"-forgeguard"},
+		[]string{fixtureRoot + "badtxresult", fixtureRoot + "badnil"})
+	if err == nil || !strings.Contains(err.Error(), "broken.go:3") {
+		t.Errorf("error = %v, want the compile error of broken.go", err)
+	}
+	if !strings.Contains(strings.Join(out.Findings, "\n"), "badnil.go") {
+		t.Errorf("findings = %q, want those of badnil", out.Findings)
 	}
 }
 

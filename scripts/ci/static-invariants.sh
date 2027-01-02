@@ -18,16 +18,26 @@ set -euo pipefail
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-static-invariants.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# An interrupted build can exit 1 like a compile error, after which the suites would still run.
+trap 'exit 130' INT
 root=$(pwd)
 
-# One build graph for the three test binaries; they then run side by side.
-go test -c -o "$work/" ./internal/boundary ./internal/isolation ./internal/lint
-printf 'static-invariants: test binaries built in %ss\n' "$SECONDS"
+# One build graph for the three test binaries; they then run side by side. Go still writes the
+# binaries that do compile when another one does not, and those run: a compile error in one
+# package must not hide what the other suites find. The script fails either way.
+status=0
+go test -c -o "$work/" ./internal/boundary ./internal/isolation ./internal/lint || status=$?
+printf 'static-invariants: test binaries built in %ss (exit %s)\n' "$SECONDS" "$status"
 
 pids=()
 run_in() {
 	local dir=$1 binary=$2
 	shift 2
+	if [ ! -x "$work/$binary" ]; then
+		printf 'static-invariants: %s was not built, so its checks did NOT run; fix the build error above first\n' "$dir" >&2
+		[ "$status" -ne 0 ] || status=1
+		return 0
+	fi
 	(cd "$root/$dir" && "$work/$binary" "$@" && printf 'static-invariants: %s finished at %ss\n' "$dir" "$SECONDS") &
 	pids+=("$!")
 }
@@ -56,8 +66,7 @@ if [ -n "${HIKYO_VET_PACKAGES:-}" ] && [ -n "${GITHUB_OUTPUT:-}" ] && [ -w "$GIT
 fi
 export HIKYO_VET_PACKAGES
 run_in internal/lint lint.test -test.run '^TestVetDriverChangedPackages$'
-status=0
-for pid in "${pids[@]}"; do
+for pid in ${pids[@]+"${pids[@]}"}; do
 	wait "$pid" || status=$?
 done
 exit "$status"

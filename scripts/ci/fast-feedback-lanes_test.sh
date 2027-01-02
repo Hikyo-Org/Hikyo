@@ -72,7 +72,7 @@ case "$1" in
 	-C)
 		[ "$2" = desktop ] || exit 34
 		case "$3 ${4:-} ${5:-}" in
-			'mod tidy -diff') [ "${FIXTURE_FAILURE:-}" != desktop-tidy ] || exit 36 ;;
+			'mod tidy -diff') [[ "${FIXTURE_FAILURE:-}" != @(desktop|both)-tidy ]] || exit 36 ;;
 			test\ *) printf 'desktop-compile\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != desktop-compile ] || exit 35 ;;
 			*) exit 34 ;;
 		esac
@@ -96,7 +96,9 @@ case "$1" in
 	mod)
 		case "$2 ${3:-}" in
 			'verify ') printf 'go-mod-verify\n' >>"$FIXTURE_WORK/checks" ;;
-			'tidy -diff') printf 'go-mod-tidy\n' >>"$FIXTURE_WORK/checks"; [ "${FIXTURE_FAILURE:-}" != root-tidy ] || exit 37 ;;
+			'tidy -diff') printf 'go-mod-tidy\n' >>"$FIXTURE_WORK/checks"; [[ "${FIXTURE_FAILURE:-}" != @(root|both)-tidy ]] || exit 37
+				# Ctrl+C reaches the whole process group; this tool handles it and exits 0.
+				[ "${FIXTURE_FAILURE:-}" != interrupt ] || { trap '' INT; kill -INT 0; } ;;
 			*) exit 34 ;;
 		esac
 		;;
@@ -235,13 +237,24 @@ FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --la
 FIXTURE_FAILURE=compile FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=go --go-scope=tooling
 FIXTURE_FAILURE=frontend FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 20)) refuse --lane=frontend
 for failure in go-env go-format go-imports shellcheck-version actionlint docs node-version node-status; do
+	: >"$work/checks"
 	FIXTURE_FAILURE=$failure refuse --lane=go --go-scope=tooling
 	case "$failure" in
+		# A failing check does not stop the later ones, and the lane names it.
+		go-format | go-imports | actionlint | docs)
+			assert_planned_checks tooling
+			grep -F "checks failed in the go lane: $failure" "$work/output" >/dev/null
+			;;
 		shellcheck-version) grep -F 'ShellCheck 0.11.0 is required' "$work/output" >/dev/null ;;
 		node-version) grep -F 'Node differs from .nvmrc' "$work/output" >/dev/null ;;
 		node-status) grep -F 'cannot determine Node version' "$work/output" >/dev/null ;;
 	esac
 done
+# Without a deadline the lanes run in turn; a failing first one does not hide the second.
+: >"$work/checks"
+FIXTURE_FAILURE=compile refuse
+grep -F 'checks failed in the go lane: ' "$work/output" >/dev/null
+grep -Fx 'web-test' "$work/checks" >/dev/null
 FIXTURE_FAILURE=pnpm-version refuse --lane=frontend
 grep -F 'pnpm differs from packageManager' "$work/output" >/dev/null
 FIXTURE_FAILURE=pnpm-status refuse --lane=frontend
@@ -285,6 +298,22 @@ FIXTURE_FAILURE=root-tidy refuse --lane=go --go-scope=application
 grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
 FIXTURE_FAILURE=desktop-tidy refuse --lane=go --go-scope=application
 grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
+FIXTURE_FAILURE=both-tidy refuse --lane=go --go-scope=application
+grep -F 'run "go mod tidy" at the repository root' "$work/output" >/dev/null
+grep -F 'run "go mod tidy" in desktop/' "$work/output" >/dev/null
+# An interrupt stops the run, both the rest of the running check and the later ones,
+# also when the interrupted command exits zero. The run gets its own process group,
+# and the default SIGINT that a background job lacks.
+: >"$work/checks"
+: >"$work/commands"
+status=0
+FIXTURE_FAILURE=interrupt python3 -c 'import os, signal, sys
+os.setpgid(0, 0)
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' bash "$script_dir/fast-feedback.sh" --lane=go --go-scope=application >"$work/output" 2>&1 || status=$?
+[ "$status" -eq 130 ] || { cat "$work/output" >&2; exit 1; }
+[ "$(tail -n 1 "$work/checks")" = go-mod-tidy ]
+[ "$(tail -n 1 "$work/commands")" = 'go mod tidy -diff' ]
 # The invariant 12 sweep and the self-configuration report run as the driver's own
 # commands. The merge base says whether the sweep exists, so a candidate that
 # deletes it fails closed, and a change confined to the nested desktop module

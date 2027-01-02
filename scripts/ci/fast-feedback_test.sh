@@ -94,8 +94,10 @@ printf 'uncommitted\n' >dirty.txt
 refuse 'checkout is dirty'
 run_feedback --working-tree
 printf 'untracked whitespace \n' >dirty.txt
-refuse 'untracked file whitespace differs' --working-tree
-rm dirty.txt
+cp dirty.txt dirty2.txt
+refuse 'untracked file whitespace differs: dirty.txt' --working-tree
+grep -F 'untracked file whitespace differs: dirty2.txt' "$work/output" >/dev/null
+rm dirty.txt dirty2.txt
 
 cat >scripts/ci/import-fixture.sh <<'EOF'
 #!/usr/bin/env bash
@@ -114,7 +116,19 @@ commit_fixture
 
 printf 'whitespace \n' >README.md
 commit_fixture
+printf 'package fixture\n\nvar value=1\n' >unformatted.go
+printf 'package fixture\n\nfunc {\n' >unparsed.go
+commit_fixture
 refuse 'trailing whitespace'
+# Neither the whitespace error nor the file gofmt cannot parse hides the unformatted one.
+grep -Fx './unformatted.go' "$work/output" >/dev/null
+grep -F 'checks failed in the go lane: go-format' "$work/output" >/dev/null
+# A failed lane exits early, and the whitespace error is still named at the end.
+refuse 'the whitespace check failed' --lane=go
+grep -F 'checks failed in the go lane: go-format' "$work/output" >/dev/null
+rm unformatted.go unparsed.go
+commit_fixture
+refuse 'the whitespace check failed'
 printf '# Good again\n' >README.md
 commit_fixture
 run_feedback
@@ -147,6 +161,33 @@ grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
 printf 'package isolation\n\nimport "testing"\n\nfunc TestInvariant01Fixture(t *testing.T) { t.Fatal("static invariant broken") }\n' >internal/isolation/invariants_test.go
 commit_fixture
 refuse 'static invariant broken'
+# A suite that does not compile fails the check without hiding what the others report.
+printf 'package isolation\n\nvar _ int = "does not compile"\n' >internal/isolation/broken_test.go
+printf 'package boundary\n\nimport "testing"\n\nfunc TestBoundary(t *testing.T) { t.Fatal("boundary broken") }\n' >internal/boundary/boundary_test.go
+commit_fixture
+refuse 'internal/isolation was not built, so its checks did NOT run'
+grep -F 'broken_test.go:3' "$work/output" >/dev/null
+grep -F 'boundary broken' "$work/output" >/dev/null
+grep -Fx 'vet packages: ./internal/boundary ./internal/isolation ./.' "$work/output" >/dev/null
+# A failed build still hands a vet it cannot fit to the later step, which runs after a failure too.
+: >"$work/gh-output"
+if GITHUB_OUTPUT="$work/gh-output" FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1; then exit 1; fi
+grep -F 'boundary broken' "$work/output" >/dev/null
+grep -Fx 'vet_deferred=./.' "$work/gh-output" >/dev/null
+# An interrupt during the build starts no suite, also when go handles it and exits 1. The run gets
+# its own process group, and the default SIGINT that a background job lacks.
+mkdir "$work/interrupt-bin"
+printf '#!/bin/sh\n"%s" "$@"\ntrap "" INT\nkill -INT 0\nexit 1\n' "$(command -v go)" >"$work/interrupt-bin/go"
+chmod +x "$work/interrupt-bin/go"
+status=0
+PATH="$work/interrupt-bin:$PATH" python3 -c 'import os, signal, sys
+os.setpgid(0, 0)
+signal.signal(signal.SIGINT, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])' bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1 || status=$?
+[ "$status" -eq 130 ] || { cat "$work/output" >&2; exit 1; }
+if grep -F 'boundary broken' "$work/output" >/dev/null; then exit 1; fi
+rm internal/isolation/broken_test.go
+printf 'package boundary\n\nimport "testing"\n\nfunc TestBoundary(t *testing.T) {}\n' >internal/boundary/boundary_test.go
 printf 'package isolation\n\nimport "testing"\n\nfunc TestInvariant01Fixture(t *testing.T) {}\n\nfunc TestDatabaseSuiteFixture(t *testing.T) { t.Fatal("database suites must not run in feedback") }\n' >internal/isolation/invariants_test.go
 commit_fixture
 run_feedback

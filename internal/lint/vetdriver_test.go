@@ -96,34 +96,52 @@ type vetOutcome struct {
 	Flags   []string
 }
 
+// goNotice reports whether line is one the go command prints beside vet's output:
+// download progress on a cold module cache (#1870), or the warning for each
+// symlinked directory under the pattern (such as pnpm's node_modules).
+func goNotice(line []byte) bool {
+	return bytes.HasPrefix(line, []byte("go: downloading ")) || bytes.HasPrefix(line, []byte("warning: ignoring symlink "))
+}
+
 // decodeVetOutput parses vet's concatenated JSON trees. go prefixes a package's
-// output with a "# pkg" header line, and warns "ignoring symlink" for each
-// symlinked directory under the pattern (such as pnpm's node_modules); anything
-// else that is not JSON is a tool failure and fails the decode. root is this
-// checkout's: a result replayed from another one is reported there.
+// output with a "# pkg" header line and adds its own notices; anything else that
+// is not JSON is a tool failure and fails the decode. root is this
+// checkout's: a result replayed from another one is reported there. The outcome is
+// never nil: with an error it holds what the rest of the output reported.
 func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 	var kept []byte
 	for line := range bytes.Lines(raw) {
-		// `go: downloading` is the go command's progress on a cold module cache, not vet JSON (#1870).
-		if bytes.HasPrefix(line, []byte("# ")) || bytes.HasPrefix(line, []byte("warning: ignoring symlink ")) || bytes.HasPrefix(line, []byte("go: downloading ")) {
+		if bytes.HasPrefix(line, []byte("# ")) || goNotice(line) {
 			continue
 		}
 		kept = append(kept, line...)
 	}
 	out := &vetOutcome{Targets: map[string]map[string]bool{}, Summaries: map[string][]Summary{}}
+	var failures []error
 	dec := jsontext.NewDecoder(bytes.NewReader(kept))
 	for {
-		var tree vetTree
-		if err := json.UnmarshalDecode(dec, &tree, strictMembers); errors.Is(err, io.EOF) {
+		value, err := dec.ReadValue()
+		if errors.Is(err, io.EOF) {
 			break
-		} else if err != nil {
+		}
+		malformed := err != nil // input that is not JSON: there is no next value to resume at
+		var tree vetTree
+		if !malformed {
+			err = json.Unmarshal(value, &tree, strictMembers)
+		}
+		if err != nil {
 			off := int(dec.InputOffset())
-			return nil, fmt.Errorf("decode vet output: %w\nnear offset %d:\n%s", err, off, kept[max(0, off-1500):min(len(kept), off+500)])
+			failures = append(failures, fmt.Errorf("decode vet output: %w\nnear offset %d:\n%s", err, off, kept[max(0, off-1500):min(len(kept), off+500)]))
+			if malformed {
+				break
+			}
+			continue
 		}
 		for pkg, analyzers := range tree {
 			for analyzer, result := range analyzers {
 				if result.Err != "" {
-					return nil, fmt.Errorf("analyzer %s failed on %s: %s", analyzer, pkg, result.Err)
+					failures = append(failures, fmt.Errorf("analyzer %s failed on %s: %s", analyzer, pkg, result.Err))
+					continue
 				}
 				for _, d := range result.Diagnostics {
 					if d.Category != SummaryCategory {
@@ -139,7 +157,8 @@ func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 						err = summary.validate(analyzer)
 					}
 					if err != nil {
-						return nil, err
+						failures = append(failures, err)
+						continue
 					}
 					out.Summaries[analyzer] = append(out.Summaries[analyzer], summary)
 					if summary.Kind == summaryTarget {
@@ -153,7 +172,7 @@ func decodeVetOutput(raw []byte, root string) (*vetOutcome, error) {
 		}
 	}
 	slices.Sort(out.Findings)
-	return out, nil
+	return out, errors.Join(failures...)
 }
 
 // checkoutRoot is the root of the checkout that produced a diagnostic of package
@@ -235,6 +254,20 @@ func vetResources() (width string, env []string) {
 
 func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patterns []string) *vetOutcome {
 	t.Helper()
+	outcome, err := vetOnce(t, bin, ctx, goFlags, flags, patterns)
+	if err != nil {
+		for _, finding := range outcome.Findings {
+			t.Error(finding)
+		}
+		t.Fatal(err)
+	}
+	return outcome
+}
+
+// vetOnce is one go vet run. Its outcome is never nil: next to an error it holds
+// the findings vet still reported.
+func vetOnce(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patterns []string) (*vetOutcome, error) {
+	t.Helper()
 	width, env := vetResources()
 	args := append([]string{"vet", "-vettool=" + bin, "-json", "-p", width}, goFlags...)
 	args = append(args, ctx.BuildFlags...)
@@ -260,15 +293,31 @@ func runVetArgs(t *testing.T, bin string, ctx BuildContext, goFlags, flags, patt
 	command += " go " + strings.Join(args, " ")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("%s under %s: %v\n%s", command, ctx.Name, err, excerpt(stdout.String()+stderr.String()))
-	}
-	outcome, err := decodeVetOutput(append(stdout.Bytes(), stderr.Bytes()...), moduleRoot())
-	if err != nil {
-		t.Fatalf("%s under %s: %v", command, ctx.Name, err)
-	}
+	runErr := cmd.Run()
+	outcome, err := judgeVetRun(stdout.Bytes(), stderr.Bytes(), runErr, moduleRoot())
 	outcome.Context, outcome.Flags = ctx.Name, flags
-	return outcome
+	if err != nil {
+		err = fmt.Errorf("%s under %s: %w", command, ctx.Name, err)
+	}
+	return outcome, err
+}
+
+// judgeVetRun decodes a finished vet run. A package that does not type-check
+// makes vet exit non-zero, but vet still reports the findings of every package
+// that does, so those are decoded too. The error shows stderr alone: the JSON on
+// stdout can be long enough to push the compile error out of the excerpt.
+func judgeVetRun(stdout, stderr []byte, runErr error, root string) (*vetOutcome, error) {
+	if runErr == nil {
+		return decodeVetOutput(slices.Concat(stdout, stderr), root)
+	}
+	outcome, err := decodeVetOutput(stdout, root)
+	var message strings.Builder
+	for line := range bytes.Lines(stderr) {
+		if !goNotice(line) {
+			message.Write(line)
+		}
+	}
+	return outcome, errors.Join(fmt.Errorf("%w\n%s", runErr, excerpt(message.String())), err)
 }
 
 // sharedRootFlags passes the repository's own root through the environment, which
